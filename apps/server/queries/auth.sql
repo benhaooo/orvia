@@ -1,0 +1,36 @@
+-- Web sign-in sessions and users.
+
+-- name: CreateSession :exec
+insert into web_sessions (tenant_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4);
+
+-- name: SessionUser :one
+select u.id, u.tenant_id, u.name, u.avatar_url, u.role
+from web_sessions s join users u on u.id = s.user_id
+where s.token_hash = $1 and s.expires_at > now() and u.status = 'active';
+
+-- name: DeleteSession :exec
+delete from web_sessions where token_hash = $1;
+
+-- name: FirstTenant :one
+select id from tenants order by created_at limit 1;
+
+-- name: CreateTenant :one
+insert into tenants (slug, name) values ($1, $2) returning id;
+
+-- name: CreateUser :one
+insert into users (tenant_id, name, role) values ($1, $2, $3) returning id;
+
+-- name: UserByName :one
+select id from users where tenant_id = $1 and name = $2;
+
+-- name: UserName :one
+select name from users where id = $1;
+
+-- name: SetUserName :exec
+update users set name = $2 where id = $1;
+
+-- name: SetUserProfile :exec
+update users set name = $2, avatar_url = $3 where id = $1;
+
+-- name: DeleteUser :exec
+delete from users where id = $1;

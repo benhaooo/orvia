@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+.notes/
+apps/server/bin/
+apps/server/web/static/*
+!apps/server/web/static/.gitkeep

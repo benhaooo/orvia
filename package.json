@@ -1,0 +1,21 @@
+{
+  "name": "orvia",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.11.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "make -C apps/server",
+    "typecheck": "pnpm -r typecheck",
+    "dev": "cd apps/server && go run ./cmd/orvia",
+    "dev:web": "pnpm --filter @orvia/web dev",
+    "test": "cd apps/server && go test ./..."
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

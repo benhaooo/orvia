@@ -1,0 +1,15 @@
+# Postgres for local development. The app itself runs on the host (`pnpm dev`).
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: orvia
+      POSTGRES_PASSWORD: orvia
+      POSTGRES_DB: orvia
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+
+volumes:
+  pg-data:

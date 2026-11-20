@@ -1,0 +1,254 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+)
+
+// anthropicModel speaks the Anthropic Messages API (Claude, and vendors that offer the same API).
+type anthropicModel struct{ modelInfo }
+
+const anthropicDefaultMaxTokens = 8192
+
+func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(Delta)) Message {
+	msg := m.newMessage()
+	maxTokens := m.maxTokens
+	if maxTokens <= 0 {
+		maxTokens = anthropicDefaultMaxTokens
+	}
+	body := map[string]any{
+		"model":      m.model,
+		"max_tokens": maxTokens,
+		"messages":   m.convert(req.Messages),
+		"stream":     true,
+	}
+	if req.System != "" {
+		body["system"] = req.System
+	}
+	if len(req.Tools) > 0 {
+		tools := make([]map[string]any, len(req.Tools))
+		for i, t := range req.Tools {
+			tools[i] = map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Parameters}
+		}
+		body["tools"] = tools
+	}
+
+	url := m.baseURL + "/v1/messages"
+	if strings.HasSuffix(m.baseURL, "/v1") {
+		url = m.baseURL + "/messages"
+	}
+	res, err := post(ctx, url, map[string]string{"x-api-key": m.apiKey, "anthropic-version": "2023-06-01"}, body)
+	if err != nil {
+		fail(ctx, &msg, err)
+		return msg
+	}
+	defer res.Body.Close()
+
+	// Blocks by the index the stream gives them; tool arguments arrive as JSON fragments.
+	type acc struct {
+		block int
+		args  strings.Builder
+	}
+	open := map[int]*acc{}
+	stop := ""
+	err = readSSE(res.Body, func(_ string, data []byte) error {
+		var ev struct {
+			Type    string `json:"type"`
+			Index   int    `json:"index"`
+			Message struct {
+				Usage anthropicUsage `json:"usage"`
+			} `json:"message"`
+			ContentBlock struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+				Name string `json:"name"`
+				Data string `json:"data"`
+			} `json:"content_block"`
+			Delta struct {
+				Type        string `json:"type"`
+				Text        string `json:"text"`
+				Thinking    string `json:"thinking"`
+				Signature   string `json:"signature"`
+				PartialJSON string `json:"partial_json"`
+				StopReason  string `json:"stop_reason"`
+			} `json:"delta"`
+			Usage *anthropicUsage `json:"usage"`
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(data, &ev); err != nil {
+			return nil
+		}
+		switch ev.Type {
+		case "message_start":
+			ev.Message.Usage.apply(msg.Usage)
+		case "content_block_start":
+			b := Block{Type: "text"}
+			switch ev.ContentBlock.Type {
+			case "thinking":
+				b = Block{Type: "thinking"}
+			case "redacted_thinking":
+				b = Block{Type: "thinking", Thinking: "[Reasoning redacted]", ThinkingSignature: ev.ContentBlock.Data, Redacted: true}
+			case "tool_use":
+				b = Block{Type: "toolCall", ID: ev.ContentBlock.ID, Name: ev.ContentBlock.Name}
+			}
+			msg.Content = append(msg.Content, b)
+			open[ev.Index] = &acc{block: len(msg.Content) - 1}
+		case "content_block_delta":
+			a := open[ev.Index]
+			if a == nil {
+				return nil
+			}
+			b := &msg.Content[a.block]
+			switch ev.Delta.Type {
+			case "text_delta":
+				b.Text += ev.Delta.Text
+				onDelta(Delta{Text: ev.Delta.Text})
+			case "thinking_delta":
+				b.Thinking += ev.Delta.Thinking
+				onDelta(Delta{Thinking: true, Text: ev.Delta.Thinking})
+			case "signature_delta":
+				b.ThinkingSignature += ev.Delta.Signature
+			case "input_json_delta":
+				a.args.WriteString(ev.Delta.PartialJSON)
+			}
+		case "content_block_stop":
+			if a := open[ev.Index]; a != nil && msg.Content[a.block].Type == "toolCall" {
+				msg.Content[a.block].Arguments = parseArgs(a.args.String())
+			}
+		case "message_delta":
+			if ev.Delta.StopReason != "" {
+				stop = ev.Delta.StopReason
+			}
+			if ev.Usage != nil {
+				ev.Usage.apply(msg.Usage)
+			}
+		case "error":
+			return errors.New(ev.Error.Message)
+		}
+		return nil
+	})
+	for i := range msg.Content {
+		if msg.Content[i].Type == "toolCall" && msg.Content[i].Arguments == nil {
+			msg.Content[i].Arguments = map[string]any{}
+		}
+	}
+	if err != nil {
+		fail(ctx, &msg, err)
+		m.finish(&msg)
+		return msg
+	}
+	switch stop {
+	case "tool_use":
+		msg.StopReason = StopToolUse
+	case "max_tokens":
+		msg.StopReason = StopLength
+	case "refusal":
+		msg.StopReason = StopError
+		msg.ErrorMessage = "the model refused to answer"
+	default:
+		msg.StopReason = StopDone
+	}
+	msg.Usage.TotalTokens = 0
+	m.finish(&msg)
+	return msg
+}
+
+type anthropicUsage struct {
+	InputTokens              *int `json:"input_tokens"`
+	OutputTokens             *int `json:"output_tokens"`
+	CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
+}
+
+func (a anthropicUsage) apply(u *Usage) {
+	if a.InputTokens != nil {
+		u.Input = *a.InputTokens
+	}
+	if a.OutputTokens != nil {
+		u.Output = *a.OutputTokens
+	}
+	if a.CacheReadInputTokens != nil {
+		u.CacheRead = *a.CacheReadInputTokens
+	}
+	if a.CacheCreationInputTokens != nil {
+		u.CacheWrite = *a.CacheCreationInputTokens
+	}
+}
+
+var badToolID = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+
+// toolID makes an id from another provider acceptable here.
+func toolID(id string) string {
+	id = badToolID.ReplaceAllString(id, "_")
+	if len(id) > 64 {
+		id = id[:64]
+	}
+	return id
+}
+
+// convert writes the conversation as Messages API turns: tool results go in user turns, and consecutive turns of
+// the same role are merged (the API requires alternation).
+func (m *anthropicModel) convert(msgs []Message) []map[string]any {
+	var out []map[string]any
+	add := func(role string, blocks []map[string]any) {
+		if len(blocks) == 0 {
+			return
+		}
+		if n := len(out); n > 0 && out[n-1]["role"] == role {
+			out[n-1]["content"] = append(out[n-1]["content"].([]map[string]any), blocks...)
+			return
+		}
+		out = append(out, map[string]any{"role": role, "content": blocks})
+	}
+	for _, msg := range msgs {
+		switch msg.Role {
+		case RoleUser:
+			if t := msg.Text(); t != "" {
+				add("user", []map[string]any{{"type": "text", "text": t}})
+			}
+		case RoleAssistant:
+			var blocks []map[string]any
+			sameAPI := msg.API == APIAnthropic
+			for _, b := range msg.Content {
+				switch b.Type {
+				case "text":
+					if strings.TrimSpace(b.Text) != "" {
+						blocks = append(blocks, map[string]any{"type": "text", "text": b.Text})
+					}
+				case "thinking":
+					// Thinking can only be sent back with its signature, and only to the API that signed it.
+					if !sameAPI || b.ThinkingSignature == "" {
+						continue
+					}
+					if b.Redacted {
+						blocks = append(blocks, map[string]any{"type": "redacted_thinking", "data": b.ThinkingSignature})
+					} else {
+						blocks = append(blocks, map[string]any{"type": "thinking", "thinking": b.Thinking, "signature": b.ThinkingSignature})
+					}
+				case "toolCall":
+					args := b.Arguments
+					if args == nil {
+						args = map[string]any{}
+					}
+					blocks = append(blocks, map[string]any{"type": "tool_use", "id": toolID(b.ID), "name": b.Name, "input": args})
+				}
+			}
+			add("assistant", blocks)
+		case RoleToolResult:
+			text := msg.ResultText()
+			if text == "" {
+				text = "(no output)"
+			}
+			add("user", []map[string]any{{
+				"type": "tool_result", "tool_use_id": toolID(msg.ToolCallID),
+				"content": []map[string]any{{"type": "text", "text": text}}, "is_error": msg.IsError,
+			}})
+		}
+	}
+	return out
+}

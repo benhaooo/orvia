@@ -1,0 +1,53 @@
+/*
+ * Design tokens. Warm neutrals; the accent is kept for links, selection and the one primary action on a screen.
+ *   canvas  – behind everything (the rail sits on it)
+ *   bg      – secondary surfaces: sidebars
+ *   panel   – primary surfaces: the main pane, cards
+ *   sunken  – inset areas: own message bubbles, code, chips
+ *   hover   – hover / selected rows
+ */
+:root {
+  --canvas: #efeeea;
+  --bg: #f7f6f3;
+  --panel: #ffffff;
+  --sunken: #f3f2ee;
+  --hover: #ebe9e4;
+  --line: #e6e3dd;
+  --line-strong: #d6d3cc;
+  --fg: #1c1b19;
+  --muted: #5f5d58;
+  --faint: #9b988f;
+  --accent: #2f62e0;
+  --accent-fg: #ffffff;
+  --accent-soft: #ebf0fd;
+  --ok: #15803d;
+  --warn: #c2620a;
+  --bad: #d92d20;
+  --shadow-soft: 0 1px 2px rgb(28 27 25 / 0.04), 0 1px 1px rgb(28 27 25 / 0.02);
+  --shadow-float: 0 1px 2px rgb(28 27 25 / 0.05), 0 12px 32px -12px rgb(28 27 25 / 0.18);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0d0d0e;
+    --bg: #151516;
+    --panel: #1b1b1d;
+    --sunken: #232325;
+    --hover: #262628;
+    --line: #2b2b2e;
+    --line-strong: #39393d;
+    --fg: #ecebe8;
+    --muted: #a8a6a0;
+    --faint: #73716b;
+    --accent: #7c9bff;
+    --accent-fg: #0d0d0e;
+    --accent-soft: #1e2440;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px -12px rgb(0 0 0 / 0.6);
+    color-scheme: dark;
+  }
+}

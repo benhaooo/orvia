@@ -1,0 +1,422 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"orvia/internal/agent"
+	"orvia/internal/feishu"
+)
+
+var shanghai = func() *time.Location {
+	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {
+		return loc
+	}
+	return time.FixedZone("CST", 8*3600)
+}()
+
+var weekdays = []string{"日", "一", "二", "三", "四", "五", "六"}
+
+func currentTime(_ *Context, _ *Deps) *agent.Tool {
+	return &agent.Tool{
+		Name:        "current_time",
+		Description: "Get the current date and time. Use it for questions about today, this week, deadlines, etc.",
+		Parameters:  object(schema{"timeZone": str("IANA time zone, default Asia/Shanghai")}),
+		Execute: run(func(_ context.Context, p struct {
+			TimeZone string `json:"timeZone"`
+		}) (agent.Result, error) {
+			tz := p.TimeZone
+			if tz == "" {
+				tz = "Asia/Shanghai"
+			}
+			loc, err := time.LoadLocation(tz)
+			if err != nil {
+				return agent.Result{}, fail("未知的时区：%s", tz)
+			}
+			now := time.Now().In(loc)
+			text := fmt.Sprintf("%d年%d月%d日星期%s %02d:%02d（%s）", now.Year(), int(now.Month()), now.Day(), weekdays[now.Weekday()], now.Hour(), now.Minute(), tz)
+			return agent.Text(text, map[string]any{"iso": now.UTC().Format("2006-01-02T15:04:05.000Z"), "timeZone": tz})
+		}),
+	}
+}
+
+// asUser runs fn with the employee's own token. When there is no usable token, it DMs them an authorization card and
+// fails the tool with a message telling the model what happened, so it can explain instead of guessing.
+func asUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
+	var zero T
+	if c.Feishu == nil || c.UserID == "" {
+		return zero, fail("这个工具只能在飞书对话里用")
+	}
+	f := c.Feishu
+	ask := func(why string) (T, error) {
+		sent, err := d.Auth.SendCard(ctx, c.UserID, f.AppID, f.OpenID)
+		if err != nil {
+			return zero, fail("%s。给他发授权卡片失败：%v。请告诉用户需要先授权机器人使用他的飞书身份。不要编造结果。", why, err)
+		}
+		where := "已经发给他一张授权卡片"
+		switch c.Kind {
+		case "feishu_group":
+			where = "已经私聊发给他一张授权卡片"
+		case "web":
+			where = "已经在飞书里私聊发给他一张授权卡片（也可以退出网页重新登录）"
+		}
+		if !sent {
+			where = "授权卡片刚发过"
+		}
+		return zero, fail("%s。%s。请告诉用户：点卡片里的「去授权」完成授权后，再问一次就可以了。不要编造结果。", why, where)
+	}
+	token, err := d.Auth.AccessToken(ctx, c.UserID, f.AppID)
+	if errors.Is(err, feishu.ErrNeedsAuthorization) {
+		return ask("用户还没有授权机器人使用他的飞书身份")
+	}
+	if err != nil {
+		return zero, err
+	}
+	out, err := fn(token)
+	if code := feishu.Code(err); feishu.UserTokenUnusable[code] {
+		_ = d.Auth.Forget(ctx, c.UserID, f.AppID, false)
+		if code == 99991679 {
+			return ask("用户的授权里缺少这项权限，需要重新授权")
+		}
+		return ask("用户的授权已失效，需要重新授权")
+	}
+	return out, err
+}
+
+func client(c *Context, d *Deps) (*feishu.Client, error) {
+	if c.Feishu == nil {
+		return nil, fail("这个工具只能在飞书对话里用")
+	}
+	return d.Feishu.Client(c.Feishu.AppID)
+}
+
+const maxDocChars = 30_000
+
+var tags = regexp.MustCompile(`</?[^>]+>`)
+
+func stripTags(s string) string { return tags.ReplaceAllString(s, "") }
+
+func cut(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
+// flexInt reads a number that may come as a JSON number or string.
+type flexInt int64
+
+func (f *flexInt) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "null" {
+		return nil
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	*f = flexInt(n)
+	return err
+}
+
+func searchDocs(c *Context, d *Deps) *agent.Tool {
+	sortTypes := map[string]string{"relevance": "DEFAULT_TYPE", "recently_edited": "EDIT_TIME", "recently_opened": "OPEN_TIME"}
+	return &agent.Tool{
+		Name: "search_docs",
+		Description: "Search Feishu docs and wiki pages the current user can access, using the user's own permissions. Returns titles, links and snippets; use read_doc to read one. " +
+			"Can also list documents without a keyword, e.g. the user's own (mine) or recently edited/opened ones.",
+		Parameters: object(schema{
+			"query": str("Keywords, in the language the documents are likely written in. Empty = no keyword (use with mine/sort to list documents)"),
+			"mine":  schema{"type": "boolean", "description": "Only documents the current user created"},
+			"sort":  enum("Default relevance", "relevance", "recently_edited", "recently_opened"),
+			"limit": schema{"type": "integer", "minimum": 1, "maximum": 20, "description": "Max results, default 8"},
+		}),
+		Execute: run(func(ctx context.Context, p struct {
+			Query string `json:"query"`
+			Mine  bool   `json:"mine"`
+			Sort  string `json:"sort"`
+			Limit int    `json:"limit"`
+		}) (agent.Result, error) {
+			cl, err := client(c, d)
+			if err != nil {
+				return agent.Result{}, err
+			}
+			limit := p.Limit
+			if limit <= 0 {
+				limit = 8
+			}
+			filter := map[string]any{}
+			if p.Mine {
+				filter["creator_ids"] = []string{c.Feishu.OpenID}
+			}
+			if st := sortTypes[p.Sort]; p.Sort != "" && p.Sort != "relevance" && st != "" {
+				filter["sort_type"] = st
+			}
+			type unit struct {
+				TitleHighlighted   string `json:"title_highlighted"`
+				SummaryHighlighted string `json:"summary_highlighted"`
+				ResultMeta         struct {
+					DocTypes   string  `json:"doc_types"`
+					OwnerName  string  `json:"owner_name"`
+					UpdateTime flexInt `json:"update_time"`
+					URL        string  `json:"url"`
+				} `json:"result_meta"`
+			}
+			var res struct {
+				Data struct {
+					ResUnits []unit `json:"res_units"`
+					Total    int    `json:"total"`
+				} `json:"data"`
+			}
+			_, err = asUser(ctx, c, d, func(token string) (struct{}, error) {
+				return struct{}{}, cl.Do(ctx, feishu.Call{Method: http.MethodPost, Path: "/open-apis/search/v2/doc_wiki/search", UserToken: token,
+					Body: map[string]any{"query": p.Query, "page_size": limit, "doc_filter": filter, "wiki_filter": filter}}, &res)
+			})
+			if err != nil {
+				return agent.Result{}, err
+			}
+			units := res.Data.ResUnits
+			if len(units) == 0 {
+				what := "符合条件的文档"
+				if p.Query != "" {
+					what = "和「" + p.Query + "」相关的文档"
+				}
+				return agent.Text("没有找到"+what+"。", map[string]any{"count": 0})
+			}
+			lines := make([]string, len(units))
+			for i, u := range units {
+				m := u.ResultMeta
+				var meta []string
+				if m.DocTypes != "" {
+					meta = append(meta, m.DocTypes)
+				}
+				if m.OwnerName != "" {
+					meta = append(meta, "所有者 "+m.OwnerName)
+				}
+				if m.UpdateTime > 0 {
+					t := time.Unix(int64(m.UpdateTime), 0).In(shanghai)
+					meta = append(meta, fmt.Sprintf("更新于 %d/%d/%d", t.Year(), int(t.Month()), t.Day()))
+				}
+				title := stripTags(u.TitleHighlighted)
+				if title == "" {
+					title = "（无标题）"
+				}
+				line := fmt.Sprintf("%d. %s（%s）\n   %s", i+1, title, strings.Join(meta, "，"), m.URL)
+				if s := cut(stripTags(u.SummaryHighlighted), 200); s != "" {
+					line += "\n   " + s
+				}
+				lines[i] = line
+			}
+			return agent.Text(strings.Join(lines, "\n"), map[string]any{"count": len(units), "total": res.Data.Total})
+		}),
+	}
+}
+
+var docURL = regexp.MustCompile(`/(docx|wiki|docs|sheets|base|file|mindnotes|slides)/([A-Za-z0-9]+)`)
+
+func readDoc(c *Context, d *Deps) *agent.Tool {
+	return &agent.Tool{
+		Name:        "read_doc",
+		Description: "Read the text of a Feishu document (docx) or wiki page, with the current user's permissions.",
+		Parameters:  object(schema{"url": str("Link to the Feishu doc or wiki page (as returned by search_docs or pasted by the user)")}, "url"),
+		Execute: run(func(ctx context.Context, p struct {
+			URL string `json:"url"`
+		}) (agent.Result, error) {
+			m := docURL.FindStringSubmatch(p.URL)
+			if m == nil {
+				return agent.Result{}, fail("看不懂这个链接，需要飞书文档或知识库页面的链接")
+			}
+			kind, token := m[1], m[2]
+			cl, err := client(c, d)
+			if err != nil {
+				return agent.Result{}, err
+			}
+			return asUser(ctx, c, d, func(ut string) (agent.Result, error) {
+				if kind == "wiki" {
+					var node struct {
+						Data struct {
+							Node struct {
+								ObjType  string `json:"obj_type"`
+								ObjToken string `json:"obj_token"`
+							} `json:"node"`
+						} `json:"data"`
+					}
+					if err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/wiki/v2/spaces/get_node", UserToken: ut,
+						Query: url.Values{"token": {token}, "obj_type": {"wiki"}}}, &node); err != nil {
+						return agent.Result{}, err
+					}
+					kind, token = node.Data.Node.ObjType, node.Data.Node.ObjToken
+				}
+				if kind != "docx" {
+					what := "「" + kind + "」类型的文件"
+					switch kind {
+					case "sheet", "sheets":
+						what = "电子表格"
+					case "bitable", "base":
+						what = "多维表格"
+					}
+					return agent.Result{}, fail("这是%s，暂时只能读取新版文档（docx）的正文", what)
+				}
+				var raw struct {
+					Data struct {
+						Content string `json:"content"`
+					} `json:"data"`
+				}
+				if err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/docx/v1/documents/" + url.PathEscape(token) + "/raw_content", UserToken: ut,
+					Query: url.Values{"lang": {"0"}}}, &raw); err != nil {
+					return agent.Result{}, err
+				}
+				text := raw.Data.Content
+				n := len([]rune(text))
+				truncated := n > maxDocChars
+				if truncated {
+					text = cut(text, maxDocChars) + "\n\n……（文档太长，只读取了前面一部分）"
+				}
+				if text == "" {
+					text = "（文档是空的）"
+				}
+				return agent.Text(text, map[string]any{"documentId": token, "chars": n, "truncated": truncated})
+			})
+		}),
+	}
+}
+
+func sendMessage(c *Context, d *Deps) *agent.Tool {
+	return &agent.Tool{
+		Name: "send_message",
+		Description: "Send a Feishu message, as the bot, to a group the bot is in or to a person. The user is shown the exact message and must confirm before it is sent. " +
+			"Only use it when the user asked for a message to be sent.",
+		Parameters: object(schema{
+			"to":   enum("Send to a group chat or to one person", "group", "person"),
+			"name": str("Group name, or the person's name"),
+			"text": str("Message text, written in full (the user will see it before it is sent)"),
+		}, "to", "name", "text"),
+		Sequential: true,
+		Execute: run(func(ctx context.Context, p struct {
+			To   string `json:"to"`
+			Name string `json:"name"`
+			Text string `json:"text"`
+		}) (agent.Result, error) {
+			if c.Feishu == nil || c.UserID == "" {
+				return agent.Result{}, fail("这个工具只能在飞书对话里用")
+			}
+			f := c.Feishu
+			cl, err := d.Feishu.Client(f.AppID)
+			if err != nil {
+				return agent.Result{}, err
+			}
+			var toType, toID, label string
+			if p.To == "group" {
+				var res feishu.Paged[struct {
+					ChatID string `json:"chat_id"`
+					Name   string `json:"name"`
+				}]
+				if err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/im/v1/chats", Query: url.Values{"page_size": {"100"}}}, &res); err != nil {
+					return agent.Result{}, err
+				}
+				var exact, partial []struct{ id, name string }
+				for _, ch := range res.Data.Items {
+					if ch.ChatID == "" || ch.Name == "" {
+						continue
+					}
+					if ch.Name == p.Name {
+						exact = append(exact, struct{ id, name string }{ch.ChatID, ch.Name})
+					} else if strings.Contains(ch.Name, p.Name) {
+						partial = append(partial, struct{ id, name string }{ch.ChatID, ch.Name})
+					}
+				}
+				hits := exact
+				if len(hits) == 0 {
+					hits = partial
+				}
+				if len(hits) == 0 {
+					return agent.Result{}, fail("机器人不在名字包含「%s」的群里。需要先把机器人拉进那个群。", p.Name)
+				}
+				if len(hits) > 1 {
+					names := make([]string, len(hits))
+					for i, h := range hits {
+						names[i] = "「" + h.name + "」"
+					}
+					return agent.Result{}, fail("有多个群匹配「%s」：%s。请让用户说清楚是哪一个。", p.Name, strings.Join(names, "、"))
+				}
+				toType, toID, label = "chat_id", hits[0].id, "群「"+hits[0].name+"」"
+			} else {
+				type person struct {
+					OpenID string `json:"open_id"`
+					Name   string `json:"name"`
+				}
+				people, err := asUser(ctx, c, d, func(ut string) ([]person, error) {
+					var res struct {
+						Data struct {
+							Users []person `json:"users"`
+						} `json:"data"`
+					}
+					err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/search/v1/user", UserToken: ut,
+						Query: url.Values{"query": {p.Name}, "page_size": {"10"}}}, &res)
+					return res.Data.Users, err
+				})
+				if err != nil {
+					return agent.Result{}, err
+				}
+				var hits []person
+				for _, u := range people {
+					if u.Name == p.Name {
+						hits = append(hits, u)
+					}
+				}
+				if len(hits) == 0 {
+					hits = people
+				}
+				if len(hits) == 0 {
+					return agent.Result{}, fail("企业通讯录里没找到「%s」。机器人只能给本企业的同事发消息，外部联系人和飞书好友发不了；也可能是名字写得不完全一样。", p.Name)
+				}
+				if len(hits) > 1 {
+					names := make([]string, len(hits))
+					for i, h := range hits {
+						names[i] = h.Name
+					}
+					return agent.Result{}, fail("找到多个人：%s。请让用户说清楚是哪一个。", strings.Join(names, "、"))
+				}
+				toType, toID, label = "open_id", hits[0].OpenID, hits[0].Name
+			}
+
+			text := p.Text + "\n\n—— " + c.UserName + " 通过机器人发送"
+			id, decision, err := d.Actions.Request(ctx, actionsRequest(c, "send_message",
+				map[string]any{"to": map[string]string{"type": toType, "id": toID, "label": label}, "text": text},
+				"发送消息", "**发给**："+label+"\n\n**内容**：\n"+quote(text)))
+			if err != nil {
+				return agent.Result{}, err
+			}
+			switch decision {
+			case "cancelled":
+				return agent.Text("用户取消了，消息没有发送。", map[string]any{"decision": decision})
+			case "expired":
+				return agent.Text("用户 10 分钟内没有确认，消息没有发送。", map[string]any{"decision": decision})
+			}
+			messageID, err := d.Feishu.SendText(context.WithoutCancel(ctx), f.AppID, toType, toID, text)
+			if err != nil {
+				why := err.Error()
+				if feishu.Code(err) == 230002 {
+					why = "机器人不在这个群里"
+				}
+				d.Actions.Finish(context.WithoutCancel(ctx), id, "failed", why)
+				return agent.Result{}, fail("发送失败：%s", why)
+			}
+			d.Actions.Finish(context.WithoutCancel(ctx), id, "done", "已发给"+label)
+			return agent.Text("用户确认后已发送给"+label+"。", map[string]any{"decision": decision, "messageId": messageID})
+		}),
+	}
+}
+
+func quote(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = "> " + l
+	}
+	return strings.Join(lines, "\n")
+}
