@@ -3,8 +3,54 @@ import { fmtTime } from "@/lib/format";
 import { Badge, Button, Card, Checkbox, Empty, Field, Input, Loading, Sheet, Textarea, cx, toast } from "@/ui";
 import { Bot, Plus } from "@/ui/icons";
 import { useAgents, useSaveAgent, useTools } from "../api";
+import { ConnectorMark } from "../connectors/marks";
+import { AUTH_SHORT } from "../connectors/types";
 import { Page } from "../Page";
-import type { Agent, ToolInfo } from "../types";
+import type { Agent, ToolCatalog } from "../types";
+
+/** One tool as the editor and the cards show it, whatever its source. */
+interface ToolRow {
+  name: string;
+  label: string;
+  description: string;
+  confirm: boolean;
+  identity?: string;
+}
+
+interface ToolGroup {
+  id: string;
+  title: string;
+  note?: string;
+  /** A connector: its master switch turns all its tools on or off. */
+  connector?: boolean;
+  mark?: { template: string | null; iconUrl: string | null };
+  tools: ToolRow[];
+}
+
+const FEISHU_TOOLS = new Set(["search_docs", "read_doc", "list_my_chats", "read_chat", "send_message", "create_scheduled_task", "list_scheduled_tasks", "manage_scheduled_task"]);
+
+function groupsOf(catalog: ToolCatalog | undefined): ToolGroup[] {
+  if (!catalog) return [];
+  const row = (t: ToolCatalog["builtin"][number]): ToolRow => ({
+    name: t.name,
+    label: t.label,
+    description: t.description,
+    confirm: t.sideEffect,
+    identity: t.identity !== "—" ? `以${t.identity}身份` : undefined,
+  });
+  return [
+    { id: "general", title: "通用", tools: catalog.builtin.filter((t) => !FEISHU_TOOLS.has(t.name)).map(row) },
+    { id: "feishu", title: "飞书", tools: catalog.builtin.filter((t) => FEISHU_TOOLS.has(t.name)).map(row) },
+    ...catalog.connectors.map((g) => ({
+      id: g.id,
+      title: g.name,
+      connector: true,
+      mark: { template: g.template, iconUrl: g.iconUrl },
+      note: [AUTH_SHORT[g.auth], !g.enabled ? "已停用" : g.status === "error" ? "连接异常" : ""].filter(Boolean).join(" · "),
+      tools: g.tools.map((t) => ({ name: t.name, label: t.label, description: t.description, confirm: t.confirm })),
+    })),
+  ].filter((g) => g.tools.length > 0);
+}
 
 type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools"> & { id?: string };
 
@@ -12,7 +58,9 @@ const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: [
 
 export function Agents() {
   const { data: agents } = useAgents();
-  const { data: tools = [] } = useTools();
+  const { data: catalog } = useTools();
+  const groups = groupsOf(catalog);
+  const known = new Map(groups.flatMap((g) => g.tools.map((t) => [t.name, { ...t, label: g.connector ? `${g.title} · ${t.label}` : t.label }] as const)));
   const [draft, setDraft] = useState<Draft | null>(null);
 
   return (
@@ -47,14 +95,16 @@ export function Agents() {
               </div>
               <div className="mt-4 flex flex-wrap gap-1.5">
                 {a.tools.length === 0 && <span className="text-xs text-faint">没有启用工具</span>}
-                {a.tools.map((t) => {
-                  const info = tools.find((x) => x.name === t);
-                  return (
-                    <Badge key={t} tone={info?.sideEffect ? "warn" : "neutral"}>
-                      {info?.label ?? t}
-                    </Badge>
-                  );
-                })}
+                {a.tools
+                  .filter((t) => known.has(t))
+                  .map((t) => {
+                    const info = known.get(t)!;
+                    return (
+                      <Badge key={t} tone={info.confirm ? "warn" : "neutral"}>
+                        {info.label}
+                      </Badge>
+                    );
+                  })}
               </div>
               <div className="mt-auto flex items-center justify-between pt-5 text-xs text-faint">
                 <span>更新于 {fmtTime(a.updatedAt)}</span>
@@ -69,7 +119,7 @@ export function Agents() {
 
       <Editor
         draft={draft}
-        tools={tools}
+        groups={groups}
         onClose={() => setDraft(null)}
         onSaved={() => {
           setDraft(null);
@@ -80,7 +130,7 @@ export function Agents() {
   );
 }
 
-function Editor({ draft, tools, onClose, onSaved }: { draft: Draft | null; tools: ToolInfo[]; onClose: () => void; onSaved: () => void }) {
+function Editor({ draft, groups, onClose, onSaved }: { draft: Draft | null; groups: ToolGroup[]; onClose: () => void; onSaved: () => void }) {
   const [d, setD] = useState<Draft | null>(draft);
   const saveAgent = useSaveAgent();
   const { reset } = saveAgent;
@@ -91,12 +141,19 @@ function Editor({ draft, tools, onClose, onSaved }: { draft: Draft | null; tools
   const error = saveAgent.error?.message ?? null;
   const saving = saveAgent.isPending;
 
+  const offered = new Set(groups.flatMap((g) => g.tools.map((t) => t.name)));
+  const selected = d ? d.tools.filter((t) => offered.has(t)).length : 0;
+
   function save() {
     if (!d) return;
-    saveAgent.mutate({ id: d.id, name: d.name, description: d.description, systemPrompt: d.systemPrompt, tools: d.tools }, { onSuccess: onSaved });
+    // Tools no longer offered (a connector tool the admin turned off) are dropped on save.
+    const tools = d.tools.filter((t) => offered.has(t));
+    saveAgent.mutate({ id: d.id, name: d.name, description: d.description, systemPrompt: d.systemPrompt, tools }, { onSuccess: onSaved });
   }
 
   const toggle = (name: string, on: boolean) => setD((x) => x && { ...x, tools: on ? [...x.tools, name] : x.tools.filter((t) => t !== name) });
+  const toggleAll = (names: string[], on: boolean) =>
+    setD((x) => x && { ...x, tools: on ? [...new Set([...x.tools, ...names])] : x.tools.filter((t) => !names.includes(t)) });
 
   return (
     <Sheet
@@ -126,29 +183,53 @@ function Editor({ draft, tools, onClose, onSaved }: { draft: Draft | null; tools
             <Textarea value={d.systemPrompt} onChange={(e) => setD({ ...d, systemPrompt: e.target.value })} rows={12} className="font-mono text-[13px]" />
           </Field>
           <div>
-            <div className="mb-1.5 text-[13px] font-medium">工具</div>
-            <p className="mb-2.5 text-xs text-faint">标「需确认」的会影响别人，执行前要发起人确认</p>
-            <div className="space-y-2">
-              {tools.map((t) => {
-                const on = d.tools.includes(t.name);
+            <div className="mb-1.5 flex items-baseline justify-between text-[13px] font-medium">
+              工具
+              <span className="text-xs font-normal text-faint">已选 {selected} 个</span>
+            </div>
+            <p className="mb-2.5 text-xs text-faint">标「需确认」的会影响别人或改动数据，执行前要发起人确认</p>
+            {selected > 40 && <p className="mb-2.5 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">工具超过 40 个，模型更难选对工具。建议只留这个智能体用得上的。</p>}
+            <div className="space-y-5">
+              {groups.map((g) => {
+                const names = g.tools.map((t) => t.name);
+                const on = names.filter((n) => d.tools.includes(n)).length;
                 return (
-                  <label
-                    key={t.name}
-                    htmlFor={`tool-${t.name}`}
-                    className={cx("flex cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 transition", on ? "border-line-strong bg-sunken" : "border-line hover:bg-sunken/60")}
-                  >
-                    <Checkbox id={`tool-${t.name}`} checked={on} onChange={(v) => toggle(t.name, v)} className="mt-0.5" />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2 text-sm font-medium">
-                        {t.label}
-                        {t.sideEffect && <Badge tone="warn">需确认</Badge>}
-                      </span>
-                      <span className="mt-0.5 block text-xs leading-relaxed text-muted">
-                        {t.description}
-                        {t.identity !== "—" && ` · 以${t.identity}身份`}
-                      </span>
-                    </span>
-                  </label>
+                  <section key={g.id}>
+                    <div className="mb-2 flex items-center gap-2">
+                      {g.mark && <ConnectorMark template={g.mark.template} iconUrl={g.mark.iconUrl} size="h-5 w-5 rounded-[6px]" />}
+                      <span className="text-[13px] font-medium text-muted">{g.title}</span>
+                      {g.note && <span className="text-xs text-faint">{g.note}</span>}
+                      {g.connector && (
+                        <button type="button" onClick={() => toggleAll(names, on < names.length)} className="ml-auto text-xs text-accent hover:underline">
+                          {on < names.length ? "全选" : "全不选"}
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      {g.tools.map((t) => {
+                        const checked = d.tools.includes(t.name);
+                        return (
+                          <label
+                            key={t.name}
+                            htmlFor={`tool-${t.name}`}
+                            className={cx("flex cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 transition", checked ? "border-line-strong bg-sunken" : "border-line hover:bg-sunken/60")}
+                          >
+                            <Checkbox id={`tool-${t.name}`} checked={checked} onChange={(v) => toggle(t.name, v)} className="mt-0.5" />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center gap-2 text-sm font-medium">
+                                {t.label}
+                                {t.confirm && <Badge tone="warn">需确认</Badge>}
+                              </span>
+                              <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted">
+                                {t.description}
+                                {t.identity && ` · ${t.identity}`}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </section>
                 );
               })}
             </div>

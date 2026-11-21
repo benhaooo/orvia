@@ -26,6 +26,7 @@ import (
 	"orvia/internal/admin"
 	"orvia/internal/atlas"
 	"orvia/internal/auth"
+	"orvia/internal/connectors"
 	"orvia/internal/conversations"
 	"orvia/internal/feishu"
 	"orvia/internal/integrations"
@@ -93,6 +94,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	userAuth := feishu.NewUserAuth(pool, box, fs, cfg.PublicURL)
 	acts := actions.New(pool)
 	ts := tasks.New(pool)
+	cs := connectors.New(pool, box, fs, cfg.PublicURL)
 
 	if cfg.Gateway {
 		if err := setup.Prepare(ctx, pool, cfg, box); err != nil {
@@ -103,12 +105,13 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	opts := queue.Options{Concurrency: cfg.WorkerConcurrency}
 	var worker *runs.Worker
 	if cfg.Worker {
-		worker = &runs.Worker{Pool: pool, LLM: cfg.LLM, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts}
+		worker = &runs.Worker{Pool: pool, LLM: cfg.LLM, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts, Connectors: cs}
 		workers := river.NewWorkers()
 		river.AddWorker(workers, worker)
 		river.AddWorker(workers, &tasks.TickWorker{Tasks: ts})
+		river.AddWorker(workers, &connectors.CheckWorker{Connectors: cs})
 		opts.Workers = workers
-		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute()}
+		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute(), connectors.Hourly()}
 	}
 	q, err := queue.New(pool, opts)
 	if err != nil {
@@ -174,8 +177,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	(&feishu.OAuthHandlers{Auth: userAuth, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&conversations.Handlers{Conversations: conversations.New(pool, acc), Sessions: sessions, Access: acc, Runs: enq, Actions: acts, Hub: hub}).Register(mux)
 	(&tasks.Handlers{Tasks: ts, Sessions: sessions}).Register(mux)
-	(&admin.Handlers{Admin: admin.New(pool), Sessions: sessions}).Register(mux)
-	(&atlas.Handlers{Atlas: atlas.New(pool), Sessions: sessions, Hub: hub}).Register(mux)
+	(&admin.Handlers{Admin: admin.New(pool, cs), Sessions: sessions}).Register(mux)
+	(&atlas.Handlers{Atlas: atlas.New(pool, cs), Sessions: sessions, Hub: hub}).Register(mux)
+	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&integrations.Handlers{Integrations: integrations.New(pool, fs, box, hub, cfg), Sessions: sessions}).Register(mux)
 	mux.Handle("/api/", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		return &httpx.Error{Status: http.StatusNotFound, Message: "Cannot " + r.Method + " " + r.URL.Path}

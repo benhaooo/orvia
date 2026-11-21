@@ -51,7 +51,7 @@ select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
 ) d;
 
 -- name: AuditLog :one
--- Newest first, paged by time; optional filters before (a time) and tool.
+-- Newest first, paged by time; optional filters before (a time), tool, and prefix (a connector's slug__).
 select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   select l.id, l.created_at as at, l.tool, l.args, left(l.output, 600) as output, l.is_error as "isError",
          l.duration_ms as "durationMs", u.name as "userName", a.name as "agentName", r.source->>'type' as source
@@ -62,6 +62,7 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   where l.tenant_id = @tenant_id
     and (sqlc.narg('before')::timestamptz is null or l.created_at < sqlc.narg('before')::timestamptz)
     and (sqlc.narg('tool')::text is null or l.tool = sqlc.narg('tool')::text)
+    and (sqlc.narg('prefix')::text is null or left(l.tool, length(sqlc.narg('prefix')::text)) = sqlc.narg('prefix')::text)
   order by l.created_at desc
   limit @row_limit::int
 ) d;

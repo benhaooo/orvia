@@ -10,7 +10,7 @@
 
 | 用途 | 做法 |
 |---|---|
-| 任务队列 | River（`run`、`scheduled_tick` 两种任务） |
+| 任务队列 | River（`run`、`scheduled_tick`、`connectors_check` 三种任务） |
 | 定时调度 | `scheduled_tasks.next_run_at`，到点由 `scheduled_tick` 创建 run |
 | 实时通知 | LISTEN/NOTIFY：`orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（接入配置变更） |
 | 飞书长连接状态 | `integration_status` 表 |
@@ -97,6 +97,7 @@ internal/
   actions/           需要确认的操作
   tasks/             定时任务：校验、调度、接口
   conversations/     网页对话接口和事件流
+  connectors/        连接器：MCP 客户端、OAuth、身份透传、工具快照、每日检查
   admin/ atlas/ integrations/   管理后台：概览、智能体、审计、成员；全景；接入
   setup/             启动时的初始化
 queries/             所有 SQL，每个领域一个文件

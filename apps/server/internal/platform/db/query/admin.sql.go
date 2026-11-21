@@ -22,8 +22,9 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   where l.tenant_id = $1
     and ($2::timestamptz is null or l.created_at < $2::timestamptz)
     and ($3::text is null or l.tool = $3::text)
+    and ($4::text is null or left(l.tool, length($4::text)) = $4::text)
   order by l.created_at desc
-  limit $4::int
+  limit $5::int
 ) d
 `
 
@@ -31,15 +32,17 @@ type AuditLogParams struct {
 	TenantID string     `json:"tenantId"`
 	Before   *time.Time `json:"before"`
 	Tool     *string    `json:"tool"`
+	Prefix   *string    `json:"prefix"`
 	RowLimit int32      `json:"rowLimit"`
 }
 
-// Newest first, paged by time; optional filters before (a time) and tool.
+// Newest first, paged by time; optional filters before (a time), tool, and prefix (a connector's slug__).
 func (q *Queries) AuditLog(ctx context.Context, arg AuditLogParams) (json.RawMessage, error) {
 	row := q.db.QueryRow(ctx, auditLog,
 		arg.TenantID,
 		arg.Before,
 		arg.Tool,
+		arg.Prefix,
 		arg.RowLimit,
 	)
 	var column_1 json.RawMessage

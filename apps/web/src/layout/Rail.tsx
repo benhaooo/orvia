@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { linkClick } from "@/app/router";
 import { Avatar, Menu, MenuItem, MenuLabel, MenuSeparator, Tooltip, cx } from "@/ui";
-import { Logout } from "@/ui/icons";
+import { Key, Logout } from "@/ui/icons";
 
 /** Narrow column of top-level destinations (agents, admin) on the canvas, with the account at the bottom. */
 export function Rail({ children, bottom }: { children: ReactNode; bottom?: ReactNode }) {
@@ -64,7 +64,19 @@ export function RailItem({
 }
 
 /** The signed-in person; click for a small menu. */
-export function AccountButton({ name, avatarUrl, role, onLogout }: { name: string; avatarUrl: string | null; role: string; onLogout: () => void }) {
+export function AccountButton({
+  name,
+  avatarUrl,
+  role,
+  onGrants,
+  onLogout,
+}: {
+  name: string;
+  avatarUrl: string | null;
+  role: string;
+  onGrants: () => void;
+  onLogout: () => void;
+}) {
   return (
     <Menu
       side="right"
@@ -83,6 +95,9 @@ export function AccountButton({ name, avatarUrl, role, onLogout }: { name: strin
         {role}
       </MenuLabel>
       <MenuSeparator />
+      <MenuItem icon={<Key className="h-4 w-4" />} onSelect={onGrants}>
+        我的授权
+      </MenuItem>
       <MenuItem icon={<Logout className="h-4 w-4" />} onSelect={onLogout}>
         退出登录
       </MenuItem>

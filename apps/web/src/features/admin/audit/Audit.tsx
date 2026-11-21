@@ -9,10 +9,22 @@ import { fmtTime } from "@/lib/format";
 const SOURCE: Record<string, string> = { feishu: "飞书", web: "网页", scheduled: "定时任务" };
 
 export function Audit() {
-  const [tool, setTool] = useState("");
+  // A tool's name, or "c:<slug>" for every tool of a connector.
+  const [filter, setFilter] = useState(() => {
+    const c = new URLSearchParams(location.search).get("connector");
+    return c ? `c:${c}` : "";
+  });
   const [open, setOpen] = useState<string | null>(null);
-  const { data: tools = [] } = useTools();
-  const audit = useAudit(tool);
+  const { data: catalog } = useTools();
+  const audit = useAudit(filter.startsWith("c:") ? { connector: filter.slice(2) } : { tool: filter });
+  const options = [
+    { value: "all", label: "全部工具" },
+    ...(catalog?.builtin ?? []).map((t) => ({ value: t.name, label: t.label })),
+    ...(catalog?.connectors ?? []).flatMap((g) => [
+      { value: `c:${g.slug}`, label: `${g.name}（全部）` },
+      ...g.tools.map((t) => ({ value: t.name, label: `${g.name} · ${t.label}` })),
+    ]),
+  ];
   const rows = audit.data?.pages.flat();
 
   return (
@@ -23,9 +35,9 @@ export function Audit() {
         <Select
           size="sm"
           aria-label="按工具筛选"
-          value={tool || "all"}
-          onChange={(v) => setTool(v === "all" ? "" : v)}
-          options={[{ value: "all", label: "全部工具" }, ...tools.map((t) => ({ value: t.name, label: t.label }))]}
+          value={filter || "all"}
+          onChange={(v) => setFilter(v === "all" ? "" : v)}
+          options={options}
           className="min-w-[140px]"
         />
       }

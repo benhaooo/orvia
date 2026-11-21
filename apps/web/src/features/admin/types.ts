@@ -17,6 +17,24 @@ export interface ToolInfo {
   sideEffect: boolean;
 }
 
+/** A connector's tools the admin enabled, for the agent editor. */
+export interface ConnectorToolGroup {
+  id: string;
+  slug: string;
+  name: string;
+  template: string | null;
+  iconUrl: string | null;
+  auth: "none" | "shared" | "user_oauth" | "identity";
+  enabled: boolean;
+  status: "unknown" | "ok" | "error";
+  tools: { name: string; label: string; description: string; confirm: boolean; readOnly: boolean }[];
+}
+
+export interface ToolCatalog {
+  builtin: ToolInfo[];
+  connectors: ConnectorToolGroup[];
+}
+
 export interface Overview {
   days: number;
   totals: { runs: number; succeeded: number; users: number; tokens: number; cost: number; toolCalls: number; toolErrors: number };
@@ -25,6 +43,7 @@ export interface Overview {
   byUser: { name: string; runs: number; tokens: number }[];
   byTool: { tool: string; label: string; calls: number; errors: number }[];
   bySource: { source: string; runs: number }[];
+  byConnector: { id: string; name: string; calls: number; errors: number; people: number }[];
 }
 
 export interface AuditRow {

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"orvia/internal/agent"
+	"orvia/internal/connectors"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -16,10 +17,38 @@ import (
 )
 
 type Service struct {
-	q *query.Queries
+	q          *query.Queries
+	connectors *connectors.Service
 }
 
-func New(pool *db.Pool) *Service { return &Service{q: query.New(pool)} }
+func New(pool *db.Pool, cs *connectors.Service) *Service {
+	return &Service{q: query.New(pool), connectors: cs}
+}
+
+// label is a tool's name for people: built-in tools by name, connector tools as 连接器 · 工具.
+func (s *Service) label(ctx context.Context, tenantID string) func(string) string {
+	labels := s.connectors.Labels(ctx, tenantID)
+	return func(name string) string {
+		if l, ok := labels[name]; ok {
+			return l
+		}
+		return tools.Label(name)
+	}
+}
+
+// ToolCatalog is what the agent editor offers: built-in tools, and each connector's enabled tools.
+type ToolCatalog struct {
+	Builtin    []tools.Info              `json:"builtin"`
+	Connectors []connectors.CatalogGroup `json:"connectors"`
+}
+
+func (s *Service) Tools(ctx context.Context, tenantID string) (*ToolCatalog, error) {
+	groups, err := s.connectors.Catalog(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return &ToolCatalog{Builtin: tools.Catalog, Connectors: groups}, nil
+}
 
 // ToolStat is a tool's call count with its label.
 type ToolStat struct {
@@ -33,9 +62,10 @@ func (s *Service) ToolStats(ctx context.Context, tenantID string, days int) ([]T
 	if err != nil {
 		return nil, err
 	}
+	label := s.label(ctx, tenantID)
 	out := make([]ToolStat, len(rows))
 	for i, r := range rows {
-		out[i] = ToolStat{r, tools.Label(r.Tool)}
+		out[i] = ToolStat{r, label(r.Tool)}
 	}
 	return out, nil
 }
@@ -48,11 +78,12 @@ type Overview struct {
 		ToolCalls  int32 `json:"toolCalls"`
 		ToolErrors int32 `json:"toolErrors"`
 	} `json:"totals"`
-	Daily    json.RawMessage `json:"daily"`
-	ByAgent  json.RawMessage `json:"byAgent"`
-	ByUser   json.RawMessage `json:"byUser"`
-	ByTool   []ToolStat      `json:"byTool"`
-	BySource json.RawMessage `json:"bySource"`
+	Daily       json.RawMessage `json:"daily"`
+	ByAgent     json.RawMessage `json:"byAgent"`
+	ByUser      json.RawMessage `json:"byUser"`
+	ByTool      []ToolStat      `json:"byTool"`
+	BySource    json.RawMessage `json:"bySource"`
+	ByConnector json.RawMessage `json:"byConnector"`
 }
 
 func (s *Service) Overview(ctx context.Context, tenantID string, days int) (*Overview, error) {
@@ -81,6 +112,9 @@ func (s *Service) Overview(ctx context.Context, tenantID string, days int) (*Ove
 	if o.BySource, err = s.q.OverviewBySource(ctx, query.OverviewBySourceParams{TenantID: tenantID, Days: int32(days)}); err != nil {
 		return nil, err
 	}
+	if o.ByConnector, err = s.q.OverviewConnectors(ctx, query.OverviewConnectorsParams{TenantID: tenantID, Days: int32(days)}); err != nil {
+		return nil, err
+	}
 	return o, nil
 }
 
@@ -104,7 +138,7 @@ type agentValues struct {
 	model                           json.RawMessage
 }
 
-func validateAgent(b AgentInput, creating bool) (*agentValues, error) {
+func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) (*agentValues, error) {
 	v := &agentValues{}
 	if b.Name != nil || creating {
 		name := ""
@@ -138,7 +172,7 @@ func validateAgent(b AgentInput, creating bool) (*agentValues, error) {
 		seen := map[string]bool{}
 		list := []string{}
 		for _, t := range *b.Tools {
-			if !tools.Known(t) {
+			if !tools.Known(t) && !connectorTools[t] {
 				return nil, apperr.Invalidf("未知的工具")
 			}
 			if !seen[t] {
@@ -162,7 +196,11 @@ func validateAgent(b AgentInput, creating bool) (*agentValues, error) {
 }
 
 func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInput) (*query.Agent, error) {
-	v, err := validateAgent(in, true)
+	known, err := s.connectors.Known(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	v, err := validateAgent(in, true, known)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +217,11 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 }
 
 func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in AgentInput) (*query.Agent, error) {
-	v, err := validateAgent(in, false)
+	known, err := s.connectors.Known(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	v, err := validateAgent(in, false, known)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +237,9 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 type AuditFilter struct {
 	Before *time.Time
 	Tool   string
-	Limit  int
+	// Connector is a connector's slug: only its tools.
+	Connector string
+	Limit     int
 }
 
 // Audit is every tool call: who started it, with what, and how it went. Newest first, paged by time.
@@ -203,6 +247,10 @@ func (s *Service) Audit(ctx context.Context, tenantID string, f AuditFilter) ([]
 	p := query.AuditLogParams{TenantID: tenantID, Before: f.Before, RowLimit: int32(f.Limit)}
 	if f.Tool != "" {
 		p.Tool = &f.Tool
+	}
+	if f.Connector != "" {
+		prefix := f.Connector + "__"
+		p.Prefix = &prefix
 	}
 	raw, err := s.q.AuditLog(ctx, p)
 	if err != nil {
@@ -212,9 +260,10 @@ func (s *Service) Audit(ctx context.Context, tenantID string, f AuditFilter) ([]
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, err
 	}
+	label := s.label(ctx, tenantID)
 	for _, r := range rows {
 		name, _ := r["tool"].(string)
-		r["toolLabel"] = tools.Label(name)
+		r["toolLabel"] = label(name)
 	}
 	return rows, nil
 }

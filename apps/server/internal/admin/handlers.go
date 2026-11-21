@@ -7,7 +7,6 @@ import (
 
 	"orvia/internal/auth"
 	"orvia/internal/platform/httpx"
-	"orvia/internal/tools"
 )
 
 type Handlers struct {
@@ -18,7 +17,13 @@ type Handlers struct {
 func (h *Handlers) Register(mux *http.ServeMux) {
 	a := h.Sessions.Admin
 	mux.Handle("GET /api/admin/overview", a(h.overview))
-	mux.Handle("GET /api/admin/tools", a(func(w http.ResponseWriter, r *http.Request, _ *auth.User) error { return httpx.OK(w, tools.Catalog) }))
+	mux.Handle("GET /api/admin/tools", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+		c, err := h.Admin.Tools(r.Context(), u.TenantID)
+		if err != nil {
+			return err
+		}
+		return httpx.OK(w, c)
+	}))
 	mux.Handle("GET /api/admin/agents", a(h.listAgents))
 	mux.Handle("POST /api/admin/agents", a(h.createAgent))
 	mux.Handle("PUT /api/admin/agents/{id}", a(h.updateAgent))
@@ -82,7 +87,7 @@ func (h *Handlers) updateAgent(w http.ResponseWriter, r *http.Request, u *auth.U
 }
 
 func (h *Handlers) audit(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	f := AuditFilter{Tool: r.URL.Query().Get("tool"), Limit: Clamp(r, "limit", 50, 1, 200)}
+	f := AuditFilter{Tool: r.URL.Query().Get("tool"), Connector: r.URL.Query().Get("connector"), Limit: Clamp(r, "limit", 50, 1, 200)}
 	if before := r.URL.Query().Get("before"); before != "" {
 		if t, err := time.Parse(time.RFC3339Nano, before); err == nil {
 			f.Before = &t

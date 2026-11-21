@@ -44,6 +44,8 @@ var AppScopes = []Scope{
 	{"im:message:update", "更新应用发送的消息（流式回复、确认卡片）", true},
 	{"im:chat:readonly", "获取机器人所在的群", true},
 	{"contact:user.base:readonly", "获取用户姓名（可选）", false},
+	{"contact:department.base:readonly", "获取部门信息（连接器按部门限制范围时用，可选）", false},
+	{"contact:user.department:readonly", "获取员工所在部门（连接器按部门限制范围时用，可选）", false},
 }
 
 // SkillGroup is what connecting Feishu lets an agent do, grouped as an admin thinks about it.

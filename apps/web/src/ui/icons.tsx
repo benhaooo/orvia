@@ -53,6 +53,8 @@ export const Database = icon(L.Database);
 export const Terminal = icon(L.SquareTerminal);
 export const Mail = icon(L.Mail);
 export const Plug = icon(L.Plug);
+export const Blocks = icon(L.Blocks);
+export const Key = icon(L.KeyRound);
 
 // Admin sections
 export const Chart = icon(L.ChartColumn);

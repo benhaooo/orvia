@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orvia 项目地图</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; each section = a short lead + the exhibit (diagram, steps, map) that carries it. Colors are the app's own tokens. */
+:root {
+  --bg: #f7f6f3; --panel: #ffffff; --sunken: #f3f2ee; --line: #e6e3dd; --line-strong: #d6d3cc;
+  --fg: #1c1b19; --muted: #5f5d58; --faint: #9b988f;
+  --accent: #2f62e0; --accent-soft: #ebf0fd; --ok: #15803d; --ok-soft: #e7f5ec; --warn: #c2620a; --warn-soft: #fbf0e4;
+  --display: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --body: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #151516; --panel: #1b1b1d; --sunken: #232325; --line: #2b2b2e; --line-strong: #39393d;
+    --fg: #ecebe8; --muted: #a8a6a0; --faint: #73716b;
+    --accent: #7c9bff; --accent-soft: #1e2440; --ok: #4ade80; --ok-soft: #14271c; --warn: #fbbf24; --warn-soft: #2c2312;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #151516; --panel: #1b1b1d; --sunken: #232325; --line: #2b2b2e; --line-strong: #39393d;
+  --fg: #ecebe8; --muted: #a8a6a0; --faint: #73716b;
+  --accent: #7c9bff; --accent-soft: #1e2440; --ok: #4ade80; --ok-soft: #14271c; --warn: #fbbf24; --warn-soft: #2c2312;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--fg); font: 15px/1.7 var(--body); -webkit-font-smoothing: antialiased;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 72px;
+}
+.wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 56px; }
+header { display: grid; gap: 10px; }
+.brand { display: flex; align-items: center; gap: 10px; font: 600 15px var(--display); color: var(--muted); }
+.brand svg { width: 26px; height: 26px; }
+h1 { font: 600 34px/1.2 var(--display); letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+h2 { font: 600 22px/1.3 var(--display); margin: 0 0 6px; text-wrap: balance; }
+h3 { font: 600 15px/1.4 var(--body); margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.lead { color: var(--muted); font-size: 16px; }
+section { display: grid; gap: 18px; }
+.eyebrow { font: 500 12px var(--mono); letter-spacing: .06em; color: var(--faint); text-transform: uppercase; }
+code, .mono { font-family: var(--mono); font-size: .88em; }
+code { background: var(--sunken); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; }
+
+.figure { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow-x: auto; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure .note { padding: 12px 20px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13.5px; min-width: 760px; }
+
+/* SVG parts */
+.b { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1.2; }
+.b-soft { fill: var(--sunken); stroke: var(--line); stroke-width: 1; }
+.b-acc { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.4; }
+.b-db { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.4; }
+.b-ext { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.2; }
+.t { fill: var(--fg); font: 600 15px var(--body); }
+.t-sm { fill: var(--fg); font: 500 13px var(--body); }
+.t-sub { fill: var(--muted); font: 400 12px var(--body); }
+.t-code { fill: var(--faint); font: 400 11px var(--mono); }
+.t-lab { fill: var(--muted); font: 500 12px var(--body); }
+.t-acc { fill: var(--accent); font: 600 15px var(--body); }
+.t-ok { fill: var(--ok); font: 600 15px var(--body); }
+.ln { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+.ln-dash { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.ln-soft { fill: none; stroke: var(--line-strong); stroke-width: 1.2; }
+.ah { fill: var(--muted); }
+.ah-acc { fill: var(--accent); }
+.dot { fill: var(--faint); }
+
+/* glossary */
+.terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.term { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.term b { font: 600 15px var(--body); }
+.term .mono { color: var(--faint); font-size: 11.5px; }
+.term p { color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+
+/* steps */
+ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: s; }
+ol.steps li { counter-increment: s; display: grid; grid-template-columns: 34px 1fr; gap: 14px; position: relative; padding-bottom: 18px; }
+ol.steps li::before {
+  content: counter(s); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel); border: 1px solid var(--line-strong); font: 600 13px var(--mono); color: var(--fg); z-index: 1;
+}
+ol.steps li:not(:last-child)::after { content: ""; position: absolute; left: 13.5px; top: 30px; bottom: 0; width: 1px; background: var(--line-strong); }
+ol.steps .body { min-width: 0; display: grid; gap: 3px; padding-top: 2px; }
+ol.steps .where { display: flex; gap: 6px; flex-wrap: wrap; }
+.tag { font: 500 11.5px var(--body); border-radius: 999px; padding: 1px 9px; border: 1px solid var(--line); color: var(--muted); background: var(--sunken); }
+.tag.gw { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.tag.wk { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.tag.db { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+.tag.ext { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+ol.steps p { color: var(--muted); font-size: 14px; }
+
+/* code map */
+.code { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.col { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+.col h3 { display: flex; align-items: baseline; gap: 8px; }
+.col h3 .mono { color: var(--faint); font-weight: 400; }
+.rows { display: grid; gap: 2px; }
+.row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.row:first-child { border-top: 0; }
+.row .mono { color: var(--fg); overflow-wrap: anywhere; }
+.row span:last-child { color: var(--muted); }
+.layers { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.layer { border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px 10px; background: var(--sunken); }
+.layer.db { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+.arrow { color: var(--faint); }
+.sub { color: var(--muted); font-size: 13.5px; }
+
+@media (max-width: 560px) {
+  h1 { font-size: 27px; }
+  .row { grid-template-columns: 1fr; gap: 0; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><circle cx="16" cy="16" r="7.5" fill="none" stroke="#fff" stroke-width="3"/><circle cx="21.5" cy="10.5" r="2.6" fill="#fff"/></svg>
+      Orvia
+    </div>
+    <h1>一个程序、一个数据库，员工在飞书和网页里用同一个智能体</h1>
+    <p class="lead">管理员配好智能体、接入的平台和公司系统的连接器；员工在飞书里私聊或 @ 机器人，或者在网页里对话。智能体以员工本人的权限查文档、读群聊、发消息、跑定时任务，也能通过连接器（MCP）查询和操作公司的其他系统，每一步都留有记录。</p>
+  </header>
+
+  <section>
+    <div class="eyebrow">01 · 整体架构</div>
+    <div>
+      <h2>接入层收消息，worker 干活，中间只隔着 Postgres</h2>
+      <p class="sub">接入层和 worker 是同一个 Go 程序的两种角色（<code>ROLE</code>），默认在一个进程里一起跑，也能拆开各自扩容。它们之间不直接通信：任务、数据和通知都经过 Postgres。</p>
+    </div>
+    <div class="figure">
+      <svg viewBox="0 0 1240 470" role="img" aria-label="整体架构：飞书和浏览器连到接入层，接入层把任务写进 Postgres，worker 从 Postgres 取任务，调用模型、公司系统（MCP）和飞书开放平台">
+        <defs>
+          <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+          <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-acc"/></marker>
+        </defs>
+
+        <!-- people -->
+        <rect class="b" x="20" y="72" width="150" height="64" rx="12"/>
+        <text class="t" x="40" y="100">员工 · 飞书</text><text class="t-sub" x="40" y="121">私聊 · 群里 @ 机器人</text>
+        <rect class="b" x="20" y="200" width="150" height="64" rx="12"/>
+        <text class="t" x="40" y="228">员工 · 网页</text><text class="t-sub" x="40" y="249">对话 · 我的定时任务</text>
+        <rect class="b" x="20" y="328" width="150" height="64" rx="12"/>
+        <text class="t" x="40" y="356">管理员 · 网页</text><text class="t-sub" x="40" y="377">管理后台</text>
+
+        <!-- gateway -->
+        <rect class="b-acc" x="220" y="30" width="200" height="400" rx="16"/>
+        <text class="t-acc" x="240" y="62">接入层</text><text class="t-code" x="302" y="62">ROLE=gateway</text>
+        <g class="t-sm">
+          <circle class="dot" cx="244" cy="101" r="3"/><text x="256" y="105">飞书长连接</text>
+          <circle class="dot" cx="244" cy="141" r="3"/><text x="256" y="145">HTTP 接口</text>
+          <circle class="dot" cx="244" cy="181" r="3"/><text x="256" y="185">网页（打包在程序里）</text>
+          <circle class="dot" cx="244" cy="221" r="3"/><text x="256" y="225">登录 · 权限 · 同源检查</text>
+          <circle class="dot" cx="244" cy="261" r="3"/><text x="256" y="265">SSE 实时推送</text>
+          <circle class="dot" cx="244" cy="301" r="3"/><text x="256" y="305">员工授权（飞书 · 连接器）</text>
+          <circle class="dot" cx="244" cy="341" r="3"/><text x="256" y="345">确认按钮的回调</text>
+        </g>
+
+        <!-- postgres -->
+        <rect class="b-db" x="520" y="80" width="200" height="300" rx="16"/>
+        <text class="t-ok" x="540" y="112">Postgres</text>
+        <rect class="b" x="536" y="128" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="150">业务数据</text><text class="t-sub" x="550" y="168">会话、运行、消息、审计…</text>
+        <rect class="b" x="536" y="186" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="208">任务队列</text><text class="t-code" x="550" y="226">River</text>
+        <rect class="b" x="536" y="244" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="266">定时调度</text><text class="t-code" x="550" y="284">next_run_at</text>
+        <rect class="b" x="536" y="302" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="324">进程间通知</text><text class="t-code" x="550" y="342">LISTEN / NOTIFY</text>
+
+        <!-- worker -->
+        <rect class="b-acc" x="820" y="30" width="190" height="400" rx="16"/>
+        <text class="t-acc" x="840" y="62">worker</text><text class="t-code" x="903" y="62">ROLE=worker</text>
+        <g class="t-sm">
+          <circle class="dot" cx="844" cy="101" r="3"/><text x="856" y="105">取任务，同会话排队</text>
+          <circle class="dot" cx="844" cy="141" r="3"/><text x="856" y="145">调用循环</text>
+          <circle class="dot" cx="844" cy="181" r="3"/><text x="856" y="185">模型适配（3 种接口）</text>
+          <circle class="dot" cx="844" cy="221" r="3"/><text x="856" y="225">工具：内置 9 个 + 连接器</text>
+          <circle class="dot" cx="844" cy="261" r="3"/><text x="856" y="265">需要时等员工确认</text>
+          <circle class="dot" cx="844" cy="301" r="3"/><text x="856" y="305">输出：卡片 / 网页事件</text>
+          <circle class="dot" cx="844" cy="341" r="3"/><text x="856" y="345">每分钟检查定时任务</text>
+          <circle class="dot" cx="844" cy="381" r="3"/><text x="856" y="385">每天检查连接器</text>
+        </g>
+
+        <!-- externals -->
+        <rect class="b-ext" x="1070" y="70" width="150" height="100" rx="12"/>
+        <text class="t" x="1088" y="100">模型</text>
+        <text class="t-sub" x="1088" y="122">OpenAI 兼容</text><text class="t-sub" x="1088" y="140">Anthropic · Gemini</text><text class="t-sub" x="1088" y="158">（DeepSeek 等）</text>
+        <rect class="b-ext" x="1070" y="186" width="150" height="88" rx="12"/>
+        <text class="t" x="1088" y="214">公司系统 · MCP</text>
+        <text class="t-sub" x="1088" y="236">连接器：ERP、CRM、</text><text class="t-sub" x="1088" y="254">Notion、Jira …</text>
+        <rect class="b-ext" x="1070" y="290" width="150" height="100" rx="12"/>
+        <text class="t" x="1088" y="320">飞书开放平台</text>
+        <text class="t-sub" x="1088" y="342">员工身份：查文档、</text><text class="t-sub" x="1088" y="360">读群聊、找人</text><text class="t-sub" x="1088" y="378">机器人身份：发卡片</text>
+
+        <!-- people → gateway -->
+        <path class="ln" d="M170 104 H218" marker-end="url(#a)"/><text class="t-lab" x="176" y="96">事件</text>
+        <path class="ln" d="M170 232 H218" marker-end="url(#a)"/><text class="t-lab" x="176" y="224">HTTP</text>
+        <path class="ln" d="M170 360 H218" marker-end="url(#a)"/><text class="t-lab" x="176" y="352">HTTP</text>
+
+        <!-- gateway ↔ postgres -->
+        <path class="ln" d="M420 160 H518" marker-end="url(#a)"/>
+        <text class="t-lab" x="432" y="140">记 run + 入队</text><text class="t-code" x="432" y="182">同一个事务</text>
+        <path class="ln-dash" d="M520 330 H422" marker-end="url(#aa)"/>
+        <text class="t-lab" x="434" y="318">NOTIFY</text><text class="t-code" x="434" y="350">→ SSE 推给网页</text>
+
+        <!-- postgres ↔ worker -->
+        <path class="ln" d="M720 200 H818" marker-end="url(#a)"/><text class="t-lab" x="736" y="190">取任务</text>
+        <path class="ln" d="M820 290 H722" marker-end="url(#a)"/>
+        <text class="t-lab" x="732" y="280">写消息 · 事件</text><text class="t-code" x="732" y="310">+ NOTIFY</text>
+
+        <!-- worker → externals -->
+        <path class="ln" d="M1010 120 H1068" marker-end="url(#a)"/><text class="t-lab" x="1014" y="110">流式</text>
+        <path class="ln" d="M1010 340 H1068" marker-end="url(#a)"/><text class="t-lab" x="1014" y="330">调用</text>
+        <path class="ln" d="M1010 230 H1068" marker-end="url(#a)"/><text class="t-lab" x="1014" y="220">工具</text>
+
+        <text class="t-sub" x="220" y="458">接入层和 worker 是同一个程序 <tspan class="t-code">bin/orvia</tspan>；客户部署时只需要它和一个 Postgres。</text>
+      </svg>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">02 · 关键概念</div>
+    <h2>先认识这几个词</h2>
+    <div class="terms">
+      <div class="term"><b>智能体</b><span class="mono">agents</span><p>一份配置：提示词决定它怎么说话，工具决定它能做什么，还可以指定用哪个模型。</p></div>
+      <div class="term"><b>接入</b><span class="mono">channels</span><p>员工从哪个平台来，现在是飞书应用。每个接入绑定一个智能体，由它在那里回答。</p></div>
+      <div class="term"><b>会话</b><span class="mono">conversations</span><p>一段对话：网页对话、飞书私聊、飞书群，或者某个定时任务的运行记录。</p></div>
+      <div class="term"><b>运行</b><span class="mono">runs</span><p>员工的一句话就是一次运行：从收到消息到给出回答，包含中间所有模型调用和工具调用。</p></div>
+      <div class="term"><b>工具</b><span class="mono">tools</span><p>智能体能做的事，如搜文档、读群聊、发消息。查东西用员工本人的权限，看不到他本来看不到的内容。</p></div>
+      <div class="term"><b>连接器</b><span class="mono">connectors</span><p>公司已有的系统通过 MCP 协议接进来。管理员选身份方式、启用哪些工具、谁能用；智能体勾选后就能调用。</p></div>
+      <div class="term"><b>确认</b><span class="mono">pending_actions</span><p>会影响别人或改动数据的操作（发消息、建定时任务、连接器的写操作）先弹卡片，发起人点确认后才执行。</p></div>
+      <div class="term"><b>定时任务</b><span class="mono">scheduled_tasks</span><p>按时间表自动运行的一句话，以创建人的权限执行，结果推送到飞书。</p></div>
+      <div class="term"><b>角色</b><span class="mono">ROLE</span><p>同一个程序可以当接入层、worker，或者两者都当（<code>all</code>，默认）。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">03 · 数据模型</div>
+    <div>
+      <h2>一切围绕「会话 → 运行」展开</h2>
+      <p class="sub">每张表都带 <code>tenant_id</code>（租户）：私有化部署只有一个租户，以后做多租户 SaaS 也不用改表结构。灰色字是关键字段，「→」指向它引用的表。每张表的全部字段见数据表关系图（<code>docs/database.html</code>）。</p>
+    </div>
+    <div class="figure">
+      <svg viewBox="0 0 1000 660" role="img" aria-label="数据模型：成员、配置、会话三组表及其关系">
+        <defs>
+          <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+        </defs>
+        <text class="t-lab" x="52" y="34">人</text>
+        <text class="t-lab" x="372" y="34">配置</text>
+        <text class="t-lab" x="712" y="34">对话</text>
+
+        <!-- people -->
+        <rect class="b" x="52" y="48" width="240" height="96" rx="12"/>
+        <text class="t" x="70" y="76">成员</text><text class="t-code" x="112" y="76">users</text>
+        <text class="t-sub" x="70" y="100">名字 · 角色（成员 / 管理员）</text><text class="t-sub" x="70" y="120">状态（启用 / 停用）</text>
+        <path class="ln-soft" d="M34 96 V492"/><path class="ln-soft" d="M34 96 H52"/>
+        <rect class="b-soft" x="52" y="168" width="240" height="84" rx="12"/>
+        <text class="t-sm" x="70" y="194">飞书账号</text><text class="t-code" x="132" y="194">external_identities</text>
+        <text class="t-sub" x="70" y="216">哪个应用里的 open_id</text><text class="t-code" x="70" y="236">→ 成员</text>
+        <path class="ln-soft" d="M34 210 H52"/>
+        <rect class="b-soft" x="52" y="272" width="240" height="96" rx="12"/>
+        <text class="t-sm" x="70" y="298">员工授权</text><text class="t-code" x="132" y="298">user_tokens</text>
+        <text class="t-sub" x="70" y="320">令牌加密存储，自动刷新</text><text class="t-sub" x="70" y="340">工具用它以员工身份调飞书</text><text class="t-code" x="70" y="358">→ 成员</text>
+        <path class="ln-soft" d="M34 320 H52"/>
+        <rect class="b-soft" x="52" y="388" width="240" height="72" rx="12"/>
+        <text class="t-sm" x="70" y="414">网页登录</text><text class="t-code" x="132" y="414">web_sessions</text>
+        <text class="t-sub" x="70" y="436">只存 Cookie 的哈希，30 天</text>
+        <path class="ln-soft" d="M34 424 H52"/>
+        <rect class="b-soft" x="52" y="478" width="240" height="56" rx="12"/>
+        <text class="t-sm" x="70" y="504">租户</text><text class="t-code" x="108" y="504">tenants</text><text class="t-sub" x="70" y="522">所有表都属于一个租户</text>
+        <path class="ln-soft" d="M34 492 V506 H52"/>
+
+        <!-- config -->
+        <rect class="b" x="372" y="48" width="250" height="96" rx="12"/>
+        <text class="t" x="390" y="76">智能体</text><text class="t-code" x="446" y="76">agents</text>
+        <text class="t-sub" x="390" y="100">提示词 · 工具列表</text><text class="t-sub" x="390" y="120">模型（不填用默认）</text>
+        <rect class="b" x="372" y="176" width="250" height="96" rx="12"/>
+        <text class="t" x="390" y="204">接入</text><text class="t-code" x="428" y="204">channels</text>
+        <text class="t-sub" x="390" y="228">飞书 App ID · 加密的 Secret</text><text class="t-code" x="390" y="250">→ 智能体（由谁回答）</text>
+        <path class="ln" d="M497 176 V146" marker-end="url(#b)"/>
+        <rect class="b" x="372" y="304" width="250" height="110" rx="12"/>
+        <text class="t" x="390" y="332">定时任务</text><text class="t-code" x="462" y="332">scheduled_tasks</text>
+        <text class="t-sub" x="390" y="356">要做的事 · cron · 发到哪</text><text class="t-sub" x="390" y="376">下次运行时间</text><text class="t-code" x="390" y="400">→ 创建人 · 智能体</text>
+        <rect class="b-soft" x="372" y="446" width="250" height="72" rx="12"/>
+        <text class="t-sm" x="390" y="472">长连接状态</text><text class="t-code" x="470" y="472">integration_status</text>
+        <text class="t-sub" x="390" y="494">接入页的健康检查读它</text>
+        <rect class="b" x="372" y="540" width="250" height="104" rx="12"/>
+        <text class="t" x="390" y="568">连接器</text><text class="t-code" x="446" y="568">connectors</text>
+        <text class="t-sub" x="390" y="592">MCP 地址 · 身份方式 · 可用范围</text>
+        <text class="t-code" x="390" y="614">connector_tools 工具快照</text><text class="t-code" x="390" y="632">connector_tokens 员工授权</text>
+        <path class="ln" d="M372 600 H340 V112 H370" marker-end="url(#b)"/><text class="t-lab" x="334" y="626" text-anchor="end">供智能体调用</text>
+
+        <!-- conversation -->
+        <rect class="b-acc" x="712" y="48" width="270" height="112" rx="12"/>
+        <text class="t-acc" x="730" y="76">会话</text><text class="t-code" x="768" y="76">conversations</text>
+        <text class="t-sub" x="730" y="100">类型：网页 / 飞书私聊 / 飞书群 / 定时任务</text>
+        <text class="t-code" x="730" y="124">→ 智能体 · 接入 · 所有人</text><text class="t-code" x="730" y="144">飞书群：群成员都能看</text>
+        <path class="ln" d="M622 96 H710" marker-end="url(#b)"/><text class="t-lab" x="636" y="88">回答</text>
+        <path class="ln" d="M622 360 H668 V140 H710" marker-end="url(#b)"/><text class="t-lab" x="630" y="352">记录</text>
+
+        <rect class="b-acc" x="712" y="196" width="270" height="112" rx="12"/>
+        <text class="t-acc" x="730" y="224">运行</text><text class="t-code" x="768" y="224">runs</text>
+        <text class="t-sub" x="730" y="248">员工说的话 · 状态 · 用量</text>
+        <text class="t-sub" x="730" y="268">来源：飞书 / 网页 / 定时任务</text>
+        <text class="t-code" x="730" y="292">→ 会话 · 发起人 · 智能体</text>
+        <path class="ln" d="M847 160 V194" marker-end="url(#b)"/><text class="t-lab" x="856" y="182">一对多</text>
+
+        <path class="ln-soft" d="M847 308 V330 H776 V344"/><path class="ln-soft" d="M847 330 H918 V344"/>
+        <path class="ln-soft" d="M776 330 V430"/><path class="ln-soft" d="M918 330 V430"/>
+        <rect class="b-soft" x="712" y="344" width="128" height="76" rx="10"/>
+        <text class="t-sm" x="726" y="368">消息</text><text class="t-code" x="726" y="386">messages</text><text class="t-sub" x="726" y="408">模型看到的</text>
+        <rect class="b-soft" x="854" y="344" width="128" height="76" rx="10"/>
+        <text class="t-sm" x="868" y="368">网页事件</text><text class="t-code" x="868" y="386">events</text><text class="t-sub" x="868" y="408">人在网页看到的</text>
+        <rect class="b-soft" x="712" y="440" width="128" height="76" rx="10"/>
+        <text class="t-sm" x="726" y="464">审计</text><text class="t-code" x="726" y="482">audit_logs</text><text class="t-sub" x="726" y="504">每次工具调用</text>
+        <rect class="b-soft" x="854" y="440" width="128" height="76" rx="10"/>
+        <text class="t-sm" x="868" y="464">待确认</text><text class="t-code" x="868" y="482">pending_actions</text><text class="t-sub" x="868" y="504">等员工点确认</text>
+      </svg>
+      <div class="note">连接器到智能体这条线不是外键：智能体在 <code>tools</code> 里存连接器工具的名字（标识__工具名）。同一次运行会写两份记录：<b>消息</b>按模型的格式存，下次对话时作为上下文发给模型；<b>网页事件</b>按界面的需要存（文字片段、工具开始和结束、确认卡片），网页靠它实时显示，断线后也能接着续传。</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">04 · 一条消息的一生</div>
+    <div>
+      <h2>员工在飞书群里 @ 机器人：「把昨天群里的讨论总结一下，发给小王」</h2>
+      <p class="sub">网页里发消息走的是同一条路，只是回复显示在网页上，而不是飞书卡片里。调用连接器工具也一样：按连接器的身份方式访问公司系统，有副作用的先确认，每次调用写进审计。</p>
+    </div>
+    <ol class="steps">
+      <li><div class="body"><div class="where"><span class="tag ext">飞书</span><span class="tag gw">接入层</span></div><h3>长连接收到消息</h3><p>先确认是 @ 了机器人；按 open_id 找到成员（第一次来的就新建），再找到这个群对应的会话。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag gw">接入层</span><span class="tag db">Postgres</span></div><h3>记一次运行，放进队列</h3><p>写入 run、「谁说了什么」的网页事件和队列任务，三者在同一个事务里完成。飞书重复推送同一条消息时，会因为消息 id 重复而被忽略。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span></div><h3>取到任务，先锁住这个会话</h3><p>同一个会话里的消息依次处理，不同会话并行。随后先回复一张「思考中」卡片。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span></div><h3>准备上下文</h3><p>读出这个会话最近的消息（最多 80 条），加上智能体的提示词、当前时间和发言人，以及它启用的工具。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">模型</span></div><h3>调用循环开始</h3><p>模型流式输出，卡片约每秒更新一次。模型决定调用 <code>read_chat</code> 读昨天的群聊。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书开放平台</span></div><h3>以员工本人的身份读群聊</h3><p>用他授权过的令牌调用飞书；还没授权的话，机器人会私聊他一张授权卡片，并让模型如实说明。每次工具调用都会写进审计。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>发消息前先确认</h3><p>模型调用 <code>send_message</code>，worker 在群里回一张确认卡片，然后等待（最多 10 分钟）。员工点了「确认」，接入层把决定写进待确认表，worker 读到后才真正发出。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答，卡片定稿；运行记为成功并记下用量。全程的网页事件通过 NOTIFY 同步到网页，打开这个群会话的人能实时看到同样的过程。</p></div></li>
+    </ol>
+  </section>
+
+  <section>
+    <div class="eyebrow">05 · 代码地图</div>
+    <div>
+      <h2>前端和后端都按领域分模块</h2>
+      <p class="sub">后端每个领域分三层；前端每个模块自己管数据和状态，对外只通过 <code>index.ts</code> 暴露。项目文档放在 <code>docs/</code>，和代码一起维护。</p>
+    </div>
+    <div class="code">
+      <div class="col">
+        <h3>服务端 <span class="mono">apps/server · Go</span></h3>
+        <div class="layers"><span class="layer">handlers.go 收发请求</span><span class="arrow">→</span><span class="layer">service.go 业务规则</span><span class="arrow">→</span><span class="layer">query 生成的查询</span><span class="arrow">→</span><span class="layer db">Postgres</span></div>
+        <div class="rows">
+          <div class="row"><span class="mono">cmd/orvia</span><span>入口：按 ROLE 组装、启动</span></div>
+          <div class="row"><span class="mono">internal/agent</span><span>调用循环、三种模型接口、历史整理</span></div>
+          <div class="row"><span class="mono">internal/feishu</span><span>飞书客户端、卡片、长连接、员工授权、OAuth</span></div>
+          <div class="row"><span class="mono">internal/runs</span><span>入队（接入层）、执行和输出（worker）、提示词</span></div>
+          <div class="row"><span class="mono">internal/tools</span><span>内置的 9 个工具和工具目录</span></div>
+          <div class="row"><span class="mono">internal/connectors</span><span>连接器：MCP 客户端、OAuth、身份透传、工具快照、每日检查</span></div>
+          <div class="row"><span class="mono">internal/actions</span><span>需要确认的操作</span></div>
+          <div class="row"><span class="mono">internal/tasks</span><span>定时任务：校验、调度、接口</span></div>
+          <div class="row"><span class="mono">internal/conversations</span><span>网页对话接口、事件流</span></div>
+          <div class="row"><span class="mono">internal/access · auth</span><span>谁能看哪个会话；登录会话</span></div>
+          <div class="row"><span class="mono">internal/admin · atlas · integrations</span><span>管理后台：概览、智能体、审计、成员；全景；接入（飞书）</span></div>
+          <div class="row"><span class="mono">internal/platform</span><span>配置、加密、数据库和迁移、队列、通知、HTTP</span></div>
+          <div class="row"><span class="mono">queries/</span><span>所有 SQL，sqlc 对照表结构检查并生成代码</span></div>
+        </div>
+      </div>
+      <div class="col">
+        <h3>网页 <span class="mono">apps/web · React</span></h3>
+        <div class="layers"><span class="layer">组件</span><span class="arrow">→</span><span class="layer">api.ts 接口数据（TanStack Query）</span><span class="layer">store.ts 界面状态（zustand）</span></div>
+        <div class="rows">
+          <div class="row"><span class="mono">features/chat</span><span>对话：侧栏、首页、会话、输入框；实时事件流</span></div>
+          <div class="row"><span class="mono">features/sources</span><span>右侧「参考资料」面板</span></div>
+          <div class="row"><span class="mono">features/tasks</span><span>我的定时任务</span></div>
+          <div class="row"><span class="mono">features/admin</span><span>管理后台：概览、全景、智能体、定时任务、审计、成员、连接器、接入</span></div>
+          <div class="row"><span class="mono">features/grants</span><span>我的授权（员工授权过的连接器）</span></div>
+          <div class="row"><span class="mono">features/auth</span><span>登录、当前用户</span></div>
+          <div class="row"><span class="mono">ui/ · layout/</span><span>设计系统组件（基于 Radix）、应用外框</span></div>
+          <div class="row"><span class="mono">styles/tokens.css</span><span>颜色、字号等设计令牌，明暗两套</span></div>
+          <div class="row"><span class="mono">lib/</span><span>请求封装、查询客户端、格式化</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

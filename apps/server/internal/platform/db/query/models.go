@@ -49,6 +49,63 @@ type Channel struct {
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
+type Connector struct {
+	ID             string          `json:"id"`
+	TenantID       string          `json:"tenantId"`
+	Slug           string          `json:"slug"`
+	Name           string          `json:"name"`
+	Description    string          `json:"description"`
+	Template       *string         `json:"template"`
+	Url            string          `json:"url"`
+	Transport      string          `json:"transport"`
+	Auth           string          `json:"auth"`
+	Credential     *string         `json:"credential"`
+	Oauth          json.RawMessage `json:"oauth"`
+	Instructions   string          `json:"instructions"`
+	TimeoutSeconds int32           `json:"timeoutSeconds"`
+	Access         json.RawMessage `json:"access"`
+	Enabled        bool            `json:"enabled"`
+	Status         string          `json:"status"`
+	StatusDetail   *string         `json:"statusDetail"`
+	CheckedAt      *time.Time      `json:"checkedAt"`
+	CheckedBy      *string         `json:"checkedBy"`
+	ToolsChanged   bool            `json:"toolsChanged"`
+	CreatedAt      time.Time       `json:"createdAt"`
+	UpdatedAt      time.Time       `json:"updatedAt"`
+	IconUrl        *string         `json:"iconUrl"`
+}
+
+type ConnectorToken struct {
+	ConnectorID  string     `json:"connectorId"`
+	UserID       string     `json:"userId"`
+	TenantID     string     `json:"tenantId"`
+	AccessToken  string     `json:"accessToken"`
+	RefreshToken *string    `json:"refreshToken"`
+	ExpiresAt    *time.Time `json:"expiresAt"`
+	Scope        string     `json:"scope"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+type ConnectorTool struct {
+	ConnectorID string          `json:"connectorId"`
+	Name        string          `json:"name"`
+	Key         string          `json:"key"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+	ReadOnly    bool            `json:"readOnly"`
+	Destructive bool            `json:"destructive"`
+	Label       string          `json:"label"`
+	Note        string          `json:"note"`
+	Enabled     bool            `json:"enabled"`
+	Confirm     bool            `json:"confirm"`
+	IsNew       bool            `json:"isNew"`
+	RemovedAt   *time.Time      `json:"removedAt"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
+}
+
 type Conversation struct {
 	ID         string     `json:"id"`
 	TenantID   string     `json:"tenantId"`

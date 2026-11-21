@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { logout, type Me } from "@/features/auth";
 import { useChat, useConversations, useCurrentAgent } from "@/features/chat";
+import { GrantsDialog } from "@/features/grants";
 import { AccountButton, Rail, RailItem } from "@/layout/Rail";
 import { AgentAvatar, Avatar, IconButton, cx } from "@/ui";
-import { Gear, Logout } from "@/ui/icons";
+import { Gear, Key, Logout } from "@/ui/icons";
 import { linkClick } from "./router";
 
 type Area = "chat" | "admin";
@@ -12,6 +14,7 @@ export function AppRail({ me, area }: { me: Me; area: Area }) {
   const { agents, agentId } = useCurrentAgent();
   const { data: conversations = [] } = useConversations();
   const pickAgent = useChat((s) => s.pickAgent);
+  const [grants, setGrants] = useState(false);
   return (
     <Rail
       bottom={
@@ -23,7 +26,8 @@ export function AppRail({ me, area }: { me: Me; area: Area }) {
               </span>
             </RailItem>
           )}
-          <AccountButton name={me.name} avatarUrl={me.avatarUrl} role={me.role === "admin" ? "管理员" : "成员"} onLogout={() => void logout()} />
+          <AccountButton name={me.name} avatarUrl={me.avatarUrl} role={me.role === "admin" ? "管理员" : "成员"} onGrants={() => setTimeout(() => setGrants(true))} onLogout={() => void logout()} />
+          <GrantsDialog open={grants} onOpenChange={setGrants} />
         </>
       }
     >
@@ -47,6 +51,7 @@ export function AppRail({ me, area }: { me: Me; area: Area }) {
 export function MobileNav({ me, area }: { me: Me; area: Area }) {
   const { agents, agentId } = useCurrentAgent();
   const pickAgent = useChat((s) => s.pickAgent);
+  const [grants, setGrants] = useState(false);
   return (
     <div className="border-t border-line p-3 md:hidden">
       {agents.length > 1 && (
@@ -71,9 +76,13 @@ export function MobileNav({ me, area }: { me: Me; area: Area }) {
             {area === "chat" ? "管理后台" : "回到对话"}
           </a>
         )}
+        <IconButton label="我的授权" onClick={() => setGrants(true)}>
+          <Key className="h-4 w-4" />
+        </IconButton>
         <IconButton label="退出登录" onClick={() => void logout()}>
           <Logout className="h-4 w-4" />
         </IconButton>
+        <GrantsDialog open={grants} onOpenChange={setGrants} />
       </div>
     </div>
   );

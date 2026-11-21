@@ -12,6 +12,7 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/connectors"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/db"
@@ -30,13 +31,14 @@ var unattendedExcluded = map[string]bool{"send_message": true, "create_scheduled
 type Worker struct {
 	river.WorkerDefaults[queue.RunArgs]
 
-	Pool    *db.Pool
-	LLM     config.LLM
-	Notify  *notify.Hub
-	Feishu  *feishu.Service
-	Auth    *feishu.UserAuth
-	Actions *actions.Service
-	Tasks   *tasks.Service
+	Pool       *db.Pool
+	LLM        config.LLM
+	Notify     *notify.Hub
+	Feishu     *feishu.Service
+	Auth       *feishu.UserAuth
+	Actions    *actions.Service
+	Tasks      *tasks.Service
+	Connectors *connectors.Service
 
 	q       *query.Queries
 	mu      sync.Mutex
@@ -217,7 +219,19 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	if kind != "web" && externalID != nil {
 		tc.FeishuChatID = *externalID
 	}
-	toolset := tools.Build(toolNames, tc, &tools.Deps{Pool: w.Pool, Feishu: w.Feishu, Auth: w.Auth, Actions: w.Actions, Tasks: w.Tasks})
+	deps := &tools.Deps{Pool: w.Pool, Feishu: w.Feishu, Auth: w.Auth, Actions: w.Actions, Tasks: w.Tasks}
+	toolset := tools.Build(toolNames, tc, deps)
+	// Connector tools (MCP) this person may use; their sessions close when the run ends.
+	conn := w.Connectors.ForRun(ctx, tc, toolNames, task != nil, deps)
+	defer conn.Close()
+	toolset = append(toolset, conn.Tools...)
+	labels := w.Connectors.Labels(ctx, r.TenantID)
+	label := func(name string) string {
+		if l, ok := labels[name]; ok {
+			return l
+		}
+		return tools.Label(name)
+	}
 
 	var taskCtx *TaskContext
 	if task != nil {
@@ -231,12 +245,12 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 
 	res := agent.Run(ctx, agent.RunOptions{
 		Model:   llm,
-		System:  systemPrompt + RunContext(kind, time.Now(), userName, taskCtx),
+		System:  systemPrompt + conn.Prompt + RunContext(kind, time.Now(), userName, taskCtx),
 		Tools:   toolset,
 		History: agent.PrepareHistory(history, 80),
 		Prompt:  prompt,
 		OnEvent: func(e agent.Event) {
-			sink.Event(e, tools.Label)
+			sink.Event(e, label)
 			if e.Type == "tool_end" {
 				w.activity(bg, r, map[string]any{"type": "tool", "tool": e.Name, "ok": !e.IsError, "ms": e.DurationMs})
 				args, _ := json.Marshal(e.Args)

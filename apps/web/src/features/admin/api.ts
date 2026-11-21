@@ -5,27 +5,38 @@ import { chatKeys } from "@/features/chat";
 import { taskKeys, type ScheduledTask } from "@/features/tasks";
 import { api } from "@/lib/api";
 import type { AtlasData } from "./atlas/types";
+import type { Connector, ConnectorDetail, ConnectorInput, Template, TestResult, ToolChange } from "./connectors/types";
 import type { Edition, FeishuDetail, IntegrationList } from "./integrations/types";
-import type { Agent, AuditRow, Member, Overview, ToolInfo } from "./types";
+import type { Agent, AuditRow, Member, Overview, ToolCatalog } from "./types";
 
 export const adminKeys = {
   all: ["admin"] as const,
   overview: (days: number) => ["admin", "overview", days] as const,
   tools: ["admin", "tools"] as const,
   agents: ["admin", "agents"] as const,
-  audit: (tool: string) => ["admin", "audit", tool] as const,
+  audit: (filter: AuditFilter) => ["admin", "audit", filter.tool ?? "", filter.connector ?? ""] as const,
   members: ["admin", "members"] as const,
   tasks: ["admin", "tasks"] as const,
   atlas: (days: number) => ["admin", "atlas", days] as const,
   integrations: ["admin", "integrations"] as const,
   feishu: ["admin", "integrations", "feishu"] as const,
+  connectors: ["admin", "connectors"] as const,
+  connector: (id: string) => ["admin", "connectors", id] as const,
+  templates: ["admin", "connector-templates"] as const,
+  departments: ["admin", "departments"] as const,
 };
+
+export interface AuditFilter {
+  tool?: string;
+  /** A connector's slug: only its tools. */
+  connector?: string;
+}
 
 export const useOverview = (days: number) =>
   useQuery({ queryKey: adminKeys.overview(days), queryFn: () => api<Overview>(`/api/admin/overview?days=${days}`) });
 
-/** The tool catalog only changes with a new server version. */
-export const useTools = () => useQuery({ queryKey: adminKeys.tools, queryFn: () => api<ToolInfo[]>("/api/admin/tools"), staleTime: Infinity });
+/** Built-in tools, and each connector's enabled tools (refreshed when connectors change). */
+export const useTools = () => useQuery({ queryKey: adminKeys.tools, queryFn: () => api<ToolCatalog>("/api/admin/tools") });
 
 export const useAgents = () => useQuery({ queryKey: adminKeys.agents, queryFn: () => api<Agent[]>("/api/admin/agents") });
 
@@ -48,12 +59,17 @@ export function useSaveAgent() {
 export const AUDIT_PAGE = 50;
 
 /** Tool calls, newest first, a page at a time (each page continues before the last row's time). */
-export const useAudit = (tool: string) =>
+export const useAudit = (filter: AuditFilter) =>
   useInfiniteQuery({
-    queryKey: adminKeys.audit(tool),
+    queryKey: adminKeys.audit(filter),
     initialPageParam: "",
     queryFn: ({ pageParam }) => {
-      const q = new URLSearchParams({ limit: String(AUDIT_PAGE), ...(tool ? { tool } : {}), ...(pageParam ? { before: pageParam } : {}) });
+      const q = new URLSearchParams({
+        limit: String(AUDIT_PAGE),
+        ...(filter.tool ? { tool: filter.tool } : {}),
+        ...(filter.connector ? { connector: filter.connector } : {}),
+        ...(pageParam ? { before: pageParam } : {}),
+      });
       return api<AuditRow[]>(`/api/admin/audit?${q}`);
     },
     getNextPageParam: (last) => (last.length === AUDIT_PAGE ? last.at(-1)!.at : undefined),
@@ -120,3 +136,74 @@ export interface FeishuTest {
 /** Checks credentials without saving (empty = the stored ones). */
 export const useTestFeishu = () =>
   useMutation({ mutationFn: (body: FeishuConfig) => api<FeishuTest>("/api/admin/integrations/feishu/test", { body }) });
+
+// Connectors (MCP servers).
+
+export const useConnectors = () => useQuery({ queryKey: adminKeys.connectors, queryFn: () => api<Connector[]>("/api/admin/connectors") });
+
+export const useConnector = (id: string) =>
+  useQuery({ queryKey: adminKeys.connector(id), queryFn: () => api<ConnectorDetail>(`/api/admin/connectors/${id}`) });
+
+export const useTemplates = () =>
+  useQuery({ queryKey: adminKeys.templates, queryFn: () => api<Template[]>("/api/admin/connectors/templates"), staleTime: Infinity });
+
+/** The Feishu org chart, for limiting who may use a connector (needs a contacts scope). */
+export const useDepartments = (enabled: boolean) =>
+  useQuery({
+    queryKey: adminKeys.departments,
+    queryFn: () => api<{ id: string; name: string; parentId: string }[]>("/api/admin/connectors/departments"),
+    enabled,
+    retry: false,
+  });
+
+/** After a connector changes: its page, the list, and what agents and the atlas show of it. */
+function refreshConnectors(qc: ReturnType<typeof useQueryClient>, detail?: ConnectorDetail) {
+  if (detail) qc.setQueryData(adminKeys.connector(detail.id), detail);
+  void qc.invalidateQueries({ queryKey: adminKeys.connectors });
+  void qc.invalidateQueries({ queryKey: adminKeys.tools });
+  void qc.invalidateQueries({ queryKey: adminKeys.agents });
+}
+
+export function useCreateConnector() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ConnectorInput) => api<Connector>("/api/admin/connectors", { body }),
+    onSuccess: () => refreshConnectors(qc),
+  });
+}
+
+export function useUpdateConnector(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ConnectorInput) => api<ConnectorDetail>(`/api/admin/connectors/${id}`, { method: "PUT", body }),
+    onSuccess: (d) => refreshConnectors(qc, d),
+  });
+}
+
+export function useDeleteConnector() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/api/admin/connectors/${id}`, { method: "DELETE" }),
+    onSuccess: () => refreshConnectors(qc),
+  });
+}
+
+/** Connects as the admin and fetches the tools; the page then shows what changed. */
+export function useTestConnector(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<TestResult>(`/api/admin/connectors/${id}/test`, { method: "POST" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminKeys.connector(id) });
+      refreshConnectors(qc);
+    },
+  });
+}
+
+export function useSaveConnectorTools(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tools: ToolChange[]) => api<ConnectorDetail>(`/api/admin/connectors/${id}/tools`, { method: "PUT", body: { tools } }),
+    onSuccess: (d) => refreshConnectors(qc, d),
+  });
+}

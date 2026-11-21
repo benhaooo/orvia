@@ -62,6 +62,18 @@ export function Overview() {
             />
           </div>
 
+          {data.byConnector.length > 0 && (
+            <Breakdown
+              title="连接器使用"
+              rows={data.byConnector.map((r) => ({
+                name: r.name,
+                value: r.calls,
+                note: [r.people ? `${r.people} 人用过` : "", r.errors ? `失败率 ${pct(r.errors, r.calls)}` : ""].filter(Boolean).join(" · ") || undefined,
+              }))}
+              unit="次"
+            />
+          )}
+
           {data.bySource.length > 0 && (
             <Card className="p-5">
               <h2 className="mb-3 text-sm font-medium">入口</h2>

@@ -50,8 +50,11 @@ func RunContext(kind string, now time.Time, userName string, task *TaskContext) 
 			"结果会自动发到%s。如果没有可汇报的内容，就简短说明情况。\n当前时间：%s（北京时间）", task.Name, userName, task.Target, clock(now))
 	}
 	where := "飞书单聊"
-	if kind == "feishu_group" {
+	switch kind {
+	case "feishu_group":
 		where = "飞书群聊。群里所有人都能看到你的回复；每条用户消息前面标了发言人。涉及个人私有文档的详细内容，建议私聊再说"
+	case "web":
+		where = "网页。回复显示在网页里，可以使用完整的 Markdown，包括表格和标题"
 	}
 	return fmt.Sprintf("\n\n当前对话：%s\n正在和你说话的人：%s\n当前时间：%s（北京时间）", where, userName, clock(now))
 }
