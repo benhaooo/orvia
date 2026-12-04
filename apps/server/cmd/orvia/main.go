@@ -24,6 +24,7 @@ import (
 	"orvia/internal/access"
 	"orvia/internal/actions"
 	"orvia/internal/admin"
+	"orvia/internal/agent"
 	"orvia/internal/atlas"
 	"orvia/internal/auth"
 	"orvia/internal/connectors"
@@ -37,6 +38,7 @@ import (
 	"orvia/internal/platform/notify"
 	"orvia/internal/platform/queue"
 	"orvia/internal/runs"
+	"orvia/internal/sandbox"
 	"orvia/internal/setup"
 	"orvia/internal/tasks"
 	"orvia/web"
@@ -95,6 +97,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	acts := actions.New(pool)
 	ts := tasks.New(pool)
 	cs := connectors.New(pool, box, fs, cfg.PublicURL)
+	sbx := sandbox.New(pool, box, cfg.Sandbox)
+	sbx.Describe = describer(cfg)
 
 	if cfg.Gateway {
 		if err := setup.Prepare(ctx, pool, cfg, box); err != nil {
@@ -105,13 +109,14 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	opts := queue.Options{Concurrency: cfg.WorkerConcurrency}
 	var worker *runs.Worker
 	if cfg.Worker {
-		worker = &runs.Worker{Pool: pool, LLM: cfg.LLM, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts, Connectors: cs}
+		worker = &runs.Worker{Pool: pool, LLM: cfg.LLM, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts, Connectors: cs, Sandbox: sbx}
 		workers := river.NewWorkers()
 		river.AddWorker(workers, worker)
 		river.AddWorker(workers, &tasks.TickWorker{Tasks: ts})
 		river.AddWorker(workers, &connectors.CheckWorker{Connectors: cs})
+		river.AddWorker(workers, &sandbox.CleanupWorker{Sandbox: sbx})
 		opts.Workers = workers
-		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute(), connectors.Hourly()}
+		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute(), connectors.Hourly(), sandbox.Every10Minutes()}
 	}
 	q, err := queue.New(pool, opts)
 	if err != nil {
@@ -125,6 +130,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	if cfg.Gateway {
 		setup.Finish(ctx, ts)
+		sbx.StartProfiles(ctx)
 	}
 
 	if worker != nil {
@@ -177,9 +183,10 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	(&feishu.OAuthHandlers{Auth: userAuth, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&conversations.Handlers{Conversations: conversations.New(pool, acc), Sessions: sessions, Access: acc, Runs: enq, Actions: acts, Hub: hub}).Register(mux)
 	(&tasks.Handlers{Tasks: ts, Sessions: sessions}).Register(mux)
-	(&admin.Handlers{Admin: admin.New(pool, cs), Sessions: sessions}).Register(mux)
+	(&admin.Handlers{Admin: admin.New(pool, cs, agent.ModelConfig{API: cfg.LLM.API, Provider: cfg.LLM.Provider, Model: cfg.LLM.Model, BaseURL: cfg.LLM.BaseURL, Vision: cfg.LLM.Vision}), Sessions: sessions}).Register(mux)
 	(&atlas.Handlers{Atlas: atlas.New(pool, cs), Sessions: sessions, Hub: hub}).Register(mux)
 	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
+	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth}).Register(mux)
 	(&integrations.Handlers{Integrations: integrations.New(pool, fs, box, hub, cfg), Sessions: sessions}).Register(mux)
 	mux.Handle("/api/", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		return &httpx.Error{Status: http.StatusNotFound, Message: "Cannot " + r.Method + " " + r.URL.Path}

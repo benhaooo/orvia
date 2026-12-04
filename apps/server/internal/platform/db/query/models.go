@@ -19,6 +19,8 @@ type Agent struct {
 	Tools        json.RawMessage `json:"tools"`
 	CreatedAt    time.Time       `json:"createdAt"`
 	UpdatedAt    time.Time       `json:"updatedAt"`
+	Skills       json.RawMessage `json:"skills"`
+	Computer     json.RawMessage `json:"computer"`
 }
 
 type AuditLog struct {
@@ -141,6 +143,32 @@ type ExternalIdentity struct {
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
+type File struct {
+	ID             string    `json:"id"`
+	TenantID       string    `json:"tenantId"`
+	ConversationID string    `json:"conversationId"`
+	RunID          *string   `json:"runId"`
+	UserID         *string   `json:"userId"`
+	Source         string    `json:"source"`
+	Path           string    `json:"path"`
+	Version        int32     `json:"version"`
+	Name           string    `json:"name"`
+	MimeType       string    `json:"mimeType"`
+	Size           int64     `json:"size"`
+	Sha256         string    `json:"sha256"`
+	Delivered      bool      `json:"delivered"`
+	Content        []byte    `json:"content"`
+	CreatedAt      time.Time `json:"createdAt"`
+	LastUsedAt     time.Time `json:"lastUsedAt"`
+	PreviewPages   *int32    `json:"previewPages"`
+}
+
+type FilePreview struct {
+	FileID string `json:"fileId"`
+	Page   int32  `json:"page"`
+	Image  []byte `json:"image"`
+}
+
 type IntegrationStatus struct {
 	Platform    string     `json:"platform"`
 	AppID       string     `json:"appId"`
@@ -192,6 +220,36 @@ type Run struct {
 	FinishedAt        *time.Time      `json:"finishedAt"`
 }
 
+type Sandbox struct {
+	ConversationID string     `json:"conversationId"`
+	TenantID       string     `json:"tenantId"`
+	SandboxID      string     `json:"sandboxId"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	LastUsedAt     time.Time  `json:"lastUsedAt"`
+	KilledAt       *time.Time `json:"killedAt"`
+	Template       string     `json:"template"`
+	Network        string     `json:"network"`
+}
+
+type SandboxSetting struct {
+	TenantID     string          `json:"tenantId"`
+	Enabled      bool            `json:"enabled"`
+	ApiUrl       string          `json:"apiUrl"`
+	ApiKey       *string         `json:"apiKey"`
+	ProxyUrl     string          `json:"proxyUrl"`
+	Domain       string          `json:"domain"`
+	Template     string          `json:"template"`
+	Network      string          `json:"network"`
+	AllowDomains []string        `json:"allowDomains"`
+	MaxRunning   int32           `json:"maxRunning"`
+	IdleMinutes  int32           `json:"idleMinutes"`
+	KeepDays     int32           `json:"keepDays"`
+	MaxPaused    int32           `json:"maxPaused"`
+	FileDays     int32           `json:"fileDays"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
+	Specs        json.RawMessage `json:"specs"`
+}
+
 type ScheduledTask struct {
 	ID             string          `json:"id"`
 	TenantID       string          `json:"tenantId"`
@@ -210,6 +268,26 @@ type ScheduledTask struct {
 	UpdatedAt      time.Time       `json:"updatedAt"`
 	DeletedAt      *time.Time      `json:"deletedAt"`
 	NextRunAt      *time.Time      `json:"nextRunAt"`
+}
+
+type Skill struct {
+	ID          string          `json:"id"`
+	TenantID    string          `json:"tenantId"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	License     string          `json:"license"`
+	Source      string          `json:"source"`
+	SourceUrl   string          `json:"sourceUrl"`
+	Path        string          `json:"path"`
+	Ref         string          `json:"ref"`
+	Archive     []byte          `json:"archive"`
+	Size        int32           `json:"size"`
+	Files       int32           `json:"files"`
+	Enabled     bool            `json:"enabled"`
+	CreatedBy   *string         `json:"createdBy"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
+	Profile     json.RawMessage `json:"profile"`
 }
 
 type Tenant struct {

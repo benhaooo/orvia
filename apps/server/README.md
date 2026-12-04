@@ -10,7 +10,7 @@
 
 | 用途 | 做法 |
 |---|---|
-| 任务队列 | River（`run`、`scheduled_tick`、`connectors_check` 三种任务） |
+| 任务队列 | River（`run`、`scheduled_tick`、`connectors_check`、`sandbox_cleanup` 四种任务） |
 | 定时调度 | `scheduled_tasks.next_run_at`，到点由 `scheduled_tick` 创建 run |
 | 实时通知 | LISTEN/NOTIFY：`orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（接入配置变更） |
 | 飞书长连接状态 | `integration_status` 表 |
@@ -69,7 +69,7 @@ make test
 | `anthropic` | Messages | Claude |
 | `google` | Gemini | Gemini |
 
-默认模型用 `LLM_API`、`LLM_PROVIDER`、`LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY` 配置；智能体可以单独设 `model`（`{ api, provider, model, baseUrl }`）。`api` 不填时按 `provider` 推断：`anthropic`、`google` / `gemini` 各自对应，其余都按 OpenAI 兼容处理。
+默认模型用 `LLM_API`、`LLM_PROVIDER`、`LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY` 配置；智能体可以单独设 `model`（`{ api, provider, model, baseUrl }`）。`api` 不填时按 `provider` 推断：`anthropic`、`google` / `gemini` 各自对应，其余都按 OpenAI 兼容处理。模型能看图时设 `LLM_VISION=true`（智能体的 `model` 里是 `vision: true`），工具返回的图片才会发给模型。
 
 对话历史存在 `messages.data`，格式与早期版本相同（`user` / `assistant` / `toolResult`），换模型或换接口后老会话可以接着用。
 
@@ -98,6 +98,7 @@ internal/
   tasks/             定时任务：校验、调度、接口
   conversations/     网页对话接口和事件流
   connectors/        连接器：MCP 客户端、OAuth、身份透传、工具快照、每日检查
+  sandbox/           电脑：沙箱客户端（E2B 接口）、工具、技能安装（含推荐技能）、文件库、预览、清理
   admin/ atlas/ integrations/   管理后台：概览、智能体、审计、成员；全景；接入
   setup/             启动时的初始化
 queries/             所有 SQL，每个领域一个文件

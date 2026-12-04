@@ -6,7 +6,9 @@
 //
 //	user:       { role, content: [{type:"text", text}], timestamp }
 //	assistant:  { role, content: [text | thinking | toolCall], api, provider, model, usage, stopReason, errorMessage?, timestamp }
-//	toolResult: { role, toolCallId, toolName, content: [{type:"text", text}], details?, isError, timestamp }
+//	toolResult: { role, toolCallId, toolName, content: [{type:"text", text} | {type:"image", data, mimeType}], details?, isError, timestamp }
+//
+// Image data is base64.
 package agent
 
 import (
@@ -128,6 +130,17 @@ func (m *Message) ToolCalls() []Block {
 	return out
 }
 
+// Images are the message's image blocks.
+func (m *Message) Images() []Block {
+	var out []Block
+	for _, c := range m.Content {
+		if c.Type == "image" && c.Data != "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // ResultText is a tool result's text, as the model saw it.
 func (m *Message) ResultText() string {
 	parts := make([]string, 0, len(m.Content))
@@ -137,6 +150,23 @@ func (m *Message) ResultText() string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// Stored is the message as kept in the conversation: image data is dropped. Pictures are shown to the model during
+// the run that produced them; later runs see that there was an image, not the image.
+func (m Message) Stored() Message {
+	if len(m.Images()) == 0 {
+		return m
+	}
+	content := make(Content, len(m.Content))
+	for i, c := range m.Content {
+		if c.Type == "image" {
+			c.Data = ""
+		}
+		content[i] = c
+	}
+	m.Content = content
+	return m
 }
 
 func now() int64 { return time.Now().UnixMilli() }

@@ -11,7 +11,7 @@ import (
 )
 
 const agentByID = `-- name: AgentByID :one
-select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at from agents where id = $1
+select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer from agents where id = $1
 `
 
 func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
@@ -27,6 +27,8 @@ func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
 		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Skills,
+		&i.Computer,
 	)
 	return i, err
 }
@@ -63,7 +65,7 @@ func (q *Queries) AgentSummaries(ctx context.Context, tenantID string) ([]AgentS
 
 const agents = `-- name: Agents :many
 
-select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at from agents where tenant_id = $1 order by created_at
+select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer from agents where tenant_id = $1 order by created_at
 `
 
 // Agents.
@@ -86,6 +88,8 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 			&i.Tools,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Skills,
+			&i.Computer,
 		); err != nil {
 			return nil, err
 		}
@@ -98,7 +102,8 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 }
 
 const createAgent = `-- name: CreateAgent :one
-insert into agents (tenant_id, name, description, system_prompt, tools, model) values ($1, $2, $3, $4, $5, $6) returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at
+insert into agents (tenant_id, name, description, system_prompt, tools, model, skills, computer)
+values ($1, $2, $3, $4, $5, $6, $7, $8) returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer
 `
 
 type CreateAgentParams struct {
@@ -108,6 +113,8 @@ type CreateAgentParams struct {
 	SystemPrompt string          `json:"systemPrompt"`
 	Tools        json.RawMessage `json:"tools"`
 	Model        json.RawMessage `json:"model"`
+	Skills       json.RawMessage `json:"skills"`
+	Computer     json.RawMessage `json:"computer"`
 }
 
 func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent, error) {
@@ -118,6 +125,8 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		arg.SystemPrompt,
 		arg.Tools,
 		arg.Model,
+		arg.Skills,
+		arg.Computer,
 	)
 	var i Agent
 	err := row.Scan(
@@ -130,6 +139,8 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Skills,
+		&i.Computer,
 	)
 	return i, err
 }
@@ -178,9 +189,11 @@ update agents set
   system_prompt = coalesce($3, system_prompt),
   tools = coalesce($4::jsonb, tools),
   model = case when $5::bool then $6::jsonb else model end,
+  skills = case when $7::bool then $8::jsonb else skills end,
+  computer = case when $9::bool then $10::jsonb else computer end,
   updated_at = now()
-where id = $7 and tenant_id = $8
-returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at
+where id = $11 and tenant_id = $12
+returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer
 `
 
 type UpdateAgentParams struct {
@@ -190,11 +203,16 @@ type UpdateAgentParams struct {
 	Tools        json.RawMessage `json:"tools"`
 	SetModel     bool            `json:"setModel"`
 	Model        json.RawMessage `json:"model"`
+	SetSkills    bool            `json:"setSkills"`
+	Skills       json.RawMessage `json:"skills"`
+	SetComputer  bool            `json:"setComputer"`
+	Computer     json.RawMessage `json:"computer"`
 	ID           string          `json:"id"`
 	TenantID     string          `json:"tenantId"`
 }
 
-// Fields left null keep their value; the model is replaced (also by null) only when set_model is true.
+// Fields left null keep their value; the model, the skills and the computer are replaced (also by null) only when
+// set_model / set_skills / set_computer is true.
 func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent, error) {
 	row := q.db.QueryRow(ctx, updateAgent,
 		arg.Name,
@@ -203,6 +221,10 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		arg.Tools,
 		arg.SetModel,
 		arg.Model,
+		arg.SetSkills,
+		arg.Skills,
+		arg.SetComputer,
+		arg.Computer,
 		arg.ID,
 		arg.TenantID,
 	)
@@ -217,6 +239,8 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Skills,
+		&i.Computer,
 	)
 	return i, err
 }

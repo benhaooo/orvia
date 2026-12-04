@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Tooltip, cx } from "@/ui";
-import { ArrowUp, Spinner, Stop } from "@/ui/icons";
+import { ArrowUp, Paperclip, Spinner, Stop, X } from "@/ui/icons";
 
 const MAX_HEIGHT = 240;
+const MAX_FILES = 10;
+const MAX_SIZE = 50 << 20;
 
 /** The message box: grows with the text, Enter sends (Shift+Enter for a new line), a stop button while a reply runs. */
 export function Composer({
@@ -13,6 +15,7 @@ export function Composer({
   autoFocus,
   onSend,
   onStop,
+  attachments = false,
 }: {
   running?: boolean;
   disabled?: boolean;
@@ -20,10 +23,23 @@ export function Composer({
   /** Small text under the box, e.g. which agent answers and where the message goes. */
   footer?: ReactNode;
   autoFocus?: boolean;
-  onSend: (text: string) => Promise<void>;
+  onSend: (text: string, files: File[]) => Promise<void>;
   onStop?: () => void;
+  /** Files can be attached (button, paste, drop); they go out with the message. */
+  attachments?: boolean;
 }) {
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+
+  function add(list: FileList | File[] | null) {
+    if (!attachments || !list) return;
+    const picked = Array.from(list);
+    const big = picked.find((f) => f.size > MAX_SIZE);
+    if (big) setError(`「${big.name}」超过 50 MB`);
+    setFiles((cur) => [...cur, ...picked.filter((f) => f.size <= MAX_SIZE)].slice(0, MAX_FILES));
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -42,12 +58,13 @@ export function Composer({
 
   async function submit() {
     const t = text.trim();
-    if (!t || busy || disabled) return;
+    if ((!t && files.length === 0) || busy || disabled) return;
     setBusy(true);
     setError(null);
     try {
-      await onSend(t);
+      await onSend(t, files);
       setText("");
+      setFiles([]);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -62,11 +79,71 @@ export function Composer({
     }
   }
 
-  const canSend = !!text.trim() && !busy && !disabled;
+  const canSend = (!!text.trim() || files.length > 0) && !busy && !disabled;
   return (
-    <div>
-      <div className="flex items-end gap-2 rounded-[24px] border border-line bg-panel py-2 pr-2 pl-5 shadow-float transition focus-within:border-line-strong">
+    <div
+      onDragOver={(e) => {
+        if (!attachments || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        if (!attachments) return;
+        e.preventDefault();
+        setDragging(false);
+        add(e.dataTransfer.files);
+      }}
+    >
+      {files.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2 px-1">
+          {files.map((f, i) => (
+            <span key={`${f.name}-${i}`} className="flex max-w-[240px] items-center gap-1.5 rounded-lg border border-line bg-panel py-1 pr-1 pl-2.5 text-[13px]">
+              <Paperclip className="h-3.5 w-3.5 shrink-0 text-faint" />
+              <span className="truncate">{f.name}</span>
+              <button
+                type="button"
+                aria-label={`移除 ${f.name}`}
+                disabled={busy}
+                onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}
+                className="rounded p-0.5 text-faint hover:bg-hover hover:text-fg"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div
+        className={cx(
+          "flex items-end gap-2 rounded-[24px] border bg-panel py-2 pr-2 shadow-float transition focus-within:border-line-strong",
+          attachments ? "pl-2" : "pl-5",
+          dragging ? "border-accent" : "border-line",
+        )}
+      >
+        {attachments && (
+          <>
+            <input ref={picker} type="file" multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ""))} />
+            <Tooltip content="添加文件" side="top">
+              <button
+                type="button"
+                onClick={() => picker.current?.click()}
+                disabled={disabled || busy}
+                aria-label="添加文件"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-hover hover:text-fg"
+              >
+                <Paperclip className="h-[18px] w-[18px]" />
+              </button>
+            </Tooltip>
+          </>
+        )}
         <textarea
+          onPaste={(e) => {
+            if (attachments && e.clipboardData.files.length > 0) {
+              e.preventDefault();
+              add(e.clipboardData.files);
+            }
+          }}
           ref={ref}
           rows={1}
           value={text}

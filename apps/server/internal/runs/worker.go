@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
 	"orvia/internal/platform/queue"
+	"orvia/internal/sandbox"
 	"orvia/internal/tasks"
 	"orvia/internal/tools"
 )
@@ -39,6 +42,7 @@ type Worker struct {
 	Actions    *actions.Service
 	Tasks      *tasks.Service
 	Connectors *connectors.Service
+	Sandbox    *sandbox.Service
 
 	q       *query.Queries
 	mu      sync.Mutex
@@ -184,7 +188,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		finishFailed(fmt.Errorf("LLM_API_KEY is not set"))
 		return
 	}
-	cfg := agent.ModelConfig{API: w.LLM.API, Provider: w.LLM.Provider, Model: w.LLM.Model, BaseURL: w.LLM.BaseURL}
+	cfg := agent.ModelConfig{API: w.LLM.API, Provider: w.LLM.Provider, Model: w.LLM.Model, BaseURL: w.LLM.BaseURL, Vision: w.LLM.Vision}
 	if model != nil && model.Model != "" {
 		cfg = *model
 	}
@@ -225,9 +229,24 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	conn := w.Connectors.ForRun(ctx, tc, toolNames, task != nil, deps)
 	defer conn.Close()
 	toolset = append(toolset, conn.Tools...)
+	// The computer: a sandbox for this conversation, opened when the model first uses it.
+	info := sandbox.RunInfo{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
+		OnOutputs: func(list []sandbox.LiveOutput) { w.webEvent(bg, r, "outputs", map[string]any{"files": list}) }}
+	if tc.Feishu != nil {
+		info.SaveToDrive = func(ctx context.Context, name string, data []byte) (string, error) {
+			return tools.AsUser(ctx, tc, deps, func(token string) (string, error) {
+				return w.Feishu.SaveToDrive(ctx, tc.Feishu.AppID, token, name, data)
+			})
+		}
+	}
+	box := w.Sandbox.ForRun(ctx, info, slices.Contains(toolNames, tools.Computer), agentSkills(ag.Skills), sandbox.ParseComputer(ag.Computer))
+	toolset = append(toolset, box.Tools...)
 	labels := w.Connectors.Labels(ctx, r.TenantID)
 	label := func(name string) string {
 		if l, ok := labels[name]; ok {
+			return l
+		}
+		if l, ok := sandbox.Labels[name]; ok {
 			return l
 		}
 		return tools.Label(name)
@@ -242,13 +261,20 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		// In a group several people talk to the bot; tell the model who said what.
 		prompt = userName + "：" + r.Prompt
 	}
+	prompt += w.attachments(ctx, r, box)
 
+	// Work on the computer (make a file, render it, check it, fix it) takes many more steps than answering.
+	maxTurns := 30
+	if box.Active() {
+		maxTurns = 60
+	}
 	res := agent.Run(ctx, agent.RunOptions{
-		Model:   llm,
-		System:  systemPrompt + conn.Prompt + RunContext(kind, time.Now(), userName, taskCtx),
-		Tools:   toolset,
-		History: agent.PrepareHistory(history, 80),
-		Prompt:  prompt,
+		MaxTurns: maxTurns,
+		Model:    llm,
+		System:   systemPrompt + conn.Prompt + box.Prompt + RunContext(kind, time.Now(), userName, taskCtx),
+		Tools:    toolset,
+		History:  agent.PrepareHistory(history, 80),
+		Prompt:   prompt,
 		OnEvent: func(e agent.Event) {
 			sink.Event(e, label)
 			if e.Type == "tool_end" {
@@ -269,7 +295,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 			if m.Role == agent.RoleUser {
 				userID = r.UserID
 			}
-			data, _ := json.Marshal(m)
+			data, _ := json.Marshal(m.Stored())
 			if err := w.q.InsertMessage(bg, query.InsertMessageParams{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID,
 				Seq: int32(seq), Role: m.Role, UserID: userID, Data: data}); err != nil {
 				slog.Error("save message", "run", r.ID, "err", err)
@@ -285,7 +311,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		status = "failed"
 		slog.Error("run model error", "run", r.ID, "err", res.Error)
 	}
-	end := End{Text: res.Text, Aborted: res.Aborted, Usage: &res.Usage}
+	end := End{Text: res.Text, Aborted: res.Aborted, Usage: &res.Usage, Files: box.Finish(bg, status == "succeeded")}
 	if res.Error != "" {
 		end.Error = "模型调用失败，请稍后再试。"
 	}
@@ -301,6 +327,40 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	_ = w.q.TouchConversation(bg, r.ConversationID)
 	w.activity(bg, r, map[string]any{"type": "done", "status": status})
 	slog.Info("run finished", "run", r.ID, "status", status, "ms", time.Since(started).Milliseconds(), "tokens", res.Usage.TotalTokens)
+}
+
+// attachments puts the files the employee sent into the sandbox and tells the model where they are.
+func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) string {
+	if len(r.Source.Attachments) == 0 && len(r.Source.Uploads) == 0 {
+		return ""
+	}
+	if !box.Active() {
+		return "\n\n（员工发来了文件，但这个智能体没有开启「电脑」，打不开文件。请告诉员工。）"
+	}
+	var b strings.Builder
+	if len(r.Source.Uploads) > 0 {
+		paths, err := box.UseInputs(ctx, r.Source.Uploads)
+		if err != nil {
+			slog.Warn("uploads", "run", r.ID, "err", err)
+			b.WriteString("\n- （附件没能放进电脑：" + err.Error() + "）")
+		}
+		for _, p := range paths {
+			b.WriteString("\n- " + p)
+		}
+	}
+	for _, a := range r.Source.Attachments {
+		name, data, err := w.Feishu.Download(ctx, r.Source.AppID, r.Source.MessageID, a)
+		if err == nil {
+			var p string
+			if p, err = box.AddInput(ctx, name, data); err == nil {
+				b.WriteString("\n- " + p)
+				continue
+			}
+		}
+		slog.Warn("attachment", "run", r.ID, "err", err)
+		b.WriteString("\n- （一个附件没能取到：" + err.Error() + "）")
+	}
+	return "\n\n附件：" + b.String()
 }
 
 func (w *Worker) history(ctx context.Context, convID string) ([]agent.Message, int, error) {
@@ -422,4 +482,14 @@ func EntryOf(sourceType, conversationKind string) string {
 		return "feishu_group"
 	}
 	return "feishu_p2p"
+}
+
+// agentSkills reads agents.skills: the skills the agent may use, or nil for every enabled skill.
+func agentSkills(raw json.RawMessage) []string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	list := []string{}
+	_ = json.Unmarshal(raw, &list)
+	return list
 }

@@ -26,7 +26,7 @@
   --d-agent: #0f9f8c;
   --d-conv: #2f7bf5;
   --d-task: #d27a1f;
-  --d-conn: #8a55e6;
+  --d-conn: #8a55e6; --d-box: #d4568a;
   --font-ui: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --font-code: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 }
@@ -34,13 +34,13 @@
   :root:not([data-theme="light"]) {
     --bg: #14161b; --canvas: #101216; --dot: #262a33; --panel: #1a1d23; --card: #1d2027; --fg: #e6e8ee; --muted: #a3aab8;
     --faint: #727a8a; --line: #2b3039; --line-strong: #3a404c; --edge: #5f6879; --focus: #6d97ff;
-    --d-org: #8590ff; --d-agent: #33c4ae; --d-conv: #5c9bff; --d-task: #f0a050; --d-conn: #ad86ff; color-scheme: dark;
+    --d-org: #8590ff; --d-agent: #33c4ae; --d-conv: #5c9bff; --d-task: #f0a050; --d-conn: #ad86ff; --d-box: #f07aa8; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #14161b; --canvas: #101216; --dot: #262a33; --panel: #1a1d23; --card: #1d2027; --fg: #e6e8ee; --muted: #a3aab8;
   --faint: #727a8a; --line: #2b3039; --line-strong: #3a404c; --edge: #5f6879; --focus: #6d97ff;
-  --d-org: #8590ff; --d-agent: #33c4ae; --d-conv: #5c9bff; --d-task: #f0a050; --d-conn: #ad86ff; color-scheme: dark;
+  --d-org: #8590ff; --d-agent: #33c4ae; --d-conv: #5c9bff; --d-task: #f0a050; --d-conn: #ad86ff; --d-box: #f07aa8; color-scheme: dark;
 }
 html, body { height: 100%; }
 body { margin: 0; }
@@ -152,7 +152,7 @@ button, input { font: inherit; color: inherit; }
   <header class="bar">
     <div>
       <h1>Orvia 数据表关系图</h1>
-      <p>18 张业务表、5 个领域。点一张表看它的字段和关系；拖动空白处平移，按住 Ctrl 滚轮或用右下角按钮缩放，拖表头可以挪位置。</p>
+      <p>23 张业务表、6 个领域。点一张表看它的字段和关系；拖动空白处平移，按住 Ctrl 滚轮或用右下角按钮缩放，拖表头可以挪位置。</p>
     </div>
     <div class="controls">
       <input id="q" type="search" placeholder="搜表名或字段，如 user_id" aria-label="搜索表名或字段">
@@ -187,6 +187,7 @@ const DOMAINS = {
   conv:  { name: "对话与运行", color: "--d-conv",  desc: "每次提问发生了什么：会话、运行、消息历史、实时事件、确认和审计。" },
   task:  { name: "定时任务", color: "--d-task",  desc: "按计划自动运行，以创建人的身份执行，结果发到飞书。" },
   conn:  { name: "连接器", color: "--d-conn",  desc: "接入的 MCP 服务、它们的工具快照，以及员工本人的授权。" },
+  box:   { name: "沙箱与文件", color: "--d-box",   desc: "智能体的电脑：每个会话一台沙箱、装在电脑上的技能，以及长期保存的附件、交付文件和它们的预览。" },
 };
 
 // Column: [name, type, flags, note, ref]. flags: pk fk uq null. ref "table" or "table.col"; "~" marks a link that is not a foreign key.
@@ -210,7 +211,9 @@ const TABLES = [
 
   { id: "agents", d: "agent", cn: "智能体", desc: "一份智能体配置：提示词、用哪个模型、启用哪些工具。工具名存在 tools 数组里，连接器工具的名字是「标识__工具名」。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "", ""], ["description", "text", "", "员工选智能体时看到"],
-    ["system_prompt", "text", "", "提示词"], ["model", "jsonb", "null", "模型配置；为空用默认模型"], ["tools", "jsonb", "", "启用的工具名数组", "~connector_tools.key"],
+    ["system_prompt", "text", "", "提示词"], ["model", "jsonb", "null", "模型配置（含是否能看图）；为空用默认模型"], ["tools", "jsonb", "", "启用的工具名数组；computer 表示开启电脑", "~connector_tools.key"],
+    ["skills", "jsonb", "null", "电脑上能用的技能名；为空表示所有已启用的技能", "~skills.name"],
+    ["computer", "jsonb", "null", "电脑的规格和网络（spec、network、allowDomains）；为空或缺的项用沙箱设置里的默认值"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。目前每行是一个飞书应用：凭证、设置，以及这个渠道默认用哪个智能体回答。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["type", "text", "", "feishu"], ["name", "text", "", ""],
@@ -268,6 +271,30 @@ const TABLES = [
   { id: "connector_tokens", d: "conn", cn: "连接器授权", desc: "员工用自己的账号授权某个连接器后存下的令牌（加密）。网页「我的授权」列的就是这里；删除连接器时一并删除。", cols: [
     ["connector_id", "uuid", "pk fk", "", "connectors"], ["user_id", "uuid", "pk fk", "授权的员工", "users"], ["tenant_id", "uuid", "fk", "", "tenants"],
     ["access_token", "text", "", "加密"], ["refresh_token", "text", "null", "加密"], ["expires_at", "timestamptz", "null", ""], ["scope", "text", "", ""], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
+
+  { id: "sandbox_settings", d: "box", cn: "沙箱设置", desc: "每个企业一行：沙箱服务的地址和密钥、规格（智能体可选的模板）和默认规格、默认网络策略，以及运行上限、暂停和销毁时间、文件保留天数。没保存过时用部署环境里的默认值。", cols: [
+    ["tenant_id", "uuid", "pk fk", "", "tenants"], ["enabled", "boolean", "", "是否启用"], ["api_url", "text", "", "兼容 E2B 的控制地址"], ["api_key", "text", "null", "加密"],
+    ["proxy_url", "text", "", "访问沙箱内部服务的入口"], ["domain", "text", "", "路由域名"], ["template", "text", "", "默认规格的模板"], ["specs", "jsonb", "", "规格：[{template, name, description}]"], ["network", "text", "", "open / allowlist / closed"],
+    ["allow_domains", "text[]", "", "白名单域名"], ["max_running", "integer", "", "同时运行上限"], ["idle_minutes", "integer", "", "空闲多久暂停"], ["keep_days", "integer", "", "多久不用销毁"],
+    ["max_paused", "integer", "", "最多保留暂停的，0 不限"], ["file_days", "integer", "", "文件保留天数"], ["updated_at", "timestamptz", "", ""]] },
+  { id: "sandboxes", d: "box", cn: "沙箱", desc: "每个会话的沙箱：沙箱服务里的 ID、创建时用的模板和网络，以及最近使用时间。模型第一次用电脑时创建，空闲自动暂停；智能体要的模板或网络和这台不同时换一台新的。销毁后留着这行（killed_at），下次用到时换成新的沙箱。", cols: [
+    ["conversation_id", "uuid", "pk fk", "", "conversations"], ["tenant_id", "uuid", "fk", "", "tenants"], ["sandbox_id", "text", "", "沙箱服务里的 ID"],
+    ["template", "text", "", "创建时用的模板"], ["network", "text", "", "创建时的网络：open、closed 或 allowlist:域名…"],
+    ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "最近使用，用来算暂停、销毁和运行数"], ["killed_at", "timestamptz", "null", "已销毁"]] },
+  { id: "files", d: "box", cn: "文件", desc: "Orvia 保存的文件：员工发来的附件（input）和智能体在 outputs/ 里做的成品（output）。同一个路径每次内容变化记一个新版本；最后一次用到后满保留天数自动删除。", cols: [
+    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次运行产生的", "runs"],
+    ["user_id", "uuid", "fk null", "", "users"], ["source", "text", "", "input / output"], ["path", "text", "", "沙箱里的路径，如 outputs/周报.pptx"], ["version", "integer", "", "和 conversation_id、path 一起唯一"],
+    ["name", "text", "", ""], ["mime_type", "text", "", ""], ["size", "bigint", "", ""], ["sha256", "text", "", "内容没变就不记新版本"], ["delivered", "boolean", "", "交给过员工"],
+    ["content", "bytea", "", "文件内容"], ["preview_pages", "integer", "null", "预览页数；为空表示还没生成，0 表示不能预览"],
+    ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "下载或放回沙箱时更新"]] },
+  { id: "file_previews", d: "box", cn: "文件预览", desc: "PPT、Word、Excel、PDF 每一页的图片，第一次在网页上预览时在沙箱里生成（LibreOffice 转 PDF 再转图片），之后直接读这里。文件删除时一并删除。", cols: [
+    ["file_id", "uuid", "pk fk", "", "files"], ["page", "integer", "pk", "第几页，从 1 开始"], ["image", "bytea", "", "PNG"]] },
+  { id: "skills", d: "box", cn: "技能", desc: "管理员装到电脑上的技能（带 SKILL.md 的文件夹，和 Claude、skills.sh 的格式通用），来自 GitHub、skills.sh 或上传的 zip。", cols: [
+    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "uq", "技能名；和 tenant_id 一起唯一"], ["description", "text", "", "SKILL.md 里的说明"],
+    ["license", "text", "", "SKILL.md 里写的许可证"], ["source", "text", "", "github / upload"], ["source_url", "text", "", "来源：owner/repo、链接或 zip 文件名"], ["path", "text", "", "在仓库里的文件夹"],
+    ["ref", "text", "", "安装时的提交"], ["archive", "bytea", "", "技能文件夹（tar.gz）"], ["size", "integer", "", ""], ["files", "integer", "", "文件数"], ["enabled", "boolean", "", ""],
+    ["profile", "jsonb", "null", "给人看的中文名片：title、summary、details、category、icon、examples；没生成时为空"],
+    ["created_by", "uuid", "fk null", "", "users"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
 ];
 
 const LAYOUT = [
@@ -277,6 +304,7 @@ const LAYOUT = [
   ["runs", "pending_actions", "audit_logs"],
   ["scheduled_tasks"],
   ["connectors", "connector_tools", "connector_tokens"],
+  ["sandbox_settings", "sandboxes", "files", "file_previews", "skills"],
 ];
 
 const FLOW = [

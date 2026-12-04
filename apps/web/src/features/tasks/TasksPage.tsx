@@ -37,7 +37,7 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
   return (
     <>
       <PaneHeader title="我的定时任务" meta={tasks && <Badge>{tasks.length}</Badge>} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 page-scroll overflow-y-auto">
         <div className="mx-auto max-w-[760px] px-5 py-8 md:px-8">
           <div className="rounded-2xl bg-sunken px-5 py-4">
             <div className="text-[15px] font-medium">在对话里告诉助手就能创建</div>

@@ -244,9 +244,12 @@ func (m *anthropicModel) convert(msgs []Message) []map[string]any {
 			if text == "" {
 				text = "(no output)"
 			}
+			content := []map[string]any{{"type": "text", "text": text}}
+			for _, im := range msg.Images() {
+				content = append(content, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": im.MimeType, "data": im.Data}})
+			}
 			add("user", []map[string]any{{
-				"type": "tool_result", "tool_use_id": toolID(msg.ToolCallID),
-				"content": []map[string]any{{"type": "text", "text": text}}, "is_error": msg.IsError,
+				"type": "tool_result", "tool_use_id": toolID(msg.ToolCallID), "content": content, "is_error": msg.IsError,
 			}})
 		}
 	}

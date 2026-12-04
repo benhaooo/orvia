@@ -4,9 +4,32 @@ export interface Agent {
   description: string;
   systemPrompt: string;
   tools: string[];
-  model: { provider: string; model: string; baseUrl?: string } | null;
+  model: ModelConfig | null;
+  /** Skills the agent may use on its computer; null = every enabled skill. */
+  skills: string[] | null;
+  /** The agent's own sandbox spec and network; null = the defaults. */
+  computer: AgentComputer | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** An agent's computer: empty fields follow the defaults set on the sandbox page. */
+export interface AgentComputer {
+  /** The template of one of the specs. */
+  spec?: string;
+  network?: "open" | "allowlist" | "closed";
+  allowDomains?: string[];
+}
+
+/** An agent's model; null means the deployment's default. The API key is always the deployment's. */
+export interface ModelConfig {
+  /** Wire protocol: openai | anthropic | google; empty = guess from the provider. */
+  api?: string;
+  provider: string;
+  model: string;
+  baseUrl?: string;
+  /** The model accepts images (it can look at rendered slides and pictures). */
+  vision?: boolean;
 }
 
 export interface ToolInfo {
@@ -33,6 +56,7 @@ export interface ConnectorToolGroup {
 export interface ToolCatalog {
   builtin: ToolInfo[];
   connectors: ConnectorToolGroup[];
+  defaultModel: ModelConfig;
 }
 
 export interface Overview {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,10 +21,18 @@ type Tool struct {
 	Execute    func(ctx context.Context, args json.RawMessage) (Result, error)
 }
 
-// Result is what a tool returns: text for the model, details for us.
+// Result is what a tool returns: text (and images) for the model, details for us.
 type Result struct {
-	Text    string
+	Text string
+	// Images are shown to the model with the text; Data is base64.
+	Images  []Image
 	Details any
+}
+
+// Image is a picture a tool hands to the model.
+type Image struct {
+	MimeType string
+	Data     string
 }
 
 // Text is a Result with text only.
@@ -140,6 +149,35 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			record(r)
 			convo = append(convo, r)
 		}
+		if turn == maxTurns-1 && ctx.Err() == nil {
+			// Out of turns while still working: one more call, told to stop and report, so the run ends with a
+			// reply instead of a tool result. Its tool calls, if any, are not run.
+			text := ""
+			wrap := append(append([]Message{}, convo...), UserMessage(outOfTurns))
+			am := o.Model.Stream(ctx, Request{System: o.System, Messages: wrap, Tools: specs}, func(d Delta) {
+				if d.Thinking {
+					return
+				}
+				text += d.Text
+				emit(Event{Type: "text", Delta: d.Text, Text: text})
+			})
+			kept := Content{}
+			for _, b := range am.Content {
+				if b.Type != "toolCall" {
+					kept = append(kept, b)
+				}
+			}
+			am.Content = kept
+			if am.StopReason == StopToolUse {
+				am.StopReason = StopDone
+			}
+			if am.StopReason == StopDone && strings.TrimSpace(am.Text()) == "" {
+				am.Content = append(am.Content, Block{Type: "text", Text: "这次能用的步骤用完了，事情还没做完。回复「继续」我接着做。"})
+				emit(Event{Type: "text", Delta: am.Text(), Text: am.Text()})
+			}
+			record(am)
+			last = len(added) - 1
+		}
 	}
 
 	res := RunResult{Messages: added, Aborted: ctx.Err() != nil}
@@ -163,6 +201,10 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 	}
 	return res
 }
+
+// outOfTurns asks the model to wrap up when a run used all its turns.
+const outOfTurns = "（系统提示：这次能用的步骤已经用完，不能再调用工具。请直接回复：已经完成了什么、还差什么、" +
+	"做到一半的文件在哪里，以及员工接下来可以怎么让你继续。）"
 
 // execute runs one turn's tool calls, in parallel unless one of them is sequential, and returns their results in
 // call order.
@@ -188,6 +230,11 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 			}
 		}
 		msg.Content = Content{{Type: "text", Text: text}}
+		if err == nil {
+			for _, im := range r.Images {
+				msg.Content = append(msg.Content, Block{Type: "image", Data: im.Data, MimeType: im.MimeType})
+			}
+		}
 		out[i] = msg
 		emit(Event{Type: "tool_end", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments, Output: text, Details: msg.Details,
 			IsError: msg.IsError, DurationMs: time.Since(start).Milliseconds()})

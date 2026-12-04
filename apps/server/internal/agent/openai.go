@@ -171,7 +171,20 @@ func (m *openaiModel) convert(req Request) []map[string]any {
 	if req.System != "" {
 		out = append(out, map[string]any{"role": "system", "content": req.System})
 	}
+	// Chat Completions takes no images in tool messages: they follow the batch of tool results as a user message.
+	var images []map[string]any
+	flush := func() {
+		if len(images) == 0 {
+			return
+		}
+		parts := append([]map[string]any{{"type": "text", "text": "Images from the tool results above:"}}, images...)
+		out = append(out, map[string]any{"role": "user", "content": parts})
+		images = nil
+	}
 	for _, msg := range req.Messages {
+		if msg.Role != RoleToolResult {
+			flush()
+		}
 		switch msg.Role {
 		case RoleUser:
 			text := msg.Text()
@@ -220,8 +233,12 @@ func (m *openaiModel) convert(req Request) []map[string]any {
 				text = "(no output)"
 			}
 			out = append(out, map[string]any{"role": "tool", "tool_call_id": msg.ToolCallID, "content": text})
+			for _, im := range msg.Images() {
+				images = append(images, map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + im.MimeType + ";base64," + im.Data}})
+			}
 		}
 	}
+	flush()
 	return out
 }
 

@@ -5,6 +5,7 @@ import { Check, Copy } from "@/ui/icons";
 import { replyText, type Block } from "../blocks";
 import { Activity } from "./Activity";
 import { ConfirmCard } from "./ConfirmCard";
+import { DeliveredFiles } from "./Files";
 import { SourcesCard } from "./SourcesCard";
 
 type ReplyBlock = Extract<Block, { kind: "reply" }>;
@@ -30,6 +31,8 @@ export function Reply({ block, agentName, conversationId }: { block: ReplyBlock;
             </Markdown>
           ) : p.kind === "confirm" ? (
             <ConfirmCard key={p.key} item={p} />
+          ) : p.kind === "files" ? (
+            <DeliveredFiles key={p.key} files={p.files} />
           ) : (
             <p key={p.key} className={cx("text-[14px]", p.level === "error" ? "text-bad" : "text-faint")}>
               {p.text}

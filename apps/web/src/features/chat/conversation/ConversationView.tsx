@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { sourceOf, useSources, type Source } from "@/features/sources";
 import { PaneHeader } from "@/layout/PaneHeader";
 import { Badge, IconButton, Loading } from "@/ui";
-import { PanelRight } from "@/ui/icons";
+import { Folder, PanelRight } from "@/ui/icons";
 import { Composer } from "../composer/Composer";
 import { convTitle, KIND_LABEL } from "../labels";
 import { useConversations } from "../api";
 import { useChat } from "../store";
 import { myOpenRuns } from "../timeline";
+import { FilesSheet, useConversationFiles } from "./Files";
 import { MessageList } from "./MessageList";
 
 export function ConversationView({ id }: { id: string }) {
@@ -16,6 +17,8 @@ export function ConversationView({ id }: { id: string }) {
   const conv = conversations.find((c) => c.id === id);
   const running = myOpenRuns(timeline, me?.id).length > 0;
   const { tabs, show, closeAll } = useSources();
+  const { data: files = [] } = useConversationFiles(id);
+  const [filesOpen, setFilesOpen] = useState(false);
 
   // Everything the agent looked at in this conversation; the header button opens the latest.
   const sources = useMemo(
@@ -48,20 +51,34 @@ export function ConversationView({ id }: { id: string }) {
           </>
         }
         actions={
-          sources.length > 0 && (
-            <IconButton label={tabs.length ? "关闭资料面板" : "打开资料面板"} active={tabs.length > 0} onClick={() => (tabs.length ? closeAll() : show(sources.at(-1)!))}>
-              <PanelRight className="h-[18px] w-[18px]" />
-            </IconButton>
-          )
+          <>
+            {(files.length > 0 || timeline.liveOutputs.length > 0) && (
+              <IconButton
+                label={timeline.liveOutputs.length > 0 ? "文件（正在制作）" : `文件（${files.length}）`}
+                active={filesOpen}
+                onClick={() => setFilesOpen(true)}
+                className="relative"
+              >
+                <Folder className="h-[18px] w-[18px]" />
+                {timeline.liveOutputs.length > 0 && <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-accent" />}
+              </IconButton>
+            )}
+            {sources.length > 0 && (
+              <IconButton label={tabs.length ? "关闭资料面板" : "打开资料面板"} active={tabs.length > 0} onClick={() => (tabs.length ? closeAll() : show(sources.at(-1)!))}>
+                <PanelRight className="h-[18px] w-[18px]" />
+              </IconButton>
+            )}
+          </>
         }
       />
+      <FilesSheet conversationId={id} live={timeline.liveOutputs} open={filesOpen} onOpenChange={setFilesOpen} />
       <div
         ref={scroller}
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="min-h-0 flex-1 page-scroll overflow-y-auto"
       >
         {ready ? <MessageList conversationId={id} agentName={conv?.agentName ?? "助手"} /> : <Loading className="h-full" />}
       </div>
@@ -74,7 +91,8 @@ export function ConversationView({ id }: { id: string }) {
               key={id}
               autoFocus
               running={running}
-              onSend={(t) => send(t)}
+              attachments
+              onSend={(t, files) => send(t, undefined, files)}
               onStop={() => void stop()}
               footer={[conv?.agentName, target].filter(Boolean).join(" · ")}
             />

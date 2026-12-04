@@ -72,7 +72,7 @@ export function ConnectorPage({ id }: { id: string }) {
           )
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 page-scroll overflow-y-auto">
         <div className="mx-auto max-w-5xl px-5 py-7 md:px-8">
           {error ? (
             <Card>

@@ -34,6 +34,8 @@ var UserScopes = []Scope{
 	{"im:chat:readonly", "列出员工所在的群", false},
 	{"im:message:readonly", "读取员工所在会话的聊天记录", false},
 	{"contact:user.base:readonly", "显示聊天记录里发言人的名字", false},
+	{"drive:file:upload", "把文件存到员工自己的云空间", false},
+	{"drive:drive.metadata:readonly", "找到员工云空间的根目录（存文件时用）", false},
 }
 
 // AppScopes are the app-identity scopes to enable in the Feishu console (the bot itself).
@@ -43,6 +45,8 @@ var AppScopes = []Scope{
 	{"im:message:send_as_bot", "以应用的身份发消息", true},
 	{"im:message:update", "更新应用发送的消息（流式回复、确认卡片）", true},
 	{"im:chat:readonly", "获取机器人所在的群", true},
+	{"im:resource", "上传、下载消息里的文件和图片（智能体收发文件时用，可选）", false},
+	{"im:message:readonly", "读取被回复的消息（群里回复文件并 @ 机器人时取文件，可选）", false},
 	{"contact:user.base:readonly", "获取用户姓名（可选）", false},
 	{"contact:department.base:readonly", "获取部门信息（连接器按部门限制范围时用，可选）", false},
 	{"contact:user.department:readonly", "获取员工所在部门（连接器按部门限制范围时用，可选）", false},
@@ -71,6 +75,9 @@ var Skills = []SkillGroup{
 		{"list_my_chats", []string{"im:chat:readonly"}},
 		{"read_chat", []string{"im:message:readonly", "contact:user.base:readonly"}},
 		{"send_message", []string{"contact:user:search"}},
+	}},
+	{"drive", "存到云空间", "把智能体做好的文件存到员工自己的飞书云空间（需要开启「电脑」）。", []SkillTool{
+		{"computer", []string{"drive:file:upload", "drive:drive.metadata:readonly"}},
 	}},
 	{"schedule", "定时推送", "员工在对话里设置定时任务，到点以本人的权限运行，结果由机器人推送到飞书私聊或群。", []SkillTool{
 		{"create_scheduled_task", []string{}},

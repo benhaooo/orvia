@@ -11,6 +11,7 @@ import (
 	"orvia/internal/events"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db"
+	"orvia/internal/sandbox"
 	"orvia/internal/tasks"
 )
 
@@ -20,6 +21,8 @@ type End struct {
 	Error   string
 	Aborted bool
 	Usage   *agent.RunUsage
+	// Files the agent delivered from its sandbox.
+	Files []sandbox.File
 }
 
 // Sink is where a run's progress and answer go: a Feishu card that gets patched, the web event stream, or both.
@@ -136,6 +139,9 @@ func (s *WebSink) Finish(ctx context.Context, end End) {
 	}
 	if end.Usage != nil {
 		data["usage"] = end.Usage
+	}
+	if len(end.Files) > 0 {
+		s.emit("files", map[string]any{"files": end.Files}, false)
 	}
 	s.emit("run_end", data, false)
 	s.closed = true
@@ -290,9 +296,16 @@ func (s *FeishuSink) Finish(ctx context.Context, end End) {
 		if _, err := s.feishu.ReplyCard(ctx, s.appID, s.replyTo, feishu.ReplyCard(s.state)); err != nil {
 			slog.Warn("reply", "err", err)
 		}
-		return
+	} else {
+		s.flush(ctx)
 	}
-	s.flush(ctx)
+	for _, f := range end.Files {
+		if err := s.feishu.ReplyFile(ctx, s.appID, s.replyTo, f.Name, f.Data); err != nil {
+			slog.Warn("send file", "file", f.Name, "err", err)
+			msg := "文件「" + f.Name + "」没能发出来（" + err.Error() + "），可以在网页的对话里下载。"
+			_, _ = s.feishu.ReplyCard(ctx, s.appID, s.replyTo, feishu.ReplyCard(feishu.ReplyCardState{Text: msg, Error: true}))
+		}
+	}
 }
 
 func (s *FeishuSink) Show(ctx context.Context, c feishu.ConfirmState) error {
@@ -398,14 +411,24 @@ func (s *ScheduledSink) Finish(ctx context.Context, end End) {
 			footer = "由 " + s.OwnerName + " 创建的定时任务 · 以 " + s.OwnerName + " 的权限运行"
 			toType = "chat_id"
 		}
+		where := "飞书"
+		if t.Type == "feishu_chat" {
+			where = "群「" + t.Label + "」"
+		}
 		if _, err := s.Feishu.Send(ctx, t.AppID, toType, t.ID, "interactive", feishu.TaskResultCard(s.Name, end.Text, footer, false)); err != nil {
 			ok, deliveryFailed = false, true
-			where := "飞书"
-			if t.Type == "feishu_chat" {
-				where = "群「" + t.Label + "」"
-			}
 			why = "结果没能发到" + where + "：" + err.Error()
 			slog.Warn("deliver task result", "task", s.Name, "err", err)
+		}
+		for _, f := range end.Files {
+			if !ok {
+				break
+			}
+			if err := s.Feishu.SendFile(ctx, t.AppID, toType, t.ID, f.Name, f.Data); err != nil {
+				ok, deliveryFailed = false, true
+				why = "文件「" + f.Name + "」没能发到" + where + "：" + err.Error()
+				slog.Warn("deliver task file", "task", s.Name, "err", err)
+			}
 		}
 	}
 	// Failures go to the owner only, never to a group (and not again to the owner when delivering to them failed).

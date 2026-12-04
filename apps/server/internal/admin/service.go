@@ -13,16 +13,19 @@ import (
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/sandbox"
 	"orvia/internal/tools"
 )
 
 type Service struct {
 	q          *query.Queries
 	connectors *connectors.Service
+	// defaultModel is the deployment's model, used by agents that don't name one.
+	defaultModel agent.ModelConfig
 }
 
-func New(pool *db.Pool, cs *connectors.Service) *Service {
-	return &Service{q: query.New(pool), connectors: cs}
+func New(pool *db.Pool, cs *connectors.Service, defaultModel agent.ModelConfig) *Service {
+	return &Service{q: query.New(pool), connectors: cs, defaultModel: defaultModel}
 }
 
 // label is a tool's name for people: built-in tools by name, connector tools as 连接器 · 工具.
@@ -30,6 +33,9 @@ func (s *Service) label(ctx context.Context, tenantID string) func(string) strin
 	labels := s.connectors.Labels(ctx, tenantID)
 	return func(name string) string {
 		if l, ok := labels[name]; ok {
+			return l
+		}
+		if l, ok := sandbox.Labels[name]; ok {
 			return l
 		}
 		return tools.Label(name)
@@ -40,6 +46,8 @@ func (s *Service) label(ctx context.Context, tenantID string) func(string) strin
 type ToolCatalog struct {
 	Builtin    []tools.Info              `json:"builtin"`
 	Connectors []connectors.CatalogGroup `json:"connectors"`
+	// DefaultModel is what agents without a model of their own use.
+	DefaultModel agent.ModelConfig `json:"defaultModel"`
 }
 
 func (s *Service) Tools(ctx context.Context, tenantID string) (*ToolCatalog, error) {
@@ -47,7 +55,7 @@ func (s *Service) Tools(ctx context.Context, tenantID string) (*ToolCatalog, err
 	if err != nil {
 		return nil, err
 	}
-	return &ToolCatalog{Builtin: tools.Catalog, Connectors: groups}, nil
+	return &ToolCatalog{Builtin: tools.Catalog, Connectors: groups, DefaultModel: s.defaultModel}, nil
 }
 
 // ToolStat is a tool's call count with its label.
@@ -129,6 +137,10 @@ type AgentInput struct {
 	SystemPrompt *string         `json:"systemPrompt"`
 	Tools        *[]string       `json:"tools"`
 	Model        json.RawMessage `json:"model"`
+	// Skills the agent may use; null = every enabled skill.
+	Skills json.RawMessage `json:"skills"`
+	// Computer is the agent's own sandbox spec and network; null = the defaults.
+	Computer json.RawMessage `json:"computer"`
 }
 
 type agentValues struct {
@@ -136,6 +148,10 @@ type agentValues struct {
 	tools                           json.RawMessage
 	setModel                        bool
 	model                           json.RawMessage
+	setSkills                       bool
+	skills                          json.RawMessage
+	setComputer                     bool
+	computer                        json.RawMessage
 }
 
 func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) (*agentValues, error) {
@@ -192,6 +208,31 @@ func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) 
 			v.model, _ = json.Marshal(m)
 		}
 	}
+	if len(b.Skills) > 0 {
+		v.setSkills = true
+		if string(b.Skills) != "null" {
+			var list []string
+			if json.Unmarshal(b.Skills, &list) != nil || len(list) > 200 {
+				return nil, apperr.Invalidf("技能配置不正确")
+			}
+			v.skills, _ = json.Marshal(list)
+		}
+	}
+	if len(b.Computer) > 0 {
+		v.setComputer = true
+		if string(b.Computer) != "null" {
+			var c sandbox.Computer
+			if json.Unmarshal(b.Computer, &c) != nil {
+				return nil, apperr.Invalidf("电脑配置不正确")
+			}
+			if err := c.Clean(); err != nil {
+				return nil, err
+			}
+			if c.Spec != "" || c.Network != "" {
+				v.computer, _ = json.Marshal(c)
+			}
+		}
+	}
 	return v, nil
 }
 
@@ -212,7 +253,7 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 		v.tools = json.RawMessage("[]")
 	}
 	a, err := s.q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
-		Tools: v.tools, Model: v.model})
+		Tools: v.tools, Model: v.model, Skills: v.skills, Computer: v.computer})
 	return &a, err
 }
 
@@ -226,7 +267,8 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 		return nil, err
 	}
 	a, err := s.q.UpdateAgent(ctx, query.UpdateAgentParams{ID: id, TenantID: tenantID, Name: v.name, Description: v.description,
-		SystemPrompt: v.systemPrompt, Tools: v.tools, SetModel: v.setModel, Model: v.model})
+		SystemPrompt: v.systemPrompt, Tools: v.tools, SetModel: v.setModel, Model: v.model, SetSkills: v.setSkills, Skills: v.skills,
+		SetComputer: v.setComputer, Computer: v.computer})
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound
 	}

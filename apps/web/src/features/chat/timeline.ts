@@ -1,13 +1,14 @@
-import type { UiEvent } from "./types";
+import type { DeliveredFile, UiEvent } from "./types";
 
 export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
 
 export type Item =
-  | { kind: "user"; key: string; runId: string | null; text: string; name: string; userId: string | null; via: "web" | "feishu" | "scheduled"; at: string }
+  | { kind: "user"; key: string; runId: string | null; text: string; name: string; userId: string | null; via: "web" | "feishu" | "scheduled"; at: string; files?: { id: string; name: string; size: number }[] }
   | { kind: "assistant"; key: string; runId: string | null; text: string }
   | { kind: "tool"; key: string; runId: string | null; id: string; name: string; label: string; args: any; done: boolean; ok?: boolean; output?: string; ms?: number }
   | { kind: "confirm"; key: string; actionId: string; title: string; body: string; status: ConfirmStatus; detail?: string }
-  | { kind: "notice"; key: string; level: "info" | "error"; text: string };
+  | { kind: "notice"; key: string; level: "info" | "error"; text: string }
+  | { kind: "files"; key: string; runId: string | null; files: DeliveredFile[] };
 
 export interface Timeline {
   items: Item[];
@@ -17,9 +18,18 @@ export interface Timeline {
   lastId: number;
   /** When each run started and ended, for "处理用时". */
   runs: Record<string, { start?: string; end?: string }>;
+  /** What outputs/ holds in the sandbox of the run going on now (files being made, not yet kept). */
+  liveOutputs: LiveOutput[];
 }
 
-export const emptyTimeline = (): Timeline => ({ items: [], open: [], lastId: 0, runs: {} });
+export interface LiveOutput {
+  path: string;
+  name: string;
+  size: number;
+  modified: string;
+}
+
+export const emptyTimeline = (): Timeline => ({ items: [], open: [], lastId: 0, runs: {}, liveOutputs: [] });
 
 /** Pure: fold one UI event into the timeline. Replay and live events go through the same path. */
 export function apply(t: Timeline, ev: UiEvent): Timeline {
@@ -27,12 +37,13 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
   const items = t.items.slice();
   let open = t.open;
   let runs = t.runs;
+  let liveOutputs = t.liveOutputs;
   const d = ev.data ?? {};
   const last = items[items.length - 1];
 
   switch (ev.type) {
     case "user":
-      items.push({ kind: "user", key: `e${ev.id}`, runId: ev.runId, text: d.text, name: d.name, userId: d.userId ?? null, via: d.via ?? "web", at: ev.at });
+      items.push({ kind: "user", key: `e${ev.id}`, runId: ev.runId, text: d.text, name: d.name, userId: d.userId ?? null, via: d.via ?? "web", at: ev.at, files: d.files });
       if (ev.runId) open = [...open, ev.runId];
       break;
     case "text":
@@ -54,11 +65,18 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       else items.push(item);
       break;
     }
+    case "files":
+      items.push({ kind: "files", key: `e${ev.id}`, runId: ev.runId, files: d.files ?? [] });
+      break;
+    case "outputs":
+      liveOutputs = d.files ?? [];
+      break;
     case "run_start":
       if (ev.runId) runs = { ...runs, [ev.runId]: { start: ev.at } };
       break;
     case "run_end":
       open = open.filter((r) => r !== ev.runId);
+      liveOutputs = [];
       if (ev.runId) runs = { ...runs, [ev.runId]: { ...runs[ev.runId], end: ev.at } };
       if (d.aborted) items.push({ kind: "notice", key: `e${ev.id}`, level: "info", text: "已停止" });
       else if (d.error) items.push({ kind: "notice", key: `e${ev.id}`, level: "error", text: d.error });
@@ -69,7 +87,7 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       }
       break;
   }
-  return { items, open, lastId: ev.id, runs };
+  return { items, open, lastId: ev.id, runs, liveOutputs };
 }
 
 function findLastIndex<T>(xs: T[], f: (x: T) => boolean) {

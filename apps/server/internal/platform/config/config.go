@@ -25,8 +25,9 @@ type Config struct {
 	SecretKey   string
 	DatabaseURL string
 
-	LLM    LLM
-	Feishu Feishu
+	LLM     LLM
+	Feishu  Feishu
+	Sandbox Sandbox
 
 	// WorkerConcurrency is how many runs one worker process executes at the same time.
 	WorkerConcurrency int
@@ -43,6 +44,17 @@ type LLM struct {
 	Model     string
 	APIKey    string
 	MaxTokens int
+	// Vision: the default model accepts images.
+	Vision bool
+}
+
+// Sandbox is the default sandbox service (E2B-compatible); the admin console can change it per tenant.
+type Sandbox struct {
+	APIURL   string
+	APIKey   string
+	ProxyURL string
+	Domain   string
+	Template string
 }
 
 // Feishu is an app given in the environment; it is copied into the database once, after that the admin console manages it.
@@ -91,13 +103,21 @@ func Load() (*Config, error) {
 			Model:     env("LLM_MODEL", "deepseek-v4-flash"),
 			APIKey:    env("LLM_API_KEY", ""),
 			MaxTokens: envInt("LLM_MAX_TOKENS", 0),
+			Vision:    env("LLM_VISION", "") == "true",
+		},
+		Sandbox: Sandbox{
+			APIURL:   env("SANDBOX_API_URL", ""),
+			APIKey:   env("SANDBOX_API_KEY", ""),
+			ProxyURL: env("SANDBOX_PROXY_URL", ""),
+			Domain:   env("SANDBOX_DOMAIN", ""),
+			Template: env("SANDBOX_TEMPLATE", "orvia-sandbox"),
 		},
 		Feishu: Feishu{
 			AppID:     env("FEISHU_APP_ID", ""),
 			AppSecret: env("FEISHU_APP_SECRET", ""),
 			Domain:    env("FEISHU_DOMAIN", "feishu"),
 			UserScopes: strings.Fields(env("FEISHU_USER_SCOPES",
-				"offline_access search:docs:read docx:document:readonly wiki:wiki:readonly contact:user:search im:chat:readonly im:message:readonly contact:user.base:readonly")),
+				"offline_access search:docs:read docx:document:readonly wiki:wiki:readonly contact:user:search im:chat:readonly im:message:readonly contact:user.base:readonly drive:file:upload drive:drive.metadata:readonly")),
 		},
 		WorkerConcurrency: envInt("WORKER_CONCURRENCY", 4),
 		WebDist:           env("WEB_DIST", ""),

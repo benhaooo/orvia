@@ -27,6 +27,8 @@ type ModelConfig struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	BaseURL  string `json:"baseUrl,omitempty"`
+	// Vision: the model accepts images. Tools only hand it pictures when this is on.
+	Vision bool `json:"vision,omitempty"`
 }
 
 // Request is one model call.

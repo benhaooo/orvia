@@ -66,7 +66,7 @@ func listMyChats(c *Context, d *Deps) *agent.Tool {
 			if err != nil {
 				return agent.Result{}, err
 			}
-			chats, err := asUser(ctx, c, d, func(t string) ([]chat, error) { return myChats(ctx, cl, t) })
+			chats, err := AsUser(ctx, c, d, func(t string) ([]chat, error) { return myChats(ctx, cl, t) })
 			if err != nil {
 				return agent.Result{}, err
 			}
@@ -128,7 +128,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 				return agent.Result{}, err
 			}
 			wantsCurrent := p.Chat == "current" || p.Chat == "当前"
-			return asUser(ctx, c, d, func(token string) (agent.Result, error) {
+			return AsUser(ctx, c, d, func(token string) (agent.Result, error) {
 				var chatID, chatName string
 				if wantsCurrent {
 					if c.FeishuChatID == "" {

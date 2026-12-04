@@ -7,6 +7,19 @@ import { api } from "@/lib/api";
 import type { AtlasData } from "./atlas/types";
 import type { Connector, ConnectorDetail, ConnectorInput, Template, TestResult, ToolChange } from "./connectors/types";
 import type { Edition, FeishuDetail, IntegrationList } from "./integrations/types";
+import type {
+  CubeTemplate,
+  FoundSkill,
+  RecommendedSkill,
+  SandboxInput,
+  SandboxOverview,
+  SandboxSettings,
+  Skill,
+  SkillDetail,
+  SkillFileContent,
+  SkillProfile,
+  Spec,
+} from "./sandbox/types";
 import type { Agent, AuditRow, Member, Overview, ToolCatalog } from "./types";
 
 export const adminKeys = {
@@ -24,6 +37,12 @@ export const adminKeys = {
   connector: (id: string) => ["admin", "connectors", id] as const,
   templates: ["admin", "connector-templates"] as const,
   departments: ["admin", "departments"] as const,
+  sandbox: ["admin", "sandbox"] as const,
+  skills: ["admin", "skills"] as const,
+  skill: (name: string) => ["admin", "skills", "detail", name] as const,
+  recommendedSkills: ["admin", "skills", "recommended"] as const,
+  skillFile: (name: string, path: string) => ["admin", "skills", "file", name, path] as const,
+  sandboxTemplates: ["admin", "sandbox-templates"] as const,
 };
 
 export interface AuditFilter {
@@ -40,7 +59,7 @@ export const useTools = () => useQuery({ queryKey: adminKeys.tools, queryFn: () 
 
 export const useAgents = () => useQuery({ queryKey: adminKeys.agents, queryFn: () => api<Agent[]>("/api/admin/agents") });
 
-export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools">>;
+export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer">>;
 
 /** Creates an agent (no id) or changes some of its fields. Agents show up in several places, all refreshed. */
 export function useSaveAgent() {
@@ -207,3 +226,107 @@ export function useSaveConnectorTools(id: string) {
     onSuccess: (d) => refreshConnectors(qc, d),
   });
 }
+
+// Sandboxes (the agents' computer).
+
+export const useSandbox = () => useQuery({ queryKey: adminKeys.sandbox, queryFn: () => api<SandboxOverview>("/api/admin/sandbox"), refetchInterval: 15_000 });
+
+export function useSaveSandbox() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SandboxInput) => api("/api/admin/sandbox", { method: "PUT", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: adminKeys.sandbox }),
+  });
+}
+
+/** Checks the service answers, without saving (an empty key = the stored one). */
+export const useTestSandbox = () => useMutation({ mutationFn: (body: SandboxInput) => api("/api/admin/sandbox/test", { body }) });
+
+export function useDestroySandbox() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (conversationId: string) => api(`/api/admin/sandbox/${conversationId}`, { method: "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: adminKeys.sandbox }),
+  });
+}
+
+/** The templates on the sandbox service, for picking specs. */
+export const useSandboxTemplates = (enabled: boolean) =>
+  useQuery({ queryKey: adminKeys.sandboxTemplates, queryFn: () => api<CubeTemplate[]>("/api/admin/sandbox/templates"), enabled });
+
+export function useSaveSpecs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { specs: Spec[]; default: string }) => api<SandboxSettings>("/api/admin/sandbox/specs", { method: "PUT", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: adminKeys.sandbox }),
+  });
+}
+
+// Skills for the agents' computer.
+
+/** Skills; while one installed in the last few minutes still has no profile (the server is writing it), asks again. */
+export const useSkills = () =>
+  useQuery({
+    queryKey: adminKeys.skills,
+    queryFn: () => api<Skill[]>("/api/admin/skills"),
+    refetchInterval: (q) => (q.state.data?.some((s) => !s.profile && Date.now() - Date.parse(s.updatedAt ?? "") < 5 * 60_000) ? 4000 : false),
+  });
+
+/** Lists the skills in a GitHub / skills.sh source without installing. */
+export const usePreviewSkills = () => useMutation({ mutationFn: (source: string) => api<FoundSkill[]>("/api/admin/skills/preview", { body: { source } }) });
+
+function useSkillChange<T, R = unknown>(fn: (v: T) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation<R, Error, T>({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: adminKeys.skills }) });
+}
+
+export const useInstallSkills = () => useSkillChange((v: { source: string; names: string[] }) => api<FoundSkill[]>("/api/admin/skills/install", { body: v }));
+
+export const useUploadSkills = () =>
+  useSkillChange(async (file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    const res = await fetch("/api/admin/skills/upload", { method: "POST", body: form });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.message ?? "上传失败");
+    return body as FoundSkill[];
+  });
+
+export const useToggleSkill = () =>
+  useSkillChange((s: { skill: Skill; enabled: boolean }) => api(`/api/admin/skills/${s.skill.id}`, { method: "PUT", body: { enabled: s.enabled } }));
+
+export const useRecommendedSkills = (enabled: boolean) =>
+  useQuery({ queryKey: adminKeys.recommendedSkills, queryFn: () => api<RecommendedSkill[]>("/api/admin/skills/recommended"), enabled });
+
+export const useUpdateSkill = () => useSkillChange((id: string) => api(`/api/admin/skills/${id}/update`, { body: {} }));
+
+export const useDeleteSkill = () => useSkillChange((id: string) => api(`/api/admin/skills/${id}`, { method: "DELETE" }));
+
+const byName = (name: string) => `/api/admin/skills/by-name/${encodeURIComponent(name)}`;
+
+export const useSkill = (name: string) => useQuery({ queryKey: adminKeys.skill(name), queryFn: () => api<SkillDetail>(byName(name)) });
+
+export const useSkillFile = (name: string, path: string | null) =>
+  useQuery({
+    queryKey: adminKeys.skillFile(name, path ?? ""),
+    queryFn: () => api<SkillFileContent>(`${byName(name)}/file?path=${encodeURIComponent(path!)}`),
+    enabled: !!path,
+  });
+
+/** Which agents may use a skill; their skill lists change, so agents are refreshed too. */
+export function useSetSkillAgents(name: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (agentIds: string[]) => api(`${byName(name)}/agents`, { method: "PUT", body: { agentIds } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminKeys.skills });
+      void qc.invalidateQueries({ queryKey: adminKeys.agents });
+    },
+  });
+}
+
+export const useSetSkillProfile = (name: string) =>
+  useSkillChange((p: SkillProfile) => api<SkillProfile>(`${byName(name)}/profile`, { method: "PUT", body: p }));
+
+/** Writes the profile again: the recommended one, or by the model. */
+export const useRewriteSkillProfile = (name: string) => useSkillChange(() => api<SkillProfile>(`${byName(name)}/profile/rewrite`, { body: {} }));

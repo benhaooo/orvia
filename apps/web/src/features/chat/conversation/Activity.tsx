@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { fmtDuration } from "@/lib/format";
 import { cx } from "@/ui";
-import { Check, Chevron, Clock, Doc, Message, Search, Spinner, Users, X } from "@/ui/icons";
+import { Check, Chevron, Clock, Doc, Message, Monitor, Paperclip, Search, Spinner, Users, X } from "@/ui/icons";
 import type { ToolItem } from "../blocks";
 
 /**
@@ -70,6 +70,11 @@ const ICON: Record<string, ReactNode> = {
   create_scheduled_task: <Clock className="h-3.5 w-3.5" />,
   list_scheduled_tasks: <Clock className="h-3.5 w-3.5" />,
   manage_scheduled_task: <Clock className="h-3.5 w-3.5" />,
+  bash: <Monitor className="h-3.5 w-3.5" />,
+  view: <Doc className="h-3.5 w-3.5" />,
+  create_file: <Doc className="h-3.5 w-3.5" />,
+  str_replace: <Doc className="h-3.5 w-3.5" />,
+  present_files: <Paperclip className="h-3.5 w-3.5" />,
 };
 
 function detail(t: ToolItem): string {
@@ -85,6 +90,14 @@ function detail(t: ToolItem): string {
       return `${a.to === "group" ? "群" : ""}「${a.name ?? ""}」`;
     case "create_scheduled_task":
       return a.name ?? "";
+    case "bash":
+      return String(a.command ?? "").split("\n")[0];
+    case "view":
+    case "create_file":
+    case "str_replace":
+      return String(a.path ?? "").replace(/^\/workspace\//, "");
+    case "present_files":
+      return (a.paths ?? []).map((p: string) => p.split("/").pop()).join("、");
     default:
       return "";
   }

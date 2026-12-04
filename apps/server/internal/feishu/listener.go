@@ -30,7 +30,9 @@ type Inbound struct {
 	OpenID    string
 	UnionID   string
 	Text      string
-	// Unsupported: a message type we can't read yet (image, file, ...).
+	// Attachments: a file or picture sent to the bot in a private chat.
+	Attachments []Attachment
+	// Unsupported: a message type we can't read yet (audio, stickers, ...).
 	Unsupported bool
 }
 
@@ -286,9 +288,29 @@ func (l *Listener) onMessage(ctx context.Context, appID string, e *larkim.P2Mess
 	if str(m.ChatType) == "group" {
 		chatType = "group"
 	}
+	var attachments []Attachment
+	if a, isFile := attachmentOf(str(m.MessageType), str(m.Content)); isFile {
+		attachments, ok = []Attachment{a}, true
+		text = "（发来了文件：" + a.Name + "）"
+		if a.Kind == "image" {
+			text = "（发来了一张图片）"
+		}
+	} else if ok && str(m.ParentId) != "" {
+		// A reply to a file or picture (how a group member hands the bot a file: reply to it and @ the bot).
+		a, isFile, err := l.Feishu.RepliedAttachment(ctx, appID, str(m.ParentId))
+		if err != nil {
+			slog.Warn("replied message", "parent", str(m.ParentId), "err", err)
+		}
+		if isFile {
+			attachments = []Attachment{a}
+			if text == "" {
+				text = "（请看我回复的这个文件）"
+			}
+		}
+	}
 	return l.Messages.EnqueueFeishu(ctx, Inbound{
 		AppID: appID, ChatID: str(m.ChatId), ChatType: chatType, MessageID: str(m.MessageId),
-		OpenID: openID, UnionID: unionID, Text: text, Unsupported: !ok,
+		OpenID: openID, UnionID: unionID, Text: text, Attachments: attachments, Unsupported: !ok,
 	})
 }
 

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"orvia/internal/platform/apperr"
 	"regexp"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -29,6 +31,10 @@ type Source struct {
 	ChatID    string `json:"chatId,omitempty"`
 	MessageID string `json:"messageId,omitempty"`
 	TaskID    string `json:"taskId,omitempty"`
+	// Attachments of the Feishu message; the worker downloads them into the sandbox.
+	Attachments []feishu.Attachment `json:"attachments,omitempty"`
+	// Uploads are files attached on the web (already in the file library), by id.
+	Uploads []string `json:"uploads,omitempty"`
 }
 
 // Enqueuer records runs and queues them. Gateway side.
@@ -78,7 +84,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		}
 	}
 
-	source, _ := json.Marshal(Source{Type: "feishu", AppID: m.AppID, ChatID: m.ChatID, MessageID: m.MessageID})
+	source, _ := json.Marshal(Source{Type: "feishu", AppID: m.AppID, ChatID: m.ChatID, MessageID: m.MessageID, Attachments: m.Attachments})
 	unsupported := m.Unsupported || m.Text == ""
 	var runID string
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
@@ -111,7 +117,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	if unsupported {
 		text := "请直接在消息里写上你的问题。"
 		if m.Unsupported {
-			text = "暂时只能看懂文字消息，图片、文件等类型后面会支持。"
+			text = "暂时只能看懂文字、图片和文件消息。"
 		}
 		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: text}))
 		return err
@@ -127,13 +133,30 @@ var ErrScheduled = fmt.Errorf("这是定时任务的运行记录，不能在这�
 // EnqueueWeb handles a message typed in the web UI. In a web conversation it runs and replies on the web. In a
 // Feishu conversation the bot first posts it into the Feishu chat on the sender's behalf, then the run replies
 // there like any Feishu message, so the chat looks the same from both sides. "" when the conversation isn't theirs.
-func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID, text string) (string, error) {
+func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID, text string, fileIDs []string) (string, error) {
 	conv, err := e.access.Conversation(ctx, u, conversationID)
 	if err != nil || conv == nil {
 		return "", err
 	}
 	if conv.Kind == "scheduled" {
 		return "", ErrScheduled
+	}
+	var files []query.InputFilesRow
+	if len(fileIDs) > 0 {
+		if files, err = e.q.InputFiles(ctx, query.InputFilesParams{ConversationID: conv.ID, Ids: fileIDs}); err != nil {
+			return "", err
+		}
+		if len(files) != len(fileIDs) {
+			return "", apperr.Invalidf("有附件已经不存在，请重新上传")
+		}
+	}
+	shown := text
+	if text == "" {
+		names := make([]string, len(files))
+		for i, f := range files {
+			names[i] = f.Name
+		}
+		text = "（发来了文件：" + strings.Join(names, "、") + "）"
 	}
 	source := Source{Type: "web"}
 	var externalID *string
@@ -156,6 +179,7 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 		source = Source{Type: "feishu", AppID: ch.AppID, ChatID: *conv.ExternalID, MessageID: messageID}
 		externalID = &messageID
 	}
+	source.Uploads = fileIDs
 	rawSource, _ := json.Marshal(source)
 
 	var runID string
@@ -166,7 +190,12 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 			UserID: &u.ID, Prompt: text, Source: rawSource, ExternalMessageID: externalID}); err != nil {
 			return err
 		}
-		if err := e.userEvent(ctx, tx, conv.TenantID, conv.ID, runID, text, "web", u.ID, u.Name); err != nil {
+		attached := make([]map[string]any, len(files))
+		for i, f := range files {
+			attached[i] = map[string]any{"id": f.ID, "name": f.Name, "size": f.Size}
+		}
+		if _, err := events.Emit(ctx, tx, conv.TenantID, conv.ID, &runID, "user",
+			map[string]any{"text": shown, "name": u.Name, "userId": u.ID, "via": "web", "files": attached}); err != nil {
 			return err
 		}
 		if err := q.TouchConversation(ctx, conv.ID); err != nil {

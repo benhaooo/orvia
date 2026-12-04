@@ -139,7 +139,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
       <p class="sub">接入层和 worker 是同一个 Go 程序的两种角色（<code>ROLE</code>），默认在一个进程里一起跑，也能拆开各自扩容。它们之间不直接通信：任务、数据和通知都经过 Postgres。</p>
     </div>
     <div class="figure">
-      <svg viewBox="0 0 1240 470" role="img" aria-label="整体架构：飞书和浏览器连到接入层，接入层把任务写进 Postgres，worker 从 Postgres 取任务，调用模型、公司系统（MCP）和飞书开放平台">
+      <svg viewBox="0 0 1240 470" role="img" aria-label="整体架构：飞书和浏览器连到接入层，接入层把任务写进 Postgres，worker 从 Postgres 取任务，调用模型、公司系统（MCP）、飞书开放平台和沙箱">
         <defs>
           <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
           <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-acc"/></marker>
@@ -181,11 +181,11 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <circle class="dot" cx="844" cy="101" r="3"/><text x="856" y="105">取任务，同会话排队</text>
           <circle class="dot" cx="844" cy="141" r="3"/><text x="856" y="145">调用循环</text>
           <circle class="dot" cx="844" cy="181" r="3"/><text x="856" y="185">模型适配（3 种接口）</text>
-          <circle class="dot" cx="844" cy="221" r="3"/><text x="856" y="225">工具：内置 9 个 + 连接器</text>
+          <circle class="dot" cx="844" cy="221" r="3"/><text x="856" y="225">工具：内置 · 连接器 · 电脑</text>
           <circle class="dot" cx="844" cy="261" r="3"/><text x="856" y="265">需要时等员工确认</text>
           <circle class="dot" cx="844" cy="301" r="3"/><text x="856" y="305">输出：卡片 / 网页事件</text>
           <circle class="dot" cx="844" cy="341" r="3"/><text x="856" y="345">每分钟检查定时任务</text>
-          <circle class="dot" cx="844" cy="381" r="3"/><text x="856" y="385">每天检查连接器</text>
+          <circle class="dot" cx="844" cy="381" r="3"/><text x="856" y="385">检查连接器 · 清理沙箱</text>
         </g>
 
         <!-- externals -->
@@ -198,6 +198,9 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <rect class="b-ext" x="1070" y="290" width="150" height="100" rx="12"/>
         <text class="t" x="1088" y="320">飞书开放平台</text>
         <text class="t-sub" x="1088" y="342">员工身份：查文档、</text><text class="t-sub" x="1088" y="360">读群聊、找人</text><text class="t-sub" x="1088" y="378">机器人身份：发卡片</text>
+        <rect class="b-ext" x="1070" y="402" width="150" height="54" rx="12"/>
+        <text class="t" x="1088" y="425">沙箱 · E2B</text>
+        <text class="t-sub" x="1088" y="445">每个会话一台电脑</text>
 
         <!-- people → gateway -->
         <path class="ln" d="M170 104 H218" marker-end="url(#a)"/><text class="t-lab" x="176" y="96">事件</text>
@@ -219,6 +222,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <path class="ln" d="M1010 120 H1068" marker-end="url(#a)"/><text class="t-lab" x="1014" y="110">流式</text>
         <path class="ln" d="M1010 340 H1068" marker-end="url(#a)"/><text class="t-lab" x="1014" y="330">调用</text>
         <path class="ln" d="M1010 230 H1068" marker-end="url(#a)"/><text class="t-lab" x="1014" y="220">工具</text>
+        <path class="ln" d="M1010 418 H1068" marker-end="url(#a)"/><text class="t-lab" x="1014" y="408">电脑</text>
 
         <text class="t-sub" x="220" y="458">接入层和 worker 是同一个程序 <tspan class="t-code">bin/orvia</tspan>；客户部署时只需要它和一个 Postgres。</text>
       </svg>
@@ -235,6 +239,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
       <div class="term"><b>运行</b><span class="mono">runs</span><p>员工的一句话就是一次运行：从收到消息到给出回答，包含中间所有模型调用和工具调用。</p></div>
       <div class="term"><b>工具</b><span class="mono">tools</span><p>智能体能做的事，如搜文档、读群聊、发消息。查东西用员工本人的权限，看不到他本来看不到的内容。</p></div>
       <div class="term"><b>连接器</b><span class="mono">connectors</span><p>公司已有的系统通过 MCP 协议接进来。管理员选身份方式、启用哪些工具、谁能用；智能体勾选后就能调用。</p></div>
+      <div class="term"><b>电脑</b><span class="mono">sandboxes · files</span><p>智能体的临时电脑（沙箱），每个会话一台。它在里面执行命令、做 PPT 和文档，交付的文件和员工的附件由 Orvia 保存。</p></div>
       <div class="term"><b>确认</b><span class="mono">pending_actions</span><p>会影响别人或改动数据的操作（发消息、建定时任务、连接器的写操作）先弹卡片，发起人点确认后才执行。</p></div>
       <div class="term"><b>定时任务</b><span class="mono">scheduled_tasks</span><p>按时间表自动运行的一句话，以创建人的权限执行，结果推送到飞书。</p></div>
       <div class="term"><b>角色</b><span class="mono">ROLE</span><p>同一个程序可以当接入层、worker，或者两者都当（<code>all</code>，默认）。</p></div>
@@ -360,8 +365,9 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/agent</span><span>调用循环、三种模型接口、历史整理</span></div>
           <div class="row"><span class="mono">internal/feishu</span><span>飞书客户端、卡片、长连接、员工授权、OAuth</span></div>
           <div class="row"><span class="mono">internal/runs</span><span>入队（接入层）、执行和输出（worker）、提示词</span></div>
-          <div class="row"><span class="mono">internal/tools</span><span>内置的 9 个工具和工具目录</span></div>
+          <div class="row"><span class="mono">internal/tools</span><span>内置工具和工具目录</span></div>
           <div class="row"><span class="mono">internal/connectors</span><span>连接器：MCP 客户端、OAuth、身份透传、工具快照、每日检查</span></div>
+          <div class="row"><span class="mono">internal/sandbox</span><span>电脑：沙箱客户端、工具、技能（安装和中文名片）、文件库、预览、清理</span></div>
           <div class="row"><span class="mono">internal/actions</span><span>需要确认的操作</span></div>
           <div class="row"><span class="mono">internal/tasks</span><span>定时任务：校验、调度、接口</span></div>
           <div class="row"><span class="mono">internal/conversations</span><span>网页对话接口、事件流</span></div>
@@ -378,7 +384,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">features/chat</span><span>对话：侧栏、首页、会话、输入框；实时事件流</span></div>
           <div class="row"><span class="mono">features/sources</span><span>右侧「参考资料」面板</span></div>
           <div class="row"><span class="mono">features/tasks</span><span>我的定时任务</span></div>
-          <div class="row"><span class="mono">features/admin</span><span>管理后台：概览、全景、智能体、定时任务、审计、成员、连接器、接入</span></div>
+          <div class="row"><span class="mono">features/admin</span><span>管理后台：概览、全景、智能体、定时任务、审计、成员、连接器、技能、沙箱、接入</span></div>
           <div class="row"><span class="mono">features/grants</span><span>我的授权（员工授权过的连接器）</span></div>
           <div class="row"><span class="mono">features/auth</span><span>登录、当前用户</span></div>
           <div class="row"><span class="mono">ui/ · layout/</span><span>设计系统组件（基于 Radix）、应用外框</span></div>

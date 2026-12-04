@@ -107,19 +107,23 @@ func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) er
 		return err
 	}
 	var body struct {
-		Text string `json:"text"`
+		Text  string   `json:"text"`
+		Files []string `json:"files"`
 	}
 	if err := httpx.Decode(r, &body); err != nil {
 		return err
 	}
 	text := strings.TrimSpace(body.Text)
-	if text == "" {
+	if text == "" && len(body.Files) == 0 {
 		return httpx.BadRequest("消息不能为空")
+	}
+	if len(body.Files) > 10 {
+		return httpx.BadRequest("一次最多发 10 个文件")
 	}
 	if utf8.RuneCountInString(text) > maxMessage {
 		return httpx.BadRequest("消息太长了")
 	}
-	runID, err := h.Runs.EnqueueWeb(r.Context(), u, id, text)
+	runID, err := h.Runs.EnqueueWeb(r.Context(), u, id, text, body.Files)
 	if err != nil {
 		if _, ok := apperr.As(err); ok && !errors.Is(err, runs.ErrScheduled) {
 			return err

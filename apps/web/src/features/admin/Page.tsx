@@ -6,7 +6,7 @@ export function Page({ title, desc, actions, children }: { title: string; desc?:
   return (
     <>
       <PaneHeader title={title} actions={actions} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 page-scroll overflow-y-auto">
         <div className="mx-auto max-w-6xl px-5 py-7 md:px-8">
           {desc && <p className="mb-6 text-[14px] text-muted">{desc}</p>}
           {children}

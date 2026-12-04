@@ -3,4 +3,5 @@
 export const chatKeys = {
   agents: ["agents"] as const,
   conversations: ["conversations"] as const,
+  files: (conversationId: string) => ["conversation-files", conversationId] as const,
 };

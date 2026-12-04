@@ -27,7 +27,7 @@ interface ChatState {
   pickAgent(id: string): void;
   open(id: string | null): void;
   /** Send from the home screen (creates the conversation) or into the open one. */
-  send(text: string, agentId?: string): Promise<void>;
+  send(text: string, agentId?: string, files?: File[]): Promise<void>;
   stop(): Promise<void>;
   decide(actionId: string, decision: "confirmed" | "cancelled"): Promise<void>;
 }
@@ -77,6 +77,7 @@ export const useChat = create<ChatState>((set, get) => ({
       const ev = JSON.parse(m.data) as UiEvent;
       set((s) => ({ timeline: apply(s.timeline, ev), connected: true }));
       if (ev.type === "run_end" || ev.type === "user") scheduleListRefresh();
+      if (ev.type === "run_end" || ev.type === "files") void queryClient.invalidateQueries({ queryKey: chatKeys.files(id) });
     };
     es.addEventListener("ready", () => source === es && set({ ready: true, connected: true }));
     es.onerror = () => {
@@ -90,7 +91,7 @@ export const useChat = create<ChatState>((set, get) => ({
     };
   },
 
-  async send(text, agentId) {
+  async send(text, agentId, files = []) {
     let id = get().activeId;
     if (!id) {
       const conv = await api<ConversationSummary>("/api/conversations", { body: { agentId: agentId ?? get().agentId ?? undefined } });
@@ -99,7 +100,9 @@ export const useChat = create<ChatState>((set, get) => ({
       get().open(conv.id);
       id = conv.id;
     }
-    await api(`/api/conversations/${id}/messages`, { body: { text } });
+    const ids: string[] = [];
+    for (const f of files) ids.push((await upload(id, f)).id);
+    await api(`/api/conversations/${id}/messages`, { body: { text, files: ids } });
   },
 
   async stop() {
@@ -116,4 +119,14 @@ export const useChat = create<ChatState>((set, get) => ({
 function scheduleListRefresh() {
   clearTimeout(listTimer);
   listTimer = window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: chatKeys.conversations }), 400);
+}
+
+/** Sends a file to the conversation's file library; the next message carries it to the agent. */
+async function upload(conversationId: string, file: File): Promise<{ id: string; name: string; size: number }> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const res = await fetch(`/api/conversations/${conversationId}/uploads`, { method: "POST", body: form });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.message ?? `上传「${file.name}」失败`);
+  return body;
 }

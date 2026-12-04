@@ -18,6 +18,12 @@ type geminiPart struct {
 	ThoughtSignature string          `json:"thoughtSignature,omitempty"`
 	FunctionCall     *geminiCall     `json:"functionCall,omitempty"`
 	FunctionResponse *geminiResponse `json:"functionResponse,omitempty"`
+	InlineData       *geminiBlob     `json:"inlineData,omitempty"`
+}
+
+type geminiBlob struct {
+	MimeType string `json:"mimeType"`
+	Data     string `json:"data"`
 }
 
 type geminiCall struct {
@@ -197,7 +203,11 @@ func (m *googleModel) convert(msgs []Message) []geminiContent {
 			if msg.IsError {
 				resp = map[string]any{"error": msg.ResultText()}
 			}
-			add("user", []geminiPart{{FunctionResponse: &geminiResponse{Name: msg.ToolName, Response: resp}}})
+			parts := []geminiPart{{FunctionResponse: &geminiResponse{Name: msg.ToolName, Response: resp}}}
+			for _, im := range msg.Images() {
+				parts = append(parts, geminiPart{InlineData: &geminiBlob{MimeType: im.MimeType, Data: im.Data}})
+			}
+			add("user", parts)
 		}
 	}
 	return out

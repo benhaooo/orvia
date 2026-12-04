@@ -60,6 +60,24 @@ func ask(ctx context.Context, cfg *config.Config, prompt string) error {
 	return nil
 }
 
+// describer asks the deployment's default model one question and returns its answer; nil without a model.
+func describer(cfg *config.Config) func(ctx context.Context, system, prompt string) (string, error) {
+	if cfg.LLM.APIKey == "" {
+		return nil
+	}
+	return func(ctx context.Context, system, prompt string) (string, error) {
+		model, err := agent.NewModel(agent.ModelConfig{API: cfg.LLM.API, Provider: cfg.LLM.Provider, Model: cfg.LLM.Model, BaseURL: cfg.LLM.BaseURL}, cfg.LLM.APIKey, cfg.LLM.MaxTokens)
+		if err != nil {
+			return "", err
+		}
+		msg := model.Stream(ctx, agent.Request{System: system, Messages: []agent.Message{agent.UserMessage(prompt)}}, func(agent.Delta) {})
+		if msg.ErrorMessage != "" {
+			return "", errors.New(msg.ErrorMessage)
+		}
+		return msg.Text(), nil
+	}
+}
+
 // devSession creates (or reuses) a local test user without Feishu and prints a session cookie for it.
 func devSession(ctx context.Context, cfg *config.Config, args []string) error {
 	if os.Getenv("NODE_ENV") == "production" || os.Getenv("APP_ENV") == "production" {

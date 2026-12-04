@@ -47,9 +47,9 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 	}
 }
 
-// asUser runs fn with the employee's own token. When there is no usable token, it DMs them an authorization card and
+// AsUser runs fn with the employee's own token. When there is no usable token, it DMs them an authorization card and
 // fails the tool with a message telling the model what happened, so it can explain instead of guessing.
-func asUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
+func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
 	var zero T
 	if c.Feishu == nil || c.UserID == "" {
 		return zero, fail("这个工具只能在飞书对话里用")
@@ -173,7 +173,7 @@ func searchDocs(c *Context, d *Deps) *agent.Tool {
 					Total    int    `json:"total"`
 				} `json:"data"`
 			}
-			_, err = asUser(ctx, c, d, func(token string) (struct{}, error) {
+			_, err = AsUser(ctx, c, d, func(token string) (struct{}, error) {
 				return struct{}{}, cl.Do(ctx, feishu.Call{Method: http.MethodPost, Path: "/open-apis/search/v2/doc_wiki/search", UserToken: token,
 					Body: map[string]any{"query": p.Query, "page_size": limit, "doc_filter": filter, "wiki_filter": filter}}, &res)
 			})
@@ -236,7 +236,7 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 			if err != nil {
 				return agent.Result{}, err
 			}
-			return asUser(ctx, c, d, func(ut string) (agent.Result, error) {
+			return AsUser(ctx, c, d, func(ut string) (agent.Result, error) {
 				if kind == "wiki" {
 					var node struct {
 						Data struct {
@@ -350,7 +350,7 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					OpenID string `json:"open_id"`
 					Name   string `json:"name"`
 				}
-				people, err := asUser(ctx, c, d, func(ut string) ([]person, error) {
+				people, err := AsUser(ctx, c, d, func(ut string) ([]person, error) {
 					var res struct {
 						Data struct {
 							Users []person `json:"users"`

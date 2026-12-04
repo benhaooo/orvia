@@ -32,7 +32,7 @@ export function Home({ me }: { me: Me }) {
             </p>
           </div>
           <div className="mt-8">
-            <Composer autoFocus disabled={!agent} onSend={(t) => send(t, agent?.id)} footer={agent?.name} />
+            <Composer autoFocus disabled={!agent} attachments onSend={(t, files) => send(t, agent?.id, files)} footer={agent?.name} />
           </div>
           <ul className="mt-6 space-y-1">
             {EXAMPLES.map(({ icon: Icon, text }) => (

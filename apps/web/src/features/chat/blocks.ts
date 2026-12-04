@@ -3,7 +3,7 @@ import type { Item, Timeline } from "./timeline";
 export type UserItem = Extract<Item, { kind: "user" }>;
 export type ToolItem = Extract<Item, { kind: "tool" }>;
 export type ConfirmItem = Extract<Item, { kind: "confirm" }>;
-export type ReplyPart = Extract<Item, { kind: "assistant" | "confirm" | "notice" }>;
+export type ReplyPart = Extract<Item, { kind: "assistant" | "confirm" | "notice" | "files" }>;
 
 /** What the message list renders: a person's message, or the agent's reply to it (its tool calls folded together). */
 export type Block =
