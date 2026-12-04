@@ -60,7 +60,7 @@ func (s *Service) Download(ctx context.Context, appID, messageID string, a Attac
 		return "", nil, err
 	}
 	defer res.Body.Close()
-	if ct := res.Header.Get("Content-Type"); res.StatusCode >= 300 || strings.HasPrefix(ct, "application/json") {
+	if res.StatusCode >= 300 {
 		return "", nil, decode(res, nil)
 	}
 	data, err = io.ReadAll(io.LimitReader(res.Body, maxDownload+1))
@@ -69,6 +69,17 @@ func (s *Service) Download(ctx context.Context, appID, messageID string, a Attac
 	}
 	if len(data) > maxDownload {
 		return "", nil, fmt.Errorf("文件超过 %d MB", maxDownload>>20)
+	}
+	// Feishu reports some errors as JSON with status 200; an attached .json file is JSON too. Only Feishu's error
+	// shape (a non-zero code with a msg, and no file name sent) is an error.
+	if ct := res.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/json") && res.Header.Get("Content-Disposition") == "" {
+		var env struct {
+			Code *int   `json:"code"`
+			Msg  string `json:"msg"`
+		}
+		if json.Unmarshal(data, &env) == nil && env.Code != nil && *env.Code != 0 {
+			return "", nil, &Error{Code: *env.Code, Msg: env.Msg}
+		}
 	}
 	name = a.Name
 	if name == "" {

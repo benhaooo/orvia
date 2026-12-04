@@ -171,7 +171,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			if am.StopReason == StopToolUse {
 				am.StopReason = StopDone
 			}
-			if am.StopReason == StopDone && strings.TrimSpace(am.Text()) == "" {
+			if (am.StopReason == StopDone || am.StopReason == StopLength) && strings.TrimSpace(am.Text()) == "" {
 				am.Content = append(am.Content, Block{Type: "text", Text: "这次能用的步骤用完了，事情还没做完。回复「继续」我接着做。"})
 				emit(Event{Type: "text", Delta: am.Text(), Text: am.Text()})
 			}

@@ -36,7 +36,7 @@ export function ConfirmHost() {
   return (
     <A.Root open={!!req} onOpenChange={(o) => !o && close(false)}>
       <A.Portal>
-        <A.Overlay className="overlay fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px]" />
+        <A.Overlay className="overlay fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px] dark:bg-black/60" />
         <A.Content className="pop fixed top-1/2 left-1/2 z-50 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-panel p-5 shadow-float outline-none">
           <A.Title className="text-[16px] font-semibold tracking-tight">{req?.title}</A.Title>
           <A.Description className={req?.body ? "mt-2 text-[14px] leading-relaxed text-muted" : "sr-only"}>{req?.body ?? req?.title}</A.Description>

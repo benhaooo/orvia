@@ -119,7 +119,11 @@ func (s *Service) makePreview(ctx context.Context, tenantID, conversationID, fil
 			return 0, friendly(err)
 		}
 		throwaway = true
-		defer func() { _ = c.Kill(context.WithoutCancel(ctx), sbx.ID) }()
+		defer func() {
+			kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			_ = c.Kill(kctx, sbx.ID)
+		}()
 	}
 
 	dir := "/tmp/orvia-preview/" + fileID
@@ -137,6 +141,11 @@ func (s *Service) makePreview(ctx context.Context, tenantID, conversationID, fil
 	out, err := sbx.Run(ctx, cmd, dir, 150*time.Second, nil)
 	if err != nil {
 		return 0, friendly(err)
+	}
+	// Out of time or memory may pass on another try, so nothing is remembered; a file that cannot be converted is
+	// remembered as having no pages.
+	if out.TimedOut || out.ExitCode == 137 {
+		return 0, errors.New("转换预览超时，稍后再试")
 	}
 	var pngs []string
 	for _, line := range strings.Fields(out.Stdout) {

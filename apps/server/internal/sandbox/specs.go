@@ -169,6 +169,14 @@ func (s *Service) SaveSpecs(ctx context.Context, tenantID string, in SpecsInput)
 	if len(specs) > 0 && !seen[def] {
 		def = specs[0].Template
 	}
+	if len(specs) == 0 {
+		// Without specs the default template stays what it is; it is not set from here.
+		cur, err := s.Settings(ctx, tenantID)
+		if err != nil {
+			return Settings{}, err
+		}
+		def = cur.Template
+	}
 	if err := s.ensureRow(ctx, tenantID); err != nil {
 		return Settings{}, err
 	}

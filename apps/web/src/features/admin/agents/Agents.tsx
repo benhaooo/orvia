@@ -1,6 +1,6 @@
 import { linkClick, navigate } from "@/app/router";
 import { fmtTime } from "@/lib/format";
-import { Button, Card, Empty, Loading } from "@/ui";
+import { Button, Card, Empty, Failed, Loading } from "@/ui";
 import { Bot, Chevron, Plus } from "@/ui/icons";
 import { useAgents, useTools } from "../api";
 import { Page } from "../Page";
@@ -17,7 +17,7 @@ export function Agents({ path }: { path: string }) {
 const href = (id: string) => `/admin/agents/${id}`;
 
 function AgentList() {
-  const { data: agents } = useAgents();
+  const { data: agents, error, refetch } = useAgents();
   const { data: catalog } = useTools();
   const groups = groupsOf(catalog);
 
@@ -31,7 +31,9 @@ function AgentList() {
         </Button>
       }
     >
-      {!agents ? (
+      {error && !agents ? (
+        <Failed error={error} onRetry={() => void refetch()} />
+      ) : !agents ? (
         <Loading />
       ) : agents.length === 0 ? (
         <Card>

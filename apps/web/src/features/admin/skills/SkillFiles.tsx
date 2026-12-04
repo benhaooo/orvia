@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Code, Dialog, Empty, Loading, Markdown, Segmented, cx, langOf } from "@/ui";
+import { Code, Dialog, Empty, Failed, Loading, Markdown, Segmented, cx, langOf } from "@/ui";
 import { ChevronDown, Doc, FileAny, Folder } from "@/ui/icons";
 import { useSkillFile } from "../api";
 import type { SkillDetail } from "../sandbox/types";
@@ -47,7 +47,9 @@ function treeOf(files: { path: string; size: number }[]): Node[] {
 export function SkillFiles({ d, open, onClose }: { d: SkillDetail; open: boolean; onClose: () => void }) {
   const tree = useMemo(() => treeOf(d.fileList), [d.fileList]);
   const first = d.fileList.find((f) => f.path === "SKILL.md")?.path ?? d.fileList[0]?.path ?? null;
-  const [path, setPath] = useState<string | null>(first);
+  const [chosen, setPath] = useState<string | null>(first);
+  // A file gone after an update (or another skill's page) falls back to the first one.
+  const path = chosen && d.fileList.some((f) => f.path === chosen) ? chosen : first;
   // Top-level folders start open; deeper ones open on a click.
   const [opened, setOpened] = useState<Set<string>>(() => new Set(tree.filter((n) => n.children).map((n) => n.path)));
   const toggle = (p: string) => setOpened((s) => (s.has(p) ? new Set([...s].filter((x) => x !== p)) : new Set([...s, p])));
@@ -60,7 +62,7 @@ export function SkillFiles({ d, open, onClose }: { d: SkillDetail; open: boolean
       title={<span className="font-mono">{d.name}</span>}
       description={`智能体读到的原始说明和文件 · ${d.fileList.length} 个文件，${size(d.size)}`}
     >
-      <div className="grid h-[min(640px,68vh)] overflow-hidden rounded-xl border border-line md:grid-cols-[300px_minmax(0,1fr)]">
+      <div className="grid h-[min(640px,68vh)] grid-rows-[minmax(96px,32%)_minmax(0,1fr)] overflow-hidden rounded-xl border border-line md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-1">
         <div className="min-h-0 overflow-y-auto border-b border-line py-1.5 md:border-r md:border-b-0">
           <Tree nodes={tree} depth={0} current={path} opened={opened} onFile={setPath} onFolder={toggle} />
         </div>
@@ -93,11 +95,13 @@ function Tree({
           <li key={n.path}>
             <button
               type="button"
+              aria-expanded={n.children ? open : undefined}
+              aria-current={n.path === current ? "true" : undefined}
               onClick={() => (n.children ? onFolder(n.path) : onFile(n.path))}
               title={n.path}
               style={{ paddingLeft: 10 + depth * 14 }}
               className={cx(
-                "flex w-full items-center gap-1.5 py-[5px] pr-3 text-left text-[12.5px]",
+                "flex w-full items-center gap-1.5 py-[5px] pr-3 text-left text-[12.5px] outline-none focus-visible:bg-hover",
                 n.path === current ? "bg-hover font-medium text-fg" : "text-fg/85 hover:bg-hover/60",
               )}
             >
@@ -127,7 +131,7 @@ function Tree({
 const body = (md: string) => md.replace(/^---\n[\s\S]*?\n---\n?/, "").trim();
 
 function Viewer({ skill, path }: { skill: string; path: string }) {
-  const { data: f, isLoading } = useSkillFile(skill, path);
+  const { data: f, isLoading, error, refetch } = useSkillFile(skill, path);
   const md = path.toLowerCase().endsWith(".md");
   const [mode, setMode] = useState<"render" | "source">("render");
   return (
@@ -147,7 +151,9 @@ function Viewer({ skill, path }: { skill: string; path: string }) {
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        {isLoading || !f ? (
+        {error && !f ? (
+          <Failed error={error} onRetry={() => void refetch()} />
+        ) : isLoading || !f ? (
           <Loading />
         ) : f.binary ? (
           <Empty>二进制文件，不能在这里查看</Empty>

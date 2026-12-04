@@ -311,7 +311,11 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		status = "failed"
 		slog.Error("run model error", "run", r.ID, "err", res.Error)
 	}
-	end := End{Text: res.Text, Aborted: res.Aborted, Usage: &res.Usage, Files: box.Finish(bg, status == "succeeded")}
+	// Collecting the files is bounded: a stuck sandbox must not keep the conversation locked.
+	fctx, fcancel := context.WithTimeout(bg, 2*time.Minute)
+	files := box.Finish(fctx, status == "succeeded")
+	fcancel()
+	end := End{Text: res.Text, Aborted: res.Aborted, Usage: &res.Usage, Files: files}
 	if res.Error != "" {
 		end.Error = "模型调用失败，请稍后再试。"
 	}

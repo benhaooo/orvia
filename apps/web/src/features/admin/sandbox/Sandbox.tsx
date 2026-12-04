@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fmtAgo, fmtNum } from "@/lib/format";
-import { Badge, Button, Card, Input, Loading, Segmented, Switch, Table, Tabs, Td, Textarea, Th, Tr, confirmDialog, cx, toast } from "@/ui";
+import { useLeaveGuard } from "@/app/leave";
+import { Badge, Button, Card, Failed, Input, Loading, Segmented, Switch, Table, Tabs, Td, Textarea, Th, Tr, confirmDialog, cx, toast } from "@/ui";
 import { Page } from "../Page";
 import { useDestroySandbox, useSandbox, useSaveSandbox, useTestSandbox } from "../api";
 import { TabIntro } from "./parts";
@@ -18,16 +19,19 @@ const STATE: Record<string, { label: string; tone: "ok" | "neutral" | "warn" }> 
 type Tab = "sandboxes" | "specs" | "settings";
 
 export function Sandbox() {
-  const { data, isLoading } = useSandbox();
+  const { data, error, refetch } = useSandbox();
   const [tab, setTab] = useState<Tab>("sandboxes");
   return (
     <Page title="沙箱" desc="沙箱是智能体的临时电脑：执行命令、读写文件，做 PPT、Word、Excel 交给员工。每个会话一台，用到才开，空闲自动暂停。在智能体的「能力」里打开「电脑」后才会用到。">
-      {isLoading || !data ? (
+      {error && !data ? (
+        <Failed error={error} onRetry={() => void refetch()} />
+      ) : !data ? (
         <Loading />
       ) : (
         <>
-          <Status data={data} />
+          <Status data={data} onSettings={() => setTab("settings")} />
           <Tabs
+            keepMounted
             value={tab}
             onChange={setTab}
             tabs={[
@@ -42,16 +46,25 @@ export function Sandbox() {
   );
 }
 
-function Status({ data }: { data: SandboxOverview }) {
+function Status({ data, onSettings }: { data: SandboxOverview; onSettings: () => void }) {
   const st = data.settings;
   const running = data.sandboxes.filter((s) => s.state === "running").length;
   const paused = data.sandboxes.filter((s) => s.state === "paused").length;
   const service = !st.enabled
     ? { dot: "bg-faint", label: "未启用", sub: "在「设置」里启用" }
     : data.error
-      ? { dot: "bg-bad", label: "连接异常", sub: data.error }
+      ? { dot: "bg-bad", label: "连接异常", sub: "详情见下方" }
       : { dot: "bg-ok", label: "连接正常", sub: st.apiUrl };
   return (
+    <>
+    {(data.error || !st.enabled) && (
+      <div className={cx("mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-4 py-3 text-[13px]", data.error ? "bg-bad/10 text-bad" : "bg-warn/10 text-warn")}>
+        <span className="min-w-0 flex-1 break-words">{data.error ? `读取沙箱状态失败：${data.error}` : "沙箱还没有启用，智能体用不了电脑。"}</span>
+        <button type="button" onClick={onSettings} className="shrink-0 font-medium underline">
+          去设置
+        </button>
+      </div>
+    )}
     <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Tile label="沙箱服务" sub={service.sub}>
         <span className="flex items-center gap-2 text-[16px]">
@@ -59,7 +72,7 @@ function Status({ data }: { data: SandboxOverview }) {
           {service.label}
         </span>
       </Tile>
-      <Tile label="运行中" sub={st.maxRunning > 0 ? `最多同时 ${st.maxRunning} 台` : "不限台数"}>
+      <Tile label="运行中" sub={`最多同时 ${st.maxRunning} 台`}>
         {running}
         <Unit>台</Unit>
       </Tile>
@@ -72,6 +85,7 @@ function Status({ data }: { data: SandboxOverview }) {
         <Unit>个文件</Unit>
       </Tile>
     </div>
+    </>
   );
 }
 
@@ -94,6 +108,7 @@ const netLabel = (n: string) => NET[n] ?? (n.startsWith("allowlist") ? "白名�
 
 function Running({ list, specs }: { list: LiveSandbox[]; specs: Spec[] }) {
   const destroy = useDestroySandbox();
+  const busy = destroy.isPending ? destroy.variables : null;
   return (
     <>
       <TabIntro>现在开着的沙箱，一个会话一台。销毁后沙箱里的草稿会删掉，已交付的文件还在。</TabIntro>
@@ -143,9 +158,10 @@ function Running({ list, specs }: { list: LiveSandbox[]; specs: Spec[] }) {
                     <Button
                       size="sm"
                       variant="ghost"
+                      loading={busy === s.conversationId}
                       onClick={async () => {
                         const ok = await confirmDialog({
-                          title: "销毁这台沙箱？",
+                          title: `销毁「${s.title || "未命名会话"}」的沙箱？`,
                           body: "沙箱里的草稿和脚本会被删除。已交付的文件和附件还在，下次用到时会放进新开的沙箱。",
                           confirmLabel: "销毁",
                           danger: true,
@@ -171,55 +187,65 @@ const toInput = (s: SandboxSettings): SandboxInput => {
   return { ...rest, apiKey: "" };
 };
 
+type NumKey = "maxRunning" | "idleMinutes" | "keepDays" | "maxPaused" | "fileDays";
+// The server's limits for each number.
+const RANGE: Record<NumKey, [number, number]> = { maxRunning: [1, 200], idleMinutes: [1, 120], keepDays: [1, 90], maxPaused: [0, 10000], fileDays: [1, 3650] };
+const NUMS = Object.keys(RANGE) as NumKey[];
+const numsOf = (s: SandboxSettings) => Object.fromEntries(NUMS.map((k) => [k, String(s[k])])) as Record<NumKey, string>;
+
 function SettingsForm({ settings }: { settings: SandboxSettings }) {
   const [f, setF] = useState<SandboxInput>(() => toInput(settings));
   const [domains, setDomains] = useState(settings.allowDomains.join("\n"));
-  useEffect(() => {
-    setF(toInput(settings));
-    setDomains(settings.allowDomains.join("\n"));
-  }, [settings]);
+  // Numbers are kept as typed, so a field can be emptied while typing a new value.
+  const [nums, setNums] = useState(() => numsOf(settings));
+  const [tested, setTested] = useState<{ ok: boolean; text: string } | null>(null);
   const save = useSaveSandbox();
   const test = useTestSandbox();
   const set = <K extends keyof SandboxInput>(k: K, v: SandboxInput[K]) => setF((x) => ({ ...x, [k]: v }));
-  const body = (): SandboxInput => ({ ...f, allowDomains: domains.split(/[\s,，]+/).filter(Boolean) });
+  const body = (): SandboxInput => ({
+    ...f,
+    ...(Object.fromEntries(NUMS.map((k) => [k, Number(nums[k])])) as Record<NumKey, number>),
+    allowDomains: domains.split(/[\s,，]+/).filter(Boolean),
+  });
   const dirty = JSON.stringify(body()) !== JSON.stringify(toInput(settings));
-  const num = (k: "maxRunning" | "idleMinutes" | "keepDays" | "maxPaused" | "fileDays", label: string) => (
-    <span className="mx-1.5 inline-block w-[72px] align-middle">
-      <Input type="number" min={0} aria-label={label} value={f[k]} onChange={(e) => set(k, Number(e.target.value))} className="h-8 px-2 text-center tabular-nums" />
+  const bad = NUMS.filter((k) => {
+    const n = Number(nums[k]);
+    return nums[k].trim() === "" || !Number.isInteger(n) || n < RANGE[k][0] || n > RANGE[k][1];
+  });
+  useLeaveGuard(dirty);
+  // Settings saved elsewhere (another admin, or the specs) show here unless there are edits to keep.
+  useEffect(() => {
+    if (dirty) return;
+    setF(toInput(settings));
+    setDomains(settings.allowDomains.join("\n"));
+    setNums(numsOf(settings));
+  }, [settings]);
+  const reset = () => {
+    setF(toInput(settings));
+    setDomains(settings.allowDomains.join("\n"));
+    setNums(numsOf(settings));
+  };
+  const num = (k: NumKey, label: string) => (
+    <span className="mx-1.5 inline-block w-[76px] align-middle">
+      <Input
+        inputMode="numeric"
+        aria-label={label}
+        aria-invalid={bad.includes(k)}
+        value={nums[k]}
+        onChange={(e) => setNums({ ...nums, [k]: e.target.value.replace(/[^\d]/g, "") })}
+        className={cx("h-8 px-2 text-center tabular-nums", bad.includes(k) && "border-bad focus:border-bad")}
+      />
     </span>
   );
 
   return (
     <>
-      <TabIntro
-        actions={
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              loading={test.isPending}
-              onClick={() => test.mutate(body(), { onSuccess: () => toast("连接正常"), onError: (e) => toast((e as Error).message, "error") })}
-            >
-              测试连接
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!dirty}
-              loading={save.isPending}
-              onClick={() => save.mutate(body(), { onSuccess: () => toast("已保存"), onError: (e) => toast((e as Error).message, "error") })}
-            >
-              保存
-            </Button>
-          </div>
-        }
-      >
-        沙箱服务怎么连、默认能不能上网，以及开多少台、什么时候回收。
-      </TabIntro>
-      <div className="space-y-4">
-        <Group title="启用" desc="关闭后智能体看不到电脑相关的工具，已有的沙箱和文件保留">
+      <TabIntro>沙箱服务怎么连、默认能不能上网，以及开多少台、什么时候回收。改完在页面底部保存。</TabIntro>
+      <div className="space-y-4 pb-4">
+        <Group title="启用" desc="关闭后智能体看不到电脑相关的工具，已有的沙箱和文件保留。保存后生效">
           <label className="flex items-center gap-3">
             <Switch checked={f.enabled} onChange={(v) => set("enabled", v)} label="启用沙箱" />
-            <span className="text-[14px]">{f.enabled ? "已启用" : "未启用"}</span>
+            <span className="text-[14px]">{f.enabled ? "启用" : "不启用"}</span>
           </label>
         </Group>
         <Group title="连接" desc="兼容 E2B 接口的沙箱服务，比如 CubeSandbox">
@@ -237,9 +263,25 @@ function SettingsForm({ settings }: { settings: SandboxSettings }) {
               <Input value={f.domain} onChange={(e) => set("domain", e.target.value)} placeholder="cube.app" />
             </Row>
           </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              size="sm"
+              loading={test.isPending}
+              onClick={() =>
+                test.mutate(body(), {
+                  onSuccess: () => setTested({ ok: true, text: "连接正常" }),
+                  onError: (e) => setTested({ ok: false, text: (e as Error).message }),
+                })
+              }
+            >
+              测试连接
+            </Button>
+            {tested && <span className={cx("min-w-0 text-[13px] break-words", tested.ok ? "text-ok" : "text-bad")}>{tested.text}</span>}
+          </div>
         </Group>
         <Group title="网络" desc="沙箱自己访问外部的范围，智能体可以单独指定。上传、取回文件不受影响，任何模式下都访问不到内网">
           <Segmented<Network>
+            aria-label="默认网络"
             value={f.network}
             onChange={(v) => set("network", v)}
             options={[
@@ -250,6 +292,7 @@ function SettingsForm({ settings }: { settings: SandboxSettings }) {
           />
           {f.network === "allowlist" && (
             <Textarea
+              aria-label="允许访问的域名"
               value={domains}
               onChange={(e) => setDomains(e.target.value)}
               rows={4}
@@ -270,8 +313,34 @@ function SettingsForm({ settings }: { settings: SandboxSettings }) {
             <p>
               交付的文件保留{num("fileDays", "文件保留天数")}天<span className="text-faint">（从最后一次用到算起）</span>
             </p>
+            {bad.length > 0 && (
+              <p className="text-[13px] leading-normal text-bad">
+                {bad.map((k) => `${({ maxRunning: "同时运行", idleMinutes: "空闲暂停", keepDays: "销毁天数", maxPaused: "暂停保留", fileDays: "文件保留" } as const)[k]}要在 ${RANGE[k][0]} 到 ${RANGE[k][1]} 之间`).join("；")}
+              </p>
+            )}
           </div>
         </Group>
+      </div>
+      {/* Stays at the bottom of the view, so saving is in reach wherever the admin is on the form. */}
+      <div className="sticky bottom-0 -mx-1 flex items-center gap-3 border-t border-line bg-panel/95 px-1 py-3 backdrop-blur">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-muted">
+          {dirty && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />}
+          {dirty ? "有未保存的修改" : "已保存"}
+        </span>
+        {dirty && (
+          <Button size="sm" variant="ghost" onClick={reset}>
+            放弃修改
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={!dirty || bad.length > 0}
+          loading={save.isPending}
+          onClick={() => save.mutate(body(), { onSuccess: () => toast("已保存"), onError: (e) => toast((e as Error).message, "error") })}
+        >
+          保存
+        </Button>
       </div>
     </>
   );

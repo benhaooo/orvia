@@ -34,6 +34,8 @@ const (
 	maxSkillSize = 20 << 20
 	maxRepoSize  = 100 << 20
 	maxSkills    = 50
+	// maxUnpacked bounds a downloaded repository once unpacked.
+	maxUnpacked = 512 << 20
 )
 
 // SkillInfo is a skill as the admin console and the agent editor show it.
@@ -390,7 +392,9 @@ func (s *Service) fetch(ctx context.Context, src Source) ([]Found, string, error
 	if err != nil {
 		return nil, "", apperr.Invalidf("下载的内容不是压缩包")
 	}
-	tr := tar.NewReader(gz)
+	defer gz.Close()
+	// Bounded after unpacking too: files skipped below are still unpacked, and a small archive can hold a lot.
+	tr := tar.NewReader(io.LimitReader(gz, maxUnpacked))
 	files := map[string][]byte{}
 	ref = ""
 	total := 0

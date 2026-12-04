@@ -67,8 +67,12 @@ export function useSaveAgent() {
   return useMutation({
     mutationFn: ({ id, ...body }: AgentChange & { id?: string }) =>
       id ? api<Agent>(`/api/admin/agents/${id}`, { method: "PUT", body }) : api<Agent>("/api/admin/agents", { body }),
-    onSuccess: () => {
+    onSuccess: (a) => {
+      // The saved agent is in the list at once (a new one's page opens right after), then the list is refetched.
+      qc.setQueryData<Agent[]>(adminKeys.agents, (list) => (list ? (list.some((x) => x.id === a.id) ? list.map((x) => (x.id === a.id ? a : x)) : [...list, a]) : list));
       void qc.invalidateQueries({ queryKey: adminKeys.agents });
+      // Which agents use which skills shows on the skills pages.
+      void qc.invalidateQueries({ queryKey: adminKeys.skills });
       void qc.invalidateQueries({ queryKey: adminKeys.feishu });
       void qc.invalidateQueries({ queryKey: chatKeys.agents });
     },
@@ -235,7 +239,11 @@ export function useSaveSandbox() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: SandboxInput) => api("/api/admin/sandbox", { method: "PUT", body }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: adminKeys.sandbox }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminKeys.sandbox });
+      // Another service address or key may list other templates.
+      void qc.invalidateQueries({ queryKey: adminKeys.sandboxTemplates });
+    },
   });
 }
 
@@ -304,7 +312,13 @@ export const useDeleteSkill = () => useSkillChange((id: string) => api(`/api/adm
 
 const byName = (name: string) => `/api/admin/skills/by-name/${encodeURIComponent(name)}`;
 
-export const useSkill = (name: string) => useQuery({ queryKey: adminKeys.skill(name), queryFn: () => api<SkillDetail>(byName(name)) });
+/** One skill; asks again while its profile is being written (as useSkills does). */
+export const useSkill = (name: string) =>
+  useQuery({
+    queryKey: adminKeys.skill(name),
+    queryFn: () => api<SkillDetail>(byName(name)),
+    refetchInterval: (q) => (q.state.data && !q.state.data.profile && Date.now() - Date.parse(q.state.data.updatedAt ?? "") < 5 * 60_000 ? 4000 : false),
+  });
 
 export const useSkillFile = (name: string, path: string | null) =>
   useQuery({

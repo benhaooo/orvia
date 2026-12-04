@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { confirmLeave, useLeaveGuard } from "@/app/leave";
 import { linkClick, navigate, setLeaveGuard } from "@/app/router";
 import { PaneHeader } from "@/layout/PaneHeader";
-import { Badge, Button, Card, Checkbox, Empty, Field, Input, Loading, Segmented, Select, Switch, Textarea, confirmDialog, cx, toast } from "@/ui";
+import { Badge, Button, Card, Checkbox, Empty, Failed, Field, Input, Loading, Segmented, Select, Switch, Textarea, cx, toast } from "@/ui";
 import { ChevronDown, Monitor } from "@/ui/icons";
 import { useAgents, useSandbox, useSaveAgent, useSkills, useTools } from "../api";
 import { ConnectorMark } from "../connectors/marks";
@@ -32,22 +33,24 @@ const SECTIONS = [
 
 /** /admin/agents/new and /admin/agents/:id: one agent's settings on a page of their own. */
 export function AgentEditor({ id }: { id: string | null }) {
-  const { data: agents } = useAgents();
-  const { data: catalog } = useTools();
+  const { data: agents, error, refetch, isFetching } = useAgents();
+  const { data: catalog, error: catalogError, refetch: refetchCatalog } = useTools();
   const agent = id ? agents?.find((a) => a.id === id) : undefined;
   const [saved, setSaved] = useState<Draft | null>(null);
   const [d, setD] = useState<Draft | null>(null);
   const save = useSaveAgent();
 
-  // Start from the stored agent (or a new one, with the first agent's prompt to edit from) once it has loaded.
-  const ready = !!agents;
+  // Start from the stored agent (or a new one, with the first agent's prompt to edit from) once it is there, and
+  // only once per page: a refetch must not wipe the edits.
+  const started = useRef<string | null>(null);
   useEffect(() => {
-    if (!ready) return;
-    const start = agent ? draftOf(agent) : id ? null : { ...NEW_AGENT, systemPrompt: agents?.[0]?.systemPrompt ?? "" };
+    const key = id ?? "new";
+    if (started.current === key || !agents || (id && !agent)) return;
+    started.current = key;
+    const start = agent ? draftOf(agent) : { ...NEW_AGENT, systemPrompt: agents[0]?.systemPrompt ?? "" };
     setSaved(start);
     setD(start);
-    // Only when the page opens (on another agent): a refetch must not wipe the edits.
-  }, [ready, id]);
+  }, [agents, agent, id]);
 
   const groups = groupsOf(catalog);
   const offered = new Set(groups.flatMap((g) => g.tools.map((t) => t.name)));
@@ -56,9 +59,11 @@ export function AgentEditor({ id }: { id: string | null }) {
 
   function submit() {
     if (!d) return;
+    if (!d.name.trim()) return toast("请填写名称", "error");
+    if (d.model && !d.model.model.trim()) return toast("「模型 → 单独指定」里还没填模型名", "error");
     // Tools no longer offered (a connector tool the admin turned off) are dropped on save.
     const tools = d.tools.filter((t) => offered.has(t));
-    const model = d.model && d.model.model.trim() ? { ...d.model, model: d.model.model.trim(), provider: d.model.provider.trim() } : null;
+    const model = d.model ? { ...d.model, model: d.model.model.trim(), provider: d.model.provider.trim() } : null;
     save.mutate(
       { id: id ?? undefined, ...d, tools, model },
       {
@@ -77,7 +82,10 @@ export function AgentEditor({ id }: { id: string | null }) {
   }
 
   const title = id ? (agent?.name ?? "智能体") : "新建智能体";
-  const missing = ready && id && !agent;
+  const missing = !!agents && !!id && !agent && !isFetching;
+  const discard = async () => {
+    if (await confirmLeave()) setD(saved);
+  };
 
   return (
     <>
@@ -95,14 +103,14 @@ export function AgentEditor({ id }: { id: string | null }) {
           d && (
             <div className="flex items-center gap-2">
               {dirty && (
-                <span className="mr-1 hidden items-center gap-1.5 text-[13px] text-muted sm:flex">
+                <span className="mr-1 flex items-center gap-1.5 text-[13px] text-muted" title="有未保存的修改">
                   <span className="h-1.5 w-1.5 rounded-full bg-warn" />
-                  有未保存的修改
+                  <span className="hidden sm:inline">有未保存的修改</span>
                 </span>
               )}
               {id ? (
                 dirty && (
-                  <Button size="sm" onClick={() => setD(saved)}>
+                  <Button size="sm" variant="ghost" onClick={() => void discard()}>
                     放弃修改
                   </Button>
                 )
@@ -118,7 +126,15 @@ export function AgentEditor({ id }: { id: string | null }) {
           )
         }
       />
-      {missing ? (
+      {(error && !agents) || (catalogError && !catalog) ? (
+        <Failed
+          error={error ?? catalogError}
+          onRetry={() => {
+            void refetch();
+            void refetchCatalog();
+          }}
+        />
+      ) : missing ? (
         <Card className="m-8">
           <Empty>找不到这个智能体，可能已经删除</Empty>
         </Card>
@@ -129,20 +145,6 @@ export function AgentEditor({ id }: { id: string | null }) {
       )}
     </>
   );
-}
-
-/** Asks before leaving the page (in the app, or reloading / closing the tab) while there are unsaved edits. */
-function useLeaveGuard(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return;
-    setLeaveGuard(() => confirmDialog({ title: "放弃未保存的修改？", body: "离开这个页面后，刚才的修改不会保存。", confirmLabel: "放弃并离开", danger: true }));
-    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onUnload);
-    return () => {
-      setLeaveGuard(null);
-      window.removeEventListener("beforeunload", onUnload);
-    };
-  }, [dirty]);
 }
 
 function Body({ d, setD, groups, defaultModel }: { d: Draft; setD: (d: Draft) => void; groups: ToolGroup[]; defaultModel?: ModelConfig }) {
@@ -203,6 +205,7 @@ function Body({ d, setD, groups, defaultModel }: { d: Draft; setD: (d: Draft) =>
           </Section>
           <Section id="prompt" title="提示词" desc="告诉它是谁、怎么回答、有什么规矩" aside={`${d.systemPrompt.length} 字`}>
             <Textarea
+              aria-label="提示词"
               value={d.systemPrompt}
               onChange={(e) => setD({ ...d, systemPrompt: e.target.value })}
               className="h-[62vh] min-h-[320px] resize-y px-4 py-3.5 font-mono text-[13px] leading-relaxed"
@@ -260,10 +263,16 @@ function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: 
   const on = names.filter((n) => tools.includes(n)).length;
   // Connectors nobody turned on stay folded; the built-in groups are open.
   const [open, setOpen] = useState(!g.connector || on > 0);
+  const all = on === names.length;
   return (
     <Card className="overflow-hidden p-0">
       <div className="flex items-center gap-3 px-4 py-3">
-        <button type="button" onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
           {g.mark ? (
             <ConnectorMark template={g.mark.template} iconUrl={g.mark.iconUrl} size="h-8 w-8 rounded-[9px]" />
           ) : (
@@ -278,7 +287,16 @@ function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: 
           </span>
           <ChevronDown className={cx("ml-auto h-4 w-4 shrink-0 text-faint transition-transform", !open && "-rotate-90")} />
         </button>
-        <Switch checked={on > 0} label={`${g.title}全部`} onChange={(v) => set(names, v)} />
+        {/* Turns the whole group on or off; a partly-on group reads as off, so a click opens the rest. Opening it shows
+            what was turned on. */}
+        <Switch
+          checked={all}
+          label={all ? `关闭${g.title}的全部能力` : `打开${g.title}的全部能力`}
+          onChange={(v) => {
+            set(names, v);
+            if (v) setOpen(true);
+          }}
+        />
       </div>
       {open && (
         <ul className="divide-y divide-line border-t border-line">
@@ -291,7 +309,7 @@ function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: 
                     {t.confirm && <Badge tone="warn">需确认</Badge>}
                     {t.identity && <span className="text-xs text-faint">{t.identity}</span>}
                   </span>
-                  <span className="mt-0.5 block truncate text-xs text-muted" title={t.description}>
+                  <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted" title={t.description}>
                     {t.description}
                   </span>
                 </span>
@@ -316,7 +334,9 @@ function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => 
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-medium">电脑</span>
-          <span className="block truncate text-xs text-faint">{description}</span>
+          <span className="line-clamp-2 block text-xs leading-relaxed text-faint" title={description}>
+            {description}
+          </span>
         </span>
         <Switch checked={on} label="电脑" onChange={(v) => setD({ ...d, tools: v ? [...d.tools, COMPUTER] : d.tools.filter((t) => t !== COMPUTER) })} />
       </label>
@@ -334,11 +354,21 @@ function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => 
 function ModelPicker({ value, defaultModel, onChange }: { value: ModelConfig | null; defaultModel?: ModelConfig; onChange: (m: ModelConfig | null) => void }) {
   const custom = value !== null;
   const set = (patch: Partial<ModelConfig>) => onChange({ ...(value ?? { provider: defaultModel?.provider ?? "", model: "" }), ...patch });
+  // A look at the default does not lose what was typed for the agent's own model.
+  const last = useRef<ModelConfig | null>(value);
+  if (value) last.current = value;
   return (
     <div>
       <Segmented<"default" | "custom">
+        aria-label="模型"
         value={custom ? "custom" : "default"}
-        onChange={(v) => onChange(v === "default" ? null : { api: defaultModel?.api, provider: defaultModel?.provider ?? "", model: defaultModel?.model ?? "", baseUrl: defaultModel?.baseUrl, vision: defaultModel?.vision })}
+        onChange={(v) =>
+          onChange(
+            v === "default"
+              ? null
+              : (last.current ?? { api: defaultModel?.api, provider: defaultModel?.provider ?? "", model: defaultModel?.model ?? "", baseUrl: defaultModel?.baseUrl, vision: defaultModel?.vision }),
+          )
+        }
         options={[
           { value: "default", label: "默认" },
           { value: "custom", label: "单独指定" },
@@ -396,6 +426,13 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
   const st = data?.settings;
   const specs = st?.specs ?? [];
   const [domains, setDomains] = useState((value?.allowDomains ?? []).join("\n"));
+  // Follow the draft when it changes from outside (discarding edits), not while the admin types.
+  const parsed = (t: string) => t.split(/[\s,，]+/).filter(Boolean).join(",");
+  const stored = (value?.allowDomains ?? []).join(",");
+  useEffect(() => {
+    if (parsed(domains) !== stored) setDomains((value?.allowDomains ?? []).join("\n"));
+  }, [stored]);
+  const lostSpec = !!st && !!value?.spec && !specs.some((s) => s.template === value.spec);
   const set = (patch: Partial<AgentComputer>) => {
     const next = { ...(value ?? {}), ...patch };
     if (!next.spec) delete next.spec;
@@ -406,10 +443,21 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
   const defSpec = specs.find((s) => s.template === st?.template);
   return (
     <div className="grid gap-x-4 gap-y-4 sm:grid-cols-[72px_minmax(0,1fr)] sm:items-center">
-      {st && !st.enabled && <p className="rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn sm:col-span-2">「沙箱」页还没有启用，电脑暂时用不了。</p>}
+      {st && !st.enabled && (
+        <p className="rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn sm:col-span-2">
+          沙箱还没有启用，电脑暂时用不了。去
+          <a href="/admin/sandbox" onClick={linkClick("/admin/sandbox")} className="mx-0.5 underline">
+            沙箱
+          </a>
+          页启用
+        </p>
+      )}
       <span className="text-[13px] text-muted">规格</span>
       <div>
         <Select
+          aria-label="规格"
+          disabled={!st}
+          placeholder="正在读取…"
           value={value?.spec && specs.some((s) => s.template === value.spec) ? value.spec : "default"}
           onChange={(v) => set({ spec: v === "default" ? undefined : v })}
           options={[
@@ -418,11 +466,21 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
           ]}
           className="min-w-[220px]"
         />
-        {specs.length === 0 && <p className="mt-1.5 text-xs text-faint">还没有设置规格，用默认模板。在「沙箱 → 规格」里添加</p>}
+        {lostSpec && <p className="mt-1.5 text-xs text-warn">原来选的规格已经删除，现在用默认规格</p>}
+        {st && specs.length === 0 && (
+          <p className="mt-1.5 text-xs text-faint">
+            还没有设置规格，用默认模板。在
+            <a href="/admin/sandbox" onClick={linkClick("/admin/sandbox")} className="mx-0.5 text-accent hover:underline">
+              沙箱 → 规格
+            </a>
+            里添加
+          </p>
+        )}
       </div>
       <span className="text-[13px] text-muted">网络</span>
       <div>
         <Segmented<Net>
+          aria-label="网络"
           value={value?.network ?? "default"}
           onChange={(v) => set(v === "default" ? { network: undefined } : { network: v, allowDomains: v === "allowlist" ? domains.split(/[\s,，]+/).filter(Boolean) : undefined })}
           options={[
@@ -438,6 +496,7 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
         <>
           <span className="self-start pt-2 text-[13px] text-muted">域名</span>
           <Textarea
+            aria-label="允许访问的域名"
             value={domains}
             onChange={(e) => {
               setDomains(e.target.value);
@@ -455,15 +514,19 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
 
 /** Which skills the agent's computer gets: all enabled ones (also those installed later), or a chosen few. */
 function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v: string[] | null) => void }) {
-  const { data: skills = [] } = useSkills();
-  const usable = skills.filter((s) => s.enabled);
+  const { data: skills } = useSkills();
+  const usable = (skills ?? []).filter((s) => s.enabled);
   const all = value === null;
   const shown = all ? usable : usable.filter((s) => value.includes(s.name));
+  // Chosen once but now switched off or removed: listed so they can be taken off.
+  const stale = all || !skills ? [] : value.filter((n) => !usable.some((s) => s.name === n));
+  if (!skills) return <Loading className="h-20" />;
   return (
     <div className="grid gap-x-4 gap-y-2 sm:grid-cols-[72px_minmax(0,1fr)]">
       <span className="pt-1 text-[13px] text-muted">技能</span>
       <div>
         <Segmented<"all" | "some">
+          aria-label="技能范围"
           value={all ? "all" : "some"}
           onChange={(v) => onChange(v === "all" ? null : usable.map((s) => s.name))}
           options={[
@@ -472,7 +535,13 @@ function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v
           ]}
         />
         {usable.length === 0 ? (
-          <p className="mt-2 text-xs text-faint">还没有启用的技能，在后台「技能」里安装</p>
+          <p className="mt-2 text-xs text-faint">
+            还没有启用的技能，在
+            <a href="/admin/skills" onClick={linkClick("/admin/skills")} className="mx-0.5 text-accent hover:underline">
+              技能
+            </a>
+            页安装
+          </p>
         ) : all ? (
           <>
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -501,6 +570,15 @@ function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v
                 </label>
               );
             })}
+            {stale.map((n) => (
+              <label key={n} className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-line px-2.5 py-2 text-faint">
+                <Checkbox checked onChange={() => onChange(value!.filter((x) => x !== n))} />
+                <span className="min-w-0">
+                  <span className="block truncate font-mono text-[12.5px]">{n}</span>
+                  <span className="block text-[11.5px]">已停用或删除，取消勾选可移除</span>
+                </span>
+              </label>
+            ))}
           </div>
         )}
       </div>

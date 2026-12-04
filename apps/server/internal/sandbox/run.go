@@ -111,7 +111,7 @@ func (r *Run) AddInput(ctx context.Context, name string, data []byte) (string, e
 	name = safeName(name)
 	rel := "inputs/" + name
 	sum := sha256.Sum256(data)
-	if _, err := r.s.q.InsertFile(ctx, query.InsertFileParams{TenantID: r.info.TenantID, ConversationID: r.info.ConversationID,
+	if _, err := r.s.insertFile(ctx, query.InsertFileParams{TenantID: r.info.TenantID, ConversationID: r.info.ConversationID,
 		RunID: nilIfEmpty(r.info.RunID), UserID: nilIfEmpty(r.info.UserID), Source: "input", Path: rel, Name: name,
 		MimeType: mimeOf(name), Size: int64(len(data)), Sha256: hex.EncodeToString(sum[:]), Content: data}); err != nil {
 		return "", err
@@ -162,13 +162,22 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.sbx != nil {
-		// Each connect restarts the idle timer; refresh it now and then during a long run.
-		if time.Since(r.lastConnect) > 2*time.Minute {
-			if sbx, err := r.st.client().Connect(ctx, r.sbx.ID, r.st.idle()); err == nil {
-				r.sbx, r.lastConnect = sbx, time.Now()
-			}
+		// Each connect restarts the idle timer; refresh it well before it runs out during a long run.
+		if time.Since(r.lastConnect) < min(2*time.Minute, r.st.idle()/2) {
+			return r.sbx, nil
 		}
-		return r.sbx, nil
+		sbx, err := r.st.client().Connect(ctx, r.sbx.ID, r.st.idle())
+		switch {
+		case err == nil:
+			r.sbx, r.lastConnect = sbx, time.Now()
+			return r.sbx, nil
+		case errors.Is(err, ErrGone):
+			// Destroyed meanwhile (by an admin, or the service): open a new one below.
+			r.sbx = nil
+		default:
+			slog.Warn("refresh sandbox", "sandbox", r.sbx.ID, "err", err)
+			return r.sbx, nil
+		}
 	}
 	c := r.st.client()
 	var sbx *Sandbox
@@ -178,9 +187,9 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		return nil, err
 	}
 	want := machine{Template: r.st.Template, Network: r.st.Network, AllowDomains: r.st.AllowDomains}
-	if err == nil && row.KilledAt == nil && row.Template != "" && (row.Template != want.Template || row.Network != want.key()) {
-		// Made for another spec or network (the agent's setup changed, or another agent in a group chat): start a
-		// new one; the conversation's files are restored into it.
+	if err == nil && row.KilledAt == nil && (row.Template != want.Template || row.Network != want.key()) {
+		// Made for another spec or network (the agent's setup changed, another agent in a group chat, or from before
+		// sandboxes recorded theirs): start a new one; the conversation's files are restored into it.
 		if kerr := c.Kill(ctx, row.SandboxID); kerr != nil && !errors.Is(kerr, ErrGone) {
 			slog.Warn("replace sandbox", "sandbox", row.SandboxID, "err", kerr)
 		}
@@ -206,15 +215,32 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		fresh = true
 		if err := r.s.q.SaveSandbox(ctx, query.SaveSandboxParams{ConversationID: r.info.ConversationID, TenantID: r.info.TenantID,
 			SandboxID: sbx.ID, Template: want.Template, Network: want.key()}); err != nil {
+			r.discard(ctx, c, sbx.ID, false)
 			return nil, err
 		}
 	}
 	_ = r.s.q.TouchSandbox(ctx, r.info.ConversationID)
 	if err := r.prepare(ctx, sbx, fresh); err != nil {
+		// A new sandbox that could not be set up is not kept: the next try starts over and restores the files.
+		if fresh {
+			r.discard(ctx, c, sbx.ID, true)
+		}
 		return nil, friendly(err)
 	}
 	r.sbx, r.lastConnect = sbx, time.Now()
 	return sbx, nil
+}
+
+// discard destroys a sandbox this run just made, and its row when it was saved.
+func (r *Run) discard(ctx context.Context, c *Client, id string, saved bool) {
+	kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := c.Kill(kctx, id); err != nil && !errors.Is(err, ErrGone) {
+		slog.Warn("discard sandbox", "sandbox", id, "err", err)
+	}
+	if saved {
+		_ = r.s.q.KillSandboxRow(kctx, r.info.ConversationID)
+	}
 }
 
 // withRoom runs fn when the tenant is under its running limit, waiting (and retrying when the service is full)
@@ -229,16 +255,12 @@ func (s *Service) withRoom(ctx context.Context, st Settings, tenantID, conversat
 	}
 	deadline := time.Now().Add(waitForRoom)
 	for {
-		n, err := s.q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{TenantID: tenantID,
-			ConversationID: conversationID, IdleMinutes: int32(st.IdleMinutes)})
-		if err != nil {
-			return nil, err
+		sbx, tried, err := s.tryRoom(ctx, st, tenantID, conversationID, fn)
+		if tried && !errors.Is(err, ErrNoCapacity) {
+			return sbx, err
 		}
-		if int(n) < st.MaxRunning {
-			sbx, err := fn()
-			if !errors.Is(err, ErrNoCapacity) {
-				return sbx, err
-			}
+		if !tried && err != nil {
+			return nil, err
 		}
 		if time.Now().After(deadline) {
 			return nil, ErrNoCapacity
@@ -249,6 +271,26 @@ func (s *Service) withRoom(ctx context.Context, st Settings, tenantID, conversat
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+// roomLocks makes counting a tenant's running sandboxes and starting one a single step within this process, so
+// runs starting together cannot all see room for one more.
+var roomLocks sync.Map
+
+// tryRoom starts fn when the tenant is under its limit; tried is false when it was not.
+func (s *Service) tryRoom(ctx context.Context, st Settings, tenantID, conversationID string, fn func() (*Sandbox, error)) (*Sandbox, bool, error) {
+	mu, _ := roomLocks.LoadOrStore(tenantID, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	n, err := s.q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{TenantID: tenantID, ConversationID: conversationID, IdleMinutes: int32(st.IdleMinutes)})
+	if err != nil {
+		return nil, false, err
+	}
+	if int(n) >= st.MaxRunning {
+		return nil, false, nil
+	}
+	sbx, err := fn()
+	return sbx, true, err
 }
 
 // prepare writes the skills (every time, so they follow deploys) and, into a new sandbox, the conversation's
@@ -322,7 +364,8 @@ func (r *Run) Finish(ctx context.Context, ok bool) []File {
 			slog.Warn("keep output", "path", e.Path, "err", err)
 			continue
 		}
-		if isNew && !done[f.ID] {
+		// Only files that may still be delivered are held with their content.
+		if isNew && !done[f.ID] && len(presented) == 0 && len(changed) < maxDelivered {
 			changed = append(changed, f)
 		}
 	}
@@ -356,7 +399,7 @@ func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered boo
 		}
 		return f, false, nil
 	}
-	row, err := r.s.q.InsertFile(ctx, query.InsertFileParams{TenantID: r.info.TenantID, ConversationID: r.info.ConversationID,
+	row, err := r.s.insertFile(ctx, query.InsertFileParams{TenantID: r.info.TenantID, ConversationID: r.info.ConversationID,
 		RunID: nilIfEmpty(r.info.RunID), UserID: nilIfEmpty(r.info.UserID), Source: "output", Path: rel, Name: name,
 		MimeType: f.MimeType, Size: f.Size, Sha256: hash, Delivered: delivered, Content: data})
 	if err != nil {

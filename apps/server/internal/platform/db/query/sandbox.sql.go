@@ -31,47 +31,6 @@ func (q *Queries) ActiveSandboxes(ctx context.Context, arg ActiveSandboxesParams
 	return column_1, err
 }
 
-const allSandboxSettings = `-- name: AllSandboxSettings :many
-select tenant_id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains, max_running, idle_minutes, keep_days, max_paused, file_days, updated_at, specs from sandbox_settings where enabled
-`
-
-func (q *Queries) AllSandboxSettings(ctx context.Context) ([]SandboxSetting, error) {
-	rows, err := q.db.Query(ctx, allSandboxSettings)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SandboxSetting{}
-	for rows.Next() {
-		var i SandboxSetting
-		if err := rows.Scan(
-			&i.TenantID,
-			&i.Enabled,
-			&i.ApiUrl,
-			&i.ApiKey,
-			&i.ProxyUrl,
-			&i.Domain,
-			&i.Template,
-			&i.Network,
-			&i.AllowDomains,
-			&i.MaxRunning,
-			&i.IdleMinutes,
-			&i.KeepDays,
-			&i.MaxPaused,
-			&i.FileDays,
-			&i.UpdatedAt,
-			&i.Specs,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const conversationFiles = `-- name: ConversationFiles :many
 select id, run_id, source, path, version, name, mime_type, size, delivered, created_at from files
 where conversation_id = $1 order by path, version desc
@@ -547,6 +506,34 @@ func (q *Queries) SandboxSettings(ctx context.Context, tenantID string) (Sandbox
 		&i.Specs,
 	)
 	return i, err
+}
+
+const sandboxTenants = `-- name: SandboxTenants :many
+select tenant_id from sandboxes where killed_at is null
+union
+select distinct tenant_id from files
+`
+
+// Tenants with sandboxes not yet destroyed or files kept: what the cleanup goes through, whether or not they ever
+// saved sandbox settings (and also after they switched the sandbox off).
+func (q *Queries) SandboxTenants(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, sandboxTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var tenant_id string
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const sandboxesToKill = `-- name: SandboxesToKill :many

@@ -175,16 +175,19 @@ func (s *Service) StartProfiles(ctx context.Context) {
 		s.profiles.kick = make(chan struct{}, 1)
 		s.profiles.failed = map[string]time.Time{}
 		go func() {
+			// Also every hour, for skills the model could not describe before.
+			retry := time.NewTicker(time.Hour)
+			defer retry.Stop()
 			for {
 				s.fillProfiles(ctx)
 				select {
 				case <-ctx.Done():
 					return
 				case <-s.profiles.kick:
+				case <-retry.C:
 				}
 			}
 		}()
-		s.KickProfiles()
 	})
 }
 

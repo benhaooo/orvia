@@ -41,6 +41,7 @@ func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Dur
 
 	rctx, cancel := context.WithTimeout(ctx, timeout+30*time.Second)
 	defer cancel()
+	started := time.Now()
 	req, err := s.envd(rctx, http.MethodPost, "/process.Process/Start", &body)
 	if err != nil {
 		return Output{}, err
@@ -55,7 +56,7 @@ func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Dur
 	defer res.Body.Close()
 
 	var out Output
-	var stdout, stderr strings.Builder
+	var stdout, stderr capped
 	ended := false
 	err = readEnvelopes(res.Body, func(flags byte, data []byte) error {
 		if flags&0x02 != 0 {
@@ -117,9 +118,44 @@ func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Dur
 	if !ended {
 		return out, errors.New("sandbox: the command's output ended early")
 	}
-	// timeout(1) exits 124 when it had to stop the command (137 when it then needed SIGKILL).
-	out.TimedOut = out.ExitCode == 124 || out.ExitCode == 137
+	// timeout(1) exits 124 when it had to stop the command (137 when it then needed SIGKILL); 137 alone is also how
+	// a process killed for memory ends, so it only counts when the command ran about as long as it was allowed.
+	out.TimedOut = out.ExitCode == 124 || (out.ExitCode == 137 && timeout > 0 && time.Since(started) >= timeout-2*time.Second)
 	return out, nil
+}
+
+// maxKept is how much of a command's stdout (and of its stderr) is kept: the start and the end, each half of it.
+// A command that prints without end must not fill the server's memory; the model sees a clipped output anyway.
+const maxKept = 1 << 20
+
+// capped keeps the first and the last maxKept/2 bytes written to it.
+type capped struct {
+	head    []byte
+	tail    []byte
+	dropped int
+}
+
+func (c *capped) Write(p []byte) {
+	if room := maxKept/2 - len(c.head); room > 0 {
+		n := min(room, len(p))
+		c.head = append(c.head, p[:n]...)
+		p = p[n:]
+	}
+	if len(p) == 0 {
+		return
+	}
+	c.tail = append(c.tail, p...)
+	if over := len(c.tail) - maxKept/2; over > 0 {
+		c.dropped += over
+		c.tail = append(c.tail[:0], c.tail[over:]...)
+	}
+}
+
+func (c *capped) String() string {
+	if c.dropped == 0 {
+		return string(c.head) + string(c.tail)
+	}
+	return fmt.Sprintf("%s\n…（中间省略了 %d 字节输出）…\n%s", c.head, c.dropped, c.tail)
 }
 
 // exitStatus reads "exit status N" or "signal: killed".
@@ -233,7 +269,10 @@ func (s *Sandbox) unary(ctx context.Context, path string, in, out any) error {
 		return fmt.Errorf("sandbox: %w", err)
 	}
 	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	body, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	if err != nil {
+		return fmt.Errorf("sandbox: %w", err)
+	}
 	if res.StatusCode == http.StatusBadGateway {
 		return ErrGone
 	}

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -49,12 +50,20 @@ type Client struct {
 func NewClient(ep Endpoint) *Client {
 	ep.APIURL = strings.TrimRight(ep.APIURL, "/")
 	ep.ProxyURL = strings.TrimRight(ep.ProxyURL, "/")
-	return &Client{ep: ep, hc: &http.Client{Transport: &http.Transport{
-		Proxy:               nil,
-		IdleConnTimeout:     90 * time.Second,
-		MaxIdleConnsPerHost: 16,
-	}}}
+	return &Client{ep: ep, hc: sandboxHTTP}
 }
+
+// sandboxHTTP is shared by every client: a stuck sandbox service must not hold a run (and the conversation's lock)
+// forever, so connecting and waiting for an answer to start are bounded. Commands stream for as long as they run;
+// their own deadline comes from the caller's context.
+var sandboxHTTP = &http.Client{Transport: &http.Transport{
+	Proxy:                 nil,
+	DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ResponseHeaderTimeout: 2 * time.Minute,
+	IdleConnTimeout:       90 * time.Second,
+	MaxIdleConnsPerHost:   16,
+}}
 
 // Sandbox is a handle on one running sandbox.
 type Sandbox struct {
@@ -228,7 +237,10 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		return fmt.Errorf("sandbox service: %w", err)
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return fmt.Errorf("sandbox service: %w", err)
+	}
 	if res.StatusCode == http.StatusNotFound {
 		return ErrGone
 	}
@@ -237,13 +249,21 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 		if strings.Contains(msg, "no more resource") || res.StatusCode == http.StatusTooManyRequests {
 			return ErrNoCapacity
 		}
-		return fmt.Errorf("sandbox service: %d %s", res.StatusCode, msg)
+		return &apiError{status: res.StatusCode, msg: msg}
 	}
 	if out != nil && len(raw) > 0 {
 		return json.Unmarshal(raw, out)
 	}
 	return nil
 }
+
+// apiError is the sandbox service answering with an error status.
+type apiError struct {
+	status int
+	msg    string
+}
+
+func (e *apiError) Error() string { return fmt.Sprintf("sandbox service: %d %s", e.status, e.msg) }
 
 func apiMessage(raw []byte) string {
 	var e struct {

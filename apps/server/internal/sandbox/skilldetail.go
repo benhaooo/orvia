@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
+
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -192,42 +194,46 @@ func (s *Service) SetSkillAgents(ctx context.Context, tenantID, name string, age
 	if err != nil {
 		return err
 	}
-	agents, err := s.q.ComputerAgents(ctx, tenantID)
-	if err != nil {
-		return err
-	}
-	for _, a := range agents {
-		want := contains(agentIDs, a.ID)
-		if mayUse(a.Skills, name) == want {
-			continue
-		}
-		var list []string
-		if len(a.Skills) == 0 || string(a.Skills) == "null" {
-			for _, sk := range all {
-				if sk.Name != name {
-					list = append(list, sk.Name)
-				}
-			}
-		} else {
-			_ = json.Unmarshal(a.Skills, &list)
-			kept := []string{}
-			for _, n := range list {
-				if n != name {
-					kept = append(kept, n)
-				}
-			}
-			list = kept
-			if want {
-				list = append(list, name)
-			}
-		}
-		if list == nil {
-			list = []string{}
-		}
-		raw, _ := json.Marshal(list)
-		if err := s.q.SetAgentSkills(ctx, query.SetAgentSkillsParams{ID: a.ID, TenantID: tenantID, Skills: raw}); err != nil {
+	// In one transaction with the agents locked: two admins changing different skills must not undo each other.
+	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		agents, err := q.LockComputerAgents(ctx, tenantID)
+		if err != nil {
 			return err
 		}
-	}
-	return nil
+		for _, a := range agents {
+			want := contains(agentIDs, a.ID)
+			if mayUse(a.Skills, name) == want {
+				continue
+			}
+			var list []string
+			if len(a.Skills) == 0 || string(a.Skills) == "null" {
+				for _, sk := range all {
+					if sk.Name != name {
+						list = append(list, sk.Name)
+					}
+				}
+			} else {
+				_ = json.Unmarshal(a.Skills, &list)
+				kept := []string{}
+				for _, n := range list {
+					if n != name {
+						kept = append(kept, n)
+					}
+				}
+				list = kept
+				if want {
+					list = append(list, name)
+				}
+			}
+			if list == nil {
+				list = []string{}
+			}
+			raw, _ := json.Marshal(list)
+			if err := q.SetAgentSkills(ctx, query.SetAgentSkillsParams{ID: a.ID, TenantID: tenantID, Skills: raw}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

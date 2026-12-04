@@ -120,6 +120,18 @@ func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	if len(body.Files) > 10 {
 		return httpx.BadRequest("一次最多发 10 个文件")
 	}
+	seen := map[string]bool{}
+	files := body.Files[:0]
+	for _, f := range body.Files {
+		if !httpx.IsUUID(f) {
+			return httpx.BadRequest("附件不存在")
+		}
+		if !seen[f] {
+			seen[f] = true
+			files = append(files, f)
+		}
+	}
+	body.Files = files
 	if utf8.RuneCountInString(text) > maxMessage {
 		return httpx.BadRequest("消息太长了")
 	}

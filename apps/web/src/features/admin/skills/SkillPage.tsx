@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useLeaveGuard } from "@/app/leave";
 import { linkClick, navigate } from "@/app/router";
 import { PaneHeader } from "@/layout/PaneHeader";
 import { fmtNum, fmtTime } from "@/lib/format";
@@ -21,8 +22,9 @@ import {
   confirmDialog,
   cx,
   toast,
+  Failed,
 } from "@/ui";
-import { External, More, Pencil, Refresh, Sparkles, Trash } from "@/ui/icons";
+import { External, More, Pencil, Refresh, Sparkles, Spinner, Trash } from "@/ui/icons";
 import { useDeleteSkill, useRewriteSkillProfile, useSetSkillAgents, useSetSkillProfile, useSkill, useToggleSkill, useUpdateSkill } from "../api";
 import type { SkillDetail, SkillProfile } from "../sandbox/types";
 import { LicenseBadge, sourceLink } from "./AddSkills";
@@ -33,7 +35,7 @@ const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).t
 
 
 export function SkillPage({ name }: { name: string }) {
-  const { data: d, error } = useSkill(name);
+  const { data: d, error, refetch } = useSkill(name);
   const toggle = useToggleSkill();
   const update = useUpdateSkill();
   const remove = useDeleteSkill();
@@ -46,8 +48,17 @@ export function SkillPage({ name }: { name: string }) {
   async function del() {
     if (!d || !l) return;
     const ok = await confirmDialog({ title: `删除技能「${l.title}」？`, body: "智能体以后不能再用它。需要时可以重新安装。", confirmLabel: "删除", danger: true });
-    if (ok) remove.mutate(d.id, { onSuccess: () => navigate("/admin/skills"), onError: (e) => toast(e.message, "error") });
+    if (ok)
+      remove.mutate(d.id, {
+        onSuccess: () => {
+          toast(`已删除「${l.title}」`);
+          navigate("/admin/skills");
+        },
+        onError: (e) => toast(e.message, "error"),
+      });
   }
+  // What is under way, said on the page (the menu closes at once).
+  const busy = rewrite.isPending ? "正在重新生成介绍…" : update.isPending ? "正在从来源更新…" : remove.isPending ? "正在删除…" : null;
 
   return (
     <>
@@ -69,7 +80,8 @@ export function SkillPage({ name }: { name: string }) {
                 <Switch
                   label="启用技能"
                   checked={d.enabled}
-                  onChange={(v) => toggle.mutate({ skill: d, enabled: v }, { onError: (e) => toast(e.message, "error") })}
+                  disabled={toggle.isPending || !!busy}
+                  onChange={(v) => toggle.mutate({ skill: d, enabled: v }, { onSuccess: () => toast(v ? "已启用" : "已停用"), onError: (e) => toast(e.message, "error") })}
                 />
               </label>
               <Menu
@@ -80,11 +92,12 @@ export function SkillPage({ name }: { name: string }) {
                   </IconButton>
                 }
               >
-                <MenuItem icon={<Pencil className="h-4 w-4" />} onSelect={() => setEditing(true)}>
+                <MenuItem icon={<Pencil className="h-4 w-4" />} disabled={!!busy} onSelect={() => setEditing(true)}>
                   编辑介绍
                 </MenuItem>
                 <MenuItem
                   icon={<Sparkles className="h-4 w-4" />}
+                  disabled={!!busy}
                   onSelect={() => rewrite.mutate(undefined, { onSuccess: () => toast("已重新生成介绍"), onError: (e) => toast(e.message, "error") })}
                 >
                   重新生成介绍
@@ -92,6 +105,7 @@ export function SkillPage({ name }: { name: string }) {
                 {d.source === "github" && (
                   <MenuItem
                     icon={<Refresh className="h-4 w-4" />}
+                    disabled={!!busy}
                     onSelect={() => update.mutate(d.id, { onSuccess: () => toast("已从来源更新"), onError: (e) => toast(e.message, "error") })}
                   >
                     从来源更新
@@ -102,7 +116,7 @@ export function SkillPage({ name }: { name: string }) {
                     查看来源
                   </MenuItem>
                 )}
-                <MenuItem danger icon={<Trash className="h-4 w-4" />} onSelect={() => setTimeout(del)}>
+                <MenuItem danger icon={<Trash className="h-4 w-4" />} disabled={!!busy} onSelect={() => setTimeout(del)}>
                   删除
                 </MenuItem>
               </Menu>
@@ -112,14 +126,20 @@ export function SkillPage({ name }: { name: string }) {
       />
       <div className="min-h-0 flex-1 page-scroll overflow-y-auto">
         <div className="mx-auto max-w-6xl px-5 py-7 md:px-8">
-          {error ? (
+          {error && !d ? (
             <Card>
-              <Empty>{error.message}</Empty>
+              <Failed error={error} onRetry={() => void refetch()} />
             </Card>
           ) : !d || !l ? (
             <Loading />
           ) : (
             <>
+              {busy && (
+                <div className="mb-4 flex items-center gap-2 rounded-xl bg-accent-soft px-4 py-2.5 text-[13px] text-accent" role="status">
+                  <Spinner className="h-4 w-4" />
+                  {busy}
+                </div>
+              )}
               <div className="mb-6 flex items-start gap-4">
                 <SkillIcon icon={l.icon} category={l.category} size="lg" />
                 <div className="min-w-0 flex-1">
@@ -184,10 +204,10 @@ function Usage({ d }: { d: SkillDetail }) {
       ) : (
         <ul className="-mx-2 divide-y divide-line">
           {d.recent.map((u) => (
-            <li key={u.runId} className="flex items-baseline gap-3 px-2 py-2.5 text-[13px]">
-              <span className="min-w-0 flex-1 truncate">{u.title || "未命名会话"}</span>
-              <span className="shrink-0 text-muted">{[u.user, u.agent].filter(Boolean).join(" · ") || "—"}</span>
-              <span className="w-24 shrink-0 text-right text-xs text-faint">{fmtTime(u.at)}</span>
+            <li key={u.runId} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-2 py-2.5 text-[13px]">
+              <span className="min-w-0 basis-full truncate sm:basis-auto sm:flex-1">{u.title || "未命名会话"}</span>
+              <span className="min-w-0 truncate text-muted">{[u.user, u.agent].filter(Boolean).join(" · ") || "—"}</span>
+              <span className="ml-auto shrink-0 text-right text-xs text-faint sm:w-24">{fmtTime(u.at)}</span>
             </li>
           ))}
         </ul>
@@ -198,9 +218,17 @@ function Usage({ d }: { d: SkillDetail }) {
 
 function Agents({ d }: { d: SkillDetail }) {
   const save = useSetSkillAgents(d.name);
-  const [on, setOn] = useState(() => d.agentList.filter((a) => a.on).map((a) => a.id));
-  useEffect(() => setOn(d.agentList.filter((a) => a.on).map((a) => a.id)), [d.agentList]);
+  const stored = () => d.agentList.filter((a) => a.on).map((a) => a.id);
+  const [on, setOn] = useState(stored);
   const changed = d.agentList.some((a) => a.on !== on.includes(a.id));
+  useLeaveGuard(changed);
+  // Follow refetches unless there are unsaved ticks.
+  useEffect(() => {
+    if (!changed) setOn(stored());
+    // Only when the stored list changes.
+  }, [d.agentList]);
+  // Unticking an agent that had every skill turns it into a list of the others.
+  const narrows = d.agentList.some((a) => a.all && a.on && !on.includes(a.id));
 
   return (
     <Card className="px-5 py-4">
@@ -222,8 +250,11 @@ function Agents({ d }: { d: SkillDetail }) {
           </ul>
           {!d.enabled && <p className="mt-2 text-xs text-warn">技能停用时，勾选的智能体也不能用</p>}
           {changed && (
-            <div className="mt-3 flex items-center gap-3">
-              <span className="flex-1 text-xs text-faint">取消「全部技能」的智能体后，它改为只用其余的技能</span>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 text-xs text-faint">{narrows ? "取消勾选「全部技能」的智能体后，它改为只用其余的技能" : "有未保存的修改"}</span>
+              <Button size="sm" variant="ghost" onClick={() => setOn(stored())}>
+                放弃
+              </Button>
               <Button
                 variant="primary"
                 size="sm"
@@ -275,6 +306,23 @@ function Tech({ d, link, onRaw }: { d: SkillDetail; link: string | null; onRaw: 
     </Card>
   );
 }
+
+const ICON_NAMES: Record<string, string> = {
+  doc: "文档",
+  slides: "演示",
+  sheet: "表格",
+  pdf: "PDF",
+  chart: "图表",
+  image: "图片",
+  palette: "配色",
+  pen: "写作",
+  search: "搜索",
+  code: "代码",
+  mail: "邮件",
+  calendar: "日程",
+  translate: "翻译",
+  sparkles: "其他",
+};
 
 function EditProfile({ d, open, onClose }: { d: SkillDetail; open: boolean; onClose: () => void }) {
   const save = useSetSkillProfile(d.name);
@@ -335,7 +383,9 @@ function EditProfile({ d, open, onClose }: { d: SkillDetail; open: boolean; onCl
               <button
                 key={k}
                 type="button"
-                aria-label={k}
+                aria-label={ICON_NAMES[k] ?? k}
+                aria-pressed={p.icon === k}
+                title={ICON_NAMES[k] ?? k}
                 onClick={() => setP({ ...p, icon: k })}
                 className={cx("rounded-[12px] p-0.5 ring-2 transition", p.icon === k ? "ring-accent" : "ring-transparent hover:ring-line-strong")}
               >
@@ -350,7 +400,7 @@ function EditProfile({ d, open, onClose }: { d: SkillDetail; open: boolean; onCl
         <Field label="能做什么" hint="详情页显示，写能做哪些事、适合什么场景">
           <Textarea rows={3} value={p.details} onChange={(e) => setP({ ...p, details: e.target.value })} maxLength={400} />
         </Field>
-        <Field label="员工可以这样说" hint="每行一句">
+        <Field label="员工可以这样说" hint="每行一句，最多 5 句，每句 40 字以内">
           <Textarea rows={3} value={examples} onChange={(e) => setExamples(e.target.value)} />
         </Field>
       </div>

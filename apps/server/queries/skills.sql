@@ -41,6 +41,10 @@ select id, archive from skills where tenant_id = $1 and name = $2;
 -- Agents with the computer switched on, and the skills each may use (null = every enabled skill).
 select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at;
 
+-- name: LockComputerAgents :many
+-- The same, locked for changing their skill lists together.
+select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at for update;
+
 -- name: SetAgentSkills :exec
 update agents set skills = $3, updated_at = now() where id = $1 and tenant_id = $2;
 
@@ -49,7 +53,7 @@ update agents set skills = $3, updated_at = now() where id = $1 and tenant_id = 
 select n.name::text as name, count(distinct a.run_id)::int as runs
 from audit_logs a cross join unnest(@names::text[]) as n(name)
 where a.tenant_id = @tenant_id and a.created_at > now() - make_interval(days => @days::int) and a.tool in ('view', 'bash')
-  and strpos(coalesce(a.args->>'path', a.args->>'command', ''), '/skills/' || n.name || '/') > 0
+  and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || n.name || '/') > 0
 group by n.name;
 
 -- name: RecentSkillUses :many
@@ -62,6 +66,6 @@ left join users u on u.id = r.user_id
 left join agents ag on ag.id = r.agent_id
 where r.tenant_id = @tenant_id and r.id in (
   select a.run_id from audit_logs a where a.tenant_id = @tenant_id and a.tool in ('view', 'bash')
-    and strpos(coalesce(a.args->>'path', a.args->>'command', ''), '/skills/' || @name::text || '/') > 0
+    and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || @name::text || '/') > 0
     and a.created_at > now() - interval '90 days')
 order by r.created_at desc limit 20;

@@ -19,8 +19,12 @@ returning *;
 -- The settings row must exist (the service saves the current settings first).
 update sandbox_settings set specs = @specs, template = @template, updated_at = now() where tenant_id = @tenant_id;
 
--- name: AllSandboxSettings :many
-select * from sandbox_settings where enabled;
+-- name: SandboxTenants :many
+-- Tenants with sandboxes not yet destroyed or files kept: what the cleanup goes through, whether or not they ever
+-- saved sandbox settings (and also after they switched the sandbox off).
+select tenant_id from sandboxes where killed_at is null
+union
+select distinct tenant_id from files;
 
 -- name: ConversationSandbox :one
 select * from sandboxes where conversation_id = $1;

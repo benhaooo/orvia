@@ -375,6 +375,9 @@ func (r *Run) strReplace(ctx context.Context, args json.RawMessage) (agent.Resul
 	if p.OldStr == "" {
 		return agent.Result{}, errors.New("old_str 不能为空")
 	}
+	if strings.HasPrefix(full, skillsDir+"/") || full == skillsDir {
+		return agent.Result{}, errors.New("技能目录是只读的")
+	}
 	sbx, err := r.open(ctx)
 	if err != nil {
 		return agent.Result{}, err

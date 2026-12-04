@@ -100,6 +100,37 @@ func (q *Queries) EnabledSkillArchives(ctx context.Context, tenantID string) ([]
 	return items, nil
 }
 
+const lockComputerAgents = `-- name: LockComputerAgents :many
+select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at for update
+`
+
+type LockComputerAgentsRow struct {
+	ID     string          `json:"id"`
+	Name   string          `json:"name"`
+	Skills json.RawMessage `json:"skills"`
+}
+
+// The same, locked for changing their skill lists together.
+func (q *Queries) LockComputerAgents(ctx context.Context, tenantID string) ([]LockComputerAgentsRow, error) {
+	rows, err := q.db.Query(ctx, lockComputerAgents, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockComputerAgentsRow{}
+	for rows.Next() {
+		var i LockComputerAgentsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Skills); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recentSkillUses = `-- name: RecentSkillUses :many
 select r.id as run_id, r.created_at, r.conversation_id, coalesce(c.title, '')::text as title,
   coalesce(u.name, '')::text as user_name, coalesce(ag.name, '')::text as agent_name
@@ -109,7 +140,7 @@ left join users u on u.id = r.user_id
 left join agents ag on ag.id = r.agent_id
 where r.tenant_id = $1 and r.id in (
   select a.run_id from audit_logs a where a.tenant_id = $1 and a.tool in ('view', 'bash')
-    and strpos(coalesce(a.args->>'path', a.args->>'command', ''), '/skills/' || $2::text || '/') > 0
+    and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || $2::text || '/') > 0
     and a.created_at > now() - interval '90 days')
 order by r.created_at desc limit 20
 `
@@ -262,7 +293,7 @@ const skillUses = `-- name: SkillUses :many
 select n.name::text as name, count(distinct a.run_id)::int as runs
 from audit_logs a cross join unnest($1::text[]) as n(name)
 where a.tenant_id = $2 and a.created_at > now() - make_interval(days => $3::int) and a.tool in ('view', 'bash')
-  and strpos(coalesce(a.args->>'path', a.args->>'command', ''), '/skills/' || n.name || '/') > 0
+  and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || n.name || '/') > 0
 group by n.name
 `
 

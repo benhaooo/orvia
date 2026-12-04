@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -83,6 +84,8 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, erro
 	if row.ApiKey != nil {
 		if k, err := s.box.Decrypt(*row.ApiKey); err == nil {
 			st.apiKey = k
+		} else {
+			slog.Warn("sandbox api key cannot be decrypted (SECRET_KEY changed?)", "tenant", tenantID)
 		}
 	}
 	if st.APIURL == "" {
@@ -193,6 +196,9 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 		key = &sealed
 	} else if row, err := s.q.SandboxSettings(ctx, tenantID); err == nil {
 		key = row.ApiKey
+	} else if !db.NoRows(err) {
+		// Saving now would drop the stored key.
+		return Settings{}, err
 	}
 	_, err := s.q.UpsertSandboxSettings(ctx, query.UpsertSandboxSettingsParams{TenantID: tenantID, Enabled: in.Enabled, ApiUrl: in.APIURL,
 		ApiKey: key, ProxyUrl: in.ProxyURL, Domain: in.Domain, Template: in.Template, Network: in.Network, AllowDomains: in.AllowDomains,
@@ -206,16 +212,19 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 
 // Test checks the service answers with the given settings (an empty key means the stored one).
 func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
-	in.Network = NetworkOpen
-	if err := in.clean(); err != nil {
-		return err
-	}
 	cur, err := s.Settings(ctx, tenantID)
 	if err != nil {
 		return err
 	}
+	// Only the connection is tested: limits being typed do not stop it.
+	in.Network = NetworkOpen
+	in.MaxRunning, in.IdleMinutes, in.KeepDays, in.MaxPaused, in.FileDays = cur.MaxRunning, cur.IdleMinutes, cur.KeepDays, cur.MaxPaused, cur.FileDays
+	if err := in.clean(); err != nil {
+		return err
+	}
 	key := strings.TrimSpace(in.APIKey)
-	if key == "" {
+	// The stored key only ever goes to the address it was stored for.
+	if key == "" && strings.TrimRight(in.APIURL, "/") == strings.TrimRight(cur.APIURL, "/") {
 		key = cur.apiKey
 	}
 	if in.APIURL == "" {
@@ -225,6 +234,17 @@ func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := c.Ping(tctx); err != nil {
+		// The status only: what an arbitrary address answered is not shown back.
+		var ae *apiError
+		if errors.As(err, &ae) {
+			if ae.status == http.StatusUnauthorized || ae.status == http.StatusForbidden {
+				return apperr.Invalidf("沙箱服务拒绝了这个 API Key（%d）", ae.status)
+			}
+			return apperr.Invalidf("沙箱服务返回了错误（%d）", ae.status)
+		}
+		if errors.Is(err, ErrGone) {
+			return apperr.Invalidf("这个地址不是沙箱服务的控制接口（404）")
+		}
 		return apperr.Invalidf("连不上沙箱服务：%s", err.Error())
 	}
 	return nil
@@ -240,7 +260,7 @@ func (s *Service) Upload(ctx context.Context, tenantID, conversationID, userID, 
 	}
 	name = safeName(name)
 	sum := sha256.Sum256(data)
-	row, err := s.q.InsertFile(ctx, query.InsertFileParams{TenantID: tenantID, ConversationID: conversationID, UserID: nilIfEmpty(userID),
+	row, err := s.insertFile(ctx, query.InsertFileParams{TenantID: tenantID, ConversationID: conversationID, UserID: nilIfEmpty(userID),
 		Source: "input", Path: "inputs/" + name, Name: name, MimeType: mimeOf(name), Size: int64(len(data)),
 		Sha256: hex.EncodeToString(sum[:]), Content: data})
 	if err != nil {
@@ -337,16 +357,17 @@ func (s *Service) Destroy(ctx context.Context, tenantID, conversationID string) 
 
 // Cleanup destroys sandboxes past their time (and those of deleted conversations) and deletes expired files.
 func (s *Service) Cleanup(ctx context.Context) error {
-	tenants, err := s.q.AllSandboxSettings(ctx)
+	tenants, err := s.q.SandboxTenants(ctx)
 	if err != nil {
 		return err
 	}
-	for _, t := range tenants {
-		st, err := s.Settings(ctx, t.TenantID)
+	for _, tenantID := range tenants {
+		st, err := s.Settings(ctx, tenantID)
 		if err != nil {
+			slog.Warn("sandbox cleanup: settings", "tenant", tenantID, "err", err)
 			continue
 		}
-		doomed, err := s.q.SandboxesToKill(ctx, query.SandboxesToKillParams{TenantID: t.TenantID, KeepDays: int32(st.KeepDays),
+		doomed, err := s.q.SandboxesToKill(ctx, query.SandboxesToKillParams{TenantID: tenantID, KeepDays: int32(st.KeepDays),
 			MaxPaused: int32(st.MaxPaused), IdleMinutes: int32(st.IdleMinutes)})
 		if err != nil {
 			slog.Warn("sandbox cleanup", "err", err)
@@ -354,19 +375,35 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		}
 		c := st.client()
 		for _, d := range doomed {
-			if err := c.Kill(ctx, d.SandboxID); err != nil {
-				slog.Warn("kill sandbox", "sandbox", d.SandboxID, "err", err)
-				continue
+			if st.APIURL != "" {
+				kctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				err := c.Kill(kctx, d.SandboxID)
+				cancel()
+				if err != nil && !errors.Is(err, ErrGone) {
+					slog.Warn("kill sandbox", "sandbox", d.SandboxID, "err", err)
+					continue
+				}
 			}
 			_ = s.q.KillSandboxRow(ctx, d.ConversationID)
 		}
-		if n, err := s.q.DeleteExpiredFiles(ctx, query.DeleteExpiredFilesParams{TenantID: t.TenantID, Days: int32(st.FileDays)}); err != nil {
+		if n, err := s.q.DeleteExpiredFiles(ctx, query.DeleteExpiredFilesParams{TenantID: tenantID, Days: int32(st.FileDays)}); err != nil {
 			slog.Warn("delete expired files", "err", err)
 		} else if n > 0 || len(doomed) > 0 {
-			slog.Info("sandbox cleanup", "tenant", t.TenantID, "sandboxes", len(doomed), "files", n)
+			slog.Info("sandbox cleanup", "tenant", tenantID, "sandboxes", len(doomed), "files", n)
 		}
 	}
 	return nil
+}
+
+// insertFile adds a version of a file. The version is the latest plus one; when two writes of the same path meet,
+// the later one tries again with the next number.
+func (s *Service) insertFile(ctx context.Context, p query.InsertFileParams) (query.InsertFileRow, error) {
+	for try := 0; ; try++ {
+		row, err := s.q.InsertFile(ctx, p)
+		if !db.UniqueViolation(err) || try == 4 {
+			return row, err
+		}
+	}
 }
 
 // friendly turns service errors into words for the model and the employee.

@@ -13,7 +13,8 @@ const VARIANT: Record<Variant, string> = {
   /** Secondary button for a risky action. */
   danger: "border border-line bg-panel text-bad hover:border-bad/40 hover:bg-bad/5",
   /** Primary button that confirms a destructive action. */
-  destructive: "bg-bad text-white hover:bg-bad/90",
+  // A deeper red in dark mode, where the theme's red is too light for white text.
+  destructive: "bg-bad text-white hover:bg-bad/90 dark:bg-red-700 dark:hover:bg-red-600",
 };
 const SIZE: Record<Size, string> = { sm: "h-8 px-3 text-[13px] gap-1.5 rounded-lg", md: "h-9 px-3.5 text-sm gap-2 rounded-xl" };
 

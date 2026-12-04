@@ -16,12 +16,13 @@ export function Menu({ trigger, children, align = "start", side = "bottom" }: { 
   );
 }
 
-export function MenuItem({ icon, danger, onSelect, children }: { icon?: ReactNode; danger?: boolean; onSelect: () => void; children: ReactNode }) {
+export function MenuItem({ icon, danger, disabled, onSelect, children }: { icon?: ReactNode; danger?: boolean; disabled?: boolean; onSelect: () => void; children: ReactNode }) {
   return (
     <M.Item
       onSelect={onSelect}
+      disabled={disabled}
       className={cx(
-        "flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] outline-none select-none data-[highlighted]:bg-hover",
+        "flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover",
         danger ? "text-bad" : "text-fg",
       )}
     >

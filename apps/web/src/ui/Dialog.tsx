@@ -3,7 +3,7 @@ import { Dialog as D } from "radix-ui";
 import { cx } from "./cx";
 import { X } from "./icons";
 
-const overlay = "overlay fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px]";
+const overlay = "overlay fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px] dark:bg-black/60";
 
 function CloseX() {
   return (
@@ -35,17 +35,23 @@ export function Dialog({
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className={overlay} />
-        <D.Content className={cx("pop fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-panel shadow-float outline-none", width)}>
-          <div className="flex items-start gap-3 px-5 pt-5">
+        <D.Content
+          className={cx(
+            "pop fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line bg-panel shadow-float outline-none",
+            width,
+          )}
+        >
+          <div className="flex shrink-0 items-start gap-3 px-5 pt-5">
             <div className="min-w-0 flex-1">
               <D.Title className="text-[16px] font-semibold tracking-tight">{title}</D.Title>
               {description ? <D.Description className="mt-1 text-[13.5px] leading-relaxed text-muted">{description}</D.Description> : <D.Description className="sr-only">{title}</D.Description>}
             </div>
             <CloseX />
           </div>
-          {children && <div className="px-5 pt-4">{children}</div>}
-          {footer && <div className="flex justify-end gap-2 px-5 pt-5 pb-5">{footer}</div>}
-          {!footer && <div className="h-5" />}
+          {/* The body scrolls when the dialog is taller than the screen; title and actions stay in view. */}
+          {children && <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4">{children}</div>}
+          {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 px-5 pt-5 pb-5">{footer}</div>}
+          {!footer && <div className="h-5 shrink-0" />}
         </D.Content>
       </D.Portal>
     </D.Root>

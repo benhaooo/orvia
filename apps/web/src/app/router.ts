@@ -8,9 +8,22 @@ let shown = here();
 
 /** Asked before leaving the current page (a page with unsaved edits sets it); resolves true to leave. */
 let guard: (() => Promise<boolean>) | null = null;
+/** A leave question is on screen: further navigation waits for its answer instead of asking again. */
+let asking = false;
 
 export function setLeaveGuard(g: (() => Promise<boolean>) | null) {
   guard = g;
+}
+
+function ask(then: () => void) {
+  if (asking || !guard) return;
+  asking = true;
+  void guard().then((ok) => {
+    asking = false;
+    if (!ok) return;
+    guard = null;
+    then();
+  });
 }
 
 window.addEventListener("popstate", () => {
@@ -19,14 +32,10 @@ window.addEventListener("popstate", () => {
     notify();
     return;
   }
-  // Back/forward already changed the address: put it back, and go only if the page agrees.
-  const target = here();
+  // Back/forward already changed the address: put the page back, and on leaving go back again, so the history
+  // ends up as if the guard had not been asked.
   history.pushState(null, "", shown);
-  void guard().then((ok) => {
-    if (!ok) return;
-    guard = null;
-    go(target, false);
-  });
+  ask(() => history.back());
 });
 
 function go(to: string, replace: boolean) {
@@ -39,11 +48,7 @@ function go(to: string, replace: boolean) {
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
   if (to === here()) return;
   if (!guard) return go(to, !!opts.replace);
-  void guard().then((ok) => {
-    if (!ok) return;
-    guard = null;
-    go(to, !!opts.replace);
-  });
+  ask(() => go(to, !!opts.replace));
 }
 
 export function usePath(): string {

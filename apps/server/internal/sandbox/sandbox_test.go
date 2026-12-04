@@ -103,3 +103,21 @@ func TestParseAliases(t *testing.T) {
 		t.Fatalf("the real name wins: %+v", v)
 	}
 }
+
+func TestCappedOutput(t *testing.T) {
+	var c capped
+	c.Write([]byte("start "))
+	for range 3000 {
+		c.Write(bytes.Repeat([]byte("x"), 1000))
+	}
+	c.Write([]byte(" end"))
+	out := c.String()
+	if len(out) > maxKept+200 || !strings.HasPrefix(out, "start ") || !strings.HasSuffix(out, " end") || !strings.Contains(out, "中间省略了") {
+		t.Errorf("capped output: %d bytes, head %q, tail %q", len(out), out[:10], out[len(out)-10:])
+	}
+	var small capped
+	small.Write([]byte("hello"))
+	if small.String() != "hello" {
+		t.Errorf("small output changed: %q", small.String())
+	}
+}

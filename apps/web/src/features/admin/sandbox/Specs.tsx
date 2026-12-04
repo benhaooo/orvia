@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fmtTime } from "@/lib/format";
-import { Badge, Button, Card, Dialog, Field, IconButton, Input, Loading, Menu, MenuItem, Select, confirmDialog, toast } from "@/ui";
-import { Cpu, More, Pencil, Plus, Trash } from "@/ui/icons";
+import { Badge, Button, Card, CopyButton, Dialog, Failed, Field, IconButton, Input, Loading, Menu, MenuItem, Select, confirmDialog, toast } from "@/ui";
+import { Cpu, More, Pencil, Plus, Refresh, Trash } from "@/ui/icons";
 import { useAgents, useSandboxTemplates, useSaveSpecs } from "../api";
 import { TabIntro } from "./parts";
 import type { CubeTemplate, SandboxSettings, Spec } from "./types";
@@ -21,7 +21,7 @@ function size(t?: CubeTemplate) {
  * software are fixed when it is built on the service; here the admin names them and picks the default.
  */
 export function Specs({ settings }: { settings: SandboxSettings }) {
-  const { data: templates, error } = useSandboxTemplates(!!settings.apiUrl);
+  const { data: templates, error, refetch, isFetching } = useSandboxTemplates(!!settings.apiUrl);
   const { data: agents } = useAgents();
   const save = useSaveSpecs();
   const [editing, setEditing] = useState<{ spec: Spec; index: number } | null>(null);
@@ -112,13 +112,22 @@ export function Specs({ settings }: { settings: SandboxSettings }) {
         </button>
       </div>
 
-      <h3 className="mt-8 mb-1 text-[14px] font-medium">沙箱服务上的模板</h3>
-      <p className="mb-3 text-[13px] text-muted">模板只能在服务器上构建和删除，这里看用上了哪些</p>
+      <div className="mt-8 mb-3 flex items-end gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="mb-1 text-[14px] font-medium">沙箱服务上的模板</h3>
+          <p className="text-[13px] text-muted">模板只能在服务器上构建和删除，这里看用上了哪些</p>
+        </div>
+        {settings.apiUrl && (
+          <Button size="sm" variant="ghost" icon={<Refresh className="h-4 w-4" />} loading={isFetching} onClick={() => void refetch()}>
+            刷新
+          </Button>
+        )}
+      </div>
       <Card className="overflow-hidden p-0">
         {!settings.apiUrl ? (
           <p className="px-4 py-8 text-center text-sm text-faint">还没有配置沙箱服务，在「设置」里填写</p>
         ) : !templates ? (
-          error ? <p className="px-4 py-8 text-center text-sm text-faint">读不到模板</p> : <Loading className="h-24" />
+          error ? <Failed error={error} onRetry={() => void refetch()} className="h-28" /> : <Loading className="h-24" />
         ) : templates.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-faint">沙箱服务上还没有模板</p>
         ) : (
@@ -134,7 +143,7 @@ export function Specs({ settings }: { settings: SandboxSettings }) {
                     {used ? (
                       <span className="text-muted">用作「{used.name}」</span>
                     ) : (
-                      <Button size="sm" onClick={() => add(nameOf(t))}>
+                      <Button size="sm" disabled={t.status !== "READY"} title={t.status !== "READY" ? "模板还没准备好" : undefined} onClick={() => add(nameOf(t))}>
                         添加为规格
                       </Button>
                     )}
@@ -148,15 +157,17 @@ export function Specs({ settings }: { settings: SandboxSettings }) {
 
       <SpecDialog
         editing={editing}
-        templates={templates ?? []}
+        templates={templates}
+        templatesError={error}
         taken={specs.filter((_, i) => i !== editing?.index).map((s) => s.template)}
         saving={save.isPending}
         onHelp={() => setHelp(true)}
         onClose={() => setEditing(null)}
         onSave={(spec) => {
           const list = editing!.index < 0 ? [...specs, spec] : specs.map((s, i) => (i === editing!.index ? spec : s));
-          // The first spec becomes the default.
-          const def = specs.length === 0 ? spec.template : settings.template;
+          // The first spec becomes the default; the default spec stays the default when its template changes.
+          const wasDefault = editing!.index >= 0 && specs[editing!.index].template === settings.template;
+          const def = specs.length === 0 || wasDefault ? spec.template : settings.template;
           save.mutate(
             { specs: list, default: def },
             {
@@ -199,7 +210,9 @@ function SpecCard({
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-sunken text-muted">
           <Cpu className="h-4 w-4" />
         </span>
-        <span className="text-[15px] font-medium">{name}</span>
+        <span className="min-w-0 truncate text-[15px] font-medium" title={name}>
+          {name}
+        </span>
         {isDefault && <Badge tone="accent">默认</Badge>}
         {missing && <Badge tone="warn">模板不存在</Badge>}
         {t && t.status !== "READY" && <Badge tone="warn">{t.status}</Badge>}
@@ -222,6 +235,7 @@ function SpecCard({
 function SpecDialog({
   editing,
   templates,
+  templatesError,
   taken,
   saving,
   onHelp,
@@ -229,7 +243,9 @@ function SpecDialog({
   onSave,
 }: {
   editing: { spec: Spec; index: number } | null;
-  templates: CubeTemplate[];
+  /** Undefined while they load. */
+  templates?: CubeTemplate[];
+  templatesError: Error | null;
   taken: string[];
   saving: boolean;
   onHelp: () => void;
@@ -242,11 +258,13 @@ function SpecDialog({
     setOpened(editing);
     if (editing) setS(editing.spec);
   }
-  const options = templates
-    .filter((t) => !taken.includes(nameOf(t)))
+  const options = (templates ?? [])
+    .filter((t) => !taken.includes(nameOf(t)) && (t.status === "READY" || nameOf(t) === s.template))
     .map((t) => ({ value: nameOf(t), label: nameOf(t), hint: [...size(t), t.status === "READY" ? null : t.status, `创建于 ${fmtTime(t.createdAt)}`].filter(Boolean).join(" · ") }));
   if (s.template && !options.some((o) => o.value === s.template)) options.unshift({ value: s.template, label: s.template, hint: "" });
-  const none = options.length === 0;
+  // Only "no template to pick" once the list is in; while it loads or failed, say that instead.
+  const none = !!templates && options.length === 0;
+  const changesDefault = !!editing && editing.index >= 0 && editing.spec.template !== s.template;
 
   return (
     <Dialog
@@ -278,13 +296,19 @@ function SpecDialog({
         )
       }
     >
-      {none ? (
+      {!templates ? (
+        templatesError ? (
+          <Failed error={templatesError} className="h-28" />
+        ) : (
+          <Loading className="h-28" />
+        )
+      ) : none ? (
         <div className="rounded-xl bg-sunken px-4 py-4 text-[13.5px] leading-relaxed text-muted">
-          沙箱服务上的模板{templates.length > 0 ? "都已经用作规格了" : "还没有"}。要新的规格，先在服务器上构建一个新模板（可以换 CPU、内存或预装软件），构建好后回到这里添加。
+          沙箱服务上的模板{templates.length > 0 ? "都已经用作规格了（或还没准备好）" : "还没有"}。要新的规格，先在服务器上构建一个新模板（可以换 CPU、内存或预装软件），构建好后回到这里添加。
         </div>
       ) : (
         <div className="space-y-4">
-          <Field label="模板">
+          <Field label="模板" hint={changesDefault ? "换了模板后，用这个规格的智能体下次对话会换一台新的电脑" : undefined}>
             <Select value={s.template || undefined} placeholder="选择模板" onChange={(v) => setS({ ...s, template: v })} options={options} className="w-full" />
           </Field>
           <Field label="名称" hint="比如：标准、大内存、数据分析">
@@ -331,7 +355,12 @@ function BuildHelp({ open, onClose }: { open: boolean; onClose: () => void }) {
             <div className="min-w-0 flex-1">
               <div className="text-[14px] font-medium">{s.title}</div>
               <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{s.body}</p>
-              {s.code && <pre className="mt-2 overflow-x-auto rounded-lg bg-sunken px-3 py-2.5 font-mono text-[12px] leading-relaxed">{s.code}</pre>}
+              {s.code && (
+                <div className="relative mt-2">
+                  <pre className="overflow-x-auto rounded-lg bg-sunken py-2.5 pr-10 pl-3 font-mono text-[12px] leading-relaxed">{s.code}</pre>
+                  <CopyButton value={s.code} label="复制命令" className="absolute top-1.5 right-1.5" />
+                </div>
+              )}
             </div>
           </li>
         ))}

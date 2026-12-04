@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Checkbox, Dialog, Field, Input, Loading, Segmented, cx, toast } from "@/ui";
+import { Badge, Button, Checkbox, Dialog, Failed, Field, Input, Loading, Segmented, cx, toast } from "@/ui";
 import { Upload } from "@/ui/icons";
 import { useInstallSkills, usePreviewSkills, useRecommendedSkills, useUploadSkills } from "../api";
 import type { FoundSkill, RecommendedSkill, Skill } from "../sandbox/types";
@@ -32,13 +32,26 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
   const install = useInstallSkills();
   const upload = useUploadSkills();
   const file = useRef<HTMLInputElement>(null);
-  const { data: recommended } = useRecommendedSkills(open);
+  const { data: recommended, error: recError, refetch: refetchRec } = useRecommendedSkills(open);
   const [recPicked, setRecPicked] = useState<Set<string>>(new Set());
   const [installing, setInstalling] = useState(false);
-  // On opening, tick the essentials not installed yet.
+  const [dragging, setDragging] = useState(false);
+  // Once per opening, tick the essentials not installed yet; a refetch after a partial install keeps the ticks.
+  const ticked = useRef(false);
   useEffect(() => {
-    if (open && recommended) setRecPicked(new Set(recommended.filter((r) => r.essential && !r.installed).map(key)));
+    if (!open) ticked.current = false;
+    else if (recommended && !ticked.current) {
+      ticked.current = true;
+      setRecPicked(new Set(recommended.filter((r) => r.essential && !r.installed).map(key)));
+    }
   }, [open, recommended]);
+  const busy = installing || install.isPending || upload.isPending || preview.isPending;
+  const pickZip = (f: File | undefined) => {
+    if (!f) return;
+    if (!f.name.toLowerCase().endsWith(".zip")) return toast("请选择 .zip 文件", "error");
+    if (f.size > 100 << 20) return toast("zip 最大 100 MB", "error");
+    upload.mutate(f, { onSuccess: done, onError: (err) => toast((err as Error).message, "error") });
+  };
   const chosen = (recommended ?? []).filter((r) => !r.installed && recPicked.has(key(r)));
 
   async function installRecommended() {
@@ -78,7 +91,8 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => !o && close()}
+      // Not closed while installing: the result would be lost.
+      onOpenChange={(o) => !o && !busy && close()}
       width="w-[min(640px,calc(100vw-32px))]"
       title="添加技能"
       description="技能里的脚本只在沙箱里运行。"
@@ -97,7 +111,9 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
           </>
         ) : (
           <>
-            <Button onClick={close}>取消</Button>
+            <Button onClick={close} disabled={busy}>
+              取消
+            </Button>
             {mode === "recommended" ? (
               <Button variant="primary" disabled={chosen.length === 0} loading={installing} onClick={installRecommended}>
                 安装 {chosen.length} 个
@@ -107,7 +123,7 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
                 查找技能
               </Button>
             ) : (
-              <Button variant="primary" icon={<Upload className="h-4 w-4" />} loading={upload.isPending} onClick={() => file.current?.click()}>
+              <Button variant="primary" icon={<Upload className="h-4 w-4" />} loading={upload.isPending} disabled={busy && !upload.isPending} onClick={() => file.current?.click()}>
                 选择 zip 文件
               </Button>
             )}
@@ -118,6 +134,8 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
       {/* One height for every mode, so switching tabs does not move the dialog. */}
       <div className="flex h-[min(480px,62vh)] flex-col gap-4">
         <Segmented<Mode>
+          aria-label="安装方式"
+          disabled={busy}
           value={mode}
           onChange={setMode}
           options={[
@@ -128,13 +146,36 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
         />
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {mode === "recommended" ? (
-            <RecommendedList data={recommended} picked={recPicked} setPicked={setRecPicked} />
+            recError && !recommended ? (
+              <Failed error={recError} onRetry={() => void refetchRec()} />
+            ) : (
+              <RecommendedList data={recommended} picked={recPicked} setPicked={setRecPicked} />
+            )
           ) : mode === "zip" ? (
-            <div className="grid h-full place-items-center rounded-xl border border-dashed border-line px-4 text-center">
-              <div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => file.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                pickZip(e.dataTransfer.files?.[0]);
+              }}
+              className={cx(
+                "grid h-full w-full place-items-center rounded-xl border border-dashed px-4 text-center transition outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
+                dragging ? "border-accent bg-accent-soft" : "border-line hover:bg-sunken/60",
+              )}
+            >
+              <span>
                 <Upload className="mx-auto mb-3 h-6 w-6 text-faint" />
-                <p className="text-[13px] text-muted">zip 里每个带 SKILL.md 的文件夹都会装成一个技能，最大 100 MB</p>
-              </div>
+                <span className="block text-[13.5px]">{upload.isPending ? "正在上传并安装…" : "把 zip 拖到这里，或点一下选择文件"}</span>
+                <span className="mt-1 block text-[12.5px] text-muted">zip 里每个带 SKILL.md 的文件夹都会装成一个技能，最大 100 MB</span>
+              </span>
               <input
                 ref={file}
                 type="file"
@@ -143,10 +184,10 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = "";
-                  if (f) upload.mutate(f, { onSuccess: done, onError: (err) => toast((err as Error).message, "error") });
+                  pickZip(f);
                 }}
               />
-            </div>
+            </button>
           ) : !found ? (
             <form
               id="skill-source"
@@ -169,14 +210,16 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
           ) : (
             <div>
               <div className="mb-2 flex items-center text-[13px] text-muted">
-                找到 {found.length} 个技能
-                <button
-                  type="button"
-                  className="ml-auto text-accent hover:underline"
-                  onClick={() => setPicked(picked.length === found.length ? [] : found.map((f) => f.name))}
-                >
-                  {picked.length === found.length ? "全不选" : "全选"}
-                </button>
+                {found.length === 0 ? "这个来源里没有技能" : `找到 ${found.length} 个技能`}
+                {found.length > 0 && (
+                  <button
+                    type="button"
+                    className="ml-auto text-accent hover:underline"
+                    onClick={() => setPicked(picked.length === found.length ? [] : found.map((f) => f.name))}
+                  >
+                    {picked.length === found.length ? "全不选" : "全选"}
+                  </button>
+                )}
               </div>
               <div className="space-y-2">
                 {found.map((f) => {
