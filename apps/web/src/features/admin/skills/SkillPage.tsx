@@ -13,27 +13,24 @@ import {
   IconButton,
   Input,
   Loading,
-  Markdown,
   Menu,
   MenuItem,
   Select,
   Switch,
-  Tabs,
   Textarea,
   confirmDialog,
   cx,
   toast,
 } from "@/ui";
 import { External, More, Pencil, Refresh, Sparkles, Trash } from "@/ui/icons";
-import { useDeleteSkill, useRewriteSkillProfile, useSetSkillAgents, useSetSkillProfile, useSkill, useSkillFile, useToggleSkill, useUpdateSkill } from "../api";
+import { useDeleteSkill, useRewriteSkillProfile, useSetSkillAgents, useSetSkillProfile, useSkill, useToggleSkill, useUpdateSkill } from "../api";
 import type { SkillDetail, SkillProfile } from "../sandbox/types";
 import { LicenseBadge, sourceLink } from "./AddSkills";
 import { CATEGORIES, ICONS, SkillIcon, categoryLabel, look } from "./look";
+import { SkillFiles } from "./SkillFiles";
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 
-/** SKILL.md without its YAML front matter. */
-const body = (md: string) => md.replace(/^---\n[\s\S]*?\n---\n?/, "").trim();
 
 export function SkillPage({ name }: { name: string }) {
   const { data: d, error } = useSkill(name);
@@ -160,7 +157,7 @@ export function SkillPage({ name }: { name: string }) {
                 </div>
               </div>
               <EditProfile d={d} open={editing} onClose={() => setEditing(false)} />
-              <RawDialog d={d} open={raw} onClose={() => setRaw(false)} />
+              <SkillFiles d={d} open={raw} onClose={() => setRaw(false)} />
             </>
           )}
         </div>
@@ -276,72 +273,6 @@ function Tech({ d, link, onRaw }: { d: SkillDetail; link: string | null; onRaw: 
         查看原始说明和文件
       </button>
     </Card>
-  );
-}
-
-/** SKILL.md and the skill's files, as the agent reads them. */
-function RawDialog({ d, open, onClose }: { d: SkillDetail; open: boolean; onClose: () => void }) {
-  const [tab, setTab] = useState<"readme" | "files">("readme");
-  const text = body(d.readme);
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => !o && onClose()}
-      width="w-[min(960px,calc(100vw-32px))]"
-      title={<span className="font-mono">{d.name}</span>}
-      description="智能体读到的原始说明和文件"
-    >
-      <Tabs
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          {
-            value: "readme",
-            label: "SKILL.md",
-            content: (
-              <div className="max-h-[62vh] overflow-y-auto pr-1">
-                {text ? <Markdown className="text-[13.5px]">{text}</Markdown> : <Empty>SKILL.md 里没有内容</Empty>}
-              </div>
-            ),
-          },
-          { value: "files", label: `文件 ${d.fileList.length}`, content: <Files d={d} /> },
-        ]}
-      />
-    </Dialog>
-  );
-}
-
-function Files({ d }: { d: SkillDetail }) {
-  const [path, setPath] = useState<string | null>(d.fileList[0]?.path ?? null);
-  const { data: f, isLoading } = useSkillFile(d.name, path);
-  return (
-    <div className="grid overflow-hidden rounded-xl border border-line md:grid-cols-[220px_1fr]">
-      <ul className="max-h-[56vh] overflow-y-auto border-b border-line py-1.5 md:border-r md:border-b-0">
-        {d.fileList.map((x) => (
-          <li key={x.path}>
-            <button
-              type="button"
-              onClick={() => setPath(x.path)}
-              className={cx("flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-[12.5px]", x.path === path ? "bg-hover font-medium" : "hover:bg-hover/60")}
-            >
-              <span className="min-w-0 flex-1 truncate font-mono">{x.path}</span>
-              <span className="shrink-0 text-[11px] text-faint">{size(x.size)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="min-w-0">
-        {!path ? null : isLoading || !f ? (
-          <Loading />
-        ) : f.binary ? (
-          <Empty>二进制文件（{size(f.size)}），不能在这里查看</Empty>
-        ) : !f.text && f.size > 0 ? (
-          <Empty>文件太大（{size(f.size)}），不能在这里查看</Empty>
-        ) : (
-          <pre className="max-h-[56vh] overflow-auto px-4 py-3 font-mono text-[12px] leading-relaxed whitespace-pre">{f.text}</pre>
-        )}
-      </div>
-    </div>
   );
 }
 

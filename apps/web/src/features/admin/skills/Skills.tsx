@@ -123,11 +123,16 @@ function SkillCard({ s }: { s: Skill }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className={cx("truncate text-[14px] font-medium", l.pending && "font-mono text-[13px]")}>{l.title}</span>
+          {s.enabled && s.agents === 0 && (
+            <span className="shrink-0 rounded-md bg-warn/10 px-1.5 py-px text-[11px] text-warn" title="还没有智能体能用这个技能">
+              没有智能体在用
+            </span>
+          )}
         </div>
-        <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-relaxed text-muted">
+        {/* Always two lines tall, so every card in the grid is the same height. */}
+        <p className="mt-0.5 line-clamp-2 h-[2lh] text-[12.5px] leading-relaxed text-muted">
           {l.pending ? "正在生成中文介绍…" : l.summary || "（没有说明）"}
         </p>
-        {s.enabled && s.agents === 0 && <p className="mt-1 text-[12px] text-warn">还没有智能体能用</p>}
       </div>
       <span onClick={(e) => e.stopPropagation()} className="flex pt-0.5">
         <Switch checked={s.enabled} label={`启用 ${l.title}`} onChange={(v) => toggle.mutate({ skill: s, enabled: v }, { onError: (e) => toast(e.message, "error") })} />

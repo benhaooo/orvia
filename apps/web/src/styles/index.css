@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./markdown.css";
+@import "./code.css";
 @import "./motion.css";
 
 /* Tailwind names for the design tokens in tokens.css: bg-panel, text-muted, border-line, … */

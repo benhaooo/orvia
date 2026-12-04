@@ -4,6 +4,7 @@ export * from "./Badge";
 export * from "./Button";
 export * from "./Card";
 export * from "./Checkbox";
+export * from "./Code";
 export * from "./confirm";
 export * from "./CopyButton";
 export * from "./Dialog";
