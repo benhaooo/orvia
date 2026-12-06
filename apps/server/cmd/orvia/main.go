@@ -115,6 +115,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		river.AddWorker(workers, &tasks.TickWorker{Tasks: ts})
 		river.AddWorker(workers, &connectors.CheckWorker{Connectors: cs})
 		river.AddWorker(workers, &sandbox.CleanupWorker{Sandbox: sbx})
+		river.AddWorker(workers, &sandbox.ProfileWorker{Sandbox: sbx})
+		river.AddWorker(workers, &sandbox.ProfileBackfillWorker{Sandbox: sbx})
+		river.AddWorker(workers, &sandbox.PreviewWorker{Sandbox: sbx})
 		opts.Workers = workers
 		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute(), connectors.Hourly(), sandbox.Every10Minutes()}
 	}
@@ -123,6 +126,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	ts.Queue = q
+	sbx.Jobs = q.Client
 
 	fs.Start(ctx, hub)
 	if ctx.Err() != nil {
@@ -130,7 +134,6 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	if cfg.Gateway {
 		setup.Finish(ctx, ts)
-		sbx.StartProfiles(ctx)
 	}
 
 	if worker != nil {
@@ -164,6 +167,10 @@ func serve(ctx context.Context, cfg *config.Config) error {
 				_ = q.Client.StopAndCancel(hctx)
 			}
 		}()
+		// Profiles for skills that have none (installed before they were jobs, or whose job gave up).
+		if _, err := q.Client.Insert(ctx, sandbox.ProfileBackfillArgs{}, nil); err != nil {
+			slog.Warn("queue skill profiles", "err", err)
+		}
 		slog.Info("worker started", "concurrency", cfg.WorkerConcurrency)
 	}
 
@@ -183,7 +190,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	(&feishu.OAuthHandlers{Auth: userAuth, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&conversations.Handlers{Conversations: conversations.New(pool, acc), Sessions: sessions, Access: acc, Runs: enq, Actions: acts, Hub: hub}).Register(mux)
 	(&tasks.Handlers{Tasks: ts, Sessions: sessions}).Register(mux)
-	(&admin.Handlers{Admin: admin.New(pool, cs, agent.ModelConfig{API: cfg.LLM.API, Provider: cfg.LLM.Provider, Model: cfg.LLM.Model, BaseURL: cfg.LLM.BaseURL, Vision: cfg.LLM.Vision}), Sessions: sessions}).Register(mux)
+	(&admin.Handlers{Admin: admin.New(pool, cs, defaultModel(cfg)), Sessions: sessions}).Register(mux)
 	(&atlas.Handlers{Atlas: atlas.New(pool, cs), Sessions: sessions, Hub: hub}).Register(mux)
 	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth}).Register(mux)
@@ -213,4 +220,15 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	defer cancel()
 	_ = srv.Shutdown(sctx)
 	return nil
+}
+
+// defaultModel is the deployment's model as the admin console shows it, with its window when known.
+func defaultModel(cfg *config.Config) agent.ModelConfig {
+	m := agent.ModelConfig{API: cfg.LLM.API, Provider: cfg.LLM.Provider, Model: cfg.LLM.Model, BaseURL: cfg.LLM.BaseURL, Vision: cfg.LLM.Vision,
+		ContextWindow: cfg.LLM.ContextWindow, CompactLimit: cfg.LLM.CompactLimit}
+	m.ContextWindow = m.Window()
+	if m.CompactLimit == 0 {
+		m.CompactLimit = agent.DefaultCompactLimit
+	}
+	return m
 }

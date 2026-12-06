@@ -17,16 +17,16 @@ export function Reply({ block, agentName, conversationId }: { block: ReplyBlock;
     [block.tools, conversationId],
   );
   const lastText = block.parts.findLast((p) => p.kind === "assistant");
-  const showActivity = block.tools.length > 0 || (block.live && !lastText);
+  const showActivity = block.tools.length > 0 || block.live;
 
   return (
     <div className="fade-up flex gap-3.5">
       <AgentAvatar name={agentName} className="mt-0.5 h-8 w-8 text-[13px]" />
       <div className="min-w-0 flex-1 space-y-4 pt-1">
-        {showActivity && <Activity tools={block.tools} live={block.live && !lastText} startedAt={block.startedAt} endedAt={block.endedAt} />}
+        {showActivity && <Activity tools={block.tools} live={block.live} writing={!!block.writing} startedAt={block.startedAt} endedAt={block.endedAt} />}
         {block.parts.map((p) =>
           p.kind === "assistant" ? (
-            <Markdown key={p.key} className={cx("text-[15.5px]", block.live && p === lastText && "caret")}>
+            <Markdown key={p.key} className={cx("text-[15.5px]", block.writing && p === lastText && "caret")}>
               {p.text}
             </Markdown>
           ) : p.kind === "confirm" ? (

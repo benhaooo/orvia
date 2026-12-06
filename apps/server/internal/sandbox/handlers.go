@@ -50,7 +50,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/conversations/{id}/uploads", h.Sessions.Required(h.upload))
 	mux.Handle("GET /api/files/{id}", h.Sessions.Required(h.download))
 	mux.Handle("GET /api/files/{id}/preview", h.Sessions.Required(h.preview))
-	mux.Handle("GET /api/files/{id}/preview/{page}", h.Sessions.Required(h.previewPage))
+	mux.Handle("GET /api/files/{id}/preview/pdf", h.Sessions.Required(h.previewPDF))
 	mux.Handle("POST /api/files/{id}/save-to-feishu", h.Sessions.Required(h.saveToFeishu))
 }
 
@@ -411,21 +411,17 @@ func (h *Handlers) preview(w http.ResponseWriter, r *http.Request, u *auth.User)
 	if err := h.visible(r, u, state.ConversationID); err != nil {
 		return err
 	}
-	pages, _, err := h.Sandbox.FilePreview(r.Context(), u.TenantID, id)
+	preview, err := h.Sandbox.FilePreview(r.Context(), u.TenantID, id)
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, map[string]int{"pages": pages})
+	return httpx.OK(w, preview)
 }
 
-func (h *Handlers) previewPage(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+func (h *Handlers) previewPDF(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	id, err := httpx.UUID(r, "id")
 	if err != nil {
 		return err
-	}
-	var page int
-	if _, err := fmt.Sscan(r.PathValue("page"), &page); err != nil || page < 1 {
-		return httpx.NotFound()
 	}
 	state, err := h.Sandbox.q.FilePreviewState(r.Context(), query.FilePreviewStateParams{ID: id, TenantID: u.TenantID})
 	if err != nil {
@@ -434,13 +430,13 @@ func (h *Handlers) previewPage(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err := h.visible(r, u, state.ConversationID); err != nil {
 		return err
 	}
-	img, err := h.Sandbox.PreviewPage(r.Context(), id, page)
+	pdf, err := h.Sandbox.PreviewPDF(r.Context(), id)
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
-	_, err = w.Write(img)
+	_, err = w.Write(pdf)
 	return err
 }
 

@@ -101,7 +101,7 @@ func (q *Queries) EnabledSkillArchives(ctx context.Context, tenantID string) ([]
 }
 
 const lockComputerAgents = `-- name: LockComputerAgents :many
-select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at for update
+select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at for no key update
 `
 
 type LockComputerAgentsRow struct {
@@ -110,7 +110,9 @@ type LockComputerAgentsRow struct {
 	Skills json.RawMessage `json:"skills"`
 }
 
-// The same, locked for changing their skill lists together.
+// The same, locked for changing their skill lists together. Only skills changes, so the weaker no-key lock: it
+// still keeps two admins from undoing each other, and lets new conversations and runs that point at these agents
+// go in meanwhile.
 func (q *Queries) LockComputerAgents(ctx context.Context, tenantID string) ([]LockComputerAgentsRow, error) {
 	rows, err := q.db.Query(ctx, lockComputerAgents, tenantID)
 	if err != nil {
@@ -238,6 +240,25 @@ func (q *Queries) SetSkillProfile(ctx context.Context, arg SetSkillProfileParams
 	return result.RowsAffected(), nil
 }
 
+const setSkillProfileIfEmpty = `-- name: SetSkillProfileIfEmpty :execrows
+update skills set profile = $1 where tenant_id = $2 and name = $3 and profile is null
+`
+
+type SetSkillProfileIfEmptyParams struct {
+	Profile  json.RawMessage `json:"profile"`
+	TenantID string          `json:"tenantId"`
+	Name     string          `json:"name"`
+}
+
+// A written profile is stored only while there is none: an admin's edit made meanwhile stays.
+func (q *Queries) SetSkillProfileIfEmpty(ctx context.Context, arg SetSkillProfileIfEmptyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSkillProfileIfEmpty, arg.Profile, arg.TenantID, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const skillArchive = `-- name: SkillArchive :one
 select id, archive from skills where tenant_id = $1 and name = $2
 `
@@ -357,6 +378,56 @@ func (q *Queries) SkillsWithoutProfile(ctx context.Context) ([]SkillsWithoutProf
 		return nil, err
 	}
 	return items, nil
+}
+
+const tenantSkill = `-- name: TenantSkill :one
+select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
+from skills where tenant_id = $1 and name = $2
+`
+
+type TenantSkillParams struct {
+	TenantID string `json:"tenantId"`
+	Name     string `json:"name"`
+}
+
+type TenantSkillRow struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	License     string          `json:"license"`
+	Source      string          `json:"source"`
+	SourceUrl   string          `json:"sourceUrl"`
+	Path        string          `json:"path"`
+	Ref         string          `json:"ref"`
+	Size        int32           `json:"size"`
+	Files       int32           `json:"files"`
+	Enabled     bool            `json:"enabled"`
+	Profile     json.RawMessage `json:"profile"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
+}
+
+// One skill, without its archive.
+func (q *Queries) TenantSkill(ctx context.Context, arg TenantSkillParams) (TenantSkillRow, error) {
+	row := q.db.QueryRow(ctx, tenantSkill, arg.TenantID, arg.Name)
+	var i TenantSkillRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.License,
+		&i.Source,
+		&i.SourceUrl,
+		&i.Path,
+		&i.Ref,
+		&i.Size,
+		&i.Files,
+		&i.Enabled,
+		&i.Profile,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const tenantSkills = `-- name: TenantSkills :many

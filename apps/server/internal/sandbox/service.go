@@ -37,7 +37,8 @@ type Service struct {
 
 	// Describe asks the deployment's model for a short answer; it writes skill profiles. Nil when no model is set.
 	Describe func(ctx context.Context, system, prompt string) (string, error)
-	profiles profileWork
+	// Jobs queues background work (skill profiles); nil in tools that run without the queue.
+	Jobs Jobs
 }
 
 func New(pool *db.Pool, box *crypto.Box, def config.Sandbox) *Service {
@@ -70,7 +71,8 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, erro
 	row, err := s.q.SandboxSettings(ctx, tenantID)
 	if db.NoRows(err) {
 		// Never saved: on when the deployment names a sandbox service.
-		row = query.SandboxSetting{Enabled: s.def.APIURL != "", Network: NetworkOpen, AllowDomains: []string{}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7, FileDays: 90}
+		row = query.SandboxSetting{Enabled: s.def.APIURL != "", Network: NetworkOpen, AllowDomains: []string{}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7,
+			MaxPaused: 20, FileDays: 90}
 	} else if err != nil {
 		return Settings{}, err
 	}
@@ -88,17 +90,13 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, erro
 			slog.Warn("sandbox api key cannot be decrypted (SECRET_KEY changed?)", "tenant", tenantID)
 		}
 	}
+	// The deployment's service is used whole or not at all: its proxy, domain or template with another service's
+	// address (or its key sent there) would not work, or would leak.
 	if st.APIURL == "" {
-		st.APIURL, st.apiKey = s.def.APIURL, s.def.APIKey
-	}
-	if st.ProxyURL == "" {
-		st.ProxyURL = s.def.ProxyURL
-	}
-	if st.Domain == "" {
-		st.Domain = s.def.Domain
-	}
-	if st.Template == "" {
-		st.Template = s.def.Template
+		st.APIURL, st.apiKey, st.ProxyURL, st.Domain = s.def.APIURL, s.def.APIKey, s.def.ProxyURL, s.def.Domain
+		if st.Template == "" {
+			st.Template = s.def.Template
+		}
 	}
 	st.HasKey = st.apiKey != ""
 	return st, nil
@@ -153,16 +151,9 @@ func (in *Input) clean() error {
 	default:
 		return apperr.Invalidf("网络策略不对")
 	}
-	domains := []string{}
-	for _, d := range in.AllowDomains {
-		d = strings.ToLower(strings.TrimSpace(d))
-		if d == "" {
-			continue
-		}
-		if !domainRe.MatchString(d) {
-			return apperr.Invalidf("域名格式不对：%s", d)
-		}
-		domains = append(domains, d)
+	domains, err := cleanDomains(in.AllowDomains)
+	if err != nil {
+		return err
 	}
 	in.AllowDomains = domains
 	if in.Network == NetworkAllowlist && len(domains) == 0 {
@@ -175,7 +166,7 @@ func (in *Input) clean() error {
 		fallback int
 	}{
 		{&in.MaxRunning, 1, 200, "同时运行上限", 2}, {&in.IdleMinutes, 1, 120, "空闲暂停时间", 10},
-		{&in.KeepDays, 1, 90, "销毁时间", 7}, {&in.MaxPaused, 0, 10000, "暂停保留数量", 0}, {&in.FileDays, 1, 3650, "文件保留天数", 90},
+		{&in.KeepDays, 1, 90, "销毁时间", 7}, {&in.MaxPaused, 0, 10000, "暂停保留数量", 20}, {&in.FileDays, 1, 3650, "文件保留天数", 90},
 	}
 	for _, b := range bounds {
 		if *b.v < b.lo || *b.v > b.hi {
@@ -195,7 +186,10 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 		sealed := s.box.Encrypt(k)
 		key = &sealed
 	} else if row, err := s.q.SandboxSettings(ctx, tenantID); err == nil {
-		key = row.ApiKey
+		// The stored key only ever goes to the address it was given for: a new address without a key has none.
+		if row.ApiUrl == in.APIURL {
+			key = row.ApiKey
+		}
 	} else if !db.NoRows(err) {
 		// Saving now would drop the stored key.
 		return Settings{}, err
@@ -361,6 +355,9 @@ func (s *Service) Cleanup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := s.q.DeleteExpiredEphemeral(ctx); err != nil {
+		slog.Warn("sandbox cleanup: previews", "err", err)
+	}
 	for _, tenantID := range tenants {
 		st, err := s.Settings(ctx, tenantID)
 		if err != nil {
@@ -375,7 +372,8 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		}
 		c := st.client()
 		for _, d := range doomed {
-			if st.APIURL != "" {
+			// A place claimed for a sandbox that never got its id has nothing on the service to destroy.
+			if st.APIURL != "" && d.SandboxID != "" {
 				kctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 				err := c.Kill(kctx, d.SandboxID)
 				cancel()
@@ -395,11 +393,14 @@ func (s *Service) Cleanup(ctx context.Context) error {
 	return nil
 }
 
-// insertFile adds a version of a file. The version is the latest plus one; when two writes of the same path meet,
-// the later one tries again with the next number.
+// insertFile adds a version of a file and queues its preview. The version is the latest plus one; when two writes
+// of the same path meet, the later one tries again with the next number.
 func (s *Service) insertFile(ctx context.Context, p query.InsertFileParams) (query.InsertFileRow, error) {
 	for try := 0; ; try++ {
 		row, err := s.q.InsertFile(ctx, p)
+		if err == nil {
+			s.queuePreview(ctx, p.TenantID, row.ID, p.Name, p.Source)
+		}
 		if !db.UniqueViolation(err) || try == 4 {
 			return row, err
 		}

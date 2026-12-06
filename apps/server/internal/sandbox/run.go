@@ -13,7 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"orvia/internal/agent"
+
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
@@ -169,6 +171,8 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		sbx, err := r.st.client().Connect(ctx, r.sbx.ID, r.st.idle())
 		switch {
 		case err == nil:
+			// The row says it is in use too: the running count and the cleanup go by it.
+			_ = r.s.q.TouchSandbox(ctx, r.info.ConversationID)
 			r.sbx, r.lastConnect = sbx, time.Now()
 			return r.sbx, nil
 		case errors.Is(err, ErrGone):
@@ -187,17 +191,20 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		return nil, err
 	}
 	want := machine{Template: r.st.Template, Network: r.st.Network, AllowDomains: r.st.AllowDomains}
-	if err == nil && row.KilledAt == nil && (row.Template != want.Template || row.Network != want.key()) {
+	// A row without a sandbox id is a place claimed by a run that died while creating one: nothing to resume.
+	live := err == nil && row.KilledAt == nil && row.SandboxID != ""
+	if live && (row.Template != want.Template || row.Network != want.key()) {
 		// Made for another spec or network (the agent's setup changed, another agent in a group chat, or from before
 		// sandboxes recorded theirs): start a new one; the conversation's files are restored into it.
 		if kerr := c.Kill(ctx, row.SandboxID); kerr != nil && !errors.Is(kerr, ErrGone) {
 			slog.Warn("replace sandbox", "sandbox", row.SandboxID, "err", kerr)
 		}
 		_ = r.s.q.KillSandboxRow(ctx, r.info.ConversationID)
-		row.KilledAt = &row.CreatedAt
+		live = false
 	}
-	if err == nil && row.KilledAt == nil {
-		sbx, err = r.withRoom(ctx, func() (*Sandbox, error) { return c.Connect(ctx, row.SandboxID, r.st.idle()) })
+	if live {
+		seat := &seat{tenantID: r.info.TenantID, conversationID: r.info.ConversationID, lastUsed: row.LastUsedAt}
+		sbx, err = r.s.withRoom(ctx, r.st, seat, func() (*Sandbox, error) { return c.Connect(ctx, row.SandboxID, r.st.idle()) })
 		if errors.Is(err, ErrGone) {
 			sbx = nil
 		} else if err != nil {
@@ -205,7 +212,8 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		}
 	}
 	if sbx == nil {
-		sbx, err = r.withRoom(ctx, func() (*Sandbox, error) {
+		seat := &seat{tenantID: r.info.TenantID, conversationID: r.info.ConversationID, create: &want}
+		sbx, err = r.s.withRoom(ctx, r.st, seat, func() (*Sandbox, error) {
 			return c.Create(ctx, CreateOptions{Template: r.st.Template, Idle: r.st.idle(), Network: r.st.Network,
 				AllowDomains: r.st.AllowDomains, Metadata: map[string]string{"app": "orvia", "conversationId": r.info.ConversationID}})
 		})
@@ -213,13 +221,11 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 			return nil, friendly(err)
 		}
 		fresh = true
-		if err := r.s.q.SaveSandbox(ctx, query.SaveSandboxParams{ConversationID: r.info.ConversationID, TenantID: r.info.TenantID,
-			SandboxID: sbx.ID, Template: want.Template, Network: want.key()}); err != nil {
-			r.discard(ctx, c, sbx.ID, false)
+		if err := r.s.q.SetSandboxID(ctx, query.SetSandboxIDParams{ConversationID: r.info.ConversationID, SandboxID: sbx.ID}); err != nil {
+			r.discard(ctx, c, sbx.ID, true)
 			return nil, err
 		}
 	}
-	_ = r.s.q.TouchSandbox(ctx, r.info.ConversationID)
 	if err := r.prepare(ctx, sbx, fresh); err != nil {
 		// A new sandbox that could not be set up is not kept: the next try starts over and restores the files.
 		if fresh {
@@ -243,24 +249,37 @@ func (r *Run) discard(ctx context.Context, c *Client, id string, saved bool) {
 	}
 }
 
-// withRoom runs fn when the tenant is under its running limit, waiting (and retrying when the service is full)
-// for up to waitForRoom.
-func (r *Run) withRoom(ctx context.Context, fn func() (*Sandbox, error)) (*Sandbox, error) {
-	return r.s.withRoom(ctx, r.st, r.info.TenantID, r.info.ConversationID, fn)
+// seat is a place under a tenant's running limit. A conversation's sandbox claims it with its row: a placeholder
+// without an id while it is created (create is set), or a fresh last_used_at when a paused one is resumed. A
+// preview, belonging to no conversation, claims a row in sandbox_ephemeral for ephemeral.
+type seat struct {
+	tenantID       string
+	conversationID string
+	create         *machine
+	lastUsed       time.Time
+	ephemeral      time.Duration
+
+	ephemeralID string
 }
 
-func (s *Service) withRoom(ctx context.Context, st Settings, tenantID, conversationID string, fn func() (*Sandbox, error)) (*Sandbox, error) {
-	if conversationID == "" {
-		conversationID = "00000000-0000-0000-0000-000000000000"
-	}
+// withRoom claims a seat (waiting, and retrying when the service is full, for up to waitForRoom), then runs start
+// outside the lock. When start fails the seat is given back; a preview gives its own back with release.
+func (s *Service) withRoom(ctx context.Context, st Settings, seat *seat, start func() (*Sandbox, error)) (*Sandbox, error) {
 	deadline := time.Now().Add(waitForRoom)
 	for {
-		sbx, tried, err := s.tryRoom(ctx, st, tenantID, conversationID, fn)
-		if tried && !errors.Is(err, ErrNoCapacity) {
-			return sbx, err
-		}
-		if !tried && err != nil {
+		claimed, err := s.claim(ctx, st, seat)
+		if err != nil {
 			return nil, err
+		}
+		if claimed {
+			sbx, err := start()
+			if err == nil {
+				return sbx, nil
+			}
+			s.giveBack(ctx, seat, err)
+			if !errors.Is(err, ErrNoCapacity) {
+				return nil, err
+			}
 		}
 		if time.Now().After(deadline) {
 			return nil, ErrNoCapacity
@@ -273,24 +292,62 @@ func (s *Service) withRoom(ctx context.Context, st Settings, tenantID, conversat
 	}
 }
 
-// roomLocks makes counting a tenant's running sandboxes and starting one a single step within this process, so
-// runs starting together cannot all see room for one more.
-var roomLocks sync.Map
+// claim counts the tenant's places and takes one when there is room, in one transaction holding the tenant's
+// advisory lock: runs and previews starting together, in any process, cannot all see room for one more. The lock
+// is held for two statements; creating the sandbox happens after it.
+func (s *Service) claim(ctx context.Context, st Settings, seat *seat) (bool, error) {
+	claimed := false
+	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := q.LockSandboxRoom(ctx, seat.tenantID); err != nil {
+			return err
+		}
+		conv := seat.conversationID
+		if conv == "" {
+			conv = "00000000-0000-0000-0000-000000000000"
+		}
+		n, err := q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{TenantID: seat.tenantID, ConversationID: conv, IdleMinutes: int32(st.IdleMinutes)})
+		if err != nil || int(n) >= st.MaxRunning {
+			return err
+		}
+		switch {
+		case seat.conversationID == "":
+			seat.ephemeralID, err = q.ClaimEphemeral(ctx, query.ClaimEphemeralParams{TenantID: seat.tenantID, Seconds: int32(seat.ephemeral.Seconds())})
+		case seat.create != nil:
+			err = q.ClaimNewSandbox(ctx, query.ClaimNewSandboxParams{ConversationID: seat.conversationID, TenantID: seat.tenantID,
+				Template: seat.create.Template, Network: seat.create.key()})
+		default:
+			err = q.TouchSandbox(ctx, seat.conversationID)
+		}
+		claimed = err == nil
+		return err
+	})
+	return claimed && err == nil, err
+}
 
-// tryRoom starts fn when the tenant is under its limit; tried is false when it was not.
-func (s *Service) tryRoom(ctx context.Context, st Settings, tenantID, conversationID string, fn func() (*Sandbox, error)) (*Sandbox, bool, error) {
-	mu, _ := roomLocks.LoadOrStore(tenantID, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
-	n, err := s.q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{TenantID: tenantID, ConversationID: conversationID, IdleMinutes: int32(st.IdleMinutes)})
+// giveBack returns the seat of a sandbox that did not start.
+func (s *Service) giveBack(ctx context.Context, seat *seat, why error) {
+	ctx = context.WithoutCancel(ctx)
+	var err error
+	switch {
+	case seat.conversationID == "":
+		err = s.release(ctx, seat)
+	case seat.create != nil || errors.Is(why, ErrGone):
+		err = s.q.KillSandboxRow(ctx, seat.conversationID)
+	default:
+		err = s.q.RestoreSandboxUse(ctx, query.RestoreSandboxUseParams{ConversationID: seat.conversationID, LastUsedAt: seat.lastUsed})
+	}
 	if err != nil {
-		return nil, false, err
+		slog.Warn("give back sandbox place", "conversation", seat.conversationID, "err", err)
 	}
-	if int(n) >= st.MaxRunning {
-		return nil, false, nil
+}
+
+// release gives back a preview's seat.
+func (s *Service) release(ctx context.Context, seat *seat) error {
+	if seat.ephemeralID == "" {
+		return nil
 	}
-	sbx, err := fn()
-	return sbx, true, err
+	return s.q.ReleaseEphemeral(context.WithoutCancel(ctx), seat.ephemeralID)
 }
 
 // prepare writes the skills (every time, so they follow deploys) and, into a new sandbox, the conversation's

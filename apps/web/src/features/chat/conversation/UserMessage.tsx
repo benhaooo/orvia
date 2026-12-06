@@ -18,8 +18,11 @@ function Attached({ files, end }: { files: NonNullable<UserItem["files"]>; end?:
   );
 }
 
+/** Under a message sent while another reply is going on, until a reply picks it up. */
+const WAITING = "待处理";
+
 /** A message from a person: mine on the right; someone else's (in a Feishu group) on the left with their name. */
-export function UserMessage({ item, mine }: { item: UserItem; mine: boolean }) {
+export function UserMessage({ item, mine, waiting }: { item: UserItem; mine: boolean; waiting?: boolean }) {
   if (!mine) {
     return (
       <div className="fade-up flex gap-3">
@@ -28,11 +31,12 @@ export function UserMessage({ item, mine }: { item: UserItem; mine: boolean }) {
           <div className="mb-1 text-[13px] text-faint">{item.name}</div>
           {item.text && <div className="rounded-[20px] rounded-tl-md border border-line px-4 py-2.5 text-[15.5px] leading-relaxed whitespace-pre-wrap">{item.text}</div>}
           {item.files?.length ? <Attached files={item.files} /> : null}
+          {waiting && <div className="mt-1.5 ml-2 text-[12px] text-faint">{WAITING}</div>}
         </div>
       </div>
     );
   }
-  const note = item.via === "feishu" ? "在飞书里发送" : item.via === "scheduled" ? `定时运行 · ${fmtTime(item.at)}` : null;
+  const note = waiting ? WAITING : item.via === "feishu" ? "在飞书里发送" : item.via === "scheduled" ? `定时运行 · ${fmtTime(item.at)}` : null;
   return (
     <div className="fade-up flex flex-col items-end">
       {item.text && <div className="max-w-[80%] rounded-[22px] bg-sunken px-5 py-3 text-[15.5px] leading-relaxed whitespace-pre-wrap">{item.text}</div>}

@@ -21,6 +21,7 @@ type Agent struct {
 	UpdatedAt    time.Time       `json:"updatedAt"`
 	Skills       json.RawMessage `json:"skills"`
 	Computer     json.RawMessage `json:"computer"`
+	MaxTurns     int32           `json:"maxTurns"`
 }
 
 type AuditLog struct {
@@ -160,13 +161,12 @@ type File struct {
 	Content        []byte    `json:"content"`
 	CreatedAt      time.Time `json:"createdAt"`
 	LastUsedAt     time.Time `json:"lastUsedAt"`
-	PreviewPages   *int32    `json:"previewPages"`
+	HasPreview     *bool     `json:"hasPreview"`
 }
 
 type FilePreview struct {
 	FileID string `json:"fileId"`
-	Page   int32  `json:"page"`
-	Image  []byte `json:"image"`
+	Pdf    []byte `json:"pdf"`
 }
 
 type IntegrationStatus struct {
@@ -218,6 +218,7 @@ type Run struct {
 	CreatedAt         time.Time       `json:"createdAt"`
 	StartedAt         *time.Time      `json:"startedAt"`
 	FinishedAt        *time.Time      `json:"finishedAt"`
+	MergedInto        *string         `json:"mergedInto"`
 }
 
 type Sandbox struct {
@@ -229,6 +230,12 @@ type Sandbox struct {
 	KilledAt       *time.Time `json:"killedAt"`
 	Template       string     `json:"template"`
 	Network        string     `json:"network"`
+}
+
+type SandboxEphemeral struct {
+	ID        string    `json:"id"`
+	TenantID  string    `json:"tenantId"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 type SandboxSetting struct {

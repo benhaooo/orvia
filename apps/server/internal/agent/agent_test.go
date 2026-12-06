@@ -290,7 +290,7 @@ func TestPrepareHistory(t *testing.T) {
 		UserMessage("c"), {Role: RoleAssistant, StopReason: StopError},
 		UserMessage("d"),
 	}
-	got := PrepareHistory(msgs, 80)
+	got := PrepareHistory(msgs)
 	var roles []string
 	for _, m := range got {
 		roles = append(roles, fmt.Sprintf("%s%s", m.Role, m.ToolCallID))

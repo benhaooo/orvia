@@ -69,9 +69,9 @@ make test
 | `anthropic` | Messages | Claude |
 | `google` | Gemini | Gemini |
 
-默认模型用 `LLM_API`、`LLM_PROVIDER`、`LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY` 配置；智能体可以单独设 `model`（`{ api, provider, model, baseUrl }`）。`api` 不填时按 `provider` 推断：`anthropic`、`google` / `gemini` 各自对应，其余都按 OpenAI 兼容处理。模型能看图时设 `LLM_VISION=true`（智能体的 `model` 里是 `vision: true`），工具返回的图片才会发给模型。
+默认模型用 `LLM_API`、`LLM_PROVIDER`、`LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY` 配置；智能体可以单独设 `model`（`{ api, provider, model, baseUrl }`）。`api` 不填时按 `provider` 推断：`anthropic`、`google` / `gemini` 各自对应，其余都按 OpenAI 兼容处理。模型能看图时设 `LLM_VISION=true`（智能体的 `model` 里是 `vision: true`），工具返回的图片才会发给模型。模型的上下文窗口用 `LLM_CONTEXT_WINDOW` 设（智能体的 `model` 里是 `contextWindow`），不设时用已知值（`internal/agent/model.go` 的 `contextWindows`），未知按 128000 token；整理上下文的上限用 `LLM_COMPACT_LIMIT` 设（智能体的 `model` 里是 `compactLimit`），默认 200000。
 
-对话历史存在 `messages.data`，格式与早期版本相同（`user` / `assistant` / `toolResult`），换模型或换接口后老会话可以接着用。
+对话历史存在 `messages.data`，格式与早期版本相同（`user` / `assistant` / `toolResult`），换模型或换接口后老会话可以接着用；整理上下文留下的摘要是 `compaction` 消息。
 
 ## 代码结构
 

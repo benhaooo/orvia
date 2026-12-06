@@ -4,177 +4,181 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path"
-	"sort"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/riverqueue/river"
 
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
 
-// Previews are page images of an Office file or PDF, made in a sandbox (LibreOffice, then pdftoppm) the first time
-// someone opens the preview, and kept with the file.
+// A file is previewed as a PDF in the browser: a PDF as it is, an Office file converted in a sandbox (LibreOffice)
+// by a job queued when the file is kept, and the PDF kept with the file.
 
-const maxPreviewPages = 30
-
-var previewable = map[string]bool{
-	".pptx": true, ".ppt": true, ".docx": true, ".doc": true, ".xlsx": true, ".xls": true, ".pdf": true,
+var converted = map[string]bool{
+	".pptx": true, ".ppt": true, ".docx": true, ".doc": true, ".xlsx": true, ".xls": true,
 	".odp": true, ".odt": true, ".ods": true, ".rtf": true,
 }
 
-// CanPreview reports whether a file gets page images (pictures and text are shown as they are).
-func CanPreview(name string) bool { return previewable[strings.ToLower(path.Ext(name))] }
+// Spreadsheets have no pages: each sheet becomes one page as large as its content, instead of being cut into
+// printed pages that split a row across them.
+var sheets = map[string]bool{".xlsx": true, ".xls": true, ".ods": true}
 
-var (
-	previewMu       sync.Mutex
-	previewInFlight = map[string]chan struct{}{}
-)
+const sheetPDF = `pdf:calc_pdf_Export:{"SinglePageSheets":{"type":"boolean","value":"true"}}`
 
-// FilePreview makes the file's page images if needed and returns how many pages there are, with the file's
-// conversation (for access checks by the caller).
-func (s *Service) FilePreview(ctx context.Context, tenantID, fileID string) (pages int, conversationID string, err error) {
-	row, err := s.q.FilePreviewState(ctx, query.FilePreviewStateParams{ID: fileID, TenantID: tenantID})
-	if db.NoRows(err) {
-		return 0, "", apperr.ErrNotFound
-	}
-	if err != nil {
-		return 0, "", err
-	}
-	if row.PreviewPages != nil {
-		return int(*row.PreviewPages), row.ConversationID, nil
-	}
-	if !CanPreview(row.Name) {
-		return 0, row.ConversationID, nil
-	}
-	// One conversion per file at a time; others wait for it.
-	previewMu.Lock()
-	if ch, ok := previewInFlight[fileID]; ok {
-		previewMu.Unlock()
-		select {
-		case <-ch:
-		case <-ctx.Done():
-			return 0, "", ctx.Err()
-		}
-		return s.FilePreview(ctx, tenantID, fileID)
-	}
-	ch := make(chan struct{})
-	previewInFlight[fileID] = ch
-	previewMu.Unlock()
-	defer func() {
-		previewMu.Lock()
-		delete(previewInFlight, fileID)
-		close(ch)
-		previewMu.Unlock()
-	}()
-	n, err := s.makePreview(ctx, tenantID, row.ConversationID, fileID)
-	if err != nil {
-		return 0, row.ConversationID, err
-	}
-	return n, row.ConversationID, nil
+func ext(name string) string { return strings.ToLower(path.Ext(name)) }
+
+func isPDF(name string) bool { return ext(name) == ".pdf" }
+
+// needsConversion reports whether a file is turned into a PDF to be previewed.
+func needsConversion(name string) bool { return converted[ext(name)] }
+
+// PreviewState is whether a file's PDF can be shown, or is still being made.
+type PreviewState struct {
+	Ready   bool `json:"ready"`
+	Pending bool `json:"pending,omitempty"`
+	// Retry is why the last try failed, while the conversion is tried again.
+	Retry string `json:"retry,omitempty"`
 }
 
-// PreviewPage is one page image (PNG).
-func (s *Service) PreviewPage(ctx context.Context, fileID string, page int) ([]byte, error) {
-	img, err := s.q.FilePreviewPage(ctx, query.FilePreviewPageParams{FileID: fileID, Page: int32(page)})
+// FilePreview reports whether the file's PDF is there. When it is still to be made, it asks for it ahead of every
+// file nobody is looking at, and the caller asks again.
+func (s *Service) FilePreview(ctx context.Context, tenantID, fileID string) (PreviewState, error) {
+	row, err := s.q.FilePreviewState(ctx, query.FilePreviewStateParams{ID: fileID, TenantID: tenantID})
+	if db.NoRows(err) {
+		return PreviewState{}, apperr.ErrNotFound
+	}
+	if err != nil {
+		return PreviewState{}, err
+	}
+	if isPDF(row.Name) {
+		return PreviewState{Ready: true}, nil
+	}
+	if row.HasPreview != nil {
+		return PreviewState{Ready: *row.HasPreview}, nil
+	}
+	if !needsConversion(row.Name) {
+		return PreviewState{}, nil
+	}
+	st, err := s.Settings(ctx, tenantID)
+	if err != nil {
+		return PreviewState{}, err
+	}
+	if !st.Ready() || s.Jobs == nil {
+		return PreviewState{}, errNoPreview
+	}
+	res, err := s.Jobs.Insert(ctx, PreviewArgs{FileID: fileID, Opened: true}, &river.InsertOpts{Priority: previewOpened})
+	if err != nil {
+		return PreviewState{}, err
+	}
+	out := PreviewState{Pending: true}
+	if errs := res.Job.Errors; len(errs) > 0 {
+		out.Retry = errs[len(errs)-1].Error
+	}
+	return out, nil
+}
+
+// PreviewPDF is the PDF to show for a file: the file itself, or the one made from it.
+func (s *Service) PreviewPDF(ctx context.Context, fileID string) ([]byte, error) {
+	f, err := s.q.FileForPreview(ctx, fileID)
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound
 	}
-	return img, err
+	if err != nil {
+		return nil, err
+	}
+	if isPDF(f.Name) {
+		return f.Content, nil
+	}
+	pdf, err := s.q.FilePreviewPDF(ctx, fileID)
+	if db.NoRows(err) {
+		return nil, apperr.ErrNotFound
+	}
+	return pdf, err
 }
 
-func (s *Service) makePreview(ctx context.Context, tenantID, conversationID, fileID string) (int, error) {
-	st, err := s.Settings(ctx, tenantID)
+var errNoPreview = apperr.Invalidf("沙箱没有启用，暂时不能预览，请下载后查看")
+
+// makePreview converts the file in a sandbox of its own and keeps the page images. A file that is gone or already
+// has them is left alone.
+func (s *Service) makePreview(ctx context.Context, fileID string) error {
+	info, err := s.q.FileToPreview(ctx, fileID)
+	if db.NoRows(err) || err == nil && info.HasPreview != nil {
+		return nil
+	}
 	if err != nil {
-		return 0, err
+		return err
+	}
+	st, err := s.Settings(ctx, info.TenantID)
+	if err != nil {
+		return err
 	}
 	if !st.Ready() {
-		return 0, apperr.Invalidf("沙箱没有启用，暂时不能预览，请下载后查看")
+		return errNoPreview
 	}
 	f, err := s.q.FileForPreview(ctx, fileID)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 
-	// The conversation's own sandbox when it has a live one; otherwise a throwaway one.
+	// Always a throwaway sandbox of its own: converting in the conversation's sandbox would run LibreOffice next to
+	// the model's, and wait for or hold the conversation. Its place under the running limit is held until the end.
 	c := st.client()
-	var sbx *Sandbox
-	throwaway := false
-	if row, err := s.q.ConversationSandbox(ctx, conversationID); err == nil && row.KilledAt == nil {
-		sbx, err = s.withRoom(ctx, st, tenantID, conversationID, func() (*Sandbox, error) { return c.Connect(ctx, row.SandboxID, st.idle()) })
-		if err != nil && !errors.Is(err, ErrGone) {
-			return 0, friendly(err)
-		}
+	seat := &seat{tenantID: info.TenantID, ephemeral: 4 * time.Minute}
+	sbx, err := s.withRoom(ctx, st, seat, func() (*Sandbox, error) {
+		return c.Create(ctx, CreateOptions{Template: st.Template, Idle: 3 * time.Minute, Network: NetworkClosed,
+			Metadata: map[string]string{"app": "orvia", "purpose": "preview"}})
+	})
+	if errors.Is(err, ErrNoCapacity) {
+		return err
 	}
-	if sbx == nil {
-		sbx, err = s.withRoom(ctx, st, tenantID, "", func() (*Sandbox, error) {
-			return c.Create(ctx, CreateOptions{Template: st.Template, Idle: 3 * time.Minute, Network: NetworkClosed,
-				Metadata: map[string]string{"app": "orvia", "purpose": "preview"}})
-		})
-		if err != nil {
-			return 0, friendly(err)
-		}
-		throwaway = true
-		defer func() {
-			kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			_ = c.Kill(kctx, sbx.ID)
-		}()
+	if err != nil {
+		return friendly(err)
 	}
+	defer func() {
+		kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if err := c.Kill(kctx, sbx.ID); err != nil && !errors.Is(err, ErrGone) {
+			slog.Warn("kill preview sandbox", "sandbox", sbx.ID, "err", err)
+		}
+		_ = s.release(kctx, seat)
+	}()
 
 	dir := "/tmp/orvia-preview/" + fileID
 	src := dir + "/" + safeName(f.Name)
 	if err := sbx.WriteFile(ctx, src, f.Content); err != nil {
-		return 0, friendly(err)
+		return friendly(err)
 	}
-	pdf := src
-	cmd := ""
-	if strings.ToLower(path.Ext(f.Name)) != ".pdf" {
-		pdf = strings.TrimSuffix(src, path.Ext(src)) + ".pdf"
-		cmd = fmt.Sprintf("soffice --headless --norestore --convert-to pdf --outdir %s %s >/dev/null 2>&1; ", shellQuote(dir), shellQuote(src))
+	target := "pdf"
+	if sheets[ext(f.Name)] {
+		target = sheetPDF
 	}
-	cmd += fmt.Sprintf("test -s %[1]s && pdftoppm -png -r 72 -scale-to 1400 -l %[2]d %[1]s %[3]s/page && ls %[3]s", shellQuote(pdf), maxPreviewPages, shellQuote(dir))
+	pdf := strings.TrimSuffix(src, path.Ext(src)) + ".pdf"
+	cmd := fmt.Sprintf("soffice --headless --norestore --convert-to %s --outdir %s %s >/dev/null 2>&1; test -s %s && stat -c %%s %[4]s",
+		shellQuote(target), shellQuote(dir), shellQuote(src), shellQuote(pdf))
 	out, err := sbx.Run(ctx, cmd, dir, 150*time.Second, nil)
 	if err != nil {
-		return 0, friendly(err)
+		return friendly(err)
 	}
-	// Out of time or memory may pass on another try, so nothing is remembered; a file that cannot be converted is
-	// remembered as having no pages.
+	// Out of time or memory may pass on another try, so nothing is remembered; a file that cannot be converted, or
+	// whose PDF is too large to keep, is remembered as having no preview.
 	if out.TimedOut || out.ExitCode == 137 {
-		return 0, errors.New("转换预览超时，稍后再试")
+		return errors.New("转换预览超时")
 	}
-	var pngs []string
-	for _, line := range strings.Fields(out.Stdout) {
-		if strings.HasPrefix(line, "page-") && strings.HasSuffix(line, ".png") {
-			pngs = append(pngs, line)
-		}
+	size, _ := strconv.ParseInt(strings.TrimSpace(out.Stdout), 10, 64)
+	if out.ExitCode != 0 || size <= 0 || size > maxFile {
+		return s.q.SetNoPreview(ctx, fileID)
 	}
-	sort.Slice(pngs, func(i, j int) bool { return pageNum(pngs[i]) < pageNum(pngs[j]) })
-	for i, name := range pngs {
-		img, err := sbx.ReadFile(ctx, dir+"/"+name, maxImage)
-		if err != nil {
-			return 0, friendly(err)
-		}
-		if err := s.q.InsertFilePreview(ctx, query.InsertFilePreviewParams{FileID: fileID, Page: int32(i + 1), Image: img}); err != nil {
-			return 0, err
-		}
+	data, err := sbx.ReadFile(ctx, pdf, maxFile)
+	if err != nil {
+		return friendly(err)
 	}
-	if !throwaway {
-		_, _ = sbx.Run(ctx, "rm -rf "+shellQuote(dir), "/", 20*time.Second, nil)
-	}
-	n := int32(len(pngs))
-	if err := s.q.SetPreviewPages(ctx, query.SetPreviewPagesParams{ID: fileID, PreviewPages: &n}); err != nil {
-		return 0, err
-	}
-	return len(pngs), nil
-}
-
-func pageNum(name string) int {
-	n := 0
-	fmt.Sscanf(strings.TrimSuffix(strings.TrimPrefix(name, "page-"), ".png"), "%d", &n)
-	return n
+	return s.q.SaveFilePreview(ctx, query.SaveFilePreviewParams{FileID: fileID, Pdf: data})
 }

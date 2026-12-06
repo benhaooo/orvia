@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"orvia/internal/agent"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
@@ -44,7 +45,7 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 		case db.NoRows(err):
 			tools, _ := json.Marshal(runs.DefaultTools)
 			a, err := q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: "办公助手", Description: "在飞书里回答问题、帮忙办事",
-				SystemPrompt: runs.DefaultSystemPrompt, Tools: tools})
+				SystemPrompt: runs.DefaultSystemPrompt, Tools: tools, MaxTurns: agent.DefaultMaxTurns})
 			if err != nil {
 				return err
 			}

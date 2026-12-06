@@ -29,6 +29,11 @@ type ModelConfig struct {
 	BaseURL  string `json:"baseUrl,omitempty"`
 	// Vision: the model accepts images. Tools only hand it pictures when this is on.
 	Vision bool `json:"vision,omitempty"`
+	// ContextWindow is how many tokens the model takes in one request; 0 means known, else DefaultContextWindow.
+	ContextWindow int `json:"contextWindow,omitempty"`
+	// CompactLimit is how long the conversation may grow before it is summarized, for models that use a long
+	// context less well than their window suggests; 0 means DefaultCompactLimit.
+	CompactLimit int `json:"compactLimit,omitempty"`
 }
 
 // Request is one model call.
@@ -63,6 +68,20 @@ type Price struct{ Input, Output, CacheRead, CacheWrite float64 }
 var prices = map[string]Price{
 	"deepseek-v4-flash": {Input: 0.14, Output: 0.28, CacheRead: 0.0028},
 	"deepseek-v4-pro":   {Input: 0.435, Output: 0.87, CacheRead: 0.003625},
+}
+
+// contextWindows are the windows of models we have checked (the provider's own error states it).
+var contextWindows = map[string]int{
+	"deepseek-v4-flash": 1_048_576,
+	"deepseek-v4-pro":   1_048_576,
+}
+
+// Window is the model's context window: as configured, else as known, else 0 (DefaultContextWindow applies).
+func (c ModelConfig) Window() int {
+	if c.ContextWindow > 0 {
+		return c.ContextWindow
+	}
+	return contextWindows[c.Model]
 }
 
 var defaultBaseURLs = map[string]string{

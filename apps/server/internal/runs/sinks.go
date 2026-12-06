@@ -127,8 +127,15 @@ func (s *WebSink) Event(e agent.Event, label func(string) string) {
 	case "tool_end":
 		output := []rune(e.Output)
 		s.emit("tool_end", map[string]any{"id": e.ToolCallID, "name": e.Name, "ok": !e.IsError, "output": string(output[:min(len(output), 4000)]), "ms": e.DurationMs}, false)
+	case "compact_start":
+		// Shown like a step: the conversation is being summarized.
+		s.emit("tool_start", map[string]any{"id": e.ToolCallID, "name": e.Name, "label": compactLabel, "args": map[string]any{}}, false)
+	case "compact_end":
+		s.emit("tool_end", map[string]any{"id": e.ToolCallID, "name": e.Name, "ok": !e.IsError, "output": e.Output, "ms": e.DurationMs}, false)
 	}
 }
+
+const compactLabel = "整理上下文"
 
 func (s *WebSink) Finish(ctx context.Context, end End) {
 	s.mu.Lock()
@@ -217,7 +224,9 @@ func (s *FeishuSink) Event(e agent.Event, label func(string) string) {
 		s.state.Text = e.Text
 	case "tool_start":
 		s.state.Note = "正在使用：" + label(e.Name)
-	case "tool_end":
+	case "compact_start":
+		s.state.Note = "对话较长，正在" + compactLabel
+	case "tool_end", "compact_end":
 		s.state.Note = ""
 	default:
 		s.mu.Unlock()
@@ -389,8 +398,12 @@ func (s *ScheduledSink) Start(ctx context.Context) { s.Web.Start(ctx) }
 func (s *ScheduledSink) Event(e agent.Event, label func(string) string) {
 	s.Web.Event(e, label)
 }
-func (s *ScheduledSink) Show(ctx context.Context, c feishu.ConfirmState) error   { return s.Web.Show(ctx, c) }
-func (s *ScheduledSink) Update(ctx context.Context, c feishu.ConfirmState) error { return s.Web.Update(ctx, c) }
+func (s *ScheduledSink) Show(ctx context.Context, c feishu.ConfirmState) error {
+	return s.Web.Show(ctx, c)
+}
+func (s *ScheduledSink) Update(ctx context.Context, c feishu.ConfirmState) error {
+	return s.Web.Update(ctx, c)
+}
 
 func (s *ScheduledSink) Finish(ctx context.Context, end End) {
 	s.Web.Finish(ctx, end)

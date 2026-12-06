@@ -20,6 +20,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/jackc/pgx/v5"
+
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -54,44 +56,23 @@ type SkillInfo struct {
 	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
 	// Profile is how people see it; nil until it is written.
 	Profile *Profile `json:"profile"`
-	// Agents that may use it, and the runs that read it in the last 30 days.
+	// Agents that may use it, and (on the skill's own page) the runs that read it in the last 30 days.
 	Agents int `json:"agents"`
 	Uses   int `json:"uses"`
 }
 
-// Skills lists a tenant's installed skills.
+// Skills lists a tenant's installed skills, with how many agents may use each.
 func (s *Service) Skills(ctx context.Context, tenantID string) ([]SkillInfo, error) {
 	rows, err := s.q.TenantSkills(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	out := []SkillInfo{}
-	for _, r := range rows {
-		t := r.UpdatedAt
-		sk := SkillInfo{ID: r.ID, Name: r.Name, Description: r.Description, License: r.License, Source: r.Source,
-			SourceURL: r.SourceUrl, Path: r.Path, Ref: r.Ref, Size: int(r.Size), Files: int(r.Files), Enabled: r.Enabled,
-			UpdatedAt: &t}
-		if len(r.Profile) > 0 {
-			var p Profile
-			if json.Unmarshal(r.Profile, &p) == nil {
-				sk.Profile = &p
-			}
-		}
-		out = append(out, sk)
-	}
-	names := make([]string, len(out))
-	for i, sk := range out {
-		names[i] = sk.Name
-	}
-	uses := map[string]int{}
-	if rows, err := s.q.SkillUses(ctx, query.SkillUsesParams{TenantID: tenantID, Names: names, Days: 30}); err == nil {
-		for _, r := range rows {
-			uses[r.Name] = int(r.Runs)
-		}
+	out := make([]SkillInfo, len(rows))
+	for i, r := range rows {
+		out[i] = skillInfoOf(r)
 	}
 	agents, _ := s.q.ComputerAgents(ctx, tenantID)
 	for i := range out {
-		out[i].Uses = uses[out[i].Name]
 		for _, a := range agents {
 			if mayUse(a.Skills, out[i].Name) {
 				out[i].Agents++
@@ -99,6 +80,20 @@ func (s *Service) Skills(ctx context.Context, tenantID string) ([]SkillInfo, err
 		}
 	}
 	return out, nil
+}
+
+func skillInfoOf(r query.TenantSkillsRow) SkillInfo {
+	t := r.UpdatedAt
+	sk := SkillInfo{ID: r.ID, Name: r.Name, Description: r.Description, License: r.License, Source: r.Source,
+		SourceURL: r.SourceUrl, Path: r.Path, Ref: r.Ref, Size: int(r.Size), Files: int(r.Files), Enabled: r.Enabled,
+		UpdatedAt: &t}
+	if len(r.Profile) > 0 {
+		var p Profile
+		if json.Unmarshal(r.Profile, &p) == nil {
+			sk.Profile = &p
+		}
+	}
+	return sk
 }
 
 func contains(list []string, s string) bool {
@@ -267,14 +262,23 @@ func (s *Service) save(ctx context.Context, tenantID, userID, source, sourceURL,
 	if len(found) == 0 {
 		return nil, apperr.Invalidf("没有找到要安装的技能")
 	}
-	for _, f := range found {
-		if _, err := s.q.UpsertSkill(ctx, query.UpsertSkillParams{TenantID: tenantID, Name: f.Name, Description: f.Description,
-			License: f.License, Source: source, SourceUrl: sourceURL, Path: f.Path, Ref: ref, Archive: f.archive,
-			Size: int32(f.Size), Files: int32(f.Files), CreatedBy: nilIfEmpty(userID)}); err != nil {
-			return nil, err
+	// The skills and the jobs that write their profiles are saved together: none is left without one.
+	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		names := make([]string, len(found))
+		for i, f := range found {
+			if _, err := q.UpsertSkill(ctx, query.UpsertSkillParams{TenantID: tenantID, Name: f.Name, Description: f.Description,
+				License: f.License, Source: source, SourceUrl: sourceURL, Path: f.Path, Ref: ref, Archive: f.archive,
+				Size: int32(f.Size), Files: int32(f.Files), CreatedBy: nilIfEmpty(userID)}); err != nil {
+				return err
+			}
+			names[i] = f.Name
 		}
+		return s.queueProfiles(ctx, tx, tenantID, names)
+	})
+	if err != nil {
+		return nil, err
 	}
-	s.KickProfiles()
 	return found, nil
 }
 

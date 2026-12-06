@@ -9,6 +9,8 @@ export interface Agent {
   skills: string[] | null;
   /** The agent's own sandbox spec and network; null = the defaults. */
   computer: AgentComputer | null;
+  /** How many model calls one reply may make. */
+  maxTurns: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -30,6 +32,10 @@ export interface ModelConfig {
   baseUrl?: string;
   /** The model accepts images (it can look at rendered slides and pictures). */
   vision?: boolean;
+  /** Tokens the model takes in one request; empty = known for the model, else 128K. */
+  contextWindow?: number;
+  /** How long a conversation may grow before it is summarized; empty = 200K. */
+  compactLimit?: number;
 }
 
 export interface ToolInfo {

@@ -72,8 +72,20 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       liveOutputs = d.files ?? [];
       break;
     case "run_start":
-      if (ev.runId) runs = { ...runs, [ev.runId]: { start: ev.at } };
+      if (ev.runId) {
+        runs = { ...runs, [ev.runId]: { start: ev.at } };
+        // A message that waited while another reply went on moves to where its own reply starts.
+        const i = items.findIndex((x) => x.kind === "user" && x.runId === ev.runId);
+        if (i >= 0 && items.slice(i + 1).some((x) => x.kind !== "user")) items.push(...items.splice(i, 1));
+      }
       break;
+    case "run_merged": {
+      // Taken into the reply going on: shown where that reply picked it up, and no longer waiting.
+      open = open.filter((r) => r !== ev.runId);
+      const i = items.findIndex((x) => x.kind === "user" && x.runId === ev.runId);
+      if (i >= 0) items.push(...items.splice(i, 1));
+      break;
+    }
     case "run_end":
       open = open.filter((r) => r !== ev.runId);
       liveOutputs = [];

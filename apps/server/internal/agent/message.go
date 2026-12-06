@@ -21,6 +21,9 @@ const (
 	RoleUser       = "user"
 	RoleAssistant  = "assistant"
 	RoleToolResult = "toolResult"
+	// RoleCompaction is a summary of the conversation before it: runs continue from the latest one (see
+	// LoadHistory). It is never sent to a model as it is.
+	RoleCompaction = "compaction"
 )
 
 // Stop reasons of an assistant message.
@@ -105,7 +108,15 @@ type Message struct {
 	Details    any    `json:"details,omitempty"`
 	IsError    bool   `json:"isError,omitempty"`
 
+	// compaction: the seq of the first message kept after the summary; 0 when none is.
+	KeepFrom int `json:"keepFrom,omitempty"`
+
 	Timestamp int64 `json:"timestamp"`
+
+	// Seq is the message's place in the conversation (messages.seq); it is not part of the stored data.
+	Seq int `json:"-"`
+	// Compacted marks the message whose first block is a compaction's summary: that compaction's seq.
+	Compacted int `json:"-"`
 }
 
 // Text joins the message's text blocks.
@@ -152,21 +163,34 @@ func (m *Message) ResultText() string {
 	return strings.Join(parts, "\n")
 }
 
-// Stored is the message as kept in the conversation: image data is dropped. Pictures are shown to the model during
-// the run that produced them; later runs see that there was an image, not the image.
+// Stored is the message as kept in the conversation. Pictures stay, so the next run sends what this one did and
+// the provider's cache carries over; they leave the context when there are too many (see trimImages) or with a
+// compaction. A summary put in front of a kept message is not part of it.
 func (m Message) Stored() Message {
-	if len(m.Images()) == 0 {
-		return m
+	if m.Compacted != 0 && len(m.Content) > 0 {
+		m.Content = m.Content[1:]
+		m.Compacted = 0
 	}
-	content := make(Content, len(m.Content))
-	for i, c := range m.Content {
-		if c.Type == "image" {
-			c.Data = ""
-		}
-		content[i] = c
-	}
-	m.Content = content
 	return m
+}
+
+// WithoutImages drops picture data from messages, for a model that cannot see: it learns there was a picture.
+func WithoutImages(msgs []Message) []Message {
+	out := make([]Message, len(msgs))
+	for i, m := range msgs {
+		if len(m.Images()) > 0 {
+			content := make(Content, len(m.Content))
+			for k, c := range m.Content {
+				if c.Type == "image" {
+					c.Data = ""
+				}
+				content[k] = c
+			}
+			m.Content = content
+		}
+		out[i] = m
+	}
+	return out
 }
 
 func now() int64 { return time.Now().UnixMilli() }

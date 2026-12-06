@@ -29,8 +29,8 @@ import (
 // unattended runs (scheduled tasks) can't answer confirmations or manage schedules; delivery is done by the system.
 var unattendedExcluded = map[string]bool{"send_message": true, "create_scheduled_task": true, "manage_scheduled_task": true}
 
-// Worker executes queued runs. Runs of the same conversation go one at a time (advisory lock); different
-// conversations run in parallel.
+// Worker executes queued runs. Runs of the same conversation go one at a time (advisory lock), and a message
+// waiting for its turn holds no worker; different conversations run in parallel.
 type Worker struct {
 	river.WorkerDefaults[queue.RunArgs]
 
@@ -80,6 +80,9 @@ func (w *Worker) load(ctx context.Context, id string) (*run, error) {
 	return r, nil
 }
 
+// waitForTurn is how soon a message whose conversation is busy looks again. It holds no worker meanwhile.
+const waitForTurn = 3 * time.Second
+
 func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error {
 	pending, err := w.load(ctx, job.Args.RunID)
 	if db.NoRows(err) {
@@ -94,23 +97,72 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error 
 	}
 	defer conn.Release()
 	lock := query.New(conn)
-	if err := lock.LockConversation(ctx, pending.ConversationID); err != nil {
-		return err
-	}
-	defer lock.UnlockConversation(context.WithoutCancel(ctx), pending.ConversationID)
-
-	r, err := w.load(ctx, pending.ID)
+	got, err := lock.TryLockConversation(ctx, pending.ConversationID)
 	if err != nil {
 		return err
 	}
-	switch r.Status {
-	case "queued":
+	if !got {
+		return river.JobSnooze(waitForTurn)
+	}
+	defer lock.UnlockConversation(context.WithoutCancel(ctx), pending.ConversationID)
+
+	// Not necessarily this job's run: a conversation's messages are answered oldest first, and an earlier job may
+	// already have taken this one into its reply. Every message has a job, so every queued one is reached.
+	for range 10 {
+		id, err := w.q.NextConversationRun(ctx, pending.ConversationID)
+		if db.NoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		r, err := w.load(ctx, id)
+		if err != nil {
+			return err
+		}
+		if r.Status == "running" {
+			w.interrupted(ctx, r)
+			continue
+		}
 		w.execute(ctx, r)
-	case "running":
-		w.interrupted(ctx, r)
+		return nil
 	}
 	return nil
 }
+
+// merge takes the same person's queued messages in the conversation into lead, the run going on: they are
+// answered by it instead of one by one. The web moves them to where the run picked them up; in Feishu they get an
+// emoji reply. Scheduled runs take nothing in.
+func (w *Worker) merge(ctx context.Context, lead *run) []*run {
+	if lead.UserID == nil || lead.Source.Type == "scheduled" {
+		return nil
+	}
+	rows, err := w.q.MergeQueuedRuns(ctx, query.MergeQueuedRunsParams{LeadID: &lead.ID, ConversationID: lead.ConversationID, UserID: lead.UserID})
+	if err != nil {
+		slog.Warn("merge queued messages", "run", lead.ID, "err", err)
+		return nil
+	}
+	slices.SortFunc(rows, func(a, b query.MergeQueuedRunsRow) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	out := make([]*run, 0, len(rows))
+	for _, row := range rows {
+		m := &run{RunRow: query.RunRow{ID: row.ID, TenantID: lead.TenantID, ConversationID: lead.ConversationID, AgentID: lead.AgentID,
+			UserID: lead.UserID, Status: "merged", Prompt: row.Prompt, Source: row.Source}}
+		_ = json.Unmarshal(row.Source, &m.Source)
+		w.webEvent(ctx, m, "run_merged", map[string]any{"into": lead.ID})
+		if m.Source.Type == "feishu" && m.Source.MessageID != "" {
+			rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			if err := w.Feishu.React(rctx, m.Source.AppID, m.Source.MessageID, receivedEmoji); err != nil {
+				slog.Debug("react", "run", m.ID, "err", err)
+			}
+			cancel()
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// receivedEmoji is the Feishu emoji reply on a message taken into the reply going on.
+const receivedEmoji = "OK"
 
 type taskInfo struct {
 	task        *tasks.Task
@@ -188,7 +240,8 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		finishFailed(fmt.Errorf("LLM_API_KEY is not set"))
 		return
 	}
-	cfg := agent.ModelConfig{API: w.LLM.API, Provider: w.LLM.Provider, Model: w.LLM.Model, BaseURL: w.LLM.BaseURL, Vision: w.LLM.Vision}
+	cfg := agent.ModelConfig{API: w.LLM.API, Provider: w.LLM.Provider, Model: w.LLM.Model, BaseURL: w.LLM.BaseURL, Vision: w.LLM.Vision,
+		ContextWindow: w.LLM.ContextWindow, CompactLimit: w.LLM.CompactLimit}
 	if model != nil && model.Model != "" {
 		cfg = *model
 	}
@@ -256,25 +309,37 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	if task != nil {
 		taskCtx = &TaskContext{Name: task.task.Name, Target: task.target}
 	}
-	prompt := r.Prompt
-	if kind == "feishu_group" {
-		// In a group several people talk to the bot; tell the model who said what.
-		prompt = userName + "：" + r.Prompt
+	// say is one message as the model reads it: when, who (a group has many speakers), and the files that came with it.
+	say := func(m *run) string {
+		text := m.Prompt
+		if kind == "feishu_group" {
+			text = userName + "：" + text
+		}
+		return Stamp(time.Now()) + text + w.attachments(ctx, m, box)
 	}
-	prompt += w.attachments(ctx, r, box)
+	prompt := say(r)
+	// What the same person sent while waiting is answered together with it.
+	for _, m := range w.merge(ctx, r) {
+		prompt += "\n\n" + say(m)
+	}
 
-	// Work on the computer (make a file, render it, check it, fix it) takes many more steps than answering.
-	maxTurns := 30
-	if box.Active() {
-		maxTurns = 60
-	}
 	res := agent.Run(ctx, agent.RunOptions{
-		MaxTurns: maxTurns,
+		MaxTurns: int(ag.MaxTurns),
 		Model:    llm,
-		System:   systemPrompt + conn.Prompt + box.Prompt + RunContext(kind, time.Now(), userName, taskCtx),
+		System:   systemPrompt + conn.Prompt + box.Prompt + RunContext(kind, userName, taskCtx),
 		Tools:    toolset,
-		History:  agent.PrepareHistory(history, 80),
+		History:  modelHistory(history, cfg.Vision),
+		Seq:      seq,
+		Room:     agent.Room{Window: cfg.Window(), MaxOutput: w.LLM.MaxTokens, Limit: cfg.CompactLimit},
 		Prompt:   prompt,
+		// What they send while it works joins at the next step.
+		Inbox: func() []string {
+			var more []string
+			for _, m := range w.merge(ctx, r) {
+				more = append(more, say(m))
+			}
+			return more
+		},
 		OnEvent: func(e agent.Event) {
 			sink.Event(e, label)
 			if e.Type == "tool_end" {
@@ -290,15 +355,20 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 			}
 		},
 		OnMessage: func(m agent.Message) {
-			seq++
 			var userID *string
 			if m.Role == agent.RoleUser {
 				userID = r.UserID
 			}
 			data, _ := json.Marshal(m.Stored())
 			if err := w.q.InsertMessage(bg, query.InsertMessageParams{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID,
-				Seq: int32(seq), Role: m.Role, UserID: userID, Data: data}); err != nil {
+				Seq: int32(m.Seq), Role: m.Role, UserID: userID, Data: data}); err != nil {
 				slog.Error("save message", "run", r.ID, "err", err)
+			}
+		},
+		OnRewrite: func(m agent.Message) {
+			data, _ := json.Marshal(m.Stored())
+			if err := w.q.UpdateMessageData(bg, query.UpdateMessageDataParams{ConversationID: r.ConversationID, Seq: int32(m.Seq), Data: data}); err != nil {
+				slog.Error("update message", "run", r.ID, "seq", m.Seq, "err", err)
 			}
 		},
 	})
@@ -368,7 +438,21 @@ func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) stri
 }
 
 func (w *Worker) history(ctx context.Context, convID string) ([]agent.Message, int, error) {
-	rows, err := w.q.ConversationMessages(ctx, convID)
+	// Only what a run continues from: the latest compaction, the messages it kept, and everything since.
+	from := 0
+	if row, err := w.q.LatestCompaction(ctx, convID); err == nil {
+		var m agent.Message
+		if err := json.Unmarshal(row.Data, &m); err != nil {
+			return nil, 0, err
+		}
+		from = int(row.Seq)
+		if m.KeepFrom > 0 {
+			from = m.KeepFrom
+		}
+	} else if !db.NoRows(err) {
+		return nil, 0, err
+	}
+	rows, err := w.q.ConversationMessagesFrom(ctx, query.ConversationMessagesFromParams{ConversationID: convID, FromSeq: int32(from)})
 	if err != nil {
 		return nil, 0, err
 	}
@@ -379,10 +463,11 @@ func (w *Worker) history(ctx context.Context, convID string) ([]agent.Message, i
 		if err := json.Unmarshal(r.Data, &m); err != nil {
 			return nil, 0, err
 		}
+		m.Seq = int(r.Seq)
 		out = append(out, m)
 		seq = int(r.Seq)
 	}
-	return out, seq, nil
+	return agent.LoadHistory(out), seq, nil
 }
 
 // interrupted: the worker died mid-run and the queue handed the job out again. Its messages are saved; tell the
@@ -496,4 +581,12 @@ func agentSkills(raw json.RawMessage) []string {
 	list := []string{}
 	_ = json.Unmarshal(raw, &list)
 	return list
+}
+
+// modelHistory is the history as this run's model takes it: a model that cannot see gets no picture data.
+func modelHistory(history []agent.Message, vision bool) []agent.Message {
+	if vision {
+		return history
+	}
+	return agent.WithoutImages(history)
 }

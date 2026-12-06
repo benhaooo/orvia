@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -78,6 +79,10 @@ func cleanDomains(list []string) ([]string, error) {
 		}
 		out = append(out, d)
 	}
+	// Sorted and without repeats: the list is part of a sandbox's network key, and the same domains typed in
+	// another order must not replace every sandbox.
+	slices.Sort(out)
+	out = slices.Compact(out)
 	if len(out) > 200 {
 		return nil, apperr.Invalidf("域名最多 200 个")
 	}

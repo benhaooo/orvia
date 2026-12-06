@@ -72,7 +72,7 @@ const overviewByAgent = `-- name: OverviewByAgent :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select a.name, count(*)::int as runs, coalesce(sum(coalesce((r.usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
   from runs r join agents a on a.id = r.agent_id
-  where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int)
+  where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
   group by a.name order by 2 desc limit 10
 ) d
 `
@@ -92,7 +92,7 @@ func (q *Queries) OverviewByAgent(ctx context.Context, arg OverviewByAgentParams
 const overviewBySource = `-- name: OverviewBySource :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select coalesce(source->>'type', 'other') as source, count(*)::int as runs
-  from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int)
+  from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int) and status <> 'merged'
   group by 1
 ) d
 `
@@ -113,7 +113,7 @@ const overviewByUser = `-- name: OverviewByUser :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select u.name, count(*)::int as runs, coalesce(sum(coalesce((r.usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
   from runs r join users u on u.id = r.user_id
-  where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int)
+  where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
   group by u.id, u.name order by 2 desc limit 10
 ) d
 `
@@ -135,7 +135,7 @@ select coalesce(json_agg(d order by d.day), '[]')::json from (
   select to_char(date_trunc('day', created_at at time zone 'Asia/Shanghai'), 'YYYY-MM-DD') as day,
          count(*)::int as runs, count(distinct user_id)::int as users,
          coalesce(sum(coalesce((usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
-  from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int)
+  from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int) and status <> 'merged'
   group by 1
 ) d
 `
@@ -181,7 +181,7 @@ select count(*)::int as runs,
        count(distinct user_id)::int as users,
        coalesce(sum(coalesce((usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens,
        coalesce(sum(coalesce((usage->>'cost')::float8, 0)), 0)::float8 as cost
-from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int)
+from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int) and status <> 'merged'
 `
 
 type OverviewTotalsParams struct {

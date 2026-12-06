@@ -8,6 +8,7 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 const abortQueuedRun = `-- name: AbortQueuedRun :execrows
@@ -22,24 +23,29 @@ func (q *Queries) AbortQueuedRun(ctx context.Context, id string) (int64, error) 
 	return result.RowsAffected(), nil
 }
 
-const conversationMessages = `-- name: ConversationMessages :many
-select seq, data from messages where conversation_id = $1 order by seq
+const conversationMessagesFrom = `-- name: ConversationMessagesFrom :many
+select seq, data from messages where conversation_id = $1 and seq >= $2::int order by seq
 `
 
-type ConversationMessagesRow struct {
+type ConversationMessagesFromParams struct {
+	ConversationID string `json:"conversationId"`
+	FromSeq        int32  `json:"fromSeq"`
+}
+
+type ConversationMessagesFromRow struct {
 	Seq  int32           `json:"seq"`
 	Data json.RawMessage `json:"data"`
 }
 
-func (q *Queries) ConversationMessages(ctx context.Context, conversationID string) ([]ConversationMessagesRow, error) {
-	rows, err := q.db.Query(ctx, conversationMessages, conversationID)
+func (q *Queries) ConversationMessagesFrom(ctx context.Context, arg ConversationMessagesFromParams) ([]ConversationMessagesFromRow, error) {
+	rows, err := q.db.Query(ctx, conversationMessagesFrom, arg.ConversationID, arg.FromSeq)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ConversationMessagesRow{}
+	items := []ConversationMessagesFromRow{}
 	for rows.Next() {
-		var i ConversationMessagesRow
+		var i ConversationMessagesFromRow
 		if err := rows.Scan(&i.Seq, &i.Data); err != nil {
 			return nil, err
 		}
@@ -256,14 +262,81 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (string, e
 	return id, err
 }
 
-const lockConversation = `-- name: LockConversation :exec
-select pg_advisory_lock(hashtextextended($1::text, 0))
+const latestCompaction = `-- name: LatestCompaction :one
+select seq, data from messages where conversation_id = $1 and role = 'compaction' order by seq desc limit 1
 `
 
-// Session-level lock: runs of one conversation go one at a time. Release with UnlockConversation on the same connection.
-func (q *Queries) LockConversation(ctx context.Context, conversationID string) error {
-	_, err := q.db.Exec(ctx, lockConversation, conversationID)
-	return err
+type LatestCompactionRow struct {
+	Seq  int32           `json:"seq"`
+	Data json.RawMessage `json:"data"`
+}
+
+func (q *Queries) LatestCompaction(ctx context.Context, conversationID string) (LatestCompactionRow, error) {
+	row := q.db.QueryRow(ctx, latestCompaction, conversationID)
+	var i LatestCompactionRow
+	err := row.Scan(&i.Seq, &i.Data)
+	return i, err
+}
+
+const mergeQueuedRuns = `-- name: MergeQueuedRuns :many
+update runs set status = 'merged', merged_into = $1, started_at = now(), finished_at = now()
+where conversation_id = $2 and status = 'queued' and user_id = $3 and id <> $1
+  and source ->> 'type' <> 'scheduled'
+returning id, prompt, source, created_at
+`
+
+type MergeQueuedRunsParams struct {
+	LeadID         *string `json:"leadId"`
+	ConversationID string  `json:"conversationId"`
+	UserID         *string `json:"userId"`
+}
+
+type MergeQueuedRunsRow struct {
+	ID        string          `json:"id"`
+	Prompt    string          `json:"prompt"`
+	Source    json.RawMessage `json:"source"`
+	CreatedAt time.Time       `json:"createdAt"`
+}
+
+// Takes the same person's queued messages in the conversation into the run going on (never a scheduled run's).
+func (q *Queries) MergeQueuedRuns(ctx context.Context, arg MergeQueuedRunsParams) ([]MergeQueuedRunsRow, error) {
+	rows, err := q.db.Query(ctx, mergeQueuedRuns, arg.LeadID, arg.ConversationID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MergeQueuedRunsRow{}
+	for rows.Next() {
+		var i MergeQueuedRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Prompt,
+			&i.Source,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nextConversationRun = `-- name: NextConversationRun :one
+select id from runs where conversation_id = $1 and status in ('queued', 'running')
+order by status = 'running' desc, created_at
+limit 1
+`
+
+// What a worker holding the conversation's lock does next: first a run left "running" by a worker that died (no
+// live worker can be running it without the lock), then the oldest queued one.
+func (q *Queries) NextConversationRun(ctx context.Context, conversationID string) (string, error) {
+	row := q.db.QueryRow(ctx, nextConversationRun, conversationID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const pendingAction = `-- name: PendingAction :one
@@ -337,6 +410,19 @@ func (q *Queries) StartRun(ctx context.Context, id string) error {
 	return err
 }
 
+const tryLockConversation = `-- name: TryLockConversation :one
+select pg_try_advisory_lock(hashtextextended($1::text, 0))
+`
+
+// Session-level lock: runs of one conversation go one at a time. False when another worker holds it. Release with
+// UnlockConversation on the same connection.
+func (q *Queries) TryLockConversation(ctx context.Context, conversationID string) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockConversation, conversationID)
+	var pg_try_advisory_lock bool
+	err := row.Scan(&pg_try_advisory_lock)
+	return pg_try_advisory_lock, err
+}
+
 const unlockConversation = `-- name: UnlockConversation :exec
 select pg_advisory_unlock(hashtextextended($1::text, 0))
 `
@@ -346,8 +432,24 @@ func (q *Queries) UnlockConversation(ctx context.Context, conversationID string)
 	return err
 }
 
+const updateMessageData = `-- name: UpdateMessageData :exec
+update messages set data = $1 where conversation_id = $2 and seq = $3
+`
+
+type UpdateMessageDataParams struct {
+	Data           json.RawMessage `json:"data"`
+	ConversationID string          `json:"conversationId"`
+	Seq            int32           `json:"seq"`
+}
+
+// A stored message whose content changed (old pictures taken out of the context).
+func (q *Queries) UpdateMessageData(ctx context.Context, arg UpdateMessageDataParams) error {
+	_, err := q.db.Exec(ctx, updateMessageData, arg.Data, arg.ConversationID, arg.Seq)
+	return err
+}
+
 const userRun = `-- name: UserRun :one
-select tenant_id, conversation_id, status from runs where id = $1 and user_id = $2
+select tenant_id, conversation_id, status, merged_into from runs where id = $1 and user_id = $2
 `
 
 type UserRunParams struct {
@@ -356,14 +458,20 @@ type UserRunParams struct {
 }
 
 type UserRunRow struct {
-	TenantID       string `json:"tenantId"`
-	ConversationID string `json:"conversationId"`
-	Status         string `json:"status"`
+	TenantID       string  `json:"tenantId"`
+	ConversationID string  `json:"conversationId"`
+	Status         string  `json:"status"`
+	MergedInto     *string `json:"mergedInto"`
 }
 
 func (q *Queries) UserRun(ctx context.Context, arg UserRunParams) (UserRunRow, error) {
 	row := q.db.QueryRow(ctx, userRun, arg.ID, arg.UserID)
 	var i UserRunRow
-	err := row.Scan(&i.TenantID, &i.ConversationID, &i.Status)
+	err := row.Scan(
+		&i.TenantID,
+		&i.ConversationID,
+		&i.Status,
+		&i.MergedInto,
+	)
 	return i, err
 }

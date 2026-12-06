@@ -324,6 +324,16 @@ func (s *Service) PatchCard(ctx context.Context, appID, messageID, card string) 
 	return c.Do(ctx, Call{Method: http.MethodPatch, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID), Body: map[string]string{"content": card}}, nil)
 }
 
+// React puts an emoji reply (e.g. "OK") on a message. Needs im:message.reactions:write_only.
+func (s *Service) React(ctx context.Context, appID, messageID, emoji string) error {
+	c, err := s.Client(appID)
+	if err != nil {
+		return err
+	}
+	return c.Do(ctx, Call{Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reactions",
+		Body: map[string]any{"reaction_type": map[string]string{"emoji_type": emoji}}}, nil)
+}
+
 // BotChats are the group chats the bot is in, cached briefly.
 func (s *Service) BotChats(ctx context.Context, appID string) []Chat {
 	s.cacheMu.Lock()

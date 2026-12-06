@@ -65,17 +65,16 @@ func mayUse(raw json.RawMessage, name string) bool {
 	return contains(list, name)
 }
 
-func (s *Service) skillInfo(ctx context.Context, tenantID, name string) (SkillInfo, []SkillInfo, error) {
-	all, err := s.Skills(ctx, tenantID)
+// skillInfo reads one skill, without its archive.
+func (s *Service) skillInfo(ctx context.Context, tenantID, name string) (SkillInfo, error) {
+	row, err := s.q.TenantSkill(ctx, query.TenantSkillParams{TenantID: tenantID, Name: name})
+	if db.NoRows(err) {
+		return SkillInfo{}, apperr.ErrNotFound
+	}
 	if err != nil {
-		return SkillInfo{}, nil, err
+		return SkillInfo{}, err
 	}
-	for _, sk := range all {
-		if sk.Name == name {
-			return sk, all, nil
-		}
-	}
-	return SkillInfo{}, nil, apperr.ErrNotFound
+	return skillInfoOf(query.TenantSkillsRow(row)), nil
 }
 
 // skillFiles reads a skill's files from its archive.
@@ -116,7 +115,7 @@ func (s *Service) skillFiles(ctx context.Context, tenantID string, sk SkillInfo)
 
 // SkillDetail gives a skill's SKILL.md, its files, the agents that may use it and its latest uses.
 func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*SkillDetail, error) {
-	sk, _, err := s.skillInfo(ctx, tenantID, name)
+	sk, err := s.skillInfo(ctx, tenantID, name)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +142,15 @@ func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*Skil
 	}
 	for _, a := range agents {
 		all := len(a.Skills) == 0 || string(a.Skills) == "null"
-		d.Agent = append(d.Agent, SkillAgent{ID: a.ID, Name: a.Name, On: mayUse(a.Skills, name), All: all})
+		on := mayUse(a.Skills, name)
+		d.Agent = append(d.Agent, SkillAgent{ID: a.ID, Name: a.Name, On: on, All: all})
+		if on {
+			d.Agents++
+		}
+	}
+	// Only this skill's uses: the audit log is read for one name, on its own page.
+	if rows, err := s.q.SkillUses(ctx, query.SkillUsesParams{TenantID: tenantID, Names: []string{name}, Days: 30}); err == nil && len(rows) > 0 {
+		d.Uses = int(rows[0].Runs)
 	}
 	uses, err := s.q.RecentSkillUses(ctx, query.RecentSkillUsesParams{TenantID: tenantID, Name: name})
 	if err != nil {
@@ -165,7 +172,7 @@ type SkillFileContent struct {
 }
 
 func (s *Service) SkillFile(ctx context.Context, tenantID, name, path string) (*SkillFileContent, error) {
-	sk, _, err := s.skillInfo(ctx, tenantID, name)
+	sk, err := s.skillInfo(ctx, tenantID, name)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +197,10 @@ func (s *Service) SkillFile(ctx context.Context, tenantID, name, path string) (*
 // SetSkillAgents chooses which agents (among those with the computer on) may use a skill. An agent that could use
 // every skill keeps that when chosen, and gets every other skill listed when it is not.
 func (s *Service) SetSkillAgents(ctx context.Context, tenantID, name string, agentIDs []string) error {
-	_, all, err := s.skillInfo(ctx, tenantID, name)
+	if _, err := s.skillInfo(ctx, tenantID, name); err != nil {
+		return err
+	}
+	all, err := s.q.TenantSkills(ctx, tenantID)
 	if err != nil {
 		return err
 	}

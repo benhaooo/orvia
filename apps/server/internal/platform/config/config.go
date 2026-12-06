@@ -46,6 +46,11 @@ type LLM struct {
 	MaxTokens int
 	// Vision: the default model accepts images.
 	Vision bool
+	// ContextWindow is the default model's context window in tokens; 0 means known or the agent package's default.
+	ContextWindow int
+	// CompactLimit is how long a conversation with the default model may grow before it is summarized; 0 means
+	// the agent package's default.
+	CompactLimit int
 }
 
 // Sandbox is the default sandbox service (E2B-compatible); the admin console can change it per tenant.
@@ -97,13 +102,15 @@ func Load() (*Config, error) {
 		SecretKey:   secret,
 		DatabaseURL: env("DATABASE_URL", "postgres://orvia:orvia@localhost:5432/orvia"),
 		LLM: LLM{
-			API:       env("LLM_API", ""),
-			Provider:  env("LLM_PROVIDER", "deepseek"),
-			BaseURL:   env("LLM_BASE_URL", ""),
-			Model:     env("LLM_MODEL", "deepseek-v4-flash"),
-			APIKey:    env("LLM_API_KEY", ""),
-			MaxTokens: envInt("LLM_MAX_TOKENS", 0),
-			Vision:    env("LLM_VISION", "") == "true",
+			API:           env("LLM_API", ""),
+			Provider:      env("LLM_PROVIDER", "deepseek"),
+			BaseURL:       env("LLM_BASE_URL", ""),
+			Model:         env("LLM_MODEL", "deepseek-v4-flash"),
+			APIKey:        env("LLM_API_KEY", ""),
+			MaxTokens:     envInt("LLM_MAX_TOKENS", 0),
+			Vision:        env("LLM_VISION", "") == "true",
+			ContextWindow: envInt("LLM_CONTEXT_WINDOW", 0),
+			CompactLimit:  envInt("LLM_COMPACT_LIMIT", 0),
 		},
 		Sandbox: Sandbox{
 			APIURL:   env("SANDBOX_API_URL", ""),

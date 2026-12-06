@@ -45,6 +45,7 @@ var AppScopes = []Scope{
 	{"im:message:send_as_bot", "以应用的身份发消息", true},
 	{"im:message:update", "更新应用发送的消息（流式回复、确认卡片）", true},
 	{"im:chat:readonly", "获取机器人所在的群", true},
+	{"im:message.reactions:write_only", "给消息加表情回复（回复进行中又收到的消息，会加一个表情表示会一并处理，可选）", false},
 	{"im:resource", "上传、下载消息里的文件和图片（智能体收发文件时用，可选）", false},
 	{"im:message:readonly", "读取被回复的消息（群里回复文件并 @ 机器人时取文件，可选）", false},
 	{"contact:user.base:readonly", "获取用户姓名（可选）", false},

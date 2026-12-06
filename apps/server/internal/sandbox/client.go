@@ -121,7 +121,37 @@ func (c *Client) Create(ctx context.Context, o CreateOptions) (*Sandbox, error) 
 	if err := c.api(ctx, http.MethodPost, "/v2/sandboxes", body, &res); err != nil {
 		return nil, err
 	}
-	return &Sandbox{ID: res.SandboxID, token: res.EnvdAccessToken, c: c}, nil
+	sbx := &Sandbox{ID: res.SandboxID, token: res.EnvdAccessToken, c: c}
+	return sbx, sbx.ready(ctx)
+}
+
+// ready waits until envd inside the sandbox answers: for about a second after the service says a sandbox was
+// created or resumed, the proxy cannot reach it yet and answers as if it were gone.
+func (s *Sandbox) ready(ctx context.Context) error {
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		req, err := s.envd(ctx, http.MethodGet, "/health", nil)
+		if err != nil {
+			return err
+		}
+		res, err := s.do(req)
+		if err == nil {
+			res.Body.Close()
+			return nil
+		}
+		var ee *envdError
+		if errors.As(err, &ee) {
+			return nil // envd answered, if not with a health page
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("sandbox did not come up: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 // Connect resumes a paused sandbox (or attaches to a running one) and resets its idle timer.
@@ -133,7 +163,8 @@ func (c *Client) Connect(ctx context.Context, id string, idle time.Duration) (*S
 	if res.SandboxID == "" {
 		res.SandboxID = id
 	}
-	return &Sandbox{ID: res.SandboxID, token: res.EnvdAccessToken, c: c}, nil
+	sbx := &Sandbox{ID: res.SandboxID, token: res.EnvdAccessToken, c: c}
+	return sbx, sbx.ready(ctx)
 }
 
 // Kill destroys a sandbox and its files. A sandbox already gone is fine.

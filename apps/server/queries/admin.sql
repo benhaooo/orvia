@@ -1,5 +1,6 @@
 -- The admin console: usage overview, audit log, members. Lists come back as JSON built by Postgres, in the shape
 -- the web app reads.
+-- Messages taken into another reply (status merged) are not counted: they got no reply of their own.
 
 -- name: OverviewTotals :one
 select count(*)::int as runs,
@@ -7,7 +8,7 @@ select count(*)::int as runs,
        count(distinct user_id)::int as users,
        coalesce(sum(coalesce((usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens,
        coalesce(sum(coalesce((usage->>'cost')::float8, 0)), 0)::float8 as cost
-from runs where tenant_id = @tenant_id and created_at > now() - make_interval(days => @days::int);
+from runs where tenant_id = @tenant_id and created_at > now() - make_interval(days => @days::int) and status <> 'merged';
 
 -- name: OverviewToolTotals :one
 select count(*)::int as calls, count(*) filter (where is_error)::int as errors
@@ -18,7 +19,7 @@ select coalesce(json_agg(d order by d.day), '[]')::json from (
   select to_char(date_trunc('day', created_at at time zone 'Asia/Shanghai'), 'YYYY-MM-DD') as day,
          count(*)::int as runs, count(distinct user_id)::int as users,
          coalesce(sum(coalesce((usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
-  from runs where tenant_id = @tenant_id and created_at > now() - make_interval(days => @days::int)
+  from runs where tenant_id = @tenant_id and created_at > now() - make_interval(days => @days::int) and status <> 'merged'
   group by 1
 ) d;
 
@@ -26,7 +27,7 @@ select coalesce(json_agg(d order by d.day), '[]')::json from (
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select a.name, count(*)::int as runs, coalesce(sum(coalesce((r.usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
   from runs r join agents a on a.id = r.agent_id
-  where r.tenant_id = @tenant_id and r.created_at > now() - make_interval(days => @days::int)
+  where r.tenant_id = @tenant_id and r.created_at > now() - make_interval(days => @days::int) and r.status <> 'merged'
   group by a.name order by 2 desc limit 10
 ) d;
 
@@ -34,7 +35,7 @@ select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select u.name, count(*)::int as runs, coalesce(sum(coalesce((r.usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
   from runs r join users u on u.id = r.user_id
-  where r.tenant_id = @tenant_id and r.created_at > now() - make_interval(days => @days::int)
+  where r.tenant_id = @tenant_id and r.created_at > now() - make_interval(days => @days::int) and r.status <> 'merged'
   group by u.id, u.name order by 2 desc limit 10
 ) d;
 
@@ -46,7 +47,7 @@ group by tool order by 2 desc;
 -- name: OverviewBySource :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select coalesce(source->>'type', 'other') as source, count(*)::int as runs
-  from runs where tenant_id = @tenant_id and created_at > now() - make_interval(days => @days::int)
+  from runs where tenant_id = @tenant_id and created_at > now() - make_interval(days => @days::int) and status <> 'merged'
   group by 1
 ) d;
 

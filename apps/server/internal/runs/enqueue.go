@@ -225,7 +225,8 @@ func (e *Enqueuer) userEvent(ctx context.Context, tx query.DBTX, tenantID, convI
 	return err
 }
 
-// Abort stops a run: a queued one never starts; a running one is stopped by whichever worker has it.
+// Abort stops a run: a queued one never starts; a running one (or the one a message was taken into) is stopped by
+// whichever worker has it.
 func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error) {
 	run, err := e.q.UserRun(ctx, query.UserRunParams{ID: runID, UserID: &userID})
 	if db.NoRows(err) {
@@ -233,6 +234,10 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 	}
 	if err != nil {
 		return false, err
+	}
+	if run.Status == "merged" && run.MergedInto != nil {
+		// Taken into the reply going on: stopping it stops that reply.
+		runID = *run.MergedInto
 	}
 	if run.Status == "queued" {
 		stopped := false

@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
-import { Badge, Dialog, IconButton, Sheet, cx, toast } from "@/ui";
+import { Badge, Dialog, IconButton, Markdown, Segmented, Sheet, cx, toast } from "@/ui";
 import { CloudUp, Doc, Download, Eye, FileAny, FileImage, FileSheet, FileSlides, Spinner } from "@/ui/icons";
 import { chatKeys } from "../keys";
 import type { LiveOutput } from "../timeline";
 import type { ConversationFile, DeliveredFile } from "../types";
 
 export const fileUrl = (id: string, inline = false) => `/api/files/${id}${inline ? "?inline=1" : ""}`;
+
+// pdf.js is large: loaded the first time a PDF preview opens.
+const PdfView = lazy(() => import("./PdfView"));
 
 export function fileSize(n: number) {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
@@ -98,7 +101,7 @@ export function DeliveredFiles({ files }: { files: DeliveredFile[] }) {
   );
 }
 
-/** A file shown in place: page images for Office files and PDFs, the picture itself, or the text. */
+/** A file shown in place: Office files and PDFs as a PDF, the picture itself, Markdown laid out, or the text. */
 export function PreviewDialog({ file, onClose }: { file: { id: string; name: string } | null; onClose: () => void }) {
   return (
     <Dialog open={!!file} onOpenChange={(o) => !o && onClose()} title={file?.name ?? ""} width="w-[min(980px,calc(100vw-32px))]">
@@ -114,12 +117,14 @@ export function PreviewDialog({ file, onClose }: { file: { id: string; name: str
 function PreviewBody({ id, name }: { id: string; name: string }) {
   const e = ext(name);
   if (IMAGE.has(e)) return <img src={fileUrl(id, true)} alt={name} className="mx-auto max-w-full rounded-lg shadow-sm" />;
+  if (e === "md") return <TextPreview id={id} markdown />;
   if (TEXT.has(e)) return <TextPreview id={id} />;
-  return <PagedPreview id={id} />;
+  return <PdfPreview id={id} />;
 }
 
-function TextPreview({ id }: { id: string }) {
+function TextPreview({ id, markdown }: { id: string; markdown?: boolean }) {
   const [text, setText] = useState<string | null>(null);
+  const [source, setSource] = useState(false);
   useEffect(() => {
     let live = true;
     fetch(fileUrl(id))
@@ -131,26 +136,52 @@ function TextPreview({ id }: { id: string }) {
     };
   }, [id]);
   if (text === null) return <Waiting text="正在读取…" />;
-  return <pre className="font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">{text}</pre>;
+  const raw = <pre className="font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">{text}</pre>;
+  if (!markdown) return raw;
+  return (
+    <div>
+      <div className="mb-3 flex justify-end">
+        <Segmented
+          aria-label="显示方式"
+          value={source ? "source" : "rendered"}
+          options={[
+            { value: "rendered", label: "排版" },
+            { value: "source", label: "源码" },
+          ]}
+          onChange={(v) => setSource(v === "source")}
+        />
+      </div>
+      {source ? raw : <Markdown highlight className="mx-auto max-w-3xl rounded-lg bg-panel px-6 py-5 shadow-sm">{text}</Markdown>}
+    </div>
+  );
 }
 
-function PagedPreview({ id }: { id: string }) {
+/** Office files are converted to a PDF by a background job; while it runs, ask again every two seconds, for up to
+ * five minutes. A PDF is shown as it is. */
+function PdfPreview({ id }: { id: string }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), 5 * 60_000);
+    return () => clearTimeout(t);
+  }, [id]);
   const { data, error, isLoading } = useQuery({
     queryKey: ["file-preview", id],
-    queryFn: () => api<{ pages: number }>(`/api/files/${id}/preview`),
+    queryFn: () => api<{ ready: boolean; pending?: boolean; retry?: string }>(`/api/files/${id}/preview`),
     staleTime: Infinity,
     retry: false,
+    refetchInterval: (q) => (q.state.data?.pending && !late ? 2000 : false),
   });
-  if (isLoading) return <Waiting text="正在生成预览，第一次打开要十几秒…" />;
+  if (isLoading) return <Waiting text="正在生成预览…" />;
   if (error) return <p className="py-16 text-center text-sm text-bad">{(error as Error).message}</p>;
-  if (!data?.pages) return <p className="py-16 text-center text-sm text-faint">这个文件没法预览，请下载后查看</p>;
+  if (data?.pending) {
+    if (late) return <p className="py-16 text-center text-sm text-faint">预览还没生成好，请稍后再打开，或下载后查看</p>;
+    return <Waiting text={data.retry ? `上次转换没成功（${data.retry}），正在重试…` : "正在生成预览，通常十几秒…"} />;
+  }
+  if (!data?.ready) return <p className="py-16 text-center text-sm text-faint">这个文件没法预览，请下载后查看</p>;
   return (
-    <div className="space-y-4">
-      {Array.from({ length: data.pages }, (_, i) => (
-        <img key={i} src={`/api/files/${id}/preview/${i + 1}`} alt={`第 ${i + 1} 页`} loading="lazy" className="mx-auto w-full rounded-lg border border-line bg-white shadow-sm" />
-      ))}
-      {data.pages >= 30 && <p className="text-center text-xs text-faint">只预览前 30 页，完整内容请下载</p>}
-    </div>
+    <Suspense fallback={<Waiting text="正在打开…" />}>
+      <PdfView url={`/api/files/${id}/preview/pdf`} />
+    </Suspense>
   );
 }
 

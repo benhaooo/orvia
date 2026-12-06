@@ -31,10 +31,10 @@ func ask(ctx context.Context, cfg *config.Config, prompt string) error {
 	printed := 0
 	res := agent.Run(ctx, agent.RunOptions{
 		Model:  model,
-		System: runs.DefaultSystemPrompt + runs.RunContext("feishu_p2p", time.Now(), "命令行用户", nil),
+		System: runs.DefaultSystemPrompt + runs.RunContext("feishu_p2p", "命令行用户", nil),
 		// Only tools that need no Feishu identity or services.
 		Tools:  []*agent.Tool{tools.CurrentTime()},
-		Prompt: prompt,
+		Prompt: runs.Stamp(time.Now()) + prompt,
 		OnEvent: func(e agent.Event) {
 			switch e.Type {
 			case "text":

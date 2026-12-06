@@ -214,6 +214,7 @@ const TABLES = [
     ["system_prompt", "text", "", "提示词"], ["model", "jsonb", "null", "模型配置（含是否能看图）；为空用默认模型"], ["tools", "jsonb", "", "启用的工具名数组；computer 表示开启电脑", "~connector_tools.key"],
     ["skills", "jsonb", "null", "电脑上能用的技能名；为空表示所有已启用的技能", "~skills.name"],
     ["computer", "jsonb", "null", "电脑的规格和网络（spec、network、allowDomains）；为空或缺的项用沙箱设置里的默认值"],
+    ["max_turns", "integer", "", "每次回复最多调用几次模型（5–200，新建默认 60）"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。目前每行是一个飞书应用：凭证、设置，以及这个渠道默认用哪个智能体回答。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["type", "text", "", "feishu"], ["name", "text", "", ""],
@@ -228,14 +229,14 @@ const TABLES = [
     ["channel_id", "uuid", "fk null", "飞书会话才有", "channels"], ["kind", "text", "", "web / feishu_p2p / feishu_group / scheduled"],
     ["external_id", "text", "null", "飞书 chat_id；和 channel_id 一起唯一"], ["title", "text", "null", "标题"], ["user_id", "uuid", "fk null", "所有者；群聊为空", "users"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", "最近活动，列表按它排序"], ["deleted_at", "timestamptz", "null", "删除时间（软删除）"]] },
-  { id: "runs", d: "conv", cn: "运行", desc: "一次运行：用户发一条消息，到智能体回复结束。先排队（status = queued），再由 worker 执行；同一会话的运行一个接一个。", cols: [
+  { id: "runs", d: "conv", cn: "运行", desc: "一次运行：用户发一条消息，到智能体回复结束。先排队（status = queued），再由 worker 执行；同一会话的运行一个接一个。回复进行中同一个人又发来的消息并进那次回复（status = merged）。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
-    ["user_id", "uuid", "fk null", "提问的人", "users"], ["status", "text", "", "queued / running / succeeded / failed / aborted"], ["prompt", "text", "", "用户这句话"],
+    ["user_id", "uuid", "fk null", "提问的人", "users"], ["status", "text", "", "queued / running / succeeded / failed / aborted / merged"], ["prompt", "text", "", "用户这句话"],
     ["source", "jsonb", "null", "从哪来：web、feishu（appId、messageId）或 scheduled（taskId）", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
-    ["error", "text", "null", ""], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
-  { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序，下一次运行时作为上下文交给模型。一条可以是用户的话、模型的回复（含思考和工具调用），或工具的结果。", cols: [
+    ["merged_into", "uuid", "fk null", "并进了哪次回复（status = merged 时）", "runs"], ["error", "text", "null", ""], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
+  { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序，下一次运行时作为上下文交给模型。一条可以是用户的话、模型的回复（含思考和工具调用）、工具的结果，或整理上下文留下的摘要（role 为 compaction，之后的运行从最新的摘要接着读）。工具结果里的图片以 base64 存在 data 里，旧图片被清出上下文时这一行会改写，去掉图片数据。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次运行产生的", "runs"],
-    ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult"], ["user_id", "uuid", "fk null", "用户消息的发言人", "users"],
+    ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "用户消息的发言人", "users"],
     ["data", "jsonb", "", "消息内容"], ["created_at", "timestamptz", "", ""]] },
   { id: "events", d: "conv", cn: "实时事件", desc: "推给网页的事件流：逐段的文字、工具开始和结束、确认卡片。网页刷新后按 id 重放，能完整恢复过程。", cols: [
     ["id", "bigserial", "pk", "自增序号，网页从这里续读"], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"],
@@ -278,17 +279,19 @@ const TABLES = [
     ["allow_domains", "text[]", "", "白名单域名"], ["max_running", "integer", "", "同时运行上限"], ["idle_minutes", "integer", "", "空闲多久暂停"], ["keep_days", "integer", "", "多久不用销毁"],
     ["max_paused", "integer", "", "最多保留暂停的，0 不限"], ["file_days", "integer", "", "文件保留天数"], ["updated_at", "timestamptz", "", ""]] },
   { id: "sandboxes", d: "box", cn: "沙箱", desc: "每个会话的沙箱：沙箱服务里的 ID、创建时用的模板和网络，以及最近使用时间。模型第一次用电脑时创建，空闲自动暂停；智能体要的模板或网络和这台不同时换一台新的。销毁后留着这行（killed_at），下次用到时换成新的沙箱。", cols: [
-    ["conversation_id", "uuid", "pk fk", "", "conversations"], ["tenant_id", "uuid", "fk", "", "tenants"], ["sandbox_id", "text", "", "沙箱服务里的 ID"],
+    ["conversation_id", "uuid", "pk fk", "", "conversations"], ["tenant_id", "uuid", "fk", "", "tenants"], ["sandbox_id", "text", "", "沙箱服务里的 ID；空字符串是正在创建时占的名额"],
     ["template", "text", "", "创建时用的模板"], ["network", "text", "", "创建时的网络：open、closed 或 allowlist:域名…"],
     ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "最近使用，用来算暂停、销毁和运行数"], ["killed_at", "timestamptz", "null", "已销毁"]] },
+  { id: "sandbox_ephemeral", d: "box", cn: "临时沙箱名额", desc: "不属于任何会话的临时沙箱（文件预览）占用的运行名额，用完删除，过期后不再计数。会话的沙箱用 sandboxes 里那一行占名额。", cols: [
+    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["expires_at", "timestamptz", "", "过了这个时间不再计数"]] },
   { id: "files", d: "box", cn: "文件", desc: "Orvia 保存的文件：员工发来的附件（input）和智能体在 outputs/ 里做的成品（output）。同一个路径每次内容变化记一个新版本；最后一次用到后满保留天数自动删除。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次运行产生的", "runs"],
     ["user_id", "uuid", "fk null", "", "users"], ["source", "text", "", "input / output"], ["path", "text", "", "沙箱里的路径，如 outputs/周报.pptx"], ["version", "integer", "", "和 conversation_id、path 一起唯一"],
     ["name", "text", "", ""], ["mime_type", "text", "", ""], ["size", "bigint", "", ""], ["sha256", "text", "", "内容没变就不记新版本"], ["delivered", "boolean", "", "交给过员工"],
-    ["content", "bytea", "", "文件内容"], ["preview_pages", "integer", "null", "预览页数；为空表示还没生成，0 表示不能预览"],
+    ["content", "bytea", "", "文件内容"], ["has_preview", "boolean", "null", "有没有转好的预览 PDF；为空表示还没转，false 表示转不了。PDF 文件本身就是预览，不用转"],
     ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "下载或放回沙箱时更新"]] },
-  { id: "file_previews", d: "box", cn: "文件预览", desc: "PPT、Word、Excel、PDF 每一页的图片，第一次在网页上预览时在沙箱里生成（LibreOffice 转 PDF 再转图片），之后直接读这里。文件删除时一并删除。", cols: [
-    ["file_id", "uuid", "pk fk", "", "files"], ["page", "integer", "pk", "第几页，从 1 开始"], ["image", "bytea", "", "PNG"]] },
+  { id: "file_previews", d: "box", cn: "文件预览", desc: "PPT、Word、Excel 转成的 PDF，用来在网页上预览：文件存进来时由后台任务在沙箱里用 LibreOffice 转好。文件删除时一并删除。", cols: [
+    ["file_id", "uuid", "pk fk", "", "files"], ["pdf", "bytea", "", "转好的 PDF；Excel 每个工作表一页"]] },
   { id: "skills", d: "box", cn: "技能", desc: "管理员装到电脑上的技能（带 SKILL.md 的文件夹，和 Claude、skills.sh 的格式通用），来自 GitHub、skills.sh 或上传的 zip。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "uq", "技能名；和 tenant_id 一起唯一"], ["description", "text", "", "SKILL.md 里的说明"],
     ["license", "text", "", "SKILL.md 里写的许可证"], ["source", "text", "", "github / upload"], ["source_url", "text", "", "来源：owner/repo、链接或 zip 文件名"], ["path", "text", "", "在仓库里的文件夹"],
@@ -304,7 +307,7 @@ const LAYOUT = [
   ["runs", "pending_actions", "audit_logs"],
   ["scheduled_tasks"],
   ["connectors", "connector_tools", "connector_tokens"],
-  ["sandbox_settings", "sandboxes", "files", "file_previews", "skills"],
+  ["sandbox_settings", "sandboxes", "sandbox_ephemeral", "files", "file_previews", "skills"],
 ];
 
 const FLOW = [

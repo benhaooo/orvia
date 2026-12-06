@@ -12,9 +12,11 @@ import (
 )
 
 const activeSandboxes = `-- name: ActiveSandboxes :one
-select count(*)::int from sandboxes
-where tenant_id = $1 and killed_at is null and conversation_id <> $2
-  and last_used_at > now() - make_interval(mins => $3::int)
+select ((select count(*) from sandboxes s
+  where s.tenant_id = $1 and s.killed_at is null and s.conversation_id <> $2
+    and s.last_used_at > now() - make_interval(mins => $3::int)
+    and (s.sandbox_id <> '' or s.last_used_at > now() - interval '3 minutes'))
+  + (select count(*) from sandbox_ephemeral e where e.tenant_id = $1 and e.expires_at > now()))::int
 `
 
 type ActiveSandboxesParams struct {
@@ -23,12 +25,55 @@ type ActiveSandboxesParams struct {
 	IdleMinutes    int32  `json:"idleMinutes"`
 }
 
-// Sandboxes likely running (used within the idle window), other than this conversation's.
+// Places taken under the running limit: conversation sandboxes likely running (used within the idle window), other
+// than this conversation's, and previews. A place claimed for a sandbox that never got its id (the process died
+// while creating it) stops counting after 3 minutes.
 func (q *Queries) ActiveSandboxes(ctx context.Context, arg ActiveSandboxesParams) (int32, error) {
 	row := q.db.QueryRow(ctx, activeSandboxes, arg.TenantID, arg.ConversationID, arg.IdleMinutes)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const claimEphemeral = `-- name: ClaimEphemeral :one
+insert into sandbox_ephemeral (tenant_id, expires_at) values ($1, now() + make_interval(secs => $2::int))
+returning id
+`
+
+type ClaimEphemeralParams struct {
+	TenantID string `json:"tenantId"`
+	Seconds  int32  `json:"seconds"`
+}
+
+func (q *Queries) ClaimEphemeral(ctx context.Context, arg ClaimEphemeralParams) (string, error) {
+	row := q.db.QueryRow(ctx, claimEphemeral, arg.TenantID, arg.Seconds)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const claimNewSandbox = `-- name: ClaimNewSandbox :exec
+insert into sandboxes (conversation_id, tenant_id, sandbox_id, template, network) values ($1, $2, '', $3, $4)
+on conflict (conversation_id) do update set sandbox_id = '', template = excluded.template, network = excluded.network,
+  created_at = now(), last_used_at = now(), killed_at = null
+`
+
+type ClaimNewSandboxParams struct {
+	ConversationID string `json:"conversationId"`
+	TenantID       string `json:"tenantId"`
+	Template       string `json:"template"`
+	Network        string `json:"network"`
+}
+
+// A conversation's place for a sandbox being created: the row without its id until the service answers.
+func (q *Queries) ClaimNewSandbox(ctx context.Context, arg ClaimNewSandboxParams) error {
+	_, err := q.db.Exec(ctx, claimNewSandbox,
+		arg.ConversationID,
+		arg.TenantID,
+		arg.Template,
+		arg.Network,
+	)
+	return err
 }
 
 const conversationFiles = `-- name: ConversationFiles :many
@@ -101,6 +146,15 @@ func (q *Queries) ConversationSandbox(ctx context.Context, conversationID string
 	return i, err
 }
 
+const deleteExpiredEphemeral = `-- name: DeleteExpiredEphemeral :exec
+delete from sandbox_ephemeral where expires_at < now()
+`
+
+func (q *Queries) DeleteExpiredEphemeral(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteExpiredEphemeral)
+	return err
+}
+
 const deleteExpiredFiles = `-- name: DeleteExpiredFiles :execrows
 delete from files where tenant_id = $1 and last_used_at < now() - make_interval(days => $2::int)
 `
@@ -166,24 +220,19 @@ func (q *Queries) FileForPreview(ctx context.Context, id string) (FileForPreview
 	return i, err
 }
 
-const filePreviewPage = `-- name: FilePreviewPage :one
-select image from file_previews where file_id = $1 and page = $2
+const filePreviewPDF = `-- name: FilePreviewPDF :one
+select pdf from file_previews where file_id = $1
 `
 
-type FilePreviewPageParams struct {
-	FileID string `json:"fileId"`
-	Page   int32  `json:"page"`
-}
-
-func (q *Queries) FilePreviewPage(ctx context.Context, arg FilePreviewPageParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, filePreviewPage, arg.FileID, arg.Page)
-	var image []byte
-	err := row.Scan(&image)
-	return image, err
+func (q *Queries) FilePreviewPDF(ctx context.Context, fileID string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, filePreviewPDF, fileID)
+	var pdf []byte
+	err := row.Scan(&pdf)
+	return pdf, err
 }
 
 const filePreviewState = `-- name: FilePreviewState :one
-select f.id, f.conversation_id, f.name, f.mime_type, f.size, f.preview_pages from files f where f.id = $1 and f.tenant_id = $2
+select f.id, f.conversation_id, f.name, f.mime_type, f.size, f.has_preview from files f where f.id = $1 and f.tenant_id = $2
 `
 
 type FilePreviewStateParams struct {
@@ -197,7 +246,7 @@ type FilePreviewStateRow struct {
 	Name           string `json:"name"`
 	MimeType       string `json:"mimeType"`
 	Size           int64  `json:"size"`
-	PreviewPages   *int32 `json:"previewPages"`
+	HasPreview     *bool  `json:"hasPreview"`
 }
 
 func (q *Queries) FilePreviewState(ctx context.Context, arg FilePreviewStateParams) (FilePreviewStateRow, error) {
@@ -209,8 +258,25 @@ func (q *Queries) FilePreviewState(ctx context.Context, arg FilePreviewStatePara
 		&i.Name,
 		&i.MimeType,
 		&i.Size,
-		&i.PreviewPages,
+		&i.HasPreview,
 	)
+	return i, err
+}
+
+const fileToPreview = `-- name: FileToPreview :one
+select tenant_id, name, has_preview from files where id = $1
+`
+
+type FileToPreviewRow struct {
+	TenantID   string `json:"tenantId"`
+	Name       string `json:"name"`
+	HasPreview *bool  `json:"hasPreview"`
+}
+
+func (q *Queries) FileToPreview(ctx context.Context, id string) (FileToPreviewRow, error) {
+	row := q.db.QueryRow(ctx, fileToPreview, id)
+	var i FileToPreviewRow
+	err := row.Scan(&i.TenantID, &i.Name, &i.HasPreview)
 	return i, err
 }
 
@@ -305,21 +371,6 @@ func (q *Queries) InsertFile(ctx context.Context, arg InsertFileParams) (InsertF
 	var i InsertFileRow
 	err := row.Scan(&i.ID, &i.Version, &i.CreatedAt)
 	return i, err
-}
-
-const insertFilePreview = `-- name: InsertFilePreview :exec
-insert into file_previews (file_id, page, image) values ($1, $2, $3) on conflict do nothing
-`
-
-type InsertFilePreviewParams struct {
-	FileID string `json:"fileId"`
-	Page   int32  `json:"page"`
-	Image  []byte `json:"image"`
-}
-
-func (q *Queries) InsertFilePreview(ctx context.Context, arg InsertFilePreviewParams) error {
-	_, err := q.db.Exec(ctx, insertFilePreview, arg.FileID, arg.Page, arg.Image)
-	return err
 }
 
 const killSandboxRow = `-- name: KillSandboxRow :exec
@@ -417,7 +468,7 @@ select s.conversation_id, s.tenant_id, s.sandbox_id, s.created_at, s.last_used_a
   coalesce((select u.name from runs r join users u on u.id = r.user_id where r.conversation_id = s.conversation_id
    order by r.created_at desc limit 1), '')::text as last_user
 from sandboxes s join conversations c on c.id = s.conversation_id
-where s.tenant_id = $1 and s.killed_at is null order by s.last_used_at desc
+where s.tenant_id = $1 and s.killed_at is null and s.sandbox_id <> '' order by s.last_used_at desc
 `
 
 type LiveSandboxesRow struct {
@@ -469,12 +520,47 @@ func (q *Queries) LiveSandboxes(ctx context.Context, tenantID string) ([]LiveSan
 	return items, nil
 }
 
+const lockSandboxRoom = `-- name: LockSandboxRoom :exec
+select pg_advisory_xact_lock(hashtextextended('sandbox-room:' || $1::text, 0))
+`
+
+// Held until the transaction ends, so counting a tenant's running sandboxes and claiming a place is one step for
+// every process.
+func (q *Queries) LockSandboxRoom(ctx context.Context, tenantID string) error {
+	_, err := q.db.Exec(ctx, lockSandboxRoom, tenantID)
+	return err
+}
+
 const markFileDelivered = `-- name: MarkFileDelivered :exec
 update files set delivered = true, last_used_at = now() where id = $1
 `
 
 func (q *Queries) MarkFileDelivered(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, markFileDelivered, id)
+	return err
+}
+
+const releaseEphemeral = `-- name: ReleaseEphemeral :exec
+delete from sandbox_ephemeral where id = $1
+`
+
+func (q *Queries) ReleaseEphemeral(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, releaseEphemeral, id)
+	return err
+}
+
+const restoreSandboxUse = `-- name: RestoreSandboxUse :exec
+update sandboxes set last_used_at = $1 where conversation_id = $2
+`
+
+type RestoreSandboxUseParams struct {
+	LastUsedAt     time.Time `json:"lastUsedAt"`
+	ConversationID string    `json:"conversationId"`
+}
+
+// Gives back the place a resume claimed when the resume failed.
+func (q *Queries) RestoreSandboxUse(ctx context.Context, arg RestoreSandboxUseParams) error {
+	_, err := q.db.Exec(ctx, restoreSandboxUse, arg.LastUsedAt, arg.ConversationID)
 	return err
 }
 
@@ -540,6 +626,7 @@ const sandboxesToKill = `-- name: SandboxesToKill :many
 select s.conversation_id, s.sandbox_id from sandboxes s join conversations c on c.id = s.conversation_id
 where s.tenant_id = $1 and s.killed_at is null and (
   c.deleted_at is not null
+  or (s.sandbox_id = '' and s.last_used_at < now() - interval '3 minutes')
   or s.last_used_at < now() - make_interval(days => $2::int)
   or ($3::int > 0 and s.last_used_at < now() - make_interval(mins => $4::int) and s.conversation_id in (
     select p.conversation_id from sandboxes p where p.tenant_id = $1 and p.killed_at is null
@@ -559,7 +646,8 @@ type SandboxesToKillRow struct {
 	SandboxID      string `json:"sandboxId"`
 }
 
-// Unused past keep_days, beyond the paused limit (oldest first), or whose conversation was deleted.
+// Unused past keep_days, beyond the paused limit (oldest first), whose conversation was deleted, or claimed for a
+// sandbox that never got its id.
 func (q *Queries) SandboxesToKill(ctx context.Context, arg SandboxesToKillParams) ([]SandboxesToKillRow, error) {
 	rows, err := q.db.Query(ctx, sandboxesToKill,
 		arg.TenantID,
@@ -585,42 +673,44 @@ func (q *Queries) SandboxesToKill(ctx context.Context, arg SandboxesToKillParams
 	return items, nil
 }
 
-const saveSandbox = `-- name: SaveSandbox :exec
-insert into sandboxes (conversation_id, tenant_id, sandbox_id, template, network) values ($1, $2, $3, $4, $5)
-on conflict (conversation_id) do update set sandbox_id = excluded.sandbox_id, template = excluded.template,
-  network = excluded.network, created_at = now(), last_used_at = now(), killed_at = null
+const saveFilePreview = `-- name: SaveFilePreview :exec
+with saved as (
+  insert into file_previews (file_id, pdf) values ($1, $2) on conflict (file_id) do update set pdf = excluded.pdf
+)
+update files set has_preview = true where id = $1
 `
 
-type SaveSandboxParams struct {
-	ConversationID string `json:"conversationId"`
-	TenantID       string `json:"tenantId"`
-	SandboxID      string `json:"sandboxId"`
-	Template       string `json:"template"`
-	Network        string `json:"network"`
+type SaveFilePreviewParams struct {
+	FileID string `json:"fileId"`
+	Pdf    []byte `json:"pdf"`
 }
 
-func (q *Queries) SaveSandbox(ctx context.Context, arg SaveSandboxParams) error {
-	_, err := q.db.Exec(ctx, saveSandbox,
-		arg.ConversationID,
-		arg.TenantID,
-		arg.SandboxID,
-		arg.Template,
-		arg.Network,
-	)
+// The PDF and the mark that the file has one, together.
+func (q *Queries) SaveFilePreview(ctx context.Context, arg SaveFilePreviewParams) error {
+	_, err := q.db.Exec(ctx, saveFilePreview, arg.FileID, arg.Pdf)
 	return err
 }
 
-const setPreviewPages = `-- name: SetPreviewPages :exec
-update files set preview_pages = $2 where id = $1
+const setNoPreview = `-- name: SetNoPreview :exec
+update files set has_preview = false where id = $1
 `
 
-type SetPreviewPagesParams struct {
-	ID           string `json:"id"`
-	PreviewPages *int32 `json:"previewPages"`
+func (q *Queries) SetNoPreview(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, setNoPreview, id)
+	return err
 }
 
-func (q *Queries) SetPreviewPages(ctx context.Context, arg SetPreviewPagesParams) error {
-	_, err := q.db.Exec(ctx, setPreviewPages, arg.ID, arg.PreviewPages)
+const setSandboxID = `-- name: SetSandboxID :exec
+update sandboxes set sandbox_id = $1, last_used_at = now() where conversation_id = $2
+`
+
+type SetSandboxIDParams struct {
+	SandboxID      string `json:"sandboxId"`
+	ConversationID string `json:"conversationId"`
+}
+
+func (q *Queries) SetSandboxID(ctx context.Context, arg SetSandboxIDParams) error {
+	_, err := q.db.Exec(ctx, setSandboxID, arg.SandboxID, arg.ConversationID)
 	return err
 }
 

@@ -14,8 +14,10 @@ import (
 	"orvia/internal/platform/db"
 )
 
-// RunArgs executes one recorded run. A run is never retried on failure (the agent may already have sent messages or
-// created tasks); the second attempt only exists for a worker that died mid-run, and reports it as interrupted.
+// RunArgs is queued for each recorded run. The worker answers the conversation's oldest waiting message (which may
+// be another; each message has a job, so all are reached), and waits without holding a worker while the
+// conversation is busy. A run is never retried on failure (the agent may already have sent messages or created
+// tasks); the second attempt only exists for a worker that died mid-run, and reports it as interrupted.
 type RunArgs struct {
 	RunID string `json:"runId"`
 }
@@ -37,6 +39,13 @@ func (TickArgs) InsertOpts() river.InsertOpts {
 type Enqueuer interface {
 	EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error
 }
+
+// Background is the queue for slow work nobody waits for (writing skill profiles): one at a time, so it never
+// takes a place a reply needs.
+const Background = "background"
+
+// Preview is the queue for page images of files: one at a time per worker, the files someone opened first.
+const Preview = "preview"
 
 // RunTimeout bounds one run, including up to 10 minutes waiting for a confirmation.
 const RunTimeout = 30 * time.Minute
@@ -65,7 +74,7 @@ func New(pool *db.Pool, o Options) (*Queue, error) {
 	if o.Workers != nil {
 		cfg.Workers = o.Workers
 		cfg.PeriodicJobs = o.Periodic
-		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: max(o.Concurrency, 1)}}
+		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: max(o.Concurrency, 1)}, Background: {MaxWorkers: 1}, Preview: {MaxWorkers: 1}}
 	}
 	c, err := river.NewClient(riverpgxv5.New(pool), cfg)
 	if err != nil {

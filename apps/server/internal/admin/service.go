@@ -141,6 +141,8 @@ type AgentInput struct {
 	Skills json.RawMessage `json:"skills"`
 	// Computer is the agent's own sandbox spec and network; null = the defaults.
 	Computer json.RawMessage `json:"computer"`
+	// MaxTurns is how many model calls one reply may make.
+	MaxTurns *int32 `json:"maxTurns"`
 }
 
 type agentValues struct {
@@ -152,6 +154,7 @@ type agentValues struct {
 	skills                          json.RawMessage
 	setComputer                     bool
 	computer                        json.RawMessage
+	maxTurns                        *int32
 }
 
 func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) (*agentValues, error) {
@@ -198,12 +201,24 @@ func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) 
 		}
 		v.tools, _ = json.Marshal(list)
 	}
+	if b.MaxTurns != nil {
+		if *b.MaxTurns < 5 || *b.MaxTurns > 200 {
+			return nil, apperr.Invalidf("最多步数要在 5 到 200 之间")
+		}
+		v.maxTurns = b.MaxTurns
+	}
 	if len(b.Model) > 0 {
 		v.setModel = true
 		if string(b.Model) != "null" {
 			var m agent.ModelConfig
 			if json.Unmarshal(b.Model, &m) != nil || strings.TrimSpace(m.Model) == "" || !agent.ValidAPI(m.API) {
 				return nil, apperr.Invalidf("模型配置不正确")
+			}
+			if m.ContextWindow != 0 && (m.ContextWindow < 8000 || m.ContextWindow > 10_000_000) {
+				return nil, apperr.Invalidf("上下文窗口要在 8000 到 10000000 之间")
+			}
+			if m.CompactLimit != 0 && (m.CompactLimit < 8000 || m.CompactLimit > 10_000_000) {
+				return nil, apperr.Invalidf("整理上限要在 8000 到 10000000 之间")
 			}
 			v.model, _ = json.Marshal(m)
 		}
@@ -252,8 +267,12 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 	if v.tools == nil {
 		v.tools = json.RawMessage("[]")
 	}
+	maxTurns := int32(agent.DefaultMaxTurns)
+	if v.maxTurns != nil {
+		maxTurns = *v.maxTurns
+	}
 	a, err := s.q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
-		Tools: v.tools, Model: v.model, Skills: v.skills, Computer: v.computer})
+		Tools: v.tools, Model: v.model, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns})
 	return &a, err
 }
 
@@ -267,7 +286,7 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 		return nil, err
 	}
 	a, err := s.q.UpdateAgent(ctx, query.UpdateAgentParams{ID: id, TenantID: tenantID, Name: v.name, Description: v.description,
-		SystemPrompt: v.systemPrompt, Tools: v.tools, SetModel: v.setModel, Model: v.model, SetSkills: v.setSkills, Skills: v.skills,
+		SystemPrompt: v.systemPrompt, Tools: v.tools, MaxTurns: v.maxTurns, SetModel: v.setModel, Model: v.model, SetSkills: v.setSkills, Skills: v.skills,
 		SetComputer: v.setComputer, Computer: v.computer})
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound

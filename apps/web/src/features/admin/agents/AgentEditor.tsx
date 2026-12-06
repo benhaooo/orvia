@@ -10,9 +10,9 @@ import { SkillIcon, look } from "../skills/look";
 import type { Agent, AgentComputer, ModelConfig } from "../types";
 import { COMPUTER, groupsOf, type ToolGroup } from "./tools";
 
-type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer">;
+type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns">;
 
-const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: ["current_time", "search_docs", "read_doc"], model: null, skills: null, computer: null };
+const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: ["current_time", "search_docs", "read_doc"], model: null, skills: null, computer: null, maxTurns: 60 };
 
 const draftOf = (a: Agent): Draft => ({
   name: a.name,
@@ -22,6 +22,7 @@ const draftOf = (a: Agent): Draft => ({
   model: a.model,
   skills: a.skills,
   computer: a.computer,
+  maxTurns: a.maxTurns,
 });
 
 const SECTIONS = [
@@ -29,6 +30,7 @@ const SECTIONS = [
   { id: "prompt", label: "提示词" },
   { id: "model", label: "模型" },
   { id: "abilities", label: "能力" },
+  { id: "limits", label: "限制" },
 ];
 
 /** /admin/agents/new and /admin/agents/:id: one agent's settings on a page of their own. */
@@ -61,6 +63,7 @@ export function AgentEditor({ id }: { id: string | null }) {
     if (!d) return;
     if (!d.name.trim()) return toast("请填写名称", "error");
     if (d.model && !d.model.model.trim()) return toast("「模型 → 单独指定」里还没填模型名", "error");
+    if (!Number.isInteger(d.maxTurns) || d.maxTurns < 5 || d.maxTurns > 200) return toast("每次回复最多步数要在 5 到 200 之间", "error");
     // Tools no longer offered (a connector tool the admin turned off) are dropped on save.
     const tools = d.tools.filter((t) => offered.has(t));
     const model = d.model ? { ...d.model, model: d.model.model.trim(), provider: d.model.provider.trim() } : null;
@@ -220,6 +223,20 @@ function Body({ d, setD, groups, defaultModel }: { d: Draft; setD: (d: Draft) =>
             {enabled > 40 && <p className="mb-3 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">打开的能力超过 40 项，模型更难选对。建议只留这个智能体用得上的。</p>}
             <Abilities d={d} setD={setD} groups={groups} />
           </Section>
+          <Section id="limits" title="限制">
+            <Card className="px-5 py-5">
+              <Field label="每次回复最多步数" hint="一步是调用一次模型。剩 5 步时提醒它收尾，用完时它汇报做到哪了再停下。做文件、查资料要的步数多，5 到 200 之间">
+                <Input
+                  type="number"
+                  min={5}
+                  max={200}
+                  className="max-w-[160px]"
+                  value={Number.isNaN(d.maxTurns) ? "" : d.maxTurns}
+                  onChange={(e) => setD({ ...d, maxTurns: Number.parseInt(e.target.value, 10) })}
+                />
+              </Field>
+            </Card>
+          </Section>
         </div>
       </div>
     </div>
@@ -376,7 +393,9 @@ function ModelPicker({ value, defaultModel, onChange }: { value: ModelConfig | n
       />
       {!custom ? (
         <p className="mt-2 text-xs text-faint">
-          {defaultModel ? `${defaultModel.model}${defaultModel.vision ? " · 能看图" : " · 不能看图"}` : "部署时配置的模型"}
+          {defaultModel
+            ? `${defaultModel.model}${defaultModel.vision ? " · 能看图" : " · 不能看图"} · 上下文 ${tokensText(defaultModel.contextWindow, 128_000)} · 整理上限 ${tokensText(defaultModel.compactLimit, 200_000)}`
+            : "部署时配置的模型"}
         </p>
       ) : (
         <div className="mt-4 space-y-3">
@@ -402,6 +421,20 @@ function ModelPicker({ value, defaultModel, onChange }: { value: ModelConfig | n
                 ]}
               />
             </Field>
+            <TokensField
+              label="上下文窗口"
+              hint="单位 token。留空时已知的模型用实测值，其他按 128K"
+              placeholder="128000"
+              value={value.contextWindow}
+              onChange={(n) => set({ contextWindow: n })}
+            />
+            <TokensField
+              label="整理上限"
+              hint="对话长到这里就整理成摘要，留空按 20 万。擅长长上下文的模型可以调大"
+              placeholder="200000"
+              value={value.compactLimit}
+              onChange={(n) => set({ compactLimit: n })}
+            />
           </div>
           <label className="flex cursor-pointer items-start gap-2.5">
             <Checkbox checked={!!value.vision} onChange={(v) => set({ vision: v })} className="mt-0.5" />
@@ -414,6 +447,26 @@ function ModelPicker({ value, defaultModel, onChange }: { value: ModelConfig | n
         </div>
       )}
     </div>
+  );
+}
+
+const tokensText = (n: number | undefined, fallback: number) => `${Math.round((n || fallback) / 1000)}K`;
+
+function TokensField({ label, hint, placeholder, value, onChange }: { label: string; hint: string; placeholder: string; value?: number; onChange: (n?: number) => void }) {
+  return (
+    <Field label={label} hint={hint}>
+      <Input
+        type="number"
+        min={8000}
+        step={1000}
+        value={value ?? ""}
+        placeholder={placeholder}
+        onChange={(e) => {
+          const n = Number.parseInt(e.target.value, 10);
+          onChange(Number.isFinite(n) && n > 0 ? n : undefined);
+        }}
+      />
+    </Field>
   );
 }
 

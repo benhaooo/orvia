@@ -59,7 +59,7 @@ export const useTools = () => useQuery({ queryKey: adminKeys.tools, queryFn: () 
 
 export const useAgents = () => useQuery({ queryKey: adminKeys.agents, queryFn: () => api<Agent[]>("/api/admin/agents") });
 
-export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer">>;
+export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns">>;
 
 /** Creates an agent (no id) or changes some of its fields. Agents show up in several places, all refreshed. */
 export function useSaveAgent() {

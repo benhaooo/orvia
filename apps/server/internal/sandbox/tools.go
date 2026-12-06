@@ -3,7 +3,6 @@ package sandbox
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +27,9 @@ const (
 	maxOutput   = 20_000
 	maxTextFile = 2 << 20
 	maxImage    = 5 << 20
-	maxLines    = 2000
+	// maxImageSource is the largest picture view shrinks; the shrunk copy must fit maxImage.
+	maxImageSource = 50 << 20
+	maxLines       = 2000
 )
 
 type schema = map[string]any
@@ -66,6 +67,8 @@ func parse[T any](args json.RawMessage) (T, error) {
 	return v, nil
 }
 
+// The tools that change the sandbox run one at a time: what a command reads or writes cannot be told from its
+// text, so two in parallel could race. Looking (view) runs in parallel.
 func (r *Run) tools() []*agent.Tool {
 	list := []*agent.Tool{
 		{
@@ -76,7 +79,8 @@ func (r *Run) tools() []*agent.Tool {
 				"command": str("要执行的命令"),
 				"timeout": schema{"type": "integer", "description": "超时秒数，默认 120，最多 600"},
 			}, "command"),
-			Execute: r.bash,
+			Sequential: true,
+			Execute:    r.bash,
 		},
 		{
 			Name: "view", Label: Labels["view"],
@@ -95,7 +99,8 @@ func (r *Run) tools() []*agent.Tool {
 				"path":      str("文件路径，相对路径从 /workspace 算起"),
 				"file_text": str("文件的完整内容"),
 			}, "path", "file_text"),
-			Execute: r.createFile,
+			Sequential: true,
+			Execute:    r.createFile,
 		},
 		{
 			Name: "str_replace", Label: Labels["str_replace"],
@@ -105,7 +110,8 @@ func (r *Run) tools() []*agent.Tool {
 				"old_str": str("要替换的原文，必须一字不差且只出现一次"),
 				"new_str": str("替换成的内容，可以为空"),
 			}, "path", "old_str"),
-			Execute: r.strReplace,
+			Sequential: true,
+			Execute:    r.strReplace,
 		},
 		{
 			Name: "present_files", Label: Labels["present_files"],
@@ -292,15 +298,7 @@ func (r *Run) view(ctx context.Context, args json.RawMessage) (agent.Result, err
 		if !r.info.Vision {
 			return agent.Result{Text: "当前模型不能看图片，只能知道这是一张图片（" + sizeText(size) + "）。"}, nil
 		}
-		if size > maxImage {
-			return agent.Result{}, fmt.Errorf("图片太大（%s），先缩小到 5 MB 以内再看，比如用 Pillow 缩小尺寸", sizeText(size))
-		}
-		data, err := sbx.ReadFile(ctx, full, maxImage)
-		if err != nil {
-			return agent.Result{}, friendly(err)
-		}
-		return agent.Result{Text: fmt.Sprintf("%s（%s）", full, sizeText(size)),
-			Images: []agent.Image{{MimeType: mt, Data: base64.StdEncoding.EncodeToString(data)}}}, nil
+		return viewImage(ctx, sbx, full, mt, size)
 	}
 	if size > maxTextFile {
 		return agent.Result{}, fmt.Errorf("文件太大（%s），用 bash（head、grep、sed）看需要的部分", sizeText(size))

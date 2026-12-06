@@ -52,9 +52,9 @@ func TestClipKeepsBothEnds(t *testing.T) {
 }
 
 func TestSettingsInput(t *testing.T) {
-	in := Input{Network: NetworkAllowlist, AllowDomains: []string{" PyPI.org ", "*.example.com"}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7, FileDays: 90}
-	if err := in.clean(); err != nil || in.AllowDomains[0] != "pypi.org" {
-		t.Errorf("clean: %v %v", err, in.AllowDomains)
+	in := Input{Network: NetworkAllowlist, AllowDomains: []string{" PyPI.org ", "*.example.com", "pypi.org"}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7, FileDays: 90}
+	if err := in.clean(); err != nil || strings.Join(in.AllowDomains, ",") != "*.example.com,pypi.org" {
+		t.Errorf("clean (sorted, no repeats): %v %v", err, in.AllowDomains)
 	}
 	bad := Input{Network: NetworkAllowlist, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7, FileDays: 90}
 	if bad.clean() == nil {

@@ -40,13 +40,20 @@ func TestAnthropicAndGoogleImages(t *testing.T) {
 	}
 }
 
-func TestStoredDropsImageData(t *testing.T) {
+func TestStoredKeepsImages(t *testing.T) {
 	m := imageHistory()[2]
-	s := m.Stored()
-	if len(s.Images()) != 0 || s.Content[1].Type != "image" || s.Content[1].MimeType != "image/png" {
+	if s := m.Stored(); len(s.Images()) != 1 {
 		t.Errorf("stored: %+v", s.Content)
 	}
+	w := WithoutImages([]Message{m})[0]
+	if len(w.Images()) != 0 || w.Content[1].Type != "image" || w.Content[1].MimeType != "image/png" {
+		t.Errorf("without images: %+v", w.Content)
+	}
 	if len(m.Images()) != 1 {
-		t.Error("Stored changed the original")
+		t.Error("WithoutImages changed the original")
+	}
+	carrier := withSummary(Message{Role: RoleCompaction, Content: Content{{Type: "text", Text: "摘要"}}, Seq: 9}, []Message{m})
+	if s := carrier[1].Stored(); len(s.Content) != 2 {
+		t.Errorf("a tool result is not a carrier: %+v", s.Content)
 	}
 }

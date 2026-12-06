@@ -5,20 +5,32 @@ import { Check, Chevron, Clock, Doc, Message, Monitor, Paperclip, Search, Spinne
 import type { ToolItem } from "../blocks";
 
 /**
- * The work behind a reply, folded into one line ("处理用时 12 秒 ›", or what it is doing right now).
+ * The work behind a reply, folded into one line ("处理用时 12 秒 ›", or, until the reply ends, what it is doing).
  * Expanded, each tool call is a row; a row expands to its raw output.
  */
-export function Activity({ tools, live, startedAt, endedAt }: { tools: ToolItem[]; live: boolean; startedAt?: string; endedAt?: string }) {
+export function Activity({
+  tools,
+  live,
+  writing,
+  startedAt,
+  endedAt,
+}: {
+  tools: ToolItem[];
+  live: boolean;
+  writing?: boolean;
+  startedAt?: string;
+  endedAt?: string;
+}) {
   const [open, setOpen] = useState(false);
   const current = tools.findLast((t) => !t.done);
   const failed = tools.filter((t) => t.done && t.ok === false).length;
   const took = startedAt && endedAt ? Date.parse(endedAt) - Date.parse(startedAt) : null;
 
+  const steps = `${tools.length} 个步骤${failed ? `，${failed} 个失败` : ""}`;
+  // While the reply goes on this line says what it is doing, also after some text is out.
   const summary = live
-    ? current
-      ? `正在${current.label}…`
-      : "思考中…"
-    : `${took !== null ? `处理用时 ${fmtDuration(took)}` : "处理完成"} · ${tools.length} 个步骤${failed ? `，${failed} 个失败` : ""}`;
+    ? `${current ? `正在${current.label}…` : writing ? "正在回复…" : "思考中…"}${tools.length ? ` · ${steps}` : ""}`
+    : `${took !== null ? `处理用时 ${fmtDuration(took)}` : "处理完成"} · ${steps}`;
 
   return (
     <div className="border-b border-line pb-3">

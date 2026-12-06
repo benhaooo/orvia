@@ -5,6 +5,11 @@
 select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
 from skills where tenant_id = $1 order by name;
 
+-- name: TenantSkill :one
+-- One skill, without its archive.
+select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
+from skills where tenant_id = $1 and name = $2;
+
 -- name: EnabledSkillArchives :many
 select name, description, archive from skills where tenant_id = $1 and enabled order by name;
 
@@ -21,6 +26,10 @@ returning id;
 
 -- name: SetSkillProfile :execrows
 update skills set profile = @profile where tenant_id = @tenant_id and name = @name;
+
+-- name: SetSkillProfileIfEmpty :execrows
+-- A written profile is stored only while there is none: an admin's edit made meanwhile stays.
+update skills set profile = @profile where tenant_id = @tenant_id and name = @name and profile is null;
 
 -- name: SkillsWithoutProfile :many
 select tenant_id, name, source_url from skills where profile is null order by created_at;
@@ -42,8 +51,10 @@ select id, archive from skills where tenant_id = $1 and name = $2;
 select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at;
 
 -- name: LockComputerAgents :many
--- The same, locked for changing their skill lists together.
-select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at for update;
+-- The same, locked for changing their skill lists together. Only skills changes, so the weaker no-key lock: it
+-- still keeps two admins from undoing each other, and lets new conversations and runs that point at these agents
+-- go in meanwhile.
+select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at for no key update;
 
 -- name: SetAgentSkills :exec
 update agents set skills = $3, updated_at = now() where id = $1 and tenant_id = $2;

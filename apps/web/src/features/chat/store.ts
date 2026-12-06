@@ -106,8 +106,9 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   async stop() {
-    const runId = myOpenRuns(get().timeline, get().me?.id).at(-1);
-    if (runId) await api(`/api/runs/${runId}/abort`, { body: {} });
+    // The reply going on and the messages waiting after it.
+    const runs = myOpenRuns(get().timeline, get().me?.id);
+    await Promise.all(runs.map((runId) => api(`/api/runs/${runId}/abort`, { body: {} })));
   },
 
   async decide(actionId, decision) {

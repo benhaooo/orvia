@@ -150,7 +150,7 @@ export function Composer({
           disabled={disabled}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
-          placeholder={running ? "可以继续输入，处理完上一条后接着处理" : placeholder}
+          placeholder={running ? "可以继续补充，会接着一起处理" : placeholder}
           className="max-h-[240px] min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15.5px] leading-relaxed outline-none placeholder:text-faint"
         />
         {running && onStop && (
