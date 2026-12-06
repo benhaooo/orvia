@@ -3,7 +3,6 @@ import { useStoredState } from "@/lib/storage";
 import { cx } from "@/ui";
 import { Chevron, Folder } from "@/ui/icons";
 
-/** A collapsible group in the sidebar (飞书群聊, 定时任务 …); remembers whether it is open. */
 export function Section({ id, title, count, children }: { id: string; title: string; count: number; children: ReactNode }) {
   const [open, setOpen] = useStoredState(`orvia.section.${id}`, true);
   return (

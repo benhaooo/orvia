@@ -7,7 +7,6 @@ import { FeishuPage } from "./FeishuPage";
 import { PlatformMark, Stat, StatusBadge } from "./parts";
 import type { PlatformSummary } from "./types";
 
-/** /admin/integrations: the platforms the company is connected to; /admin/integrations/feishu: one of them in detail. */
 export function Integrations({ path }: { path: string }) {
   if (path.startsWith("/admin/integrations/feishu")) return <FeishuPage />;
   return <PlatformList />;

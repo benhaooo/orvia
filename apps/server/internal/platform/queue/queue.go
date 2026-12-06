@@ -1,5 +1,3 @@
-// Package queue is the job queue (River, on Postgres). Gateways insert jobs in the same transaction as the rows they
-// belong to; workers execute them. Business code depends on the Enqueuer interface, not on River.
 package queue
 
 import (
@@ -27,7 +25,6 @@ func (RunArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 2}
 }
 
-// TickArgs checks for scheduled tasks that are due. Runs every minute on one node.
 type TickArgs struct{}
 
 func (TickArgs) Kind() string { return "scheduled_tick" }
@@ -35,7 +32,6 @@ func (TickArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 1}
 }
 
-// Enqueuer adds jobs inside the caller's transaction.
 type Enqueuer interface {
 	EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error
 }
@@ -57,7 +53,6 @@ type Options struct {
 	Concurrency int
 }
 
-// Queue is the River client.
 type Queue struct {
 	Client *river.Client[pgx.Tx]
 }
@@ -88,14 +83,12 @@ func (q *Queue) EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error {
 	return err
 }
 
-// EveryMinute is the scheduler's tick.
 func EveryMinute() *river.PeriodicJob {
 	return river.NewPeriodicJob(river.PeriodicInterval(time.Minute), func() (river.JobArgs, *river.InsertOpts) {
 		return TickArgs{}, nil
 	}, &river.PeriodicJobOpts{RunOnStart: true})
 }
 
-// warnOnly drops records below warning.
 type warnOnly struct{ slog.Handler }
 
 func (h warnOnly) Enabled(ctx context.Context, l slog.Level) bool {

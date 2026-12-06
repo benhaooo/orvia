@@ -44,10 +44,8 @@ func truncate(s string) string {
 	return string(r[:maxCardText]) + "\n\n……（内容太长，已截断）"
 }
 
-// ReplyCardState is the agent's reply, patched while it streams in.
 type ReplyCardState struct {
-	Text string
-	// Note is the small grey line under the text: progress while running, a footnote when done.
+	Text      string
 	Note      string
 	Streaming bool
 	Error     bool
@@ -72,7 +70,6 @@ func ReplyCard(s ReplyCardState) string {
 	return encode(card(elements, "", ""))
 }
 
-// TaskResultCard is a scheduled task's result, delivered to a person or a group.
 func TaskResultCard(name, text, footer string, failed bool) string {
 	text = truncate(text)
 	if text == "" {
@@ -85,7 +82,6 @@ func TaskResultCard(name, text, footer string, failed bool) string {
 	return encode(card([]any{md(text), note(footer)}, title, template))
 }
 
-// AuthCard is sent privately: it asks the employee to let the bot use their Feishu permissions.
 func AuthCard(link string) string {
 	return encode(card([]any{
 		md("Orvia 需要用你的飞书身份查文档、读你所在群的聊天记录、找人。授权后，它只能看到**你本来就有权限**的内容，可以随时在飞书里取消授权。"),
@@ -94,15 +90,12 @@ func AuthCard(link string) string {
 	}, "需要你的授权", "blue"))
 }
 
-// ConfirmState is a confirmation request as cards and the web show it.
 type ConfirmState struct {
 	ActionID string `json:"actionId"`
 	Title    string `json:"title"`
-	// Body is Markdown describing exactly what will happen.
-	Body string `json:"body"`
+	Body     string `json:"body"`
 	// pending | confirmed | cancelled | expired | done | failed
 	Status string `json:"status"`
-	// Detail is the result or error after the action ran.
 	Detail string `json:"detail,omitempty"`
 }
 

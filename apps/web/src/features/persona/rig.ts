@@ -1,9 +1,5 @@
 import type { AvatarState, Character, Fidget, Sprite } from "./types";
 
-// The rig: what each state does, for any character. A character brings its body, ears, tail and where its eyes,
-// shoulders and head are (anchors); the rig puts expressions, props and effects there, frame by frame. One frame is
-// a map of canvas pixels ("x,y") to colours.
-
 /**
  * Colours of the props and effects the rig draws (paper, laptop, clock…). They are part of the pixel art, like a
  * character's palette, and read on light and dark pages alike, so they are not UI tokens.
@@ -45,7 +41,6 @@ const PLANE: [number, number, string][] = [
 type Eyes = "open" | "blink" | "up" | "upRight" | "down" | "left" | "right" | "closed" | "happy" | "cross" | "wide";
 
 interface Pose {
-  /** Squashed: asleep, or landing from a jump. */
   loaf: boolean;
   ears: "normal" | "perk" | "flat" | "flick";
   eyes: Eyes;
@@ -59,12 +54,10 @@ interface Pose {
 
 export interface FrameOptions {
   fidget?: Fidget | null;
-  /** Drawn small: leave out the effects above the head, which the avatar view cuts off. */
   small?: boolean;
   shadow?: boolean;
 }
 
-/** One frame of `state`, `t` frames after it started, as canvas pixels. */
 export function frame(c: Character, palette: Record<string, string>, state: AvatarState, t: number, opts: FrameOptions = {}) {
   const { fidget = null, small = false, shadow = true } = opts;
   const px = new Map<string, string>();
@@ -73,9 +66,7 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
   const ink = (role: keyof Character["roles"]) => palette[c.roles[role]];
   let dx = 0;
   let dy = 0;
-  /** Moves with the character (jumps, shakes). */
   const put = (x: number, y: number, color: string) => px.set(`${ox + dx + x},${oy + dy + y}`, color);
-  /** Stays where it is (the shadow, things in the air). */
   const fixed = (x: number, y: number, color: string) => px.set(`${ox + x},${oy + y}`, color);
   const sprite = (s: Sprite | undefined, shiftY = 0) =>
     s?.rows.forEach((row, j) => [...row].forEach((ch, i) => ch !== "." && palette[ch] && put(s.at[0] + i, s.at[1] + j + shiftY, palette[ch])));
@@ -108,7 +99,6 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
           art(Z_SMALL, { x: ART.grey }, fx + m, fy - 1 - m);
           art(Z_BIG, { x: ART.grey }, fx + 1 + m2, fy - 4 - m2);
         });
-      // A bubble at the nose grows, then pops.
       const b = t % 20;
       if (!A.nose) break;
       const [nx, ny] = [A.nose[0], A.nose[1] + c.loafShift];
@@ -134,7 +124,6 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
       break;
     }
     case "search": {
-      // A magnifier in front of one eye, then the other; the eye behind it looks huge.
       const right = !every(t, 10);
       p.tail = "b";
       after.push(() => {
@@ -247,7 +236,6 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
     for (let x = x0 + inset; x <= x1 - inset; x++) fixed(x, row, ART.shadow);
   }
 
-  // The character: tail behind, then ears, body, legs, face, arms.
   const shift = p.loaf ? c.loafShift : 0;
   sprite(c.sprites[`tail.${p.tail}`] ?? c.sprites["tail.a"]);
   sprite(c.sprites[`ears.${p.ears}`] ?? c.sprites["ears.normal"], shift);
@@ -279,7 +267,6 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
   return px;
 }
 
-/** True on every other run of `n` frames. */
 const every = (t: number, n: number) => Math.floor(t / n) % 2 === 1;
 
 function drawEyes(kind: Eyes, [[lx, ly], [rx, ry]]: Character["anchors"]["eyes"], shift: number, color: string, put: (x: number, y: number, c: string) => void) {
@@ -326,7 +313,6 @@ function drawEyes(kind: Eyes, [[lx, ly], [rx, ry]]: Character["anchors"]["eyes"]
         e(x + 1, y + 1);
         break;
       case "cross": {
-        // > <
         const o = left ? -1 : 1;
         e(x + o, y - 1);
         e(x, y);
@@ -346,14 +332,12 @@ function drawEyes(kind: Eyes, [[lx, ly], [rx, ry]]: Character["anchors"]["eyes"]
   }
 }
 
-/** A twinkle: a dot, a plus, a dot, nothing. */
 function sparkle(draw: (x: number, y: number, c: string) => void, x: number, y: number, phase: number) {
   if (phase >= 6) return;
   draw(x, y, ART.mark);
   if (phase === 2 || phase === 3) for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) draw(x + i, y + j, ART.mark);
 }
 
-/** The frame's pixels as runs of one colour per row, for drawing with few rectangles. */
 export function runs(px: Map<string, string>) {
   const rows = new Map<number, [number, string][]>();
   for (const [key, color] of px) {

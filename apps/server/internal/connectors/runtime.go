@@ -24,22 +24,18 @@ import (
 
 const cardCooldown = 10 * time.Minute
 
-// RunTools are a run's connector tools, what the system prompt should say about them, and how to let go of the
-// sessions they opened.
 type RunTools struct {
 	Tools  []*agent.Tool
 	Prompt string
 	live   []*liveConnector
 }
 
-// Close ends the run's MCP sessions.
 func (r *RunTools) Close() {
 	for _, l := range r.live {
 		l.close()
 	}
 }
 
-// liveConnector is one connector during one run: a session opened on first use and reused.
 type liveConnector struct {
 	c         query.Connector
 	header    func(context.Context) (http.Header, error)
@@ -246,7 +242,6 @@ func (s *Service) call(ctx context.Context, l *liveConnector, name string, args 
 	return res, nil
 }
 
-// health records what a run learned about a connector.
 func (s *Service) health(ctx context.Context, c *query.Connector, ok bool, detail string) {
 	status, d := "ok", (*string)(nil)
 	if !ok {
@@ -261,7 +256,6 @@ func (s *Service) health(ctx context.Context, c *query.Connector, ok bool, detai
 	}
 }
 
-// askAuthorization sends the employee an authorization card (privately, in Feishu) and tells the model what to say.
 func (s *Service) askAuthorization(ctx context.Context, c *query.Connector, tc *tools.Context, unattended bool, why string) error {
 	link := s.StartLink(c.ID, tc.UserID)
 	sent, sendErr := false, error(nil)
@@ -306,7 +300,6 @@ func (s *Service) sendAuthCard(ctx context.Context, c *query.Connector, userID, 
 	return true, nil
 }
 
-// confirmBody shows exactly what will be done: the connector, the tool and every argument.
 func confirmBody(connector, tool string, args json.RawMessage) string {
 	var m map[string]any
 	_ = json.Unmarshal(args, &m)

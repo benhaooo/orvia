@@ -41,7 +41,6 @@ func Clamp(r *http.Request, name string, def, lo, hi int) int {
 	return max(lo, min(hi, n))
 }
 
-// overview: the last `days` days (1–365, default 30).
 func (h *Handlers) overview(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	o, err := h.Admin.Overview(r.Context(), u.TenantID, Clamp(r, "days", 30, 1, 365))
 	if err != nil {

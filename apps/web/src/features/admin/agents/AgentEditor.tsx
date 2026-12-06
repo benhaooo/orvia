@@ -38,7 +38,6 @@ const SECTIONS = [
   { id: "limits", label: "限制" },
 ];
 
-/** /admin/agents/new and /admin/agents/:id: one agent's settings on a page of their own. */
 export function AgentEditor({ id }: { id: string | null }) {
   const { data: agents, error, refetch, isFetching } = useAgents();
   const { data: catalog, error: catalogError, refetch: refetchCatalog } = useTools();
@@ -161,7 +160,6 @@ function Body({ d, setD, groups, defaultModel, taken }: { d: Draft; setD: (d: Dr
   const offered = new Set(groups.flatMap((g) => g.tools.map((t) => t.name)));
   const enabled = d.tools.filter((t) => offered.has(t)).length;
 
-  // The section at the top of the view is the one marked in the nav.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -272,7 +270,6 @@ function Abilities({ d, setD, groups }: { d: Draft; setD: (d: Draft) => void; gr
   const set = (names: string[], on: boolean) => setD({ ...d, tools: on ? [...new Set([...d.tools, ...names])] : d.tools.filter((t) => !names.includes(t)) });
   const computer = groups.flatMap((g) => g.tools).find((t) => t.name === COMPUTER);
   const rest = groups.map((g) => ({ ...g, tools: g.tools.filter((t) => t.name !== COMPUTER) })).filter((g) => g.tools.length > 0);
-  // The general group, then the computer, then Feishu and the connectors.
   const [first, ...others] = rest;
   return (
     <div className="space-y-3">
@@ -288,7 +285,6 @@ function Abilities({ d, setD, groups }: { d: Draft; setD: (d: Draft) => void; gr
 function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: string[], on: boolean) => void }) {
   const names = g.tools.map((t) => t.name);
   const on = names.filter((n) => tools.includes(n)).length;
-  // Connectors nobody turned on stay folded; the built-in groups are open.
   const [open, setOpen] = useState(!g.connector || on > 0);
   const all = on === names.length;
   return (
@@ -350,7 +346,6 @@ function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: 
   );
 }
 
-/** The computer: switched on like any ability, and set up right below it. */
 function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => void; description: string }) {
   const on = d.tools.includes(COMPUTER);
   return (
@@ -377,7 +372,6 @@ function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => 
   );
 }
 
-/** The agent's model: the deployment's default, or one of its own (with the same API key). */
 function ModelPicker({ value, defaultModel, onChange }: { value: ModelConfig | null; defaultModel?: ModelConfig; onChange: (m: ModelConfig | null) => void }) {
   const custom = value !== null;
   const set = (patch: Partial<ModelConfig>) => onChange({ ...(value ?? { provider: defaultModel?.provider ?? "", model: "" }), ...patch });
@@ -483,7 +477,6 @@ function TokensField({ label, hint, placeholder, value, onChange }: { label: str
 type Net = "default" | "open" | "allowlist" | "closed";
 const NET_LABEL: Record<string, string> = { open: "开放", allowlist: "白名单", closed: "关闭" };
 
-/** Spec and network of the agent's sandbox; empty means the sandbox page's defaults. */
 function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onChange: (v: AgentComputer | null) => void }) {
   const { data } = useSandbox();
   const st = data?.settings;
@@ -575,7 +568,6 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
   );
 }
 
-/** Which skills the agent's computer gets: all enabled ones (also those installed later), or a chosen few. */
 function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v: string[] | null) => void }) {
   const { data: skills } = useSkills();
   const usable = (skills ?? []).filter((s) => s.enabled);

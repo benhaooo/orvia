@@ -33,7 +33,6 @@ func (h *OAuthHandlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/feishu/oauth/callback", h.callback)
 }
 
-// login starts web sign-in.
 func (h *OAuthHandlers) login(w http.ResponseWriter, r *http.Request) {
 	next := r.URL.Query().Get("next")
 	if next == "" {
@@ -47,7 +46,6 @@ func (h *OAuthHandlers) login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, u, http.StatusFound)
 }
 
-// start begins a tools grant (the link in the authorization card).
 func (h *OAuthHandlers) start(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("s")
 	u := ""

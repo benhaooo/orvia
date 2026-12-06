@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// anthropicModel speaks the Anthropic Messages API (Claude, and vendors that offer the same API).
 type anthropicModel struct{ modelInfo }
 
 const anthropicDefaultMaxTokens = 8192

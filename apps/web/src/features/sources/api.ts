@@ -1,5 +1,3 @@
-// The full output of a tool call behind a source (the live stream carries a shortened copy).
-
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Source } from "./types";

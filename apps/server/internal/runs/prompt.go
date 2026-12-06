@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// DefaultSystemPrompt is the default agent's prompt, used when the database is first set up.
 const DefaultSystemPrompt = `你是企业内部的办公助手，通过飞书和员工对话。
 
 - 用中文回答，简洁直接，先给结论。
@@ -19,7 +18,6 @@ const DefaultSystemPrompt = `你是企业内部的办公助手，通过飞书和
 - 发消息之类会影响别人的操作，只在用户明确要求时做；系统会先让用户确认，确认前不要说已经发了。
 - 不确定的事情直接说不知道。`
 
-// DefaultTools are the default agent's tools.
 var DefaultTools = []string{"current_time", "search_docs", "read_doc", "list_my_chats", "read_chat", "send_message",
 	"create_scheduled_task", "list_scheduled_tasks", "manage_scheduled_task"}
 
@@ -40,7 +38,6 @@ func Stamp(t time.Time) string {
 	return fmt.Sprintf("[%d/%d/%d %s %02d:%02d] ", s.Year(), int(s.Month()), s.Day(), weekdays[s.Weekday()], s.Hour(), s.Minute())
 }
 
-// TaskContext describes a scheduled run.
 type TaskContext struct {
 	Name   string
 	Target string

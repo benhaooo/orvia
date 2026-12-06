@@ -10,11 +10,9 @@ interface Node {
   name: string;
   path: string;
   size: number;
-  /** Set on folders. */
   children?: Node[];
 }
 
-/** The skill's files as a tree: folders first, SKILL.md at the top. */
 function treeOf(files: { path: string; size: number }[]): Node[] {
   const root: Node = { name: "", path: "", size: 0, children: [] };
   for (const f of files) {
@@ -43,14 +41,12 @@ function treeOf(files: { path: string; size: number }[]): Node[] {
   return root.children!;
 }
 
-/** SKILL.md and the skill's other files, as the agent reads them. */
 export function SkillFiles({ d, open, onClose }: { d: SkillDetail; open: boolean; onClose: () => void }) {
   const tree = useMemo(() => treeOf(d.fileList), [d.fileList]);
   const first = d.fileList.find((f) => f.path === "SKILL.md")?.path ?? d.fileList[0]?.path ?? null;
   const [chosen, setPath] = useState<string | null>(first);
   // A file gone after an update (or another skill's page) falls back to the first one.
   const path = chosen && d.fileList.some((f) => f.path === chosen) ? chosen : first;
-  // Top-level folders start open; deeper ones open on a click.
   const [opened, setOpened] = useState<Set<string>>(() => new Set(tree.filter((n) => n.children).map((n) => n.path)));
   const toggle = (p: string) => setOpened((s) => (s.has(p) ? new Set([...s].filter((x) => x !== p)) : new Set([...s, p])));
 
@@ -127,7 +123,6 @@ function Tree({
   );
 }
 
-/** SKILL.md without its YAML front matter (name and description are shown elsewhere). */
 const body = (md: string) => md.replace(/^---\n[\s\S]*?\n---\n?/, "").trim();
 
 function Viewer({ skill, path }: { skill: string; path: string }) {

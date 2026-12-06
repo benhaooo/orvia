@@ -2,7 +2,6 @@ import { cx } from "@/ui";
 import { Calendar, Chart, Code, Doc, FilePdf, FileSheet, FileSlides, Image, Mail, Palette, Pen, Search, Sparkles, Translate } from "@/ui/icons";
 import type { Skill, SkillProfile } from "../sandbox/types";
 
-/** Skill groups on the admin page, in order. */
 export const CATEGORIES: { value: string; label: string }[] = [
   { value: "docs", label: "办公文档" },
   { value: "data", label: "数据分析" },
@@ -32,7 +31,6 @@ export const ICONS: Record<string, (p: { className?: string }) => React.ReactNod
   sparkles: Sparkles,
 };
 
-// One tint per group, so the colour says what kind of skill it is.
 const TINT: Record<string, string> = {
   docs: "bg-blue-500/12 text-blue-600 dark:text-blue-300",
   data: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
@@ -43,7 +41,6 @@ const TINT: Record<string, string> = {
   other: "bg-stone-500/12 text-stone-600 dark:text-stone-300",
 };
 
-/** What a skill shows: its profile, or while that is being written, its own name and description. */
 export function look(s: Pick<Skill, "name" | "description" | "profile">): SkillProfile & { pending: boolean } {
   if (s.profile) return { ...s.profile, pending: false };
   return { title: s.name, summary: s.description, details: s.description, category: "other", icon: "sparkles", examples: [], pending: true };

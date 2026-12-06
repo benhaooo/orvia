@@ -28,7 +28,6 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		}
 		return httpx.OK(w, d)
 	}))
-	// Check credentials without saving.
 	mux.Handle("POST /api/admin/integrations/feishu/test", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 		var in ConfigInput
 		if err := httpx.Decode(r, &in); err != nil {
@@ -40,7 +39,6 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		}
 		return httpx.JSON(w, http.StatusCreated, res)
 	}))
-	// Connect Feishu, or change its configuration (any subset of the fields).
 	mux.Handle("PUT /api/admin/integrations/feishu", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 		var in ConfigInput
 		if err := httpx.Decode(r, &in); err != nil {

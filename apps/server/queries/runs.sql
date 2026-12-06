@@ -1,5 +1,3 @@
--- Runs, the agent's message history, audit, and confirmations.
-
 -- name: InsertRun :one
 insert into runs (tenant_id, conversation_id, agent_id, user_id, prompt, source, external_message_id)
 values ($1, $2, $3, $4, $5, $6, $7) returning id;
@@ -58,7 +56,6 @@ select seq, data from messages where conversation_id = $1 and role = 'compaction
 select seq, data from messages where conversation_id = $1 and seq >= @from_seq::int order by seq;
 
 -- name: UpdateMessageData :exec
--- A stored message whose content changed (old pictures taken out of the context).
 update messages set data = @data where conversation_id = @conversation_id and seq = @seq;
 
 -- name: InsertMessage :exec

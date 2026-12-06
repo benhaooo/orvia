@@ -13,7 +13,6 @@ import (
 	"strings"
 )
 
-// Attachment is a file or picture an employee sent the bot.
 type Attachment struct {
 	// file | image
 	Kind string `json:"kind"`
@@ -23,7 +22,6 @@ type Attachment struct {
 	MessageID string `json:"messageId,omitempty"`
 }
 
-// attachmentOf reads a file or image message.
 func attachmentOf(msgType, content string) (Attachment, bool) {
 	var body struct {
 		FileKey  string `json:"file_key"`
@@ -42,10 +40,8 @@ func attachmentOf(msgType, content string) (Attachment, bool) {
 	return Attachment{}, false
 }
 
-// maxDownload bounds an attachment.
 const maxDownload = 50 << 20
 
-// Download fetches an attachment of a message the bot received. Pictures get a name from their type.
 func (s *Service) Download(ctx context.Context, appID, messageID string, a Attachment) (name string, data []byte, err error) {
 	c, err := s.Client(appID)
 	if err != nil {
@@ -97,7 +93,6 @@ func (s *Service) Download(ctx context.Context, appID, messageID string, a Attac
 	return name, data, nil
 }
 
-// fileType is the upload type Feishu wants for a file name.
 func fileType(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".pdf":
@@ -116,7 +111,6 @@ func fileType(name string) string {
 	return "stream"
 }
 
-// UploadFile uploads a file for a file message; returns its file_key.
 func (s *Service) UploadFile(ctx context.Context, appID, name string, data []byte) (string, error) {
 	c, err := s.Client(appID)
 	if err != nil {
@@ -148,13 +142,11 @@ func (s *Service) UploadFile(ctx context.Context, appID, name string, data []byt
 	return out.Data.FileKey, nil
 }
 
-// FileContent is the content of a file message.
 func FileContent(fileKey string) string {
 	b, _ := json.Marshal(map[string]string{"file_key": fileKey})
 	return string(b)
 }
 
-// ReplyFile replies to a message with a file.
 func (s *Service) ReplyFile(ctx context.Context, appID, messageID, name string, data []byte) error {
 	key, err := s.UploadFile(ctx, appID, name, data)
 	if err != nil {
@@ -168,7 +160,6 @@ func (s *Service) ReplyFile(ctx context.Context, appID, messageID, name string, 
 		Body: map[string]string{"msg_type": "file", "content": FileContent(key)}}, nil)
 }
 
-// SendFile sends a file to a chat (chat_id) or a person (open_id).
 func (s *Service) SendFile(ctx context.Context, appID, toType, toID, name string, data []byte) error {
 	key, err := s.UploadFile(ctx, appID, name, data)
 	if err != nil {
@@ -178,7 +169,6 @@ func (s *Service) SendFile(ctx context.Context, appID, toType, toID, name string
 	return err
 }
 
-// raw sends a request as the app and returns the response as it is (binary downloads, multipart uploads).
 func (c *Client) raw(ctx context.Context, method, p string, query url.Values, body io.Reader, contentType string) (*http.Response, error) {
 	token, err := c.tenantToken(ctx)
 	if err != nil {
@@ -187,7 +177,6 @@ func (c *Client) raw(ctx context.Context, method, p string, query url.Values, bo
 	return c.rawAs(ctx, token, method, p, query, body, contentType)
 }
 
-// rawAs is raw with a given token (an employee's).
 func (c *Client) rawAs(ctx context.Context, token, method, p string, query url.Values, body io.Reader, contentType string) (*http.Response, error) {
 	u := c.hosts.Open + p
 	if len(query) > 0 {
@@ -204,7 +193,6 @@ func (c *Client) rawAs(ctx context.Context, token, method, p string, query url.V
 	return httpClient.Do(req)
 }
 
-// RepliedAttachment is the file or picture in the message that messageID replies to, if it has one.
 func (s *Service) RepliedAttachment(ctx context.Context, appID, parentID string) (Attachment, bool, error) {
 	c, err := s.Client(appID)
 	if err != nil {
@@ -236,11 +224,8 @@ func (s *Service) RepliedAttachment(ctx context.Context, appID, parentID string)
 // maxDriveUpload is the most Feishu takes in one upload request.
 const maxDriveUpload = 20 << 20
 
-// DriveScopes are the employee scopes saving to their cloud drive needs.
 var DriveScopes = []string{"drive:file:upload", "drive:drive.metadata:readonly"}
 
-// SaveToDrive uploads a file into the root of the employee's own cloud drive (我的空间), as the employee, and returns
-// a link to open it.
 func (s *Service) SaveToDrive(ctx context.Context, appID, userToken, name string, data []byte) (string, error) {
 	if len(data) > maxDriveUpload {
 		return "", fmt.Errorf("文件超过 %d MB，飞书一次只能上传这么大，请下载后自己上传", maxDriveUpload>>20)

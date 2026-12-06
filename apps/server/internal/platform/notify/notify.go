@@ -1,5 +1,3 @@
-// Package notify carries small messages between processes with Postgres LISTEN/NOTIFY. Each process holds one
-// listening connection and fans notifications out to in-process subscribers.
 package notify
 
 import (
@@ -33,7 +31,6 @@ var all = []string{Conv, Abort, Activity, Channels}
 // was down is lost, so subscribers should re-read whatever they follow.
 const Resync = ""
 
-// Notifier publishes notifications. The Hub implements it; tests can use their own.
 type Notifier interface {
 	Publish(ctx context.Context, q query.DBTX, channel, payload string) error
 }
@@ -75,7 +72,6 @@ func (h *Hub) Subscribe(channel string, fn func(payload string)) (unsubscribe fu
 	}
 }
 
-// Ready waits until the hub listens, so nothing published after it returns is missed.
 func (h *Hub) Ready(ctx context.Context) error {
 	select {
 	case <-h.ready:
@@ -85,7 +81,6 @@ func (h *Hub) Ready(ctx context.Context) error {
 	}
 }
 
-// Run keeps a listening connection open until ctx ends, reconnecting with backoff.
 func (h *Hub) Run(ctx context.Context) {
 	backoff := time.Second
 	first := true
@@ -150,7 +145,6 @@ func (h *Hub) deliverAll(payload string) {
 	}
 }
 
-// SplitKey splits a "<key>|<rest>" payload.
 func SplitKey(payload string) (key, rest string) {
 	key, rest, _ = strings.Cut(payload, "|")
 	return key, rest

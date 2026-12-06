@@ -9,24 +9,17 @@ import type { ConversationSummary, UiEvent } from "./types";
 
 const AGENT_KEY = "orvia.agent";
 
-/**
- * The chat side's interface state: who is signed in, the agent picked in the rail, and the open conversation with
- * its live event stream. Lists from the server (agents, conversations) are queries, see api.ts.
- */
 interface ChatState {
   me: Me | null;
-  /** The agent picked in the rail, as remembered; useCurrentAgent falls back to the first agent. */
   agentId: string | null;
   activeId: string | null;
   timeline: Timeline;
-  /** The stream has delivered its replay. */
   ready: boolean;
   connected: boolean;
 
   init(me: Me): void;
   pickAgent(id: string): void;
   open(id: string | null): void;
-  /** Send from the home screen (creates the conversation) or into the open one. */
   send(text: string, agentId?: string, files?: File[]): Promise<void>;
   stop(): Promise<void>;
   decide(actionId: string, decision: "confirmed" | "cancelled"): Promise<void>;
@@ -84,7 +77,6 @@ export const useChat = create<ChatState>((set, get) => ({
       if (source !== es) return;
       set({ connected: false });
       if (es.readyState === EventSource.CLOSED) {
-        // 404 etc.: the conversation is gone.
         source = null;
         navigate("/", { replace: true });
       }
@@ -106,7 +98,6 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   async stop() {
-    // The reply going on and the messages waiting after it.
     const runs = myOpenRuns(get().timeline, get().me?.id);
     await Promise.all(runs.map((runId) => api(`/api/runs/${runId}/abort`, { body: {} })));
   },
@@ -116,13 +107,11 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 }));
 
-/** Titles and running dots in the sidebar come from the server; refresh soon after things change. */
 function scheduleListRefresh() {
   clearTimeout(listTimer);
   listTimer = window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: chatKeys.conversations }), 400);
 }
 
-/** Sends a file to the conversation's file library; the next message carries it to the agent. */
 async function upload(conversationId: string, file: File): Promise<{ id: string; name: string; size: number }> {
   const form = new FormData();
   form.append("file", file, file.name);

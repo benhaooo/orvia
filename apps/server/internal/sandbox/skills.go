@@ -12,14 +12,11 @@ import (
 	"time"
 )
 
-// runSkill is a skill a run's sandbox gets, with its folder as tar.gz.
 type runSkill struct {
 	Name, Description string
 	archive           []byte
 }
 
-// runSkills are the skills an agent may use: the tenant's enabled skills, limited to the agent's choice when it
-// made one (nil = all).
 func (s *Service) runSkills(ctx context.Context, tenantID string, allowed []string) []runSkill {
 	installed, err := s.q.EnabledSkillArchives(ctx, tenantID)
 	if err != nil {
@@ -35,7 +32,6 @@ func (s *Service) runSkills(ctx context.Context, tenantID string, allowed []stri
 	return out
 }
 
-// skillsArchive packs the run's skills as one tar.gz, each under its name.
 func skillsArchive(list []runSkill) ([]byte, error) {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -89,7 +85,6 @@ const compatLinks = "mkdir -p /mnt/skills /mnt/user-data /root/.claude" +
 	" && ln -sfn /workspace/inputs /mnt/user-data/uploads && ln -sfn /workspace/outputs /mnt/user-data/outputs" +
 	" && ln -sfn /skills /root/.claude/skills"
 
-// writeSkills replaces /skills in the sandbox with the run's skills.
 func writeSkills(ctx context.Context, sbx *Sandbox, list []runSkill) error {
 	archive, err := skillsArchive(list)
 	if err != nil {

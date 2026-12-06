@@ -33,7 +33,6 @@ import { SkillFiles } from "./SkillFiles";
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 
-
 export function SkillPage({ name }: { name: string }) {
   const { data: d, error, refetch } = useSkill(name);
   const toggle = useToggleSkill();
@@ -57,7 +56,6 @@ export function SkillPage({ name }: { name: string }) {
         onError: (e) => toast(e.message, "error"),
       });
   }
-  // What is under way, said on the page (the menu closes at once).
   const busy = rewrite.isPending ? "正在重新生成介绍…" : update.isPending ? "正在从来源更新…" : remove.isPending ? "正在删除…" : null;
 
   return (

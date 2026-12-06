@@ -1,4 +1,3 @@
-// Package admin is the admin console API (/api/admin/…): usage, agents, the audit log, members.
 package admin
 
 import (
@@ -19,9 +18,8 @@ import (
 )
 
 type Service struct {
-	q          *query.Queries
-	connectors *connectors.Service
-	// defaultModel is the deployment's model, used by agents that don't name one.
+	q            *query.Queries
+	connectors   *connectors.Service
 	defaultModel agent.ModelConfig
 }
 
@@ -43,12 +41,10 @@ func (s *Service) label(ctx context.Context, tenantID string) func(string) strin
 	}
 }
 
-// ToolCatalog is what the agent editor offers: built-in tools, and each connector's enabled tools.
 type ToolCatalog struct {
-	Builtin    []tools.Info              `json:"builtin"`
-	Connectors []connectors.CatalogGroup `json:"connectors"`
-	// DefaultModel is what agents without a model of their own use.
-	DefaultModel agent.ModelConfig `json:"defaultModel"`
+	Builtin      []tools.Info              `json:"builtin"`
+	Connectors   []connectors.CatalogGroup `json:"connectors"`
+	DefaultModel agent.ModelConfig         `json:"defaultModel"`
 }
 
 func (s *Service) Tools(ctx context.Context, tenantID string) (*ToolCatalog, error) {
@@ -59,13 +55,11 @@ func (s *Service) Tools(ctx context.Context, tenantID string) (*ToolCatalog, err
 	return &ToolCatalog{Builtin: tools.Catalog, Connectors: groups, DefaultModel: s.defaultModel}, nil
 }
 
-// ToolStat is a tool's call count with its label.
 type ToolStat struct {
 	query.ToolStatsRow
 	Label string `json:"label"`
 }
 
-// ToolStats are calls per tool over the last days.
 func (s *Service) ToolStats(ctx context.Context, tenantID string, days int) ([]ToolStat, error) {
 	rows, err := s.q.ToolStats(ctx, query.ToolStatsParams{TenantID: tenantID, Days: int32(days)})
 	if err != nil {
@@ -79,7 +73,6 @@ func (s *Service) ToolStats(ctx context.Context, tenantID string, days int) ([]T
 	return out, nil
 }
 
-// Overview is usage over the last days: totals, per day, per agent / person / tool / entry point.
 type Overview struct {
 	Days   int `json:"days"`
 	Totals struct {
@@ -142,8 +135,7 @@ type AgentInput struct {
 	Skills json.RawMessage `json:"skills"`
 	// Computer is the agent's own sandbox spec and network; null = the defaults.
 	Computer json.RawMessage `json:"computer"`
-	// MaxTurns is how many model calls one reply may make.
-	MaxTurns *int32 `json:"maxTurns"`
+	MaxTurns *int32          `json:"maxTurns"`
 	// Persona is how the agent looks; a new agent without one gets the first look no other agent wears.
 	Persona json.RawMessage `json:"persona"`
 }
@@ -292,7 +284,6 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 	return &a, err
 }
 
-// nextPersona is the look for a new agent: one the tenant's other agents don't wear yet.
 func (s *Service) nextPersona(ctx context.Context, tenantID string) (json.RawMessage, error) {
 	agents, err := s.q.Agents(ctx, tenantID)
 	if err != nil {
@@ -325,7 +316,6 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 	return &a, err
 }
 
-// AuditFilter narrows the audit log.
 type AuditFilter struct {
 	Before *time.Time
 	Tool   string
@@ -334,7 +324,6 @@ type AuditFilter struct {
 	Limit     int
 }
 
-// Audit is every tool call: who started it, with what, and how it went. Newest first, paged by time.
 func (s *Service) Audit(ctx context.Context, tenantID string, f AuditFilter) ([]map[string]any, error) {
 	p := query.AuditLogParams{TenantID: tenantID, Before: f.Before, RowLimit: int32(f.Limit)}
 	if f.Tool != "" {
@@ -360,7 +349,6 @@ func (s *Service) Audit(ctx context.Context, tenantID string, f AuditFilter) ([]
 	return rows, nil
 }
 
-// Members are the people of a tenant: role, status, activity, whether they authorized their Feishu identity.
 func (s *Service) Members(ctx context.Context, tenantID string) (json.RawMessage, error) {
 	return s.q.Members(ctx, tenantID)
 }

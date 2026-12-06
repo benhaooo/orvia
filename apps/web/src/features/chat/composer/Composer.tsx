@@ -6,7 +6,6 @@ const MAX_HEIGHT = 240;
 const MAX_FILES = 10;
 const MAX_SIZE = 50 << 20;
 
-/** The message box: grows with the text, Enter sends (Shift+Enter for a new line), a stop button while a reply runs. */
 export function Composer({
   running = false,
   disabled,
@@ -20,12 +19,10 @@ export function Composer({
   running?: boolean;
   disabled?: boolean;
   placeholder?: string;
-  /** Small text under the box, e.g. which agent answers and where the message goes. */
   footer?: ReactNode;
   autoFocus?: boolean;
   onSend: (text: string, files: File[]) => Promise<void>;
   onStop?: () => void;
-  /** Files can be attached (button, paste, drop); they go out with the message. */
   attachments?: boolean;
 }) {
   const [text, setText] = useState("");

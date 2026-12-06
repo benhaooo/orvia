@@ -13,8 +13,6 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Spec is a sandbox template the admin lets agents use, under a name employees and admins understand
-// (标准、大内存 …). The template's own size (CPU, memory, disk) is fixed when it is built on the sandbox service.
 type Spec struct {
 	Template    string `json:"template"`
 	Name        string `json:"name"`
@@ -23,14 +21,12 @@ type Spec struct {
 
 // Computer is an agent's own sandbox setup; empty fields follow the tenant's defaults.
 type Computer struct {
-	// Spec is the template of one of the tenant's specs.
 	Spec string `json:"spec,omitempty"`
 	// Network is open, allowlist or closed.
 	Network      string   `json:"network,omitempty"`
 	AllowDomains []string `json:"allowDomains,omitempty"`
 }
 
-// ParseComputer reads agents.computer (null = defaults).
 func ParseComputer(raw json.RawMessage) Computer {
 	var c Computer
 	if len(raw) > 0 {
@@ -39,7 +35,6 @@ func ParseComputer(raw json.RawMessage) Computer {
 	return c
 }
 
-// Clean checks an agent's computer setup from the admin console.
 func (c *Computer) Clean() error {
 	c.Spec = strings.TrimSpace(c.Spec)
 	if len(c.Spec) > 200 {
@@ -89,14 +84,12 @@ func cleanDomains(list []string) ([]string, error) {
 	return out, nil
 }
 
-// machine is what a run's sandbox is created with.
 type machine struct {
 	Template     string
 	Network      string
 	AllowDomains []string
 }
 
-// key identifies the setup; a sandbox made with another one is replaced.
 func (m machine) key() string {
 	if m.Network == NetworkAllowlist {
 		return m.Network + ":" + strings.Join(m.AllowDomains, ",")
@@ -119,7 +112,6 @@ func (st Settings) machine(c Computer) machine {
 	return m
 }
 
-// Templates lists the templates on the sandbox service, for picking specs.
 func (s *Service) Templates(ctx context.Context, tenantID string) ([]Template, error) {
 	st, err := s.Settings(ctx, tenantID)
 	if err != nil {
@@ -140,13 +132,11 @@ func (s *Service) Templates(ctx context.Context, tenantID string) ([]Template, e
 	return list, nil
 }
 
-// SpecsInput replaces the specs and picks the default one (a template among them).
 type SpecsInput struct {
 	Specs   []Spec `json:"specs"`
 	Default string `json:"default"`
 }
 
-// SaveSpecs stores the specs agents may pick from.
 func (s *Service) SaveSpecs(ctx context.Context, tenantID string, in SpecsInput) (Settings, error) {
 	seen := map[string]bool{}
 	specs := []Spec{}

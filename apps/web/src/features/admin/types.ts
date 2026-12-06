@@ -11,9 +11,7 @@ export interface Agent {
   skills: string[] | null;
   /** The agent's own sandbox spec and network; null = the defaults. */
   computer: AgentComputer | null;
-  /** How many model calls one reply may make. */
   maxTurns: number;
-  /** How it looks: a pixel character and colourway. */
   persona: Persona;
   createdAt: string;
   updatedAt: string;
@@ -21,7 +19,6 @@ export interface Agent {
 
 /** An agent's computer: empty fields follow the defaults set on the sandbox page. */
 export interface AgentComputer {
-  /** The template of one of the specs. */
   spec?: string;
   network?: "open" | "allowlist" | "closed";
   allowDomains?: string[];
@@ -34,7 +31,6 @@ export interface ModelConfig {
   provider: string;
   model: string;
   baseUrl?: string;
-  /** The model accepts images (it can look at rendered slides and pictures). */
   vision?: boolean;
   /** Tokens the model takes in one request; empty = known for the model, else 128K. */
   contextWindow?: number;
@@ -50,7 +46,6 @@ export interface ToolInfo {
   sideEffect: boolean;
 }
 
-/** A connector's tools the admin enabled, for the agent editor. */
 export interface ConnectorToolGroup {
   id: string;
   slug: string;

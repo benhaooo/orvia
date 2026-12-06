@@ -240,8 +240,6 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 	}
 }
 
-// senderNames are display names for senders: people who used the bot are known; others are looked up with the
-// user's token (contact scope), else a short id.
 func senderNames(ctx context.Context, c *Context, d *Deps, cl *feishu.Client, token string, msgs []chatMessage) map[string]string {
 	names := map[string]string{}
 	var ids []string
@@ -399,7 +397,6 @@ func cardTexts(node any) []string {
 
 var ymd = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
-// dayRange is one calendar day in China time, as unix seconds.
 func dayRange(date string) (start, end int64, label string, err error) {
 	now := time.Now().In(shanghai)
 	today := now.Format("2006-01-02")

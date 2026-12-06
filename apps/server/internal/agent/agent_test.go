@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// fakeProvider answers each model call with the next scripted SSE body and records the request bodies.
 type fakeProvider struct {
 	mu       sync.Mutex
 	replies  []string
@@ -43,7 +42,6 @@ func sse(events ...string) string {
 	return b.String()
 }
 
-// echoTool returns its "text" argument, so the test can see arguments survive the round trip.
 func echoTool(calls *[]string) *Tool {
 	return &Tool{
 		Name: "echo", Description: "echo text",

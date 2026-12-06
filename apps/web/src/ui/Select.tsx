@@ -5,7 +5,6 @@ import { Check, ChevronDown } from "./icons";
 export interface SelectOption<T extends string> {
   value: T;
   label: string;
-  /** Second line in the list, e.g. what a role may do. */
   hint?: string;
 }
 

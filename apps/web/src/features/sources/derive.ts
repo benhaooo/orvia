@@ -1,6 +1,5 @@
 import type { Source, ToolCall } from "./types";
 
-/** Turns a finished tool call into a source, when it is something worth opening (a document, a chat, search results). */
 export function sourceOf(t: ToolCall, conversationId: string): Source | null {
   if (!t.done || t.ok === false || !t.output) return null;
   const base = { key: `${conversationId}:${t.id}`, conversationId, toolCallId: t.id, excerpt: t.output };

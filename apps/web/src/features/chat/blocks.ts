@@ -5,7 +5,6 @@ export type ToolItem = Extract<Item, { kind: "tool" }>;
 export type ConfirmItem = Extract<Item, { kind: "confirm" }>;
 export type ReplyPart = Extract<Item, { kind: "assistant" | "confirm" | "notice" | "files" }>;
 
-/** What the message list renders: a person's message, or the agent's reply to it (its tool calls folded together). */
 export type Block =
   | { kind: "user"; key: string; item: UserItem; waiting?: boolean }
   | {
@@ -15,13 +14,11 @@ export type Block =
       tools: ToolItem[];
       parts: ReplyPart[];
       live: boolean;
-      /** Still going and the newest thing in it is text: the model is writing, not using a tool. */
       writing?: boolean;
       startedAt?: string;
       endedAt?: string;
     };
 
-/** A message sent while another reply is going on, not yet picked up: shown last, as waiting. */
 function isWaiting(t: Timeline, it: Item) {
   if (it.kind !== "user" || !it.runId || !t.open.includes(it.runId) || t.runs[it.runId]?.start) return false;
   return t.open.some((r) => r !== it.runId && t.runs[r]?.start && !t.runs[r]?.end);
@@ -74,7 +71,6 @@ export function toBlocks(t: Timeline): Block[] {
   return blocks;
 }
 
-/** The reply's text, for copying. */
 export const replyText = (b: Extract<Block, { kind: "reply" }>) =>
   b.parts
     .filter((p) => p.kind === "assistant")

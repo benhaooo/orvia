@@ -18,7 +18,6 @@ export function Loading({ className = "h-40" }: { className?: string }) {
   );
 }
 
-/** A request that failed: what went wrong, and a way to try again. */
 export function Failed({ error, onRetry, className = "h-40" }: { error: Error | null; onRetry?: () => void; className?: string }) {
   return (
     <div className={cx("grid place-items-center px-4 text-center", className)}>

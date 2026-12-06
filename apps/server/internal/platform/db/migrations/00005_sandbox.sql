@@ -1,8 +1,4 @@
--- Sandboxes: a computer per conversation where the agent runs commands and makes files, and the file library that
--- keeps employees' attachments and the files delivered to them.
-
 -- +goose Up
--- The sandbox service and the rules for using it, per tenant.
 CREATE TABLE sandbox_settings (
   tenant_id uuid PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
   enabled boolean NOT NULL DEFAULT false,

@@ -24,6 +24,5 @@ select coalesce((select string_agg(b->>'text', '') from jsonb_array_elements(m.d
 from messages m where m.run_id = $1 and m.role = 'assistant' order by m.seq;
 
 -- name: InsertRunEvent :exec
--- An event dated like its run.
 insert into events (tenant_id, conversation_id, run_id, type, data, created_at)
 select @tenant_id, @conversation_id, r.id, @type, @data, r.created_at from runs r where r.id = @run_id;

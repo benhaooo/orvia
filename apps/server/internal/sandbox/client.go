@@ -21,27 +21,20 @@ import (
 	"time"
 )
 
-// envdPort is where envd listens inside a sandbox.
 const envdPort = 49983
 
 var (
-	// ErrGone: the sandbox no longer exists (killed, expired).
-	ErrGone = errors.New("sandbox is gone")
-	// ErrNoCapacity: the service has no room for another running sandbox right now.
+	ErrGone       = errors.New("sandbox is gone")
 	ErrNoCapacity = errors.New("no capacity for another sandbox")
 )
 
-// Endpoint is how to reach the sandbox service.
 type Endpoint struct {
-	// APIURL is the control API, e.g. http://127.0.0.1:3000.
-	APIURL string
-	APIKey string
-	// ProxyURL reaches envd inside sandboxes, e.g. http://127.0.0.1:80; Domain is the routing domain (cube.app).
+	APIURL   string
+	APIKey   string
 	ProxyURL string
 	Domain   string
 }
 
-// Client talks to the sandbox service.
 type Client struct {
 	ep Endpoint
 	hc *http.Client
@@ -65,14 +58,12 @@ var sandboxHTTP = &http.Client{Transport: &http.Transport{
 	MaxIdleConnsPerHost:   16,
 }}
 
-// Sandbox is a handle on one running sandbox.
 type Sandbox struct {
 	ID    string
 	token string
 	c     *Client
 }
 
-// Info is a sandbox as the service lists it.
 type Info struct {
 	ID        string            `json:"sandboxID"`
 	Template  string            `json:"alias"`
@@ -88,10 +79,8 @@ type createResponse struct {
 	EnvdAccessToken string `json:"envdAccessToken"`
 }
 
-// CreateOptions describe a new sandbox.
 type CreateOptions struct {
 	Template string
-	// Idle: the sandbox pauses itself this long after the last connect, keeping its files and memory.
 	Idle     time.Duration
 	Metadata map[string]string
 	// Network is open, allowlist (only AllowDomains) or closed. Private addresses are never reachable.
@@ -102,7 +91,6 @@ type CreateOptions struct {
 // privateNets are addresses a sandbox never reaches: the host, its neighbours, cloud metadata.
 var privateNets = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "127.0.0.0/8"}
 
-// Create starts a sandbox from a template.
 func (c *Client) Create(ctx context.Context, o CreateOptions) (*Sandbox, error) {
 	body := map[string]any{
 		"templateID":            o.Template,
@@ -154,7 +142,6 @@ func (s *Sandbox) ready(ctx context.Context) error {
 	}
 }
 
-// Connect resumes a paused sandbox (or attaches to a running one) and resets its idle timer.
 func (c *Client) Connect(ctx context.Context, id string, idle time.Duration) (*Sandbox, error) {
 	var res createResponse
 	if err := c.api(ctx, http.MethodPost, "/v2/sandboxes/"+url.PathEscape(id)+"/connect", map[string]any{"timeout": int(idle.Seconds())}, &res); err != nil {
@@ -167,7 +154,6 @@ func (c *Client) Connect(ctx context.Context, id string, idle time.Duration) (*S
 	return sbx, sbx.ready(ctx)
 }
 
-// Kill destroys a sandbox and its files. A sandbox already gone is fine.
 func (c *Client) Kill(ctx context.Context, id string) error {
 	err := c.api(ctx, http.MethodDelete, "/sandboxes/"+url.PathEscape(id), nil, nil)
 	if errors.Is(err, ErrGone) {
@@ -176,14 +162,12 @@ func (c *Client) Kill(ctx context.Context, id string) error {
 	return err
 }
 
-// List is every sandbox the service holds, running or paused.
 func (c *Client) List(ctx context.Context) ([]Info, error) {
 	var out []Info
 	err := c.api(ctx, http.MethodGet, "/sandboxes", nil, &out)
 	return out, err
 }
 
-// Template is a sandbox template the service can create sandboxes from.
 type Template struct {
 	ID        string    `json:"templateID"`
 	Aliases   []string  `json:"aliases"`
@@ -215,7 +199,6 @@ func (c *Client) Templates(ctx context.Context) ([]Template, error) {
 	return out, nil
 }
 
-// parseSpec reads "cpu=1000m,mem=512Mi" (or 2Gi).
 func parseSpec(spec string) (cpu, memMB int) {
 	for _, kv := range strings.Split(spec, ",") {
 		k, v, _ := strings.Cut(strings.TrimSpace(kv), "=")
@@ -240,7 +223,6 @@ func parseSpec(spec string) (cpu, memMB int) {
 	return cpu, memMB
 }
 
-// Ping checks the control API answers.
 func (c *Client) Ping(ctx context.Context) error {
 	_, err := c.List(ctx)
 	return err
@@ -288,7 +270,6 @@ func (c *Client) api(ctx context.Context, method, path string, body, out any) er
 	return nil
 }
 
-// apiError is the sandbox service answering with an error status.
 type apiError struct {
 	status int
 	msg    string
@@ -310,7 +291,6 @@ func apiMessage(raw []byte) string {
 	return s
 }
 
-// envd builds a request to envd inside the sandbox.
 func (s *Sandbox) envd(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, s.c.ep.ProxyURL+path, body)
 	if err != nil {
@@ -348,7 +328,6 @@ type envdError struct {
 
 func (e *envdError) Error() string { return fmt.Sprintf("sandbox: %d %s", e.status, e.msg) }
 
-// NotFound reports whether err is envd saying a path does not exist.
 func NotFound(err error) bool {
 	var e *envdError
 	return errors.As(err, &e) && e.status == http.StatusNotFound

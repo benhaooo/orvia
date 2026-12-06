@@ -1,5 +1,3 @@
--- The admin "接入" page.
-
 -- name: TenantFeishuChannel :one
 select * from channels where tenant_id = $1 and type = 'feishu' order by created_at limit 1;
 

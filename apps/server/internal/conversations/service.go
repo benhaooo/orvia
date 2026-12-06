@@ -1,5 +1,3 @@
-// Package conversations is the employee-facing web API: agents to talk to, conversations, the live event stream,
-// sending, stop and confirm.
 package conversations
 
 import (
@@ -27,7 +25,6 @@ type Service struct {
 
 func New(pool *db.Pool, a *access.Access) *Service { return &Service{q: query.New(pool), access: a} }
 
-// View is a conversation in the list.
 type View struct {
 	ID        string     `json:"id"`
 	Kind      string     `json:"kind"`
@@ -38,13 +35,10 @@ type View struct {
 	Running   bool       `json:"running"`
 }
 
-// Agents the user can start a conversation with.
 func (s *Service) Agents(ctx context.Context, tenantID string) ([]query.AgentSummariesRow, error) {
 	return s.q.AgentSummaries(ctx, tenantID)
 }
 
-// List is the user's web conversations, task logs and Feishu direct chat with the bot, plus the Feishu groups they
-// belong to, most recent first.
 func (s *Service) List(ctx context.Context, u *auth.User) ([]View, error) {
 	own, err := s.q.OwnConversations(ctx, &u.ID)
 	if err != nil {
@@ -86,7 +80,6 @@ func (s *Service) List(ctx context.Context, u *auth.User) ([]View, error) {
 	return out, nil
 }
 
-// Create starts a web conversation with the given agent (default: the tenant's first).
 func (s *Service) Create(ctx context.Context, u *auth.User, agentID string) (*View, error) {
 	noAgent := apperr.Invalidf("没有可用的智能体")
 	var ag query.TenantAgentRow
@@ -159,7 +152,6 @@ func (s *Service) ToolOutput(ctx context.Context, conversationID, callID string)
 	return m.ResultText(), nil
 }
 
-// Events are the conversation's stored UI events after an id.
 func (s *Service) Events(ctx context.Context, conversationID string, after int64) ([]events.UIEvent, error) {
 	return events.After(ctx, s.q, conversationID, after)
 }

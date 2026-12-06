@@ -12,7 +12,6 @@ import { SourcesCard } from "./SourcesCard";
 
 type ReplyBlock = Extract<Block, { kind: "reply" }>;
 
-/** The agent's reply: the folded work, the answer, confirmations, what it drew on, and a copy button. */
 export function Reply({ block, persona, conversationId }: { block: ReplyBlock; persona: Persona | undefined; conversationId: string }) {
   const sources = useMemo(
     () => block.tools.map((t) => sourceOf(t, conversationId)).filter((s): s is Source => !!s),

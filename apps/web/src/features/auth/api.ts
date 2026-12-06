@@ -1,5 +1,3 @@
-// Who is signed in.
-
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import type { Me } from "./types";

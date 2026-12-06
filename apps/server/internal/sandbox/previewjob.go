@@ -11,7 +11,6 @@ import (
 	"orvia/internal/platform/queue"
 )
 
-// PreviewQueue converts one file at a time per worker, highest priority first.
 const PreviewQueue = queue.Preview
 
 // Priorities in the preview queue (1 goes first): a file someone is waiting to see, then what the agent made, then
@@ -53,7 +52,6 @@ func (w *PreviewWorker) Work(ctx context.Context, job *river.Job[PreviewArgs]) e
 	return err
 }
 
-// queuePreview asks for the page images of a file just kept, if it has pages and a sandbox can make them.
 func (s *Service) queuePreview(ctx context.Context, tenantID, fileID, name, source string) {
 	if s.Jobs == nil || !needsConversion(name) {
 		return

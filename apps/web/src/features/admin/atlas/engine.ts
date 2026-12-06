@@ -11,9 +11,7 @@ export interface GNode {
   kind: NodeKind;
   x: number;
   y: number;
-  /** Rough radius of the DOM node, so effects sit around it. */
   r: number;
-  /** Half width / height for rectangular nodes (cards, pills): ripples follow their outline. */
   hw?: number;
   hh?: number;
   ghost?: boolean;
@@ -22,7 +20,6 @@ export interface GNode {
 export interface GEdge {
   from: string;
   to: string;
-  /** 0..1, drawn heavier with more traffic. */
   weight: number;
   ghost?: boolean;
 }
@@ -144,7 +141,6 @@ export class Engine {
     this.focus = focus;
   }
 
-  /** Sends a pulse along a chain of nodes, e.g. person → entry → core. */
   send(path: string[], color: string, opts: { size?: number; onArrive?: (nodeId: string, last: boolean) => void } = {}) {
     const curves: Curve[] = [];
     for (let i = 0; i < path.length - 1; i++) {
@@ -172,9 +168,6 @@ export class Engine {
     this.coreEnergy = Math.min(1.4, this.coreEnergy + amount);
   }
 
-  // ---- geometry
-
-  /** A smooth S-curve between two nodes, leaving and entering along the flow direction. Links and pulses share it. */
   private curve(fromId: string, toId: string): Curve | null {
     const a = this.nodes.get(fromId);
     const b = this.nodes.get(toId);
@@ -193,8 +186,6 @@ export class Engine {
     }
     return { p0, c1, c2, p1, len };
   }
-
-  // ---- simulation
 
   private step(dt: number) {
     const now = performance.now();
@@ -222,8 +213,6 @@ export class Engine {
     }
   }
 
-  // ---- drawing
-
   private draw(now: number) {
     const { ctx } = this;
     const time = now / 1000;
@@ -241,7 +230,6 @@ export class Engine {
     for (const f of this.floats) this.drawFloat(f, now);
   }
 
-  /** Dotted paper, fading towards the edges; rendered once per size/theme. */
   private drawPaper() {
     if (!this.paper) {
       const c = document.createElement("canvas");
@@ -290,7 +278,6 @@ export class Engine {
     ctx.lineWidth = 1 + 2.2 * e.weight;
     ctx.stroke();
 
-    // A slow procession of dots on busy links: it reads as "connected" even when nothing is happening.
     if (e.weight > 0.12) {
       ctx.setLineDash([0.1, 18]);
       ctx.lineDashOffset = -time * (14 + 22 * e.weight);
@@ -317,7 +304,6 @@ export class Engine {
     ctx.arc(n.x, n.y, R, 0, Math.PI * 2);
     ctx.fill();
 
-    // Orbits: thin rings turning at different speeds, one satellite per agent on the middle ring.
     const rings = [
       { r: 1.55, dash: [3, 5], speed: 0.12 },
       { r: 2.05, dash: [n.r * 0.9, n.r * 0.3], speed: -0.07 },
@@ -412,7 +398,6 @@ export class Engine {
     ctx.fill();
   }
 
-  /** A small card like the app's tooltips: who did what, beside the resource it happened at. */
   private drawFloat(f: Float, now: number) {
     const n = this.nodes.get(f.node);
     if (!n) return;
@@ -424,7 +409,6 @@ export class Engine {
     const tw = ctx.measureText(f.text).width;
     const bw = tw + 30;
     const bh = 28;
-    // Resources sit in the right-hand column: the label goes on the link side. Elsewhere above the node.
     const beside = n.kind === "resource" && !this.vertical;
     let x = beside ? n.x - (n.hw ?? n.r) - 16 - bw : n.x - bw / 2;
     x = Math.max(8, Math.min(this.w - bw - 8, x));

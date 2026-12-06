@@ -3,7 +3,6 @@ import { IconButton } from "./Button";
 import { Check, Copy } from "./icons";
 import { toast } from "./toast";
 
-/** Copies a value; the icon turns into a check for a moment. */
 export function CopyButton({ value, label = "复制", className }: { value: string; label?: string; className?: string }) {
   const [done, setDone] = useState(false);
   return (

@@ -27,20 +27,13 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Skills follow the Agent Skills format (agentskills.io, used by Claude, Codex, skills.sh …): a folder with a
-// SKILL.md whose YAML front matter gives a name and a description, plus scripts, references and assets. Admins
-// install them from GitHub (owner/repo, a GitHub link or a skills.sh link) or as a zip; they are kept as tar.gz
-// and written into the sandbox's /skills/<name> next to the built-in ones.
-
 const (
 	maxSkillSize = 20 << 20
 	maxRepoSize  = 100 << 20
 	maxSkills    = 50
-	// maxUnpacked bounds a downloaded repository once unpacked.
-	maxUnpacked = 512 << 20
+	maxUnpacked  = 512 << 20
 )
 
-// SkillInfo is a skill as the admin console and the agent editor show it.
 type SkillInfo struct {
 	ID          string     `json:"id,omitempty"`
 	Name        string     `json:"name"`
@@ -54,14 +47,11 @@ type SkillInfo struct {
 	Files       int        `json:"files"`
 	Enabled     bool       `json:"enabled"`
 	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
-	// Profile is how people see it; nil until it is written.
-	Profile *Profile `json:"profile"`
-	// Agents that may use it, and (on the skill's own page) the runs that read it in the last 30 days.
-	Agents int `json:"agents"`
-	Uses   int `json:"uses"`
+	Profile     *Profile   `json:"profile"`
+	Agents      int        `json:"agents"`
+	Uses        int        `json:"uses"`
 }
 
-// Skills lists a tenant's installed skills, with how many agents may use each.
 func (s *Service) Skills(ctx context.Context, tenantID string) ([]SkillInfo, error) {
 	rows, err := s.q.TenantSkills(ctx, tenantID)
 	if err != nil {
@@ -121,7 +111,6 @@ func (s *Service) DeleteSkill(ctx context.Context, tenantID, id string) error {
 	return err
 }
 
-// Found is a skill found in a source, before it is installed.
 type Found struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -129,13 +118,11 @@ type Found struct {
 	Path        string `json:"path"`
 	Files       int    `json:"files"`
 	Size        int    `json:"size"`
-	// Installed: the tenant already has a skill of this name (installing replaces it).
-	Installed bool `json:"installed"`
+	Installed   bool   `json:"installed"`
 
 	archive []byte
 }
 
-// PreviewSkills fetches a source and lists the skills in it.
 func (s *Service) PreviewSkills(ctx context.Context, tenantID, source string) ([]Found, error) {
 	src, err := ParseSource(source)
 	if err != nil {
@@ -163,7 +150,6 @@ func (s *Service) mark(ctx context.Context, tenantID string, found []Found) ([]F
 	return found, nil
 }
 
-// Install fetches a source and installs the named skills from it (all of them when names is empty).
 func (s *Service) Install(ctx context.Context, tenantID, userID, source string, names []string) ([]Found, error) {
 	src, err := ParseSource(source)
 	if err != nil {
@@ -176,7 +162,6 @@ func (s *Service) Install(ctx context.Context, tenantID, userID, source string, 
 	return s.save(ctx, tenantID, userID, "github", src.Display, ref, pick(found, names))
 }
 
-// InstallZip installs every skill in an uploaded zip.
 func (s *Service) InstallZip(ctx context.Context, tenantID, userID, filename string, data []byte) ([]Found, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -213,7 +198,6 @@ func (s *Service) InstallZip(ctx context.Context, tenantID, userID, filename str
 	return s.save(ctx, tenantID, userID, "upload", filename, "", found)
 }
 
-// Update fetches an installed skill again from where it came from.
 func (s *Service) Update(ctx context.Context, tenantID, userID, id string) ([]Found, error) {
 	row, err := s.q.SkillSource(ctx, query.SkillSourceParams{ID: id, TenantID: tenantID})
 	if db.NoRows(err) {
@@ -282,13 +266,10 @@ func (s *Service) save(ctx context.Context, tenantID, userID, source, sourceURL,
 	return found, nil
 }
 
-// Source is where skills come from on GitHub.
 type Source struct {
 	Owner, Repo, Ref string
-	// Path limits the search to a folder of the repo; Skill to one skill (a skills.sh link names one).
-	Path, Skill string
-	// Display is how the source is stored and shown: owner/repo[/path], or the link that was given.
-	Display string
+	Path, Skill      string
+	Display          string
 }
 
 var (
@@ -297,8 +278,6 @@ var (
 	skillNameR = regexp.MustCompile(`[^a-z0-9._-]+`)
 )
 
-// ParseSource reads owner/repo[/path], a GitHub link (…/tree/<ref>/<path>), or a skills.sh link
-// (skills.sh/<owner>/<repo>/<skill>).
 func ParseSource(raw string) (Source, error) {
 	s := strings.TrimSpace(raw)
 	s = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://"), "/")
@@ -361,7 +340,6 @@ func ParseSource(raw string) (Source, error) {
 
 var github = &http.Client{Timeout: 2 * time.Minute}
 
-// fetch downloads the repo and finds its skills; ref is the commit it was taken at.
 func (s *Service) fetch(ctx context.Context, src Source) ([]Found, string, error) {
 	// codeload serves the same archive as the API's tarball endpoint without the API's hourly limit for clients
 	// without a token (60 an hour per address).
@@ -445,7 +423,6 @@ func (s *Service) fetch(ctx context.Context, src Source) ([]Found, string, error
 	return found, ref, err
 }
 
-// cleanPath keeps relative paths inside the archive.
 func cleanPath(p string) (string, bool) {
 	p = strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(p, "\\", "/")), "/")
 	if p == "" || p == "." || strings.HasPrefix(p, "../") {
@@ -454,7 +431,6 @@ func cleanPath(p string) (string, bool) {
 	return p, true
 }
 
-// findSkills turns every folder with a SKILL.md into a skill archive.
 func findSkills(files map[string][]byte, under, only string) ([]Found, error) {
 	var dirs []string
 	for name := range files {
@@ -497,7 +473,6 @@ func findSkills(files map[string][]byte, under, only string) ([]Found, error) {
 	return out, nil
 }
 
-// licenseFiles are the names a license file goes by.
 var licenseFiles = []string{"LICENSE", "LICENSE.txt", "LICENSE.md", "LICENCE", "LICENCE.txt", "COPYING"}
 
 // licenseOf names a skill's license. SKILL.md often says only "see LICENSE.txt", or nothing; then the license
@@ -530,7 +505,6 @@ func licenseOf(declared string, files map[string][]byte, dir string) string {
 	return declared
 }
 
-// spdxOf recognizes the common open-source licenses by their text.
 func spdxOf(data []byte) string {
 	head := strings.ToLower(string(data[:min(len(data), 2000)]))
 	switch {
@@ -562,7 +536,6 @@ type skillMeta struct {
 	License     string `yaml:"license"`
 }
 
-// frontMatter reads the YAML between the leading --- lines of a SKILL.md.
 func frontMatter(md []byte) skillMeta {
 	var m skillMeta
 	text := strings.ReplaceAll(string(md), "\r\n", "\n")
@@ -594,7 +567,6 @@ func frontMatter(md []byte) skillMeta {
 	return m
 }
 
-// skillName is the skill's folder name under /skills: its declared name, else its folder's, made safe.
 func skillName(declared, dir, under string) string {
 	n := strings.ToLower(strings.TrimSpace(declared))
 	if n == "" {
@@ -610,7 +582,6 @@ func skillName(declared, dir, under string) string {
 	return n
 }
 
-// tarDir packs a folder of the archive, its paths relative to the folder.
 func tarDir(files map[string][]byte, dir string) ([]byte, int, int, error) {
 	var names []string
 	for name := range files {

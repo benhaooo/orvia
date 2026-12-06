@@ -18,7 +18,6 @@ import (
 
 var b64 = base64.RawURLEncoding
 
-// Box holds the key derived from SECRET_KEY.
 type Box struct{ key []byte }
 
 func New(secret string) *Box {
@@ -60,7 +59,6 @@ func (b *Box) Decrypt(sealed string) (string, error) {
 	return string(plain), nil
 }
 
-// Sign makes a tamper-proof, expiring token carrying a small JSON payload (OAuth state, links).
 func (b *Box) Sign(payload map[string]any, ttl time.Duration) string {
 	data := map[string]any{}
 	for k, v := range payload {
@@ -72,7 +70,6 @@ func (b *Box) Sign(payload map[string]any, ttl time.Duration) string {
 	return body + "." + b.mac(body)
 }
 
-// Verify returns the payload of a valid, unexpired token, or false.
 func (b *Box) Verify(token string, out any) bool {
 	body, sig, ok := strings.Cut(token, ".")
 	if !ok || body == "" || sig == "" {
@@ -100,7 +97,6 @@ func (b *Box) mac(body string) string {
 	return b64.EncodeToString(h.Sum(nil))
 }
 
-// SHA256Hex is used for session token hashes.
 func SHA256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	const hexdigits = "0123456789abcdef"
@@ -111,7 +107,6 @@ func SHA256Hex(s string) string {
 	return string(out)
 }
 
-// RandomToken is 32 random bytes in base64url.
 func RandomToken() string {
 	buf := make([]byte, 32)
 	_, _ = rand.Read(buf)

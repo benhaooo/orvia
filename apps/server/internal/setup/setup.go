@@ -1,5 +1,3 @@
-// Package setup brings a database to a usable state at gateway start: migrations, a tenant and an agent, the
-// Feishu app from the environment, and data written by earlier versions that needs filling in.
 package setup
 
 import (
@@ -20,7 +18,6 @@ import (
 	"orvia/internal/tasks"
 )
 
-// Prepare runs migrations and makes sure the minimum setup exists.
 func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto.Box) error {
 	if err := db.Migrate(ctx, pool); err != nil {
 		return err
@@ -93,7 +90,6 @@ func importFeishuApp(ctx context.Context, q *query.Queries, cfg *config.Config, 
 	return q.SetChannelSecret(ctx, query.SetChannelSecretParams{ID: ch.ID, Secret: &secret, Settings: raw})
 }
 
-// Finish does what may call out or take a while, after the transaction above.
 func Finish(ctx context.Context, ts *tasks.Service) {
 	if err := ts.Backfill(ctx); err != nil {
 		slog.Warn("backfill task schedule", "err", err)

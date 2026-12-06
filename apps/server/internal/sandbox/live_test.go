@@ -70,7 +70,6 @@ func TestLive(t *testing.T) {
 	if err := writeSkills(ctx, sbx, nil); err != nil {
 		t.Fatal("skills:", err)
 	}
-	// A Chinese deck with pptxgenjs (what PPT skills use), rendered to page images.
 	script := `const P = require("pptxgenjs"); const p = new P(); p.layout = "LAYOUT_16x9";
 let s = p.addSlide(); s.addText("测试汇报", {x: 0.5, y: 2, w: 9, h: 1, fontSize: 40, bold: true, fontFace: "Microsoft YaHei", isTextBox: true});
 s = p.addSlide(); s.addChart(p.charts.BAR, [{name: "活跃", labels: ["7月", "8月", "9月"], values: [820, 1010, 1280]}], {x: 0.5, y: 0.5, w: 9, h: 4.5});

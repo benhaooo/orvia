@@ -3,7 +3,6 @@ import { useSaveAgent } from "../api";
 import type { Agent } from "../types";
 import type { SkillGroup } from "./types";
 
-/** What connecting Feishu lets agents do: each skill, the permissions it needs, its use, and which agents have it. */
 export function Skills({ groups, agents }: { groups: SkillGroup[]; agents: Agent[] }) {
   const saveAgent = useSaveAgent();
   async function toggle(agentId: string, tool: string, on: boolean) {

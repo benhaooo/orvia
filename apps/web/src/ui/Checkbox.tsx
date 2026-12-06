@@ -22,7 +22,6 @@ export function Checkbox({ checked, onChange, disabled, className, id }: { check
   );
 }
 
-/** On / off, for settings that take effect immediately (pausing a task, enabling an entry point). */
 export function Switch({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
   return (
     <S.Root

@@ -13,22 +13,19 @@ import (
 	"time"
 )
 
-// The wire protocols we speak. Other vendors offer one of these, so they need no adapter of their own.
 const (
 	APIOpenAI    = "openai-completions"
 	APIAnthropic = "anthropic-messages"
 	APIGoogle    = "google-generative-ai"
 )
 
-// ModelConfig is how an agent (or the deployment default) names its model. Stored as agents.model.
 type ModelConfig struct {
 	// API is openai, anthropic or google; empty means "guess from the provider" (anthropic, google/gemini, else openai).
 	API      string `json:"api,omitempty"`
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	BaseURL  string `json:"baseUrl,omitempty"`
-	// Vision: the model accepts images. Tools only hand it pictures when this is on.
-	Vision bool `json:"vision,omitempty"`
+	Vision   bool   `json:"vision,omitempty"`
 	// ContextWindow is how many tokens the model takes in one request; 0 means known, else DefaultContextWindow.
 	ContextWindow int `json:"contextWindow,omitempty"`
 	// CompactLimit is how long the conversation may grow before it is summarized, for models that use a long
@@ -36,21 +33,18 @@ type ModelConfig struct {
 	CompactLimit int `json:"compactLimit,omitempty"`
 }
 
-// Request is one model call.
 type Request struct {
 	System   string
 	Messages []Message
 	Tools    []ToolSpec
 }
 
-// ToolSpec is what the model is told about a tool.
 type ToolSpec struct {
 	Name        string
 	Description string
 	Parameters  map[string]any
 }
 
-// Delta is a piece of streamed output.
 type Delta struct {
 	Thinking bool
 	Text     string
@@ -76,7 +70,6 @@ var contextWindows = map[string]int{
 	"deepseek-v4-pro":   1_048_576,
 }
 
-// Window is the model's context window: as configured, else as known, else 0 (DefaultContextWindow applies).
 func (c ModelConfig) Window() int {
 	if c.ContextWindow > 0 {
 		return c.ContextWindow
@@ -92,7 +85,6 @@ var defaultBaseURLs = map[string]string{
 	"gemini":    "https://generativelanguage.googleapis.com/v1beta",
 }
 
-// NewModel builds the client for a model configuration.
 func NewModel(cfg ModelConfig, apiKey string, maxTokens int) (Model, error) {
 	if cfg.Model == "" {
 		return nil, errors.New("model is not set")
@@ -142,7 +134,6 @@ func resolveAPI(cfg ModelConfig) string {
 	return APIOpenAI
 }
 
-// ValidAPI reports whether an agent's configured API name is one we speak (empty = guess).
 func ValidAPI(api string) bool {
 	switch strings.ToLower(api) {
 	case "", "openai", "anthropic", "google", "gemini", APIOpenAI, APIAnthropic, APIGoogle:
@@ -157,12 +148,10 @@ type modelInfo struct {
 	price                                 Price
 }
 
-// newMessage is an empty assistant message from this model.
 func (m modelInfo) newMessage() Message {
 	return Message{Role: RoleAssistant, Content: Content{}, API: m.api, Provider: m.provider, Model: m.model, Usage: &Usage{}, Timestamp: now()}
 }
 
-// finish fills in totals and cost.
 func (m modelInfo) finish(msg *Message) {
 	u := msg.Usage
 	if u.TotalTokens == 0 {
@@ -178,7 +167,6 @@ func (m modelInfo) finish(msg *Message) {
 	u.Cost.Total = u.Cost.Input + u.Cost.Output + u.Cost.CacheRead + u.Cost.CacheWrite
 }
 
-// fail turns an error into the message's end state.
 func fail(ctx context.Context, msg *Message, err error) {
 	if ctx.Err() != nil {
 		msg.StopReason = StopAborted
@@ -196,7 +184,6 @@ var httpClient = &http.Client{Transport: &http.Transport{
 	MaxIdleConnsPerHost:   16,
 }}
 
-// post sends a JSON request and returns the streaming response, or an error with the provider's message.
 func post(ctx context.Context, url string, headers map[string]string, body any) (*http.Response, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -223,7 +210,6 @@ func post(ctx context.Context, url string, headers map[string]string, body any) 
 	return res, nil
 }
 
-// providerError pulls the message out of an error body ({"error":{"message"}} and friends).
 func providerError(b []byte) string {
 	var e struct {
 		Error   json.RawMessage `json:"error"`
@@ -323,7 +309,6 @@ func argsJSON(args map[string]any) string {
 	return string(b)
 }
 
-// appendText adds streamed text to the last block if it is of the same kind, else starts a new one.
 func appendText(msg *Message, thinking bool, s string) {
 	n := len(msg.Content)
 	if thinking {

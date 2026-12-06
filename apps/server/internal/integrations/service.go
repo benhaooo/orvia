@@ -1,5 +1,3 @@
-// Package integrations is the admin "接入" page: the platforms the tenant connects (Feishu now; the place for
-// others later), their health, the skills they bring, and their configuration.
 package integrations
 
 import (
@@ -23,7 +21,6 @@ import (
 	"orvia/internal/tools"
 )
 
-// Service: platforms, their health, skills and configuration.
 type Service struct {
 	pool   *db.Pool
 	q      *query.Queries
@@ -48,7 +45,6 @@ type probe struct {
 
 const probeTTL = time.Minute
 
-// channel is the tenant's Feishu channel with its settings decoded.
 type channel struct {
 	query.Channel
 	Settings feishu.ChannelSettings
@@ -74,7 +70,6 @@ func (h *Service) edition(c *channel) string {
 	return h.config.Edition()
 }
 
-// List is every platform with a one-line status; the web entry is always there.
 func (h *Service) List(ctx context.Context, tenantID string) (map[string]any, error) {
 	ch, err := h.channel(ctx, tenantID)
 	if err != nil {
@@ -124,7 +119,6 @@ type agentRow struct {
 	Tools []string `json:"tools"`
 }
 
-// Feishu is Feishu in full: configuration, health checks, numbers, skills, and the console setup checklist.
 func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) {
 	ch, err := h.channel(ctx, tenantID)
 	if err != nil {
@@ -294,7 +288,6 @@ func connectionCheck(c *feishu.ConnectionStatus) check {
 	return check{"connection", "长连接", "off", "未连接"}
 }
 
-// overall is the page-level status from the checks.
 func overall(checks []check) string {
 	for _, c := range checks {
 		if c.ID == "connection" && c.State == "off" {
@@ -314,7 +307,6 @@ func overall(checks []check) string {
 	return "connected"
 }
 
-// explain puts Feishu's errors for bad credentials in words.
 func explain(err error) string {
 	m := err.Error()
 	switch {
@@ -510,4 +502,3 @@ func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*D
 	}
 	return h.Feishu(ctx, tenantID)
 }
-

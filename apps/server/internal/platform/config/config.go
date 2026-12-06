@@ -1,4 +1,3 @@
-// Package config reads the process configuration from the environment (and a .env file, if there is one).
 package config
 
 import (
@@ -11,15 +10,13 @@ import (
 
 const devSecret = "dev-only-secret-change-me"
 
-// Config is everything the process needs to start. Variable names are the same as in .env.example.
 type Config struct {
 	// Role is all, gateway or worker: which parts of the app this process runs.
 	Role    string
 	Gateway bool
 	Worker  bool
 
-	Port int
-	// PublicURL is the address employees' browsers use to reach this server (OAuth callbacks, links in cards).
+	Port      int
 	PublicURL string
 	// SecretKey encrypts stored credentials and signs links. Changing it invalidates every stored user token.
 	SecretKey   string
@@ -29,13 +26,11 @@ type Config struct {
 	Feishu  Feishu
 	Sandbox Sandbox
 
-	// WorkerConcurrency is how many runs one worker process executes at the same time.
 	WorkerConcurrency int
 	// WebDist is the directory of the built web app; empty means the copy embedded in the binary.
 	WebDist string
 }
 
-// LLM is the deployment's default model; an agent can override it.
 type LLM struct {
 	// API is the wire protocol: openai, anthropic or google. Empty means "guess from the provider".
 	API       string
@@ -44,8 +39,7 @@ type LLM struct {
 	Model     string
 	APIKey    string
 	MaxTokens int
-	// Vision: the default model accepts images.
-	Vision bool
+	Vision    bool
 	// ContextWindow is the default model's context window in tokens; 0 means known or the agent package's default.
 	ContextWindow int
 	// CompactLimit is how long a conversation with the default model may grow before it is summarized; 0 means
@@ -53,7 +47,6 @@ type LLM struct {
 	CompactLimit int
 }
 
-// Sandbox is the default sandbox service (E2B-compatible); the admin console can change it per tenant.
 type Sandbox struct {
 	APIURL   string
 	APIKey   string
@@ -70,7 +63,6 @@ type Feishu struct {
 	UserScopes []string
 }
 
-// UsingDevSecret reports whether SECRET_KEY was left unset outside production.
 func (c *Config) UsingDevSecret() bool { return c.SecretKey == devSecret }
 
 // Load reads .env (if present, without overriding variables already set) and then the environment.
@@ -154,7 +146,6 @@ func envInt(name string, fallback int) int {
 	return fallback
 }
 
-// loadEnvFile sets KEY=VALUE lines from a file for keys not already in the environment.
 func loadEnvFile(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {

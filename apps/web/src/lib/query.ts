@@ -1,7 +1,3 @@
-// Server data (lists, details) lives in TanStack Query: cached, deduplicated, with loading and error states, and
-// refreshed after changes. Each feature defines its queries and mutations in its own api.ts. Interface state
-// (what is open, live streams) stays in the features' zustand stores.
-
 import { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "./api";
 

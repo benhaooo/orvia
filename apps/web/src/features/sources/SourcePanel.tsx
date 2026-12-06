@@ -10,7 +10,6 @@ import { SearchView } from "./views/SearchView";
 
 const KIND: Record<Source["kind"], string> = { doc: "飞书文档", chat: "聊天记录", search: "搜索结果" };
 
-/** The side pane: tabs of opened sources and the selected one's full content. */
 export function SourcePanel() {
   const { tabs, active, select, close, closeAll } = useSources();
   const current = tabs.find((t) => t.key === active);

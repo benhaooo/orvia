@@ -18,10 +18,8 @@ function Attached({ files, end }: { files: NonNullable<UserItem["files"]>; end?:
   );
 }
 
-/** Under a message sent while another reply is going on, until a reply picks it up. */
 const WAITING = "待处理";
 
-/** A message from a person: mine on the right; someone else's (in a Feishu group) on the left with their name. */
 export function UserMessage({ item, mine, waiting }: { item: UserItem; mine: boolean; waiting?: boolean }) {
   if (!mine) {
     return (

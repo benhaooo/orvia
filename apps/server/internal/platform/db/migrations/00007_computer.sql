@@ -1,6 +1,3 @@
--- Sandbox specs and each agent's computer: the admin names the sandbox templates agents may use (specs), and an
--- agent may pick its own spec and network policy instead of the tenant's defaults.
-
 -- +goose Up
 -- The specs agents may pick: [{template, name, description}]. sandbox_settings.template is the default one.
 ALTER TABLE sandbox_settings ADD COLUMN specs jsonb NOT NULL DEFAULT '[]';

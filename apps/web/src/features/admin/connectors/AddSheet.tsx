@@ -35,7 +35,6 @@ const fromTemplate = (t: Template): Form => ({
   clientSecret: "",
 });
 
-/** Adding a connector: pick a template (or your own service), fill in where it is and how to sign in. */
 export function AddSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { data: templates = [] } = useTemplates();
   const create = useCreateConnector();

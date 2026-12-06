@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// Tool is something the model can call: a name, a description and JSON Schema parameters (the same shape MCP
-// uses), and the function that runs it.
 type Tool struct {
 	Name        string
 	Label       string
@@ -21,7 +19,6 @@ type Tool struct {
 	Execute    func(ctx context.Context, args json.RawMessage) (Result, error)
 }
 
-// Result is what a tool returns: text (and images) for the model, details for us.
 type Result struct {
 	Text string
 	// Images are shown to the model with the text; Data is base64.
@@ -29,24 +26,20 @@ type Result struct {
 	Details any
 }
 
-// Image is a picture a tool hands to the model.
 type Image struct {
 	MimeType string
 	Data     string
 }
 
-// Text is a Result with text only.
 func Text(s string, details any) (Result, error) { return Result{Text: s, Details: details}, nil }
 
-// Event is reported while a run is going, for streaming replies, the web and audit.
 type Event struct {
 	// text | thinking | tool_start | tool_end | compact_start | compact_end (compacting the conversation; Output
 	// is the error when it failed)
 	Type string
 	// text, thinking: the new piece; text also carries the whole text of the current message.
-	Delta string
-	Text  string
-	// tools
+	Delta      string
+	Text       string
 	ToolCallID string
 	Name       string
 	Args       any
@@ -64,26 +57,21 @@ type RunOptions struct {
 	History []Message
 	Prompt  string
 	// Seq is the last stored message's seq: the run numbers its messages from the next one.
-	Seq int
-	// Room bounds a request: the conversation is compacted before it fills it.
-	Room Room
-	// MaxTurns bounds model calls in one run (default DefaultMaxTurns).
+	Seq      int
+	Room     Room
 	MaxTurns int
 	// Inbox, if set, is asked after each round of tool calls for messages the person sent meanwhile; they join the
 	// conversation before the next model call, so the run can take them into account. Not asked when the run is
 	// about to end (the model stopped calling tools, or the turns are used up): those wait for a run of their own.
 	Inbox func() []string
 	// OnEvent is called in order, never concurrently.
-	OnEvent func(Event)
-	// OnMessage is called with every finished message (the prompt, assistant turns, tool results) in order, so
-	// callers can persist as they go.
+	OnEvent   func(Event)
 	OnMessage func(Message)
 	// OnRewrite is called with a message already handed to OnMessage (or loaded as history) whose content changed:
 	// old pictures were taken out. Callers replace their copy, so the next run continues from the same messages.
 	OnRewrite func(Message)
 }
 
-// RunUsage sums a run's model calls.
 type RunUsage struct {
 	// Input is prompt tokens not read from the provider's cache; CacheRead and CacheWrite are the rest.
 	Input       int     `json:"input"`
@@ -95,9 +83,7 @@ type RunUsage struct {
 }
 
 type RunResult struct {
-	// Text of the last assistant message.
-	Text string
-	// Messages added by this run, including the prompt.
+	Text     string
 	Messages []Message
 	Usage    RunUsage
 	Error    string
@@ -108,7 +94,6 @@ type RunResult struct {
 // computer.
 const DefaultMaxTurns = 60
 
-// Run sends one prompt through the tool loop until the model stops calling tools. Cancelling ctx stops it.
 func Run(ctx context.Context, o RunOptions) RunResult {
 	maxTurns := o.MaxTurns
 	if maxTurns <= 0 {
@@ -125,7 +110,6 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 	}
 	var added []Message
 	seq := o.Seq
-	// record numbers a finished message, keeps it and hands it to the caller; the numbered copy is the one to use.
 	record := func(m Message) Message {
 		seq++
 		m.Seq = seq
@@ -146,8 +130,6 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 	prompt := record(UserMessage(o.Prompt))
 	convo := append(append([]Message{}, o.History...), prompt)
 
-	// prepare runs before each model call: compact when the request would take too much room, and take out old
-	// pictures when there are too many.
 	cmp := newCompactor(o.Model, o.Room, o.History)
 	compactions := 0
 	prepare := func() {
@@ -174,7 +156,6 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			}
 		}
 	}
-	// ask makes one model call with convo (plus extra).
 	ask := func(extra []Message, onDelta func(Delta)) Message {
 		prepare()
 		msgs := append(append([]Message{}, convo...), extra...)
@@ -282,7 +263,6 @@ const fewTurnsLeft = 5
 
 const fewTurnsNote = "\n\n（系统提示：这次回复只剩 %d 步了。请尽快收尾：先把已经做好的成品交付，再说明完成了什么、还差什么。）"
 
-// outOfTurns asks the model to wrap up when a run used all its turns.
 const outOfTurns = "（系统提示：这次能用的步骤已经用完，不能再调用工具。请直接回复：已经完成了什么、还差什么、" +
 	"做到一半的文件在哪里，以及员工接下来可以怎么让你继续。）"
 

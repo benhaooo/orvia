@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { PaneHeader } from "@/layout/PaneHeader";
 
-/** Frame of an admin page: the pane header with actions, then a description and the content. */
 export function Page({ title, desc, actions, children }: { title: string; desc?: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <>

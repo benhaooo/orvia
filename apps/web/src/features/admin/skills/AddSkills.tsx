@@ -22,7 +22,6 @@ export function sourceLink(s: Skill): string | null {
 
 type Mode = "recommended" | "github" | "zip";
 
-/** Installs skills: recommended ones with a click, from GitHub / skills.sh, or from a zip. */
 export function AddSkills({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [mode, setMode] = useState<Mode>("recommended");
   const [source, setSource] = useState("");
@@ -56,7 +55,6 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
 
   async function installRecommended() {
     setInstalling(true);
-    // One download per source, with the skills picked from it.
     const bySource = new Map<string, string[]>();
     for (const r of chosen) bySource.set(r.source, [...(bySource.get(r.source) ?? []), r.name]);
     const done: string[] = [];

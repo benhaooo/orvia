@@ -16,7 +16,6 @@ import (
 	"orvia/internal/platform/apperr"
 )
 
-// Error is an HTTP error with a message for people. Handlers return it; anything else becomes a 500.
 type Error struct {
 	Status  int
 	Message string
@@ -29,10 +28,8 @@ func NotFound() *Error             { return &Error{http.StatusNotFound, "Not Fou
 func Forbidden(msg string) *Error  { return &Error{http.StatusForbidden, msg} }
 func Unauthorized() *Error         { return &Error{http.StatusUnauthorized, "Unauthorized"} }
 
-// HandlerFunc is a handler that may fail; the error is written as JSON.
 type HandlerFunc func(w http.ResponseWriter, r *http.Request) error
 
-// Handle adapts a HandlerFunc.
 func Handle(fn HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := fn(w, r); err != nil {
@@ -41,7 +38,6 @@ func Handle(fn HandlerFunc) http.Handler {
 	})
 }
 
-// WriteError writes err as { statusCode, message, error }. Business errors (apperr) keep their message.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var he *Error
 	if !errors.As(err, &he) {
@@ -57,17 +53,14 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	JSON(w, he.Status, map[string]any{"statusCode": he.Status, "message": he.Message, "error": http.StatusText(he.Status)})
 }
 
-// JSON writes v with a status.
 func JSON(w http.ResponseWriter, status int, v any) error {
 	w.Header().Set("content-type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	return json.NewEncoder(w).Encode(v)
 }
 
-// OK writes v with 200.
 func OK(w http.ResponseWriter, v any) error { return JSON(w, http.StatusOK, v) }
 
-// RawJSON writes JSON that is already encoded (e.g. built by Postgres).
 func RawJSON(w http.ResponseWriter, raw []byte) error {
 	w.Header().Set("content-type", "application/json; charset=utf-8")
 	_, err := w.Write(raw)
@@ -91,7 +84,6 @@ func Decode(r *http.Request, v any) error {
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// UUID returns a path parameter that must be a UUID.
 func UUID(r *http.Request, name string) (string, error) {
 	v := r.PathValue(name)
 	if !uuidRe.MatchString(v) {
@@ -100,10 +92,8 @@ func UUID(r *http.Request, name string) (string, error) {
 	return strings.ToLower(v), nil
 }
 
-// IsUUID reports whether s looks like a UUID.
 func IsUUID(s string) bool { return uuidRe.MatchString(s) }
 
-// SSE is an open server-sent events response.
 type SSE struct {
 	w http.ResponseWriter
 	f http.Flusher
@@ -126,10 +116,8 @@ func OpenSSE(w http.ResponseWriter) *SSE {
 	return s
 }
 
-// Heartbeat is a ticker for the keep-alive comment.
 func Heartbeat() *time.Ticker { return time.NewTicker(heartbeat) }
 
-// Send writes a data line, with an id when id > 0.
 func (s *SSE) Send(data []byte, id int64) error {
 	var err error
 	if id > 0 {
@@ -141,14 +129,12 @@ func (s *SSE) Send(data []byte, id int64) error {
 	return err
 }
 
-// Event writes a named event.
 func (s *SSE) Event(name, data string) error {
 	_, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", name, data)
 	s.flush()
 	return err
 }
 
-// Ping writes the keep-alive comment.
 func (s *SSE) Ping() error {
 	_, err := io.WriteString(s.w, ": ping\n\n")
 	s.flush()
@@ -161,7 +147,6 @@ func (s *SSE) flush() {
 	}
 }
 
-// Logger logs each request with its status and duration (event streams when they close).
 func Logger(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -201,7 +186,6 @@ func (t Time) MarshalJSON() ([]byte, error) {
 	return []byte(`"` + t.UTC().Format("2006-01-02T15:04:05.000Z") + `"`), nil
 }
 
-// TimePtr is a nullable Time.
 func TimePtr(t *time.Time) *Time {
 	if t == nil {
 		return nil

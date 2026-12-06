@@ -1,5 +1,3 @@
--- Scheduled tasks.
-
 -- name: CountUserTasks :one
 select count(*)::int from scheduled_tasks where user_id = $1 and deleted_at is null;
 

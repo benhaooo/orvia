@@ -31,7 +31,6 @@ export function PixelAvatar({
   const { data: library } = usePersonaLibrary();
   const look = useMemo(() => resolve(library, persona), [library, persona]);
   const tick = useTick(animate);
-  // Each state plays from its first frame.
   const [since, setSince] = useState({ state, at: tick });
   if (since.state !== state) setSince({ state, at: tick });
   const t = animate ? Math.max(0, tick - since.at) : 0;
@@ -61,7 +60,6 @@ const FIDGETS: [Fidget, number][] = [
   ["yawn", 14],
 ];
 
-/** Now and then, while idle: blink, look aside, twitch an ear, swish the tail, yawn. */
 function useFidget(on: boolean, tick: number): Fidget | null {
   const [current, setCurrent] = useState<{ kind: Fidget; until: number } | null>(null);
   const next = useRef(0);

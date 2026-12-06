@@ -17,7 +17,6 @@ const IdentityHeader = "X-Orvia-Identity"
 
 const identityTTL = 5 * time.Minute
 
-// Person is who a run acts for.
 type Person struct {
 	UserID       string
 	Name         string
@@ -27,7 +26,6 @@ type Person struct {
 	FeishuUnion  string
 }
 
-// identityClaims are the token's claims.
 type identityClaims struct {
 	Iss          string `json:"iss"`
 	Aud          string `json:"aud"`
@@ -67,7 +65,6 @@ func signIdentity(key string, connectorURL string, p Person, now time.Time) stri
 	return signing + "." + enc.EncodeToString(mac.Sum(nil))
 }
 
-// newIdentityKey is a fresh signing key.
 func newIdentityKey() string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)

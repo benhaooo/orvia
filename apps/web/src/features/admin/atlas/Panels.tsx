@@ -4,7 +4,6 @@ import { cx } from "@/ui";
 import { toneColor, type Theme } from "./theme";
 import type { Tick, Tone } from "./types";
 
-/** The headline numbers, as soft tiles. `strip` lays them out in one row (on the stage, when there is no side column). */
 export function Stats({ items, strip }: { items: { label: string; value: number; suffix?: string }[]; strip?: boolean }) {
   return (
     <div className={cx("grid gap-2", strip ? "grid-cols-4" : "grid-cols-2")}>
@@ -61,7 +60,6 @@ export function Legend({ theme }: { theme: Theme }) {
   );
 }
 
-/** What just happened, newest first, in the style of the sidebar lists. */
 export function Feed({ ticks, theme, replay }: { ticks: Tick[]; theme: Theme; replay: boolean }) {
   if (ticks.length === 0) return <p className="px-1 py-6 text-center text-[13px] text-faint">还没有新的动态</p>;
   return (

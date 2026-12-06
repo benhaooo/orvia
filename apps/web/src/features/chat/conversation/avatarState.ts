@@ -21,7 +21,6 @@ const BY_TOOL: Record<string, AvatarState> = {
   manage_scheduled_task: "sched",
 };
 
-/** What a tool call looks like on the avatar. Connector tools (连接器__工具) go by the verb in their name. */
 export function toolState(name: string): AvatarState {
   if (BY_TOOL[name]) return BY_TOOL[name];
   const [, tool] = name.split("__");
@@ -31,7 +30,6 @@ export function toolState(name: string): AvatarState {
   return "search";
 }
 
-/** A reply still going: waiting for a confirmation first, then the tool in use, then writing, else thinking. */
 export function liveState(b: ReplyBlock): AvatarState {
   if (b.parts.some((p) => p.kind === "confirm" && p.status === "pending")) return "ask";
   const tool = b.tools.findLast((t) => !t.done);
@@ -47,10 +45,6 @@ export function endState(b: ReplyBlock): AvatarState | null {
   return "happy";
 }
 
-/**
- * The reply's avatar: live while the reply goes on, a moment of done / error when it ends in front of you (not
- * when an old conversation loads), then still.
- */
 export function useReplyAvatar(b: ReplyBlock): { state: AvatarState; animate: boolean } {
   const [ended, setEnded] = useState<AvatarState | null>(null);
   const wasLive = useRef(b.live);

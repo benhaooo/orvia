@@ -1,5 +1,3 @@
-// Data of the 全景 view (GET /api/admin/atlas) and the activity it plays.
-
 export interface AtlasData {
   days: number;
   agents: { id: string; name: string; tools: number }[];
@@ -27,13 +25,11 @@ export interface AtlasData {
   };
 }
 
-/** One thing that happened: a run started, a tool was called, a run ended. Live, replayed or simulated. */
 export type Act =
   | { type: "run"; runId: string; userId: string | null; userName?: string; entry: string }
   | { type: "tool"; runId: string; userId: string | null; tool: string; ok: boolean }
   | { type: "done"; runId: string; userId: string | null; status: string };
 
-/** A line in the activity feed. */
 export interface Tick {
   key: number;
   at: Date;
@@ -44,5 +40,4 @@ export interface Tick {
 
 export type Mode = "live" | "replay" | "demo";
 
-/** What a pulse means; each has its own colour (see theme.ts). */
 export type Tone = "request" | "call" | "reply" | "error";

@@ -3,7 +3,6 @@ import { Card, CopyButton } from "@/ui";
 import { External } from "@/ui/icons";
 import type { Edition, FeishuDetail } from "./types";
 
-/** The Feishu console steps, with every value to paste one click away. */
 export function SetupGuide({ setup, edition, scopes }: { setup: FeishuDetail["setup"]; edition: Edition; scopes?: string[] }) {
   const consoleUrl = `https://open.${edition === "lark" ? "larksuite.com" : "feishu.cn"}/app`;
   const userScopes = setup.userScopes.filter((s) => s.required || !scopes || scopes.includes(s.scope));

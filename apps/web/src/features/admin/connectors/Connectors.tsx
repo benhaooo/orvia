@@ -11,7 +11,6 @@ import { ConnectorMark } from "./marks";
 import { ConnectorStatus } from "./parts";
 import { AUTH_SHORT, type Connector } from "./types";
 
-/** /admin/connectors: the systems agents can reach; /admin/connectors/:id: one of them. */
 export function Connectors({ path }: { path: string }) {
   const id = path.match(/^\/admin\/connectors\/([0-9a-f-]{36})/)?.[1];
   if (id) return <ConnectorPage id={id} />;

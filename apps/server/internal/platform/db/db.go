@@ -1,4 +1,3 @@
-// Package db opens the Postgres pool and brings the schema up to date (our tables with goose, the job queue's with River).
 package db
 
 import (
@@ -20,7 +19,6 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 )
 
-// Pool is the shared connection pool.
 type Pool = pgxpool.Pool
 
 // Open connects with timestamps in UTC, so JSON built by Postgres and by Go agree.
@@ -89,16 +87,13 @@ func Migrate(ctx context.Context, pool *Pool) error {
 	return nil
 }
 
-// NoRows reports whether err means "no row matched".
 func NoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 
-// UniqueViolation reports whether err is a unique constraint violation.
 func UniqueViolation(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23505"
 }
 
-// Tx runs fn in a transaction, committing when it returns nil.
 func Tx(ctx context.Context, pool *Pool, fn func(tx pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, pool, fn)
 }

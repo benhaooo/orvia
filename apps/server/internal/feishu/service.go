@@ -18,7 +18,6 @@ import (
 	"orvia/internal/platform/notify"
 )
 
-// App is a configured Feishu app (a row of channels, secret decrypted).
 type App struct {
 	AppID     string
 	AppSecret string
@@ -30,7 +29,6 @@ type App struct {
 	Enabled    bool
 }
 
-// ChannelSettings is channels.settings for a Feishu app.
 type ChannelSettings struct {
 	Edition    string   `json:"edition,omitempty"`
 	UserScopes []string `json:"userScopes,omitempty"`
@@ -38,7 +36,6 @@ type ChannelSettings struct {
 
 const memberCacheTTL = 5 * time.Minute
 
-// Chat is a group chat the bot is in.
 type Chat struct {
 	ChatID string
 	Name   string
@@ -47,9 +44,9 @@ type Chat struct {
 // Service holds API clients for the tenant's Feishu apps. Apps live in the channels table and are cached here;
 // when an admin changes one, every process reloads (notify.Channels).
 type Service struct {
-	q    *query.Queries
-	box  *crypto.Box
-	cfg  *config.Config
+	q   *query.Queries
+	box *crypto.Box
+	cfg *config.Config
 
 	mu        sync.RWMutex
 	registry  map[string]*App
@@ -76,7 +73,6 @@ func NewService(pool *db.Pool, box *crypto.Box, cfg *config.Config) *Service {
 	}
 }
 
-// DefaultUserScopes are requested when an app's settings don't say.
 func (s *Service) DefaultUserScopes() []string { return s.cfg.Feishu.UserScopes }
 
 // Start follows configuration changes and loads the apps. A worker can start before any gateway has migrated the
@@ -104,7 +100,6 @@ func (s *Service) Start(ctx context.Context, hub *notify.Hub) {
 	}
 }
 
-// Reload re-reads the apps; clients of changed apps are rebuilt, and listeners (the long connection) are told.
 func (s *Service) Reload(ctx context.Context) error {
 	rows, err := s.q.FeishuChannels(ctx)
 	if err != nil {
@@ -155,14 +150,12 @@ func (s *Service) Reload(ctx context.Context) error {
 	return nil
 }
 
-// OnChange is called after the apps changed (in this or another process).
 func (s *Service) OnChange(fn func()) {
 	s.mu.Lock()
 	s.listeners = append(s.listeners, fn)
 	s.mu.Unlock()
 }
 
-// Apps are the apps that are switched on, for the long connection and sign-in.
 func (s *Service) Apps() []*App {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -175,7 +168,6 @@ func (s *Service) Apps() []*App {
 	return out
 }
 
-// FirstApp is the app used for web sign-in, or nil.
 func (s *Service) FirstApp() *App {
 	apps := s.Apps()
 	if len(apps) == 0 {
@@ -223,14 +215,12 @@ func (s *Service) Client(appID string) (*Client, error) {
 	return c, nil
 }
 
-// Bot is the bot behind an app.
 type Bot struct {
 	Name      string  `json:"name"`
 	AvatarURL *string `json:"avatarUrl"`
 	OpenID    string  `json:"openId"`
 }
 
-// Probe checks credentials without saving them: the bot's name, avatar and open_id, or why it failed.
 func Probe(ctx context.Context, appID, appSecret, edition string) (*Bot, error) {
 	return botInfo(ctx, NewClient(appID, appSecret, edition))
 }
@@ -256,7 +246,6 @@ func botInfo(ctx context.Context, c *Client) (*Bot, error) {
 	return b, nil
 }
 
-// BotOpenID is the bot's own open_id, to tell whether a group message @-mentions it.
 func (s *Service) BotOpenID(ctx context.Context, appID string) (string, error) {
 	s.mu.RLock()
 	id := s.botIDs[appID]
@@ -285,7 +274,6 @@ type messageIDResponse struct {
 	} `json:"data"`
 }
 
-// ReplyCard replies to a message with an interactive card; returns the new message id.
 func (s *Service) ReplyCard(ctx context.Context, appID, messageID, card string) (string, error) {
 	c, err := s.Client(appID)
 	if err != nil {
@@ -297,7 +285,6 @@ func (s *Service) ReplyCard(ctx context.Context, appID, messageID, card string) 
 	return out.Data.MessageID, err
 }
 
-// Send sends a message to a chat (chat_id) or a person (open_id); returns the new message id.
 func (s *Service) Send(ctx context.Context, appID, toType, toID, msgType, content string) (string, error) {
 	c, err := s.Client(appID)
 	if err != nil {
@@ -309,13 +296,11 @@ func (s *Service) Send(ctx context.Context, appID, toType, toID, msgType, conten
 	return out.Data.MessageID, err
 }
 
-// SendText sends plain text.
 func (s *Service) SendText(ctx context.Context, appID, toType, toID, text string) (string, error) {
 	content, _ := json.Marshal(map[string]string{"text": text})
 	return s.Send(ctx, appID, toType, toID, "text", string(content))
 }
 
-// PatchCard replaces the content of a card sent earlier.
 func (s *Service) PatchCard(ctx context.Context, appID, messageID, card string) error {
 	c, err := s.Client(appID)
 	if err != nil {
@@ -334,7 +319,6 @@ func (s *Service) React(ctx context.Context, appID, messageID, emoji string) err
 		Body: map[string]any{"reaction_type": map[string]string{"emoji_type": emoji}}}, nil)
 }
 
-// BotChats are the group chats the bot is in, cached briefly.
 func (s *Service) BotChats(ctx context.Context, appID string) []Chat {
 	s.cacheMu.Lock()
 	hit, ok := s.chats[appID]
@@ -369,7 +353,6 @@ func (s *Service) BotChats(ctx context.Context, appID string) []Chat {
 	return chats
 }
 
-// ChatName is the name of a group chat the bot is in, or "".
 func (s *Service) ChatName(ctx context.Context, appID, chatID string) string {
 	c, err := s.Client(appID)
 	if err != nil {

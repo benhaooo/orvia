@@ -12,7 +12,6 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Conversation is a row of conversations.
 type Conversation = query.Conversation
 
 type Access struct {

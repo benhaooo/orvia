@@ -1,5 +1,3 @@
-// HTTP client for the Orvia API: same-origin, JSON in and out, errors carry the server's message.
-
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -9,7 +7,6 @@ export class ApiError extends Error {
   }
 }
 
-/** `cache` is the browser cache mode, e.g. "no-cache" to always check a kept copy with the server. */
 export async function api<T>(path: string, init: { method?: string; body?: unknown; cache?: RequestCache } = {}): Promise<T> {
   const res = await fetch(path, {
     cache: init.cache,

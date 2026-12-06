@@ -2,7 +2,6 @@ import { fmtTime } from "@/lib/format";
 import { Tooltip } from "@/ui";
 import { Pause, Play } from "@/ui/icons";
 
-/** Floating transport for replay: play/pause, progress, the replayed moment, speed. */
 export function ReplayBar({
   playing,
   progress,

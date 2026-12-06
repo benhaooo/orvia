@@ -9,7 +9,6 @@ import (
 	"net/url"
 )
 
-// googleModel speaks the Gemini API (generativelanguage.googleapis.com, and vendors that offer the same API).
 type googleModel struct{ modelInfo }
 
 type geminiPart struct {

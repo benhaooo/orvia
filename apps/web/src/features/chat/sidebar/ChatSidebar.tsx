@@ -9,7 +9,6 @@ import type { ConversationSummary } from "../types";
 import { ConversationRow } from "./ConversationRow";
 import { Section, SidebarLabel } from "./Section";
 
-/** Conversations of the agent picked in the rail: Feishu chats and task logs in folders, then recent web chats. */
 export function ChatSidebar({ activeId, path, footer }: { activeId: string | null; path: string; footer?: React.ReactNode }) {
   const { data: conversations = [] } = useConversations();
   const { agent } = useCurrentAgent();
@@ -17,7 +16,6 @@ export function ChatSidebar({ activeId, path, footer }: { activeId: string | nul
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
 
-  // ⌘K: search; ⌘⇧O: new chat.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;

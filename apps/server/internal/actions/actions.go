@@ -20,19 +20,16 @@ const (
 	pollInterval   = time.Second
 )
 
-// Presenter shows a confirmation (a Feishu card, the web) and keeps it up to date as its status changes.
 type Presenter interface {
 	Show(ctx context.Context, s feishu.ConfirmState) error
 	Update(ctx context.Context, s feishu.ConfirmState) error
 }
 
-// Shown is what the requester sees.
 type Shown struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 }
 
-// Request is one side effect waiting for confirmation.
 type Request struct {
 	TenantID string
 	RunID    string
@@ -116,7 +113,6 @@ func (s *Service) Request(ctx context.Context, r Request) (id, decision string, 
 	return id, cur.Status, nil
 }
 
-// Finish records how a confirmed action went and shows it.
 func (s *Service) Finish(ctx context.Context, id, status, detail string) {
 	if err := s.q.SetPendingActionStatus(ctx, query.SetPendingActionStatusParams{ID: id, Status: status}); err != nil {
 		slog.Warn("finish action", "err", err)

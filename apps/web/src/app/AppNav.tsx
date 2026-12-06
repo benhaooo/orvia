@@ -10,7 +10,6 @@ import { linkClick } from "./router";
 
 type Area = "chat" | "admin";
 
-/** Desktop: the rail. Agents (with how many of their conversations are busy), the admin console, the account. */
 export function AppRail({ me, area }: { me: Me; area: Area }) {
   const { agents, agentId } = useCurrentAgent();
   const { data: conversations = [] } = useConversations();
@@ -44,7 +43,6 @@ export function AppRail({ me, area }: { me: Me; area: Area }) {
   );
 }
 
-/** Phones (no rail): the same destinations at the bottom of the sidebar drawer. */
 export function MobileNav({ me, area }: { me: Me; area: Area }) {
   const { agents, agentId } = useCurrentAgent();
   const pickAgent = useChat((s) => s.pickAgent);

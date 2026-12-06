@@ -61,7 +61,6 @@ func demoServer() *mcp.Server {
 	return s
 }
 
-// requireHeader answers 401 unless the request carries the header.
 func requireHeader(h http.Handler, name, value string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(name) != value {

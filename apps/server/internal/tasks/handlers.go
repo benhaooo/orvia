@@ -11,8 +11,6 @@ import (
 	"orvia/internal/platform/queue"
 )
 
-// Handlers: the signed-in user's own tasks (/api/tasks; creating one happens in conversation, through the agent's
-// tool, with confirmation), and every task of the tenant for admins (/api/admin/tasks), who can pause or delete them.
 type Handlers struct {
 	Tasks    *Service
 	Sessions *auth.Sessions
@@ -113,7 +111,6 @@ func (h *Handlers) remove(w http.ResponseWriter, r *http.Request, u *auth.User, 
 	return httpx.OK(w, map[string]bool{"ok": true})
 }
 
-// TickWorker runs the scheduler's tick.
 type TickWorker struct {
 	river.WorkerDefaults[queue.TickArgs]
 	Tasks *Service

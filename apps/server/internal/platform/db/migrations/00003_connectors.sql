@@ -1,6 +1,3 @@
--- Connectors: MCP servers the company connects, the tools each offers (as last fetched, with the admin's settings),
--- and employees' own authorizations to them.
-
 -- +goose Up
 CREATE TABLE connectors (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

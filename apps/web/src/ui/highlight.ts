@@ -20,7 +20,6 @@ for (const [name, lang] of Object.entries({ bash, csharp, css, diff, go, ini, ja
   hljs.registerLanguage(name, lang);
 }
 
-/** The code as highlighted HTML, or null for a language we do not colour. */
 export function highlight(code: string, lang: string): string | null {
   if (!hljs.getLanguage(lang)) return null;
   return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;

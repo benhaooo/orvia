@@ -8,10 +8,6 @@ import { convTitle, KIND_LABEL } from "../labels";
 import { useRemoveConversation, useRenameConversation } from "../api";
 import type { ConversationSummary } from "../types";
 
-/**
- * One conversation in the sidebar. Selected: a soft background and an accent bar on the left.
- * `tag` shows its kind (in mixed lists); web conversations can be renamed (double-click) and deleted.
- */
 export function ConversationRow({ c, active, tag, indent }: { c: ConversationSummary; active: boolean; tag?: boolean; indent?: boolean }) {
   const rename = useRenameConversation();
   const remove = useRemoveConversation();

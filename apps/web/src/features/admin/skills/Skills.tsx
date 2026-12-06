@@ -9,7 +9,6 @@ import { AddSkills } from "./AddSkills";
 import { CATEGORIES, SkillIcon, look } from "./look";
 import { SkillPage } from "./SkillPage";
 
-/** /admin/skills: what the agents' computer knows how to do; /admin/skills/:name: one skill. */
 export function Skills({ path }: { path: string }) {
   const name = path.match(/^\/admin\/skills\/([^/]+)/)?.[1];
   if (name) return <SkillPage name={decodeURIComponent(name)} />;
@@ -84,7 +83,6 @@ function SkillList() {
           })}
           {off.length > 0 && (
             <section className="mb-7">
-              {/* While searching, matches among the switched-off skills are always shown. */}
               {words ? (
                 <h2 className="mb-2.5 text-[13px] font-medium text-muted">已停用</h2>
               ) : (

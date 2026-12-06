@@ -21,10 +21,8 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// ErrNeedsAuthorization: this employee hasn't authorized the connector, or the grant can no longer be used.
 var ErrNeedsAuthorization = errors.New("needs authorization")
 
-// oauthConfig is a connector's authorization server and our client there (stored in connectors.oauth).
 type oauthConfig struct {
 	Issuer                string `json:"issuer,omitempty"`
 	AuthorizationEndpoint string `json:"authorizationEndpoint"`
@@ -36,8 +34,7 @@ type oauthConfig struct {
 	// TokenAuth is how we authenticate at the token endpoint: none | client_secret_post | client_secret_basic.
 	TokenAuth string `json:"tokenAuth,omitempty"`
 	// Manual: the admin entered the client; it is never re-registered.
-	Manual bool `json:"manual,omitempty"`
-	// RedirectURI the client was registered with.
+	Manual      bool   `json:"manual,omitempty"`
 	RedirectURI string `json:"redirectUri,omitempty"`
 }
 
@@ -150,7 +147,6 @@ func discover(ctx context.Context, serverURL string) (*oauthConfig, error) {
 	return cfg, nil
 }
 
-// resourceOf is the server's canonical address, sent as the OAuth resource indicator.
 func resourceOf(serverURL string) string {
 	u, err := url.Parse(serverURL)
 	if err != nil {
@@ -160,7 +156,6 @@ func resourceOf(serverURL string) string {
 	return u.String()
 }
 
-// register registers Orvia as a client (dynamic client registration).
 func register(ctx context.Context, cfg *oauthConfig, redirectURI string) (clientSecret string, err error) {
 	if cfg.RegistrationEndpoint == "" {
 		return "", errors.New("这个服务不支持自动注册客户端，请在设置里填写 Client ID 和 Client Secret")
@@ -240,7 +235,6 @@ type tokenResponse struct {
 	ErrorDescription string `json:"error_description"`
 }
 
-// tokenRequest calls the token endpoint (code exchange or refresh).
 func tokenRequest(ctx context.Context, cfg *oauthConfig, clientSecret string, form url.Values) (*tokenResponse, error) {
 	form.Set("client_id", cfg.ClientID)
 	if cfg.Resource != "" {
@@ -296,7 +290,6 @@ type oauthState struct {
 
 const refreshMargin = 2 * time.Minute
 
-// RedirectURI is where authorization servers send employees back.
 func (s *Service) RedirectURI() string { return s.publicURL + "/api/connectors/oauth/callback" }
 
 // StartLink starts authorization of a connector for one employee; valid 30 minutes. Opening it requires being
@@ -305,7 +298,6 @@ func (s *Service) StartLink(connectorID, userID string) string {
 	return s.publicURL + "/api/connectors/oauth/start?s=" + s.box.Sign(map[string]any{"c": connectorID, "u": userID}, 30*time.Minute)
 }
 
-// VerifyStart reads a start link's state.
 func (s *Service) VerifyStart(token string) (connectorID, userID string, ok bool) {
 	var st oauthState
 	if !s.box.Verify(token, &st) || st.C == "" || st.U == "" {
@@ -314,7 +306,6 @@ func (s *Service) VerifyStart(token string) (connectorID, userID string, ok bool
 	return st.C, st.U, true
 }
 
-// oauthOf is a connector's OAuth configuration, discovered and registered on first use.
 func (s *Service) oauthOf(ctx context.Context, c *query.Connector) (*oauthConfig, string, error) {
 	cred := s.credential(c)
 	var cfg oauthConfig
@@ -349,7 +340,6 @@ func (s *Service) oauthOf(ctx context.Context, c *query.Connector) (*oauthConfig
 	return found, cred.ClientSecret, nil
 }
 
-// AuthorizeURL is where to send an employee to authorize a connector.
 func (s *Service) AuthorizeURL(ctx context.Context, connectorID, userID string) (string, error) {
 	c, err := s.q.ConnectorByID(ctx, connectorID)
 	if err != nil {
@@ -367,8 +357,6 @@ func (s *Service) AuthorizeURL(ctx context.Context, connectorID, userID string) 
 	return authorizeURL(cfg, s.RedirectURI(), state, challenge), nil
 }
 
-// CompleteAuthorization is the OAuth callback: exchange the code and store the employee's tokens. It returns the
-// connector's name.
 func (s *Service) CompleteAuthorization(ctx context.Context, code, state string) (string, error) {
 	var st oauthState
 	if !s.box.Verify(state, &st) || st.V == "" {

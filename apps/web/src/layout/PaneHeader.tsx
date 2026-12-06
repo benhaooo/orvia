@@ -3,7 +3,6 @@ import { IconButton } from "@/ui";
 import { PanelLeft } from "@/ui/icons";
 import { useFrame } from "./AppFrame";
 
-/** Top bar of the main pane: sidebar toggle, title with optional meta (tags), actions on the right. */
 export function PaneHeader({ title, meta, actions }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode }) {
   const frame = useFrame();
   return (

@@ -4,10 +4,6 @@ import { cx } from "@/ui";
 import { Check, Chevron, Clock, Doc, Message, Monitor, Paperclip, Search, Spinner, Users, X } from "@/ui/icons";
 import type { ToolItem } from "../blocks";
 
-/**
- * The work behind a reply, folded into one line ("处理用时 12 秒 ›", or, until the reply ends, what it is doing).
- * Expanded, each tool call is a row; a row expands to its raw output.
- */
 export function Activity({
   tools,
   live,
@@ -27,7 +23,6 @@ export function Activity({
   const took = startedAt && endedAt ? Date.parse(endedAt) - Date.parse(startedAt) : null;
 
   const steps = `${tools.length} 个步骤${failed ? `，${failed} 个失败` : ""}`;
-  // While the reply goes on this line says what it is doing, also after some text is out.
   const summary = live
     ? `${current ? `正在${current.label}…` : writing ? "正在回复…" : "思考中…"}${tools.length ? ` · ${steps}` : ""}`
     : `${took !== null ? `处理用时 ${fmtDuration(took)}` : "处理完成"} · ${steps}`;

@@ -2,10 +2,6 @@ import { resolve } from "./api";
 import { frame } from "./rig";
 import type { Character, Persona } from "./types";
 
-/**
- * Downloads the idle character as a square PNG (about 512 pixels, see-through background), e.g. for the Feishu bot's
- * avatar, which is set on the Feishu open platform.
- */
 export async function downloadPersonaPng(library: Character[], persona: Persona, filename: string) {
   const look = resolve(library, persona);
   if (!look) return;
@@ -15,7 +11,6 @@ export async function downloadPersonaPng(library: Character[], persona: Persona,
   const ys = points.map((p) => p[1]);
   const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
   const [w, h] = [Math.max(...xs) - x0 + 1, Math.max(...ys) - y0 + 1];
-  // A pixel of margin all round, centred.
   const side = Math.max(w, h) + 2;
   const scale = Math.floor(512 / side);
   const [offX, offY] = [Math.floor((side - w) / 2) - x0, Math.floor((side - h) / 2) - y0];

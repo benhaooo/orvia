@@ -14,23 +14,18 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// errUnauthorized: the server refused our credentials (HTTP 401).
 var errUnauthorized = errors.New("unauthorized")
 
-// endpoint is how to reach one connector as one person.
 type endpoint struct {
 	URL       string
 	Transport string
-	// Header gives the headers for each request (shared credential, bearer token, a freshly signed identity).
-	Header  func(ctx context.Context) (http.Header, error)
-	Timeout time.Duration
+	Header    func(ctx context.Context) (http.Header, error)
+	Timeout   time.Duration
 }
 
-// session is a live MCP session.
 type session struct {
-	cs     *mcp.ClientSession
-	cancel context.CancelFunc
-	// unauthorized is set when the server answered 401 at any point.
+	cs           *mcp.ClientSession
+	cancel       context.CancelFunc
 	unauthorized *atomic.Bool
 	transport    string
 }
@@ -40,7 +35,6 @@ func (s *session) Close() {
 	s.cancel()
 }
 
-// authTransport adds headers to every request and notes a 401.
 type authTransport struct {
 	header       func(ctx context.Context) (http.Header, error)
 	unauthorized *atomic.Bool
@@ -121,7 +115,6 @@ func connectWith(ctx context.Context, e endpoint, mode string) (*session, error)
 	return &session{cs: cs, cancel: cancel, unauthorized: unauthorized, transport: mode}, nil
 }
 
-// listTools reads every page of the server's tools.
 func listTools(ctx context.Context, s *session) ([]*mcp.Tool, error) {
 	var out []*mcp.Tool
 	params := &mcp.ListToolsParams{}
@@ -141,7 +134,6 @@ func listTools(ctx context.Context, s *session) ([]*mcp.Tool, error) {
 
 const maxResultChars = 20_000
 
-// resultText is what the model reads from a tool result: text as is, structured data as JSON, other content named.
 func resultText(res *mcp.CallToolResult) string {
 	var parts []string
 	for _, c := range res.Content {

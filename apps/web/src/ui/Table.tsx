@@ -1,7 +1,6 @@
 import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
 import { cx } from "./cx";
 
-/** A data table that scrolls sideways on narrow screens. */
 export function Table({ minWidth = 640, children }: { minWidth?: number; children: ReactNode }) {
   return (
     <div className="overflow-x-auto">

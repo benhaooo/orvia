@@ -1,7 +1,6 @@
 import { Avatar } from "@/ui";
 import { parseChat } from "../derive";
 
-/** A chat transcript: who said what, when. Consecutive messages of one person are grouped. */
 export function ChatView({ text }: { text: string }) {
   const { head, lines } = parseChat(text);
   if (lines.length === 0) return <p className="px-6 py-6 text-sm text-muted">{head}</p>;

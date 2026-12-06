@@ -6,14 +6,12 @@ import "context"
 // need (apps/sandbox/Dockerfile); installing goes through Install like any other source, and the skill gets the
 // profile written here instead of one from the model.
 type Recommended struct {
-	// Source and Name are what Install takes.
-	Source  string  `json:"source"`
-	Name    string  `json:"name"`
-	License string  `json:"license"`
-	Profile Profile `json:"profile"`
-	// Essential: what most companies want first (making Office files and PDFs).
-	Essential bool `json:"essential"`
-	Installed bool `json:"installed"`
+	Source    string  `json:"source"`
+	Name      string  `json:"name"`
+	License   string  `json:"license"`
+	Profile   Profile `json:"profile"`
+	Essential bool    `json:"essential"`
+	Installed bool    `json:"installed"`
 }
 
 const (
@@ -60,7 +58,6 @@ var recommended = []Recommended{
 		Examples: []string{"用修订模式改一下这份合同", "给这份文档加上批注意见"}}},
 }
 
-// RecommendedSkills lists the recommended skills, marking those the tenant already has.
 func (s *Service) RecommendedSkills(ctx context.Context, tenantID string) ([]Recommended, error) {
 	rows, err := s.q.TenantSkills(ctx, tenantID)
 	if err != nil {

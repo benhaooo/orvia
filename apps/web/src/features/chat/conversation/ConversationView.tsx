@@ -22,7 +22,6 @@ export function ConversationView({ id }: { id: string }) {
   const { data: files = [] } = useConversationFiles(id);
   const [filesOpen, setFilesOpen] = useState(false);
 
-  // Everything the agent looked at in this conversation; the header button opens the latest.
   const sources = useMemo(
     () => timeline.items.flatMap((it) => (it.kind === "tool" ? [sourceOf(it, id)] : [])).filter((s): s is Source => !!s),
     [timeline.items, id],

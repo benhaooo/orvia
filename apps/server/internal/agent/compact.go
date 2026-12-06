@@ -21,14 +21,11 @@ import (
 // text, with the path, stays) and the stored messages are changed to match, so later runs send the same. That
 // breaks the cache once, so it only happens past a limit, and then in one go.
 const (
-	// DefaultContextWindow is used when the model's window is neither configured nor known.
 	DefaultContextWindow = 128_000
 	// DefaultCompactLimit is the most a request may take before compacting when the model sets no limit.
 	DefaultCompactLimit = 200_000
-	// defaultOutput is the room kept for the answer when the longest one is not configured.
-	defaultOutput = 8192
-	// compactAt is the share of the room at which the conversation is compacted.
-	compactAt = 0.8
+	defaultOutput       = 8192
+	compactAt           = 0.8
 	// keepRounds rounds (a prompt, or a model turn with its tool results) are kept after the summary, as long as
 	// they take at most keepShare of the room; at least the last round is.
 	keepRounds = 3
@@ -37,8 +34,7 @@ const (
 	imageLimit      = 20
 	imageBytesLimit = 20 << 20
 	imageKeep       = 6
-	// imageTokens is a rough cost of one picture, for estimates.
-	imageTokens = 1600
+	imageTokens     = 1600
 )
 
 const summaryIntro = "（系统提示：之前的对话太长，已整理成下面的摘要，最近几轮的原文在摘要后面。需要细节时，可以重新查看摘要里提到的文件。）\n\n<summary>\n"
@@ -59,11 +55,9 @@ const compactAsk = `上面是到目前为止的对话记录（较长的工具输
 
 var errNothingToCompact = errors.New("对话太短，没有可以整理的内容")
 
-// compactor decides when to compact a run's conversation and does it.
 type compactor struct {
 	model Model
-	// room is what a request may take: the window less the answer, at most the compaction limit.
-	room int
+	room  int
 	// seq is the latest compaction's: usage reported before it describes a context that is gone.
 	seq int
 }
@@ -152,8 +146,6 @@ func estimate(msgs []Message) int {
 	return n
 }
 
-// compact has the model summarize all but the last rounds of convo, records the summary (record numbers it), and
-// returns what the run goes on with.
 func (c *compactor) compact(ctx context.Context, convo []Message, record func(Message) Message) ([]Message, error) {
 	j := c.tailStart(convo)
 	if j <= 0 {
@@ -191,7 +183,6 @@ func (c *compactor) compact(ctx context.Context, convo []Message, record func(Me
 	return withSummary(marker, tail), nil
 }
 
-// tailStart is where the kept rounds begin: the last keepRounds rounds, fewer when they are too big.
 func (c *compactor) tailStart(convo []Message) int {
 	var starts []int
 	for i, m := range convo {

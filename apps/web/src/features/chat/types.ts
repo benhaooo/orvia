@@ -19,7 +19,6 @@ export interface ConversationSummary {
   running: boolean;
 }
 
-/** A file the agent delivered with a reply. */
 export interface DeliveredFile {
   id: string;
   name: string;
@@ -28,7 +27,6 @@ export interface DeliveredFile {
   version: number;
 }
 
-/** A file kept for a conversation (an attachment or something the agent made), newest version first. */
 export interface ConversationFile {
   path: string;
   name: string;

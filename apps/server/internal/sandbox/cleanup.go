@@ -7,7 +7,6 @@ import (
 	"github.com/riverqueue/river"
 )
 
-// CleanupArgs destroys sandboxes past their time and deletes expired files.
 type CleanupArgs struct{}
 
 func (CleanupArgs) Kind() string { return "sandbox_cleanup" }

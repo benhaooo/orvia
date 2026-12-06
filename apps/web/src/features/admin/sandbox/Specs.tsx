@@ -16,10 +16,6 @@ function size(t?: CubeTemplate) {
   return [cpu, mem].filter(Boolean);
 }
 
-/**
- * The specs agents may pick: templates on the sandbox service under names people understand. A template's size and
- * software are fixed when it is built on the service; here the admin names them and picks the default.
- */
 export function Specs({ settings }: { settings: SandboxSettings }) {
   const { data: templates, error, refetch, isFetching } = useSandboxTemplates(!!settings.apiUrl);
   const { data: agents } = useAgents();
@@ -28,7 +24,6 @@ export function Specs({ settings }: { settings: SandboxSettings }) {
   const [help, setHelp] = useState(false);
   const specs = settings.specs;
   const tpl = (template: string) => templates?.find((t) => matches(t, template));
-  // Agents with the computer on, by the template they get (their own spec, else the default).
   const users = (template: string) =>
     (agents ?? []).filter((a) => a.tools.includes("computer") && (a.computer?.spec && specs.some((s) => s.template === a.computer?.spec) ? a.computer.spec : settings.template) === template).length;
 
@@ -243,7 +238,6 @@ function SpecDialog({
   onSave,
 }: {
   editing: { spec: Spec; index: number } | null;
-  /** Undefined while they load. */
   templates?: CubeTemplate[];
   templatesError: Error | null;
   taken: string[];

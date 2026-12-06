@@ -7,20 +7,16 @@ import { cx } from "@/ui";
  * systems get a line drawing in the app's style. The admin can link a picture instead.
  */
 
-/** The soft gradient the platform marks use. */
 const tint = (hue: number, sat = 70, light = 60) =>
   `linear-gradient(145deg, hsl(${hue} ${sat}% ${light}%), hsl(${(hue + 14) % 360} ${sat - 6}% ${light - 14}%))`;
 
 interface Mark {
   bg: string;
   fg?: string;
-  /** A filled logo (24×24). */
   logo?: string;
-  /** Or a line drawing (24×24). */
   glyph?: ReactNode;
 }
 
-/** Well-known services, as their app icons look. */
 const BRANDS: Record<string, Mark> = {
   notion: { bg: "#ffffff", fg: "#000000", logo: siNotion.path },
   linear: { bg: `#${siLinear.hex}`, logo: siLinear.path },
@@ -31,7 +27,6 @@ const BRANDS: Record<string, Mark> = {
   amap: { bg: "linear-gradient(145deg, #3aa0ff, #1a6dff)", logo: "M3.5 10.6 20.5 3.5 13.4 20.5l-2.3-7.6z" },
 };
 
-/** Our own systems: a server rack; anything else: two blocks joined. */
 const SERVER = (
   <>
     <rect x="4" y="4" width="16" height="6.5" rx="2" />
@@ -49,14 +44,12 @@ const BLOCKS = (
   </>
 );
 
-/** The tile a template gets: its brand's, our server for 自建服务, blocks otherwise. */
 function markOf(template?: string | null): Mark {
   if (template && BRANDS[template]) return BRANDS[template];
   if (template === "custom") return { bg: tint(222), glyph: SERVER };
   return { bg: tint(192), glyph: BLOCKS };
 }
 
-/** A connector's tile: the picture the admin linked, else its template's mark (also when the picture won't load). */
 export function ConnectorMark({
   template,
   iconUrl,
@@ -66,7 +59,6 @@ export function ConnectorMark({
   template?: string | null;
   iconUrl?: string | null;
   muted?: boolean;
-  /** Width, height and corner radius. */
   size?: string;
 }) {
   const [broken, setBroken] = useState<string | null>(null);

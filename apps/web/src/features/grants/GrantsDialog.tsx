@@ -3,7 +3,6 @@ import { Button, Dialog, Empty, confirmDialog, toast } from "@/ui";
 import { Spinner } from "@/ui/icons";
 import { useGrants, useRevokeGrant } from "./api";
 
-/** 我的授权: the systems agents may use with your own account, each revocable. */
 export function GrantsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { data } = useGrants(open);
   const revoke = useRevokeGrant();

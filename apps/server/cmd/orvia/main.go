@@ -224,7 +224,6 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
-// defaultModel is the deployment's model as the admin console shows it, with its window when known.
 func defaultModel(cfg *config.Config) agent.ModelConfig {
 	m := agent.ModelConfig{API: cfg.LLM.API, Provider: cfg.LLM.Provider, Model: cfg.LLM.Model, BaseURL: cfg.LLM.BaseURL, Vision: cfg.LLM.Vision,
 		ContextWindow: cfg.LLM.ContextWindow, CompactLimit: cfg.LLM.CompactLimit}

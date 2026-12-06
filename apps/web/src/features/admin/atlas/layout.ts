@@ -6,12 +6,10 @@ export interface LNode extends GNode {
   sub?: string;
   icon?: string;
   avatarUrl?: string | null;
-  /** Phones: icon-and-label instead of pills and cards. */
   compact?: boolean;
 }
 
 export interface Layout {
-  /** Column captions (wide stages only). */
   headers: { x: number; y: number; label: string }[];
   nodes: LNode[];
   edges: GEdge[];
@@ -19,13 +17,8 @@ export interface Layout {
   byId: Map<string, LNode>;
 }
 
-/** Room left free for overlays: the stats strip above (when there is no side column), legend and replay bar below. */
 export const insets = (vertical: boolean, statsOnStage: boolean) => ({ top: statsOnStage ? (vertical ? 104 : 128) : 64, bottom: 84 });
 
-/**
- * Four columns, left to right: the people who use it, where they come in, the agent, the resources it reaches.
- * Each column bows gently towards the core. Narrow (phone) stages stack them as rows, top to bottom.
- */
 export function layout(data: AtlasData, w: number, h: number, opts: { demoPeople: AtlasData["people"] | null; statsOnStage: boolean }): Layout {
   // Stack only when the stage is genuinely narrow (phones); a tall but roomy stage keeps the columns.
   const vertical = w < 640;
@@ -57,7 +50,6 @@ export function layout(data: AtlasData, w: number, h: number, opts: { demoPeople
     sub: data.agents.length === 1 ? data.agents[0].name : `${data.agents.length} 个智能体`,
   });
 
-  // People: the most active, the rest folded into one node.
   const peopleSrc = opts.demoPeople ?? data.people;
   const shown = peopleSrc.slice(0, vertical ? 4 : 10);
   const shownIds = new Set(shown.map((p) => p.id));
@@ -79,7 +71,6 @@ export function layout(data: AtlasData, w: number, h: number, opts: { demoPeople
     compact: vertical,
   }));
 
-  // Resources: connected ones first (busiest first), then the ones that can be connected. Phones show only connected.
   const connected = data.resources.filter((r) => r.connected).sort((a, b) => b.calls - a.calls);
   const ghosts = vertical ? [] : data.resources.filter((r) => !r.connected);
   const resources: Omit<LNode, "x" | "y">[] = [...connected, ...ghosts].map((r) => ({
@@ -103,7 +94,6 @@ export function layout(data: AtlasData, w: number, h: number, opts: { demoPeople
     column(resources, cx + ax * 0.8, cy, Math.min(68, usable / Math.max(1, resources.length)), -30, nodes);
   }
 
-  // Links, heavier with more traffic (per layer, log scale).
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const personOf = (userId: string | null) => (userId && byId.has(`p:${userId}`) ? `p:${userId}` : byId.has("p:others") ? "p:others" : null);
   const pe = new Map<string, number>();
@@ -128,7 +118,6 @@ export function layout(data: AtlasData, w: number, h: number, opts: { demoPeople
   return { headers, nodes, edges, vertical, byId };
 }
 
-/** A column centred on `cy`; `bow` px pulls its ends sideways (towards the core when positive on the left). */
 function column(items: Omit<LNode, "x" | "y">[], x: number, cy: number, gap: number, bow: number, out: LNode[]) {
   const n = items.length;
   items.forEach((it, i) => {
@@ -138,7 +127,6 @@ function column(items: Omit<LNode, "x" | "y">[], x: number, cy: number, gap: num
   });
 }
 
-/** A row across the stage (phones); `bow` px bends its ends down (positive) or up. */
 function row(items: Omit<LNode, "x" | "y">[], w: number, y: number, bow: number, out: LNode[]) {
   const n = items.length;
   const gap = Math.min(96, (w - 28) / Math.max(1, n));
@@ -149,7 +137,6 @@ function row(items: Omit<LNode, "x" | "y">[], w: number, y: number, bow: number,
   });
 }
 
-/** What to highlight for a node: its links, and for a person the way on through their entry points to the core. */
 export function focusOf(g: Layout, id: string) {
   const nodes = new Set([id]);
   const edges = new Set<string>();

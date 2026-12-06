@@ -12,10 +12,6 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Profile is how a skill is shown to admins and employees: a Chinese name, what it does, its group and icon, and
-// things employees might ask an agent for. Skills come with only an English name and a description written for the
-// model; after the skill is installed a background job (ProfileArgs) has the model write the profile from SKILL.md,
-// and admins can edit it.
 type Profile struct {
 	Title    string   `json:"title"`
 	Summary  string   `json:"summary"`
@@ -25,18 +21,15 @@ type Profile struct {
 	Examples []string `json:"examples"`
 }
 
-// Categories group skills on the admin page, in this order.
 var Categories = []string{"docs", "data", "design", "writing", "research", "dev", "other"}
 
 var categoryNames = "docs 办公文档（Word、PPT、Excel、PDF 等文件）；data 数据分析；design 设计（海报、配图、配色）；" +
 	"writing 写作（润色、翻译、文案）；research 调研（搜索、整理资料）；dev 开发（代码、网页、接口）；other 其他"
 
-// Icons are the pictures the admin console draws for skills.
 var Icons = []string{"doc", "slides", "sheet", "pdf", "chart", "image", "palette", "pen", "search", "code", "mail", "calendar", "translate", "sparkles"}
 
 var categoryIcon = map[string]string{"docs": "doc", "data": "chart", "design": "palette", "writing": "pen", "research": "search", "dev": "code", "other": "sparkles"}
 
-// Clean trims a profile to what the console shows; Title is required.
 func (p Profile) Clean() (Profile, error) {
 	p.Title = clipText(p.Title, 20)
 	p.Summary = clipText(p.Summary, 60)
@@ -68,7 +61,6 @@ func clipText(s string, n int) string {
 	return s
 }
 
-// SetProfile saves a profile an admin edited.
 func (s *Service) SetProfile(ctx context.Context, tenantID, name string, p Profile) (Profile, error) {
 	p, err := p.Clean()
 	if err != nil {
@@ -88,7 +80,6 @@ func (s *Service) saveProfile(ctx context.Context, tenantID, name string, p Prof
 	return err
 }
 
-// RewriteProfile writes a skill's profile again: the recommended one when there is one, else by the model.
 func (s *Service) RewriteProfile(ctx context.Context, tenantID, name string) (Profile, error) {
 	sk, err := s.skillInfo(ctx, tenantID, name)
 	if err != nil {
@@ -101,7 +92,6 @@ func (s *Service) RewriteProfile(ctx context.Context, tenantID, name string) (Pr
 	return p, s.saveProfile(ctx, tenantID, name, p)
 }
 
-// recommendedProfile is the profile written for a recommended skill, or nil.
 func recommendedProfile(name, sourceURL string) *Profile {
 	for _, r := range recommended {
 		if r.Name == name && r.Source == sourceURL {
@@ -111,7 +101,6 @@ func recommendedProfile(name, sourceURL string) *Profile {
 	return nil
 }
 
-// writeProfile gives a skill's recommended profile, or asks the model for one.
 func (s *Service) writeProfile(ctx context.Context, tenantID, name, sourceURL string) (Profile, error) {
 	if p := recommendedProfile(name, sourceURL); p != nil {
 		return *p, nil

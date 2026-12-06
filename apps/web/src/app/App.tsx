@@ -6,7 +6,6 @@ import { Logo, Spinner } from "@/ui/icons";
 import { AppRail, MobileNav } from "./AppNav";
 import { navigate, usePath } from "./router";
 
-/** Signs in, then routes: /admin… is the admin console (admins only), everything else the chat side. */
 export function App() {
   const path = usePath();
   const { data: me, isPending, isError } = useMe();

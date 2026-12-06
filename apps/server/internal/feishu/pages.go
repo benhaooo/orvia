@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// The small pages shown around Feishu authorization (usually inside Feishu's built-in browser): one card with a
-// status mark, a line of explanation, and a way back to the chat.
-
 var pageIcons = map[string]string{
 	"success": `<path d="M6.5 12.5l3.6 3.6L17.5 8.7" />`,
 	"info":    `<path d="M12 7.2v.01M12 11v6" />`,

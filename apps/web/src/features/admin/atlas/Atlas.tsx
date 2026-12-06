@@ -27,10 +27,6 @@ const MODES: { value: Mode; label: string }[] = [
 ];
 const DEMO_PEOPLE = ["市场部 · 林", "销售部 · 周", "财务部 · 陈", "人事部 · 王", "产品部 · 赵", "运营部 · 吴", "总经办 · 孙"];
 
-/**
- * The admin 全景: everyone who uses the agent, where they come in, and every resource it reaches for them —
- * live, replayed, or simulated for a demo. Click anything for details.
- */
 export function Atlas() {
   const theme = useTheme();
   const wide = useMedia("(min-width: 1280px)");
@@ -55,13 +51,11 @@ export function Atlas() {
   const engineRef = useRef<Engine | null>(null);
   const director = useMemo(() => new Director(theme), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // New data starts the live counters over.
   useEffect(() => {
     setExtra({ runs: 0, toolCalls: 0 });
     setLiveCalls([]);
   }, [atlas.data]);
 
-  // Canvas engine, stage size, fullscreen, a slow clock for the idle hint.
   useLayoutEffect(() => {
     const stage = stageRef.current!;
     const engine = new Engine(canvasRef.current!, overlayRef.current!, theme);
@@ -207,7 +201,6 @@ export function Atlas() {
             </div>
           </div>
 
-          {/* Narrow screens: details as a floating card. */}
           {!wide && detail && (
             <div className="slide-in-right absolute top-3 right-3 bottom-3 z-10 flex w-[min(340px,calc(100%-24px))] flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-float" onClick={(e) => e.stopPropagation()}>
               <div className="flex justify-end p-2">
@@ -220,7 +213,6 @@ export function Atlas() {
           )}
         </div>
 
-        {/* Wide screens: a side column with the numbers and the feed, or the selected node's details. */}
         {wide && (
           <aside className="flex w-[340px] shrink-0 flex-col border-l border-line bg-bg">
             {detail ? (

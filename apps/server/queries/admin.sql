@@ -52,7 +52,6 @@ select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
 ) d;
 
 -- name: AuditLog :one
--- Newest first, paged by time; optional filters before (a time), tool, and prefix (a connector's slug__).
 select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   select l.id, l.created_at as at, l.tool, l.args, left(l.output, 600) as output, l.is_error as "isError",
          l.duration_ms as "durationMs", u.name as "userName", a.name as "agentName", r.source->>'type' as source
@@ -69,7 +68,6 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
 ) d;
 
 -- name: Members :one
--- Role, status, activity, and whether they authorized their Feishu identity.
 select coalesce(json_agg(d order by d."lastActiveAt" desc nulls last, d."createdAt"), '[]')::json from (
   select u.id, u.name, u.avatar_url as "avatarUrl", u.role, u.status, u.created_at as "createdAt",
          (select max(r.created_at) from runs r where r.user_id = u.id) as "lastActiveAt",

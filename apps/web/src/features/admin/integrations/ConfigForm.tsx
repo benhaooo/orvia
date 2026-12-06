@@ -4,7 +4,6 @@ import { Check, X } from "@/ui/icons";
 import { useSaveFeishu, useTestFeishu } from "../api";
 import type { Edition, FeishuDetail } from "./types";
 
-/** App credentials, edition, the agent the bot talks as, and what employees are asked to authorize. */
 export function ConfigForm({ detail }: { detail: FeishuDetail }) {
   const c = detail.config;
   const [edition, setEdition] = useState<Edition>(c?.edition ?? "feishu");

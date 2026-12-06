@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Tabs as T } from "radix-ui";
 
-/** Underlined tabs: a row of labels, one panel shown. keepMounted keeps hidden panels (and what is typed in them). */
 export function Tabs<V extends string>({
   value,
   onChange,

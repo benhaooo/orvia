@@ -12,7 +12,6 @@ const EXAMPLES = [
   { icon: Clock, text: "每个工作日早上 9 点，把 test 群前一天的讨论总结发给我" },
 ];
 
-/** A fresh conversation with the agent picked in the rail. */
 export function Home({ me }: { me: Me }) {
   const { agent, loaded } = useCurrentAgent();
   const send = useChat((s) => s.send);

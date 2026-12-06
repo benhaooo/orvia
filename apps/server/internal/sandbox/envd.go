@@ -18,17 +18,13 @@ import (
 	"time"
 )
 
-// Output is what a command printed and how it ended.
 type Output struct {
 	Stdout   string
 	Stderr   string
 	ExitCode int
-	// TimedOut: the command was killed for running too long.
 	TimedOut bool
 }
 
-// Run runs a shell command (bash -lc) in dir and waits for it, at most timeout. onOutput, if set, receives output
-// as it arrives.
 func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Duration, onOutput func(stdout, stderr string)) (Output, error) {
 	secs := max(int(timeout.Seconds()), 1)
 	// coreutils timeout ends the whole command tree, so nothing keeps running after we stop waiting.
@@ -128,7 +124,6 @@ func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Dur
 // A command that prints without end must not fill the server's memory; the model sees a clipped output anyway.
 const maxKept = 1 << 20
 
-// capped keeps the first and the last maxKept/2 bytes written to it.
 type capped struct {
 	head    []byte
 	tail    []byte
@@ -158,7 +153,6 @@ func (c *capped) String() string {
 	return fmt.Sprintf("%s\n…（中间省略了 %d 字节输出）…\n%s", c.head, c.dropped, c.tail)
 }
 
-// exitStatus reads "exit status N" or "signal: killed".
 func exitStatus(s string) (int, bool) {
 	if strings.HasPrefix(s, "exit status ") {
 		n, err := strconv.Atoi(strings.TrimPrefix(s, "exit status "))
@@ -205,7 +199,6 @@ func readEnvelopes(r io.Reader, fn func(flags byte, data []byte) error) error {
 	}
 }
 
-// Entry is one file or directory.
 type Entry struct {
 	Name     string
 	Path     string
@@ -214,7 +207,6 @@ type Entry struct {
 	Modified time.Time
 }
 
-// List lists dir, depth levels deep (1 = its direct children).
 func (s *Sandbox) List(ctx context.Context, dir string, depth int) ([]Entry, error) {
 	var res struct {
 		Entries []struct {
@@ -236,7 +228,6 @@ func (s *Sandbox) List(ctx context.Context, dir string, depth int) ([]Entry, err
 	return out, nil
 }
 
-// MakeDir creates a directory and its parents.
 func (s *Sandbox) MakeDir(ctx context.Context, dir string) error {
 	err := s.unary(ctx, "/filesystem.Filesystem/MakeDir", map[string]any{"path": dir}, nil)
 	var ce *connectError
@@ -292,7 +283,6 @@ func (s *Sandbox) unary(ctx context.Context, path string, in, out any) error {
 	return nil
 }
 
-// ReadFile reads a whole file, at most limit bytes (an error if it is larger).
 func (s *Sandbox) ReadFile(ctx context.Context, path string, limit int64) ([]byte, error) {
 	req, err := s.envd(ctx, http.MethodGet, "/files?"+url.Values{"path": {path}}.Encode(), nil)
 	if err != nil {
@@ -313,7 +303,6 @@ func (s *Sandbox) ReadFile(ctx context.Context, path string, limit int64) ([]byt
 	return data, nil
 }
 
-// WriteFile writes a file, creating its directory.
 func (s *Sandbox) WriteFile(ctx context.Context, path string, data []byte) error {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)

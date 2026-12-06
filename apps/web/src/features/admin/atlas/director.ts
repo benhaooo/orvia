@@ -89,7 +89,6 @@ export class Director {
       });
     }
 
-    // done: the answer goes back to whoever asked.
     const ok = a.status === "succeeded";
     if (!ok && a.status !== "aborted") this.onTick({ at, who, what: "这次没有完成", tone: "error" });
     const path = ["core", entry, person].filter((x): x is string => !!x);

@@ -17,9 +17,6 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// A file is previewed as a PDF in the browser: a PDF as it is, an Office file converted in a sandbox (LibreOffice)
-// by a job queued when the file is kept, and the PDF kept with the file.
-
 var converted = map[string]bool{
 	".pptx": true, ".ppt": true, ".docx": true, ".doc": true, ".xlsx": true, ".xls": true,
 	".odp": true, ".odt": true, ".ods": true, ".rtf": true,
@@ -35,19 +32,14 @@ func ext(name string) string { return strings.ToLower(path.Ext(name)) }
 
 func isPDF(name string) bool { return ext(name) == ".pdf" }
 
-// needsConversion reports whether a file is turned into a PDF to be previewed.
 func needsConversion(name string) bool { return converted[ext(name)] }
 
-// PreviewState is whether a file's PDF can be shown, or is still being made.
 type PreviewState struct {
-	Ready   bool `json:"ready"`
-	Pending bool `json:"pending,omitempty"`
-	// Retry is why the last try failed, while the conversion is tried again.
-	Retry string `json:"retry,omitempty"`
+	Ready   bool   `json:"ready"`
+	Pending bool   `json:"pending,omitempty"`
+	Retry   string `json:"retry,omitempty"`
 }
 
-// FilePreview reports whether the file's PDF is there. When it is still to be made, it asks for it ahead of every
-// file nobody is looking at, and the caller asks again.
 func (s *Service) FilePreview(ctx context.Context, tenantID, fileID string) (PreviewState, error) {
 	row, err := s.q.FilePreviewState(ctx, query.FilePreviewStateParams{ID: fileID, TenantID: tenantID})
 	if db.NoRows(err) {
@@ -83,7 +75,6 @@ func (s *Service) FilePreview(ctx context.Context, tenantID, fileID string) (Pre
 	return out, nil
 }
 
-// PreviewPDF is the PDF to show for a file: the file itself, or the one made from it.
 func (s *Service) PreviewPDF(ctx context.Context, fileID string) ([]byte, error) {
 	f, err := s.q.FileForPreview(ctx, fileID)
 	if db.NoRows(err) {
@@ -104,8 +95,6 @@ func (s *Service) PreviewPDF(ctx context.Context, fileID string) ([]byte, error)
 
 var errNoPreview = apperr.Invalidf("沙箱没有启用，暂时不能预览，请下载后查看")
 
-// makePreview converts the file in a sandbox of its own and keeps the page images. A file that is gone or already
-// has them is left alone.
 func (s *Service) makePreview(ctx context.Context, fileID string) error {
 	info, err := s.q.FileToPreview(ctx, fileID)
 	if db.NoRows(err) || err == nil && info.HasPreview != nil {

@@ -12,13 +12,9 @@ export type Item =
 
 export interface Timeline {
   items: Item[];
-  /** Runs that were sent but haven't ended; the last one is what "stop" stops. */
   open: string[];
-  /** Id of the newest event applied (resume point). */
   lastId: number;
-  /** When each run started and ended, for "处理用时". */
   runs: Record<string, { start?: string; end?: string }>;
-  /** What outputs/ holds in the sandbox of the run going on now (files being made, not yet kept). */
   liveOutputs: LiveOutput[];
 }
 
@@ -31,7 +27,6 @@ export interface LiveOutput {
 
 export const emptyTimeline = (): Timeline => ({ items: [], open: [], lastId: 0, runs: {}, liveOutputs: [] });
 
-/** Pure: fold one UI event into the timeline. Replay and live events go through the same path. */
 export function apply(t: Timeline, ev: UiEvent): Timeline {
   if (ev.id <= t.lastId) return t;
   const items = t.items.slice();

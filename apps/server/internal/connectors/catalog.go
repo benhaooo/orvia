@@ -1,15 +1,8 @@
-// Package connectors are MCP servers a company connects: the admin adds one (address, how to authenticate), picks
-// which of its tools agents may use, and agents call them during runs as the employee or with the company's
-// credential.
 package connectors
 
-// How a connector authenticates.
 const (
-	// AuthNone: no credential (internal or public services).
-	AuthNone = "none"
-	// AuthShared: one header the admin enters (an API key or token), the same for everyone.
-	AuthShared = "shared"
-	// AuthUserOAuth: each employee authorizes with their own account (MCP OAuth).
+	AuthNone      = "none"
+	AuthShared    = "shared"
 	AuthUserOAuth = "user_oauth"
 	// AuthIdentity: Orvia signs who the employee is; the company's own server checks the signature.
 	AuthIdentity = "identity"
@@ -19,7 +12,6 @@ var authModes = map[string]bool{AuthNone: true, AuthShared: true, AuthUserOAuth:
 
 var transports = map[string]bool{"auto": true, "streamable": true, "sse": true}
 
-// Template prefills the form for a well-known MCP server.
 type Template struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -28,11 +20,9 @@ type Template struct {
 	URL         string `json:"url"`
 	Transport   string `json:"transport"`
 	Auth        string `json:"auth"`
-	// Hint says what the admin still has to do.
-	Hint string `json:"hint"`
+	Hint        string `json:"hint"`
 }
 
-// Templates are offered when adding a connector; the admin can change any field.
 var Templates = []Template{
 	{"custom", "自建服务", "", "公司自己的系统，通过 MCP 协议提供工具。", "", "auto", AuthIdentity,
 		"填写服务地址。选「身份透传」时，Orvia 每次调用都带上签名的员工身份，服务端校验签名后按这个员工的权限返回数据。"},

@@ -4,7 +4,6 @@ import type { Layout } from "./layout";
 import { buildTimeline } from "./timeline";
 import type { Act, AtlasData, Mode } from "./types";
 
-/** Live activity of the tenant over SSE. Counts always; plays only in live mode. */
 export function useLive(director: Director, mode: Mode, onCount: (a: Act & { at: string }) => void) {
   const [connected, setConnected] = useState(false);
   const [lastAt, setLastAt] = useState(() => Date.now());
@@ -29,7 +28,6 @@ export function useLive(director: Director, mode: Mode, onCount: (a: Act & { at:
   return { connected, lastAt };
 }
 
-/** Replays the period's real activity, quiet gaps squeezed; loops. */
 export function useReplay(director: Director, data: AtlasData | null, active: boolean) {
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
@@ -71,7 +69,6 @@ export function useReplay(director: Director, data: AtlasData | null, active: bo
 const pick = <T,>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Simulated traffic over the real topology, for presenting a system that is still quiet. */
 export function useDemo(director: Director, graph: Layout | null, data: AtlasData | null, active: boolean) {
   useEffect(() => {
     if (!active || !graph || !data) return;

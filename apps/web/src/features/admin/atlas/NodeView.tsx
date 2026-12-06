@@ -18,14 +18,12 @@ export const ICONS: Record<string, (p: { className?: string }) => ReactNode> = {
 
 interface Props {
   n: LNode;
-  /** Something else is focused. */
   dim: boolean;
   selected: boolean;
   onHover: (on: boolean) => void;
   onClick: () => void;
 }
 
-/** A node of the picture, positioned at its centre: a person, an entry point, the agent core, or a resource. */
 export function NodeView({ n, dim, selected, onHover, onClick }: Props) {
   return (
     <button
@@ -65,7 +63,6 @@ function Core({ n }: { n: LNode }) {
   );
 }
 
-/** Avatar with the name beside it (towards the outside), or below on phones. */
 function Person({ n, selected }: { n: LNode; selected: boolean }) {
   const below = n.compact;
   return (
@@ -111,7 +108,6 @@ function ResourceCard({ n, selected }: { n: LNode; selected: boolean }) {
   );
 }
 
-/** Phones: an icon disc with the label below. */
 function Compact({ n, selected }: { n: LNode; selected: boolean }) {
   const Icon = n.icon ? ICONS[n.icon] : null;
   const resource = n.kind === "resource";

@@ -21,33 +21,25 @@ import (
 )
 
 const (
-	workspace  = "/workspace"
-	inputsDir  = workspace + "/inputs"
-	outputsDir = workspace + "/outputs"
-	skillsDir  = "/skills"
-	// maxFile is the largest file the library keeps or hands to the model.
-	maxFile = 50 << 20
-	// maxDelivered is how many files one run delivers.
+	workspace    = "/workspace"
+	inputsDir    = workspace + "/inputs"
+	outputsDir   = workspace + "/outputs"
+	skillsDir    = "/skills"
+	maxFile      = 50 << 20
 	maxDelivered = 10
-	// waitForRoom: how long to wait for a free sandbox before giving up.
-	waitForRoom = 5 * time.Minute
+	waitForRoom  = 5 * time.Minute
 )
 
-// RunInfo is what a run's sandbox needs to know.
 type RunInfo struct {
 	TenantID       string
 	ConversationID string
 	RunID          string
 	UserID         string
-	// Vision: the run's model can look at images.
-	Vision bool
-	// SaveToDrive saves a file to the requester's own Feishu cloud drive and returns a link (nil: no Feishu identity).
-	SaveToDrive func(ctx context.Context, name string, data []byte) (string, error)
-	// OnOutputs is told what outputs/ holds whenever it changes during the run.
-	OnOutputs func([]LiveOutput)
+	Vision         bool
+	SaveToDrive    func(ctx context.Context, name string, data []byte) (string, error)
+	OnOutputs      func([]LiveOutput)
 }
 
-// LiveOutput is a file in outputs/ while the run is going (not yet kept in the library).
 type LiveOutput struct {
 	Path     string    `json:"path"`
 	Name     string    `json:"name"`
@@ -55,7 +47,6 @@ type LiveOutput struct {
 	Modified time.Time `json:"modified"`
 }
 
-// File is a delivered file, with its content, for the run's sinks to send.
 type File struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -94,7 +85,6 @@ func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, allowe
 	if err != nil || !st.Ready() {
 		return r
 	}
-	// From here on the settings carry the agent's own template and network.
 	m := st.machine(comp)
 	st.Template, st.Network, st.AllowDomains = m.Template, m.Network, m.AllowDomains
 	r.st = st
@@ -104,11 +94,8 @@ func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, allowe
 	return r
 }
 
-// Active reports whether the run has sandbox tools.
 func (r *Run) Active() bool { return len(r.Tools) > 0 }
 
-// AddInput keeps an attachment in the library and puts it into the sandbox's inputs/ (now, or when it opens).
-// It returns the path the model sees.
 func (r *Run) AddInput(ctx context.Context, name string, data []byte) (string, error) {
 	name = safeName(name)
 	rel := "inputs/" + name
@@ -130,8 +117,6 @@ func (r *Run) AddInput(ctx context.Context, name string, data []byte) (string, e
 	return workspace + "/" + rel, nil
 }
 
-// UseInputs puts attachments already in the library (uploaded on the web) into the sandbox, now or when it opens,
-// and returns the paths the model sees.
 func (r *Run) UseInputs(ctx context.Context, ids []string) ([]string, error) {
 	rows, err := r.s.q.InputFiles(ctx, query.InputFilesParams{ConversationID: r.info.ConversationID, Ids: ids})
 	if err != nil {
@@ -159,7 +144,6 @@ func (r *Run) UseInputs(ctx context.Context, ids []string) ([]string, error) {
 	return paths, nil
 }
 
-// open gives the conversation's sandbox, resuming or creating it on first use.
 func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -237,7 +221,6 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 	return sbx, nil
 }
 
-// discard destroys a sandbox this run just made, and its row when it was saved.
 func (r *Run) discard(ctx context.Context, c *Client, id string, saved bool) {
 	kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
@@ -325,7 +308,6 @@ func (s *Service) claim(ctx context.Context, st Settings, seat *seat) (bool, err
 	return claimed && err == nil, err
 }
 
-// giveBack returns the seat of a sandbox that did not start.
 func (s *Service) giveBack(ctx context.Context, seat *seat, why error) {
 	ctx = context.WithoutCancel(ctx)
 	var err error
@@ -342,7 +324,6 @@ func (s *Service) giveBack(ctx context.Context, seat *seat, why error) {
 	}
 }
 
-// release gives back a preview's seat.
 func (s *Service) release(ctx context.Context, seat *seat) error {
 	if seat.ephemeralID == "" {
 		return nil
@@ -437,8 +418,6 @@ func (r *Run) Finish(ctx context.Context, ok bool) []File {
 	return changed
 }
 
-// keep stores a sandbox file in the library unless its newest version has the same content. isNew reports
-// whether a version was added.
 func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered bool) (File, bool, error) {
 	data, err := sbx.ReadFile(ctx, full, maxFile)
 	if err != nil {
@@ -466,7 +445,6 @@ func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered boo
 	return f, true, nil
 }
 
-// resolve turns a path the model gave into an absolute one inside the sandbox.
 func resolve(p string) string {
 	p = strings.TrimSpace(p)
 	if !strings.HasPrefix(p, "/") {
@@ -527,7 +505,6 @@ func sizeText(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-// watchOutputs tells OnOutputs what outputs/ holds when it changed since last time.
 func (r *Run) watchOutputs(ctx context.Context) {
 	if r.info.OnOutputs == nil {
 		return

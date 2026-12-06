@@ -21,7 +21,6 @@ const ENTRY_TEXT: Record<string, string> = {
   scheduled: "员工设置的定时任务，到点自动运行，结果推送到飞书。",
 };
 
-/** What a clicked node is and how it is used, in the side column. */
 export function Detail({ node, data, calls, range }: { node: LNode; data: AtlasData; calls: Call[]; range: string }) {
   if (node.kind === "core") {
     return (

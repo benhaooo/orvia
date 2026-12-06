@@ -107,7 +107,6 @@ func TestRecommendedSources(t *testing.T) {
 		if _, err := ParseSource(r.Source); err != nil || r.Name == "" {
 			t.Errorf("recommended %+v: %v", r, err)
 		}
-		// The written profiles are what the console shows as they are: already within the limits.
 		if c, err := r.Profile.Clean(); err != nil || !reflect.DeepEqual(c, r.Profile) || len(c.Examples) < 2 || c.Summary == "" || c.Details == "" {
 			t.Errorf("recommended %s: profile %+v cleans to %+v (%v)", r.Name, r.Profile, c, err)
 		}

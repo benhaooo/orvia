@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Tone } from "./types";
 
-/** The design tokens the canvas needs, read from CSS so the drawing follows light / dark like the rest of the app. */
 export interface Theme {
   dark: boolean;
   bg: string;
@@ -40,7 +39,6 @@ export function readTheme(): Theme {
   };
 }
 
-/** The current theme, updated when the system switches between light and dark. */
 export function useTheme(): Theme {
   const [theme, setTheme] = useState(readTheme);
   useEffect(() => {
@@ -52,11 +50,9 @@ export function useTheme(): Theme {
   return theme;
 }
 
-/** Ink for questions, the accent for reaching a resource, green for answers, red for failures. */
 export const toneColor = (t: Theme, tone: Tone) => ({ request: t.fg, call: t.accent, reply: t.ok, error: t.bad })[tone];
 
 const cache = new Map<string, [number, number, number]>();
-/** `#rrggbb` with an alpha, for canvas styles. */
 export function rgba(hex: string, a: number) {
   let rgb = cache.get(hex);
   if (!rgb) {

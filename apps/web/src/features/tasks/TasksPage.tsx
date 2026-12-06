@@ -10,7 +10,6 @@ import type { ScheduledTask } from "./types";
 
 const EXAMPLE = "每个工作日早上 9 点，把 test 群前一天的讨论总结一下发给我：讨论了什么、定了什么、谁负责什么";
 
-/** The user's own scheduled tasks. They are created by asking the assistant; `onTry` starts such a conversation. */
 export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> }) {
   const { data: tasks } = useMyTasks();
   const action = useTaskAction();

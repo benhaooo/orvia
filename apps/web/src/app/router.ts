@@ -1,12 +1,10 @@
 import { useSyncExternalStore } from "react";
 
-/** A tiny history-API router: the app has a handful of routes and no nested layouts worth a library. */
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 const here = () => location.pathname + location.search;
 let shown = here();
 
-/** Asked before leaving the current page (a page with unsaved edits sets it); resolves true to leave. */
 let guard: (() => Promise<boolean>) | null = null;
 /** A leave question is on screen: further navigation waits for its answer instead of asking again. */
 let asking = false;

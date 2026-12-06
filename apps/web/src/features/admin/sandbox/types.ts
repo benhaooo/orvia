@@ -14,11 +14,9 @@ export interface SandboxSettings {
   keepDays: number;
   maxPaused: number;
   fileDays: number;
-  /** The templates agents may pick; `template` is the default one. */
   specs: Spec[];
 }
 
-/** A sandbox template agents may use, under a name people understand. */
 export interface Spec {
   template: string;
   name: string;
@@ -63,7 +61,6 @@ export interface SandboxOverview {
   error?: string;
 }
 
-/** A skill installed from GitHub / skills.sh / a zip. */
 export interface Skill {
   id: string;
   name: string;
@@ -80,13 +77,10 @@ export interface Skill {
   updatedAt?: string;
   /** How people see it; null while the server is still writing it. */
   profile: SkillProfile | null;
-  /** Agents that may use it. */
   agents: number;
-  /** Runs that read it in the last 30 days. */
   uses: number;
 }
 
-/** A skill's Chinese name card. */
 export interface SkillProfile {
   title: string;
   summary: string;
@@ -113,7 +107,6 @@ export interface SkillFileContent {
   binary: boolean;
 }
 
-/** A skill found in a source before installing. */
 export interface FoundSkill {
   name: string;
   description: string;
@@ -124,13 +117,11 @@ export interface FoundSkill {
   installed: boolean;
 }
 
-/** A skill the console offers to install with one click. */
 export interface RecommendedSkill {
   source: string;
   name: string;
   license: string;
   profile: SkillProfile;
-  /** What most companies want first. */
   essential: boolean;
   installed: boolean;
 }

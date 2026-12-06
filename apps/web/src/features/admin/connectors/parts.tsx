@@ -28,7 +28,6 @@ export const TRANSPORTS: { value: Transport; label: string; hint: string }[] = [
   { value: "sse", label: "SSE（旧版）", hint: "2024 年的 HTTP+SSE 传输" },
 ];
 
-/** Picks how a connector authenticates, with what each means. */
 export function AuthPicker({ value, onChange }: { value: AuthMode; onChange: (v: AuthMode) => void }) {
   const modes: AuthMode[] = ["user_oauth", "identity", "shared", "none"];
   return (
@@ -51,7 +50,6 @@ export function AuthPicker({ value, onChange }: { value: AuthMode; onChange: (v:
   );
 }
 
-/** The fields one way of authenticating needs. Secrets show only their hint; typing replaces them. */
 export function CredentialFields({
   auth,
   header,

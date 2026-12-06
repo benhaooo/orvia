@@ -42,7 +42,6 @@ func New(pool *db.Pool, box *crypto.Box, fs *feishu.Service, publicURL string) *
 	return &Service{pool: pool, q: query.New(pool), box: box, feishu: fs, publicURL: publicURL, cardSentAt: map[string]time.Time{}}
 }
 
-// credential is a connector's secrets, stored encrypted.
 type credential struct {
 	Header       string `json:"header,omitempty"`
 	Value        string `json:"value,omitempty"`
@@ -73,7 +72,6 @@ func (s *Service) seal(cr credential) *string {
 	return &sealed
 }
 
-// Access is who may use a connector.
 type Access struct {
 	All         bool         `json:"all"`
 	Users       []string     `json:"users,omitempty"`
@@ -93,7 +91,6 @@ func parseAccess(raw json.RawMessage) Access {
 	return a
 }
 
-// View is a connector as the admin console shows it: secrets only hinted at.
 type View struct {
 	ID             string         `json:"id"`
 	Slug           string         `json:"slug"`
@@ -124,8 +121,7 @@ type CredentialView struct {
 	Header          string `json:"header,omitempty"`
 	ValueHint       string `json:"valueHint,omitempty"`
 	HasClientSecret bool   `json:"hasClientSecret,omitempty"`
-	// IdentityKey is shown to admins: their server needs it to check signatures.
-	IdentityKey string `json:"identityKey,omitempty"`
+	IdentityKey     string `json:"identityKey,omitempty"`
 }
 
 type OAuthView struct {
@@ -177,7 +173,6 @@ func (s *Service) view(c query.Connector, withKey bool) View {
 	return v
 }
 
-// List is the company's connectors with their usage.
 func (s *Service) List(ctx context.Context, tenantID string) ([]View, error) {
 	rows, err := s.q.TenantConnectors(ctx, tenantID)
 	if err != nil {
@@ -191,7 +186,6 @@ func (s *Service) List(ctx context.Context, tenantID string) ([]View, error) {
 	return out, nil
 }
 
-// ToolView is one tool of a connector as the admin configures it.
 type ToolView struct {
 	Name        string          `json:"name"`
 	Key         string          `json:"key"`
@@ -317,7 +311,6 @@ var (
 	headerRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 )
 
-// validIconURL checks a picture link: http(s), at most 2000 characters. Empty means none.
 func validIconURL(raw string) (*string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -366,7 +359,6 @@ func trimmed(p *string) string {
 	return strings.TrimSpace(*p)
 }
 
-// row is a connector's settings while being validated.
 type row struct {
 	name, description, url, transport, auth, instructions string
 	timeout                                               int32
@@ -564,7 +556,6 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 	return s.Detail(ctx, tenantID, id)
 }
 
-// Delete removes a connector, its tools from every agent, and every employee's authorization.
 func (s *Service) Delete(ctx context.Context, tenantID, id string) error {
 	c, err := s.get(ctx, tenantID, id)
 	if err != nil {
@@ -590,7 +581,6 @@ func (s *Service) Delete(ctx context.Context, tenantID, id string) error {
 	})
 }
 
-// ToolUpdate is the admin's settings for one tool.
 type ToolUpdate struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
@@ -631,7 +621,6 @@ func (s *Service) UpdateTools(ctx context.Context, tenantID, id string, updates 
 	return s.Detail(ctx, tenantID, id)
 }
 
-// TestResult is what checking a connector found.
 type TestResult struct {
 	OK        bool   `json:"ok"`
 	Error     string `json:"error,omitempty"`
@@ -644,7 +633,6 @@ type TestResult struct {
 	Removed   int    `json:"removed"`
 }
 
-// PersonOf is who a signed-in user is, for connecting as them.
 func (s *Service) PersonOf(ctx context.Context, tenantID, userID, name string) Person {
 	p := Person{UserID: userID, Name: name, TenantID: tenantID}
 	if id, err := s.q.IdentityForConnector(ctx, userID); err == nil {
@@ -656,7 +644,6 @@ func (s *Service) PersonOf(ctx context.Context, tenantID, userID, name string) P
 	return p
 }
 
-// Test connects as the admin, fetches the tools and records the result.
 func (s *Service) Test(ctx context.Context, tenantID, id string, me Person) (*TestResult, error) {
 	c, err := s.get(ctx, tenantID, id)
 	if err != nil {
@@ -665,7 +652,6 @@ func (s *Service) Test(ctx context.Context, tenantID, id string, me Person) (*Te
 	return s.check(ctx, c, me, true)
 }
 
-// check connects, refreshes the tool snapshot and records the connector's health.
 func (s *Service) check(ctx context.Context, c *query.Connector, p Person, byPerson bool) (*TestResult, error) {
 	res := &TestResult{}
 	var checkedBy *string
@@ -817,8 +803,6 @@ func (s *Service) sync(ctx context.Context, c *query.Connector, list []*mcp.Tool
 	return added, removed, err
 }
 
-// headerFunc gives the headers for each request as this person. needsAuth is set when an employee-authorized
-// connector has no usable grant.
 func (s *Service) headerFunc(c *query.Connector, p Person, needsAuth *atomic.Bool) func(context.Context) (http.Header, error) {
 	cred := s.credential(c)
 	switch c.Auth {
@@ -849,7 +833,6 @@ func (s *Service) headerFunc(c *query.Connector, p Person, needsAuth *atomic.Boo
 	return nil
 }
 
-// CatalogGroup is a connector's enabled tools, for the agent editor.
 type CatalogGroup struct {
 	ID       string        `json:"id"`
 	Slug     string        `json:"slug"`
@@ -870,7 +853,6 @@ type CatalogTool struct {
 	ReadOnly    bool   `json:"readOnly"`
 }
 
-// Catalog is every connector's enabled tools.
 func (s *Service) Catalog(ctx context.Context, tenantID string) ([]CatalogGroup, error) {
 	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
 	if err != nil {
@@ -911,7 +893,6 @@ func (s *Service) Labels(ctx context.Context, tenantID string) map[string]string
 	return out
 }
 
-// Known are the tool names an agent may list: every current tool of the company's connectors.
 func (s *Service) Known(ctx context.Context, tenantID string) (map[string]bool, error) {
 	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
 	if err != nil {
@@ -926,7 +907,6 @@ func (s *Service) Known(ctx context.Context, tenantID string) (map[string]bool, 
 	return out, nil
 }
 
-// Departments are the org chart for picking who may use a connector.
 func (s *Service) Departments(ctx context.Context) ([]feishu.Department, error) {
 	app := s.feishu.FirstApp()
 	if app == nil {
@@ -939,7 +919,6 @@ func (s *Service) Departments(ctx context.Context) ([]feishu.Department, error) 
 	return d, nil
 }
 
-// allowed: may this person use the connector?
 func (s *Service) allowed(ctx context.Context, c *query.Connector, p Person) bool {
 	a := parseAccess(c.Access)
 	if a.All {
@@ -980,7 +959,6 @@ func (s *Service) allowed(ctx context.Context, c *query.Connector, p Person) boo
 	return false
 }
 
-// Grant is a connector an employee authorized.
 type Grant struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`

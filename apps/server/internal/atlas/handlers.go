@@ -20,7 +20,6 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/admin/atlas/stream", h.Sessions.Admin(h.stream))
 }
 
-// get: over the last `days` days (1–90, default 7).
 func (h *Handlers) get(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	p, err := h.Atlas.Picture(r.Context(), u.TenantID, admin.Clamp(r, "days", 7, 1, 90))
 	if err != nil {
@@ -29,7 +28,6 @@ func (h *Handlers) get(w http.ResponseWriter, r *http.Request, u *auth.User) err
 	return httpx.OK(w, p)
 }
 
-// stream is live activity of the tenant (runs starting, tools called, runs ending) as server-sent events.
 func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	ctx := r.Context()
 	feed := make(chan string, 256)

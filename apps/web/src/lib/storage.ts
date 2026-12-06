@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-/** useState that survives reloads (per browser). Storage can be unavailable; then it is plain state. */
 export function useStoredState<T>(key: string, initial: T): [T, (v: T) => void] {
   const [value, setValue] = useState<T>(() => {
     try {

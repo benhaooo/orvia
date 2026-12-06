@@ -1,6 +1,5 @@
 import { cx } from "./cx";
 
-/** A small group of mutually exclusive options. */
 export function Segmented<T extends string | number>({
   value,
   options,

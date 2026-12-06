@@ -86,7 +86,6 @@ export function Overview() {
   );
 }
 
-
 function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <Card className="px-5 py-4">
@@ -97,7 +96,6 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
-/** One bar per day over the whole range (days without use show as empty slots), hover for the numbers. */
 function DailyBars({ daily, days }: { daily: Data["daily"]; days: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const byDay = new Map(daily.map((d) => [d.day, d]));

@@ -3,7 +3,6 @@ import { linkClick } from "@/app/router";
 import { Avatar, Menu, MenuItem, MenuLabel, MenuSeparator, Tooltip, cx } from "@/ui";
 import { Key, Logout } from "@/ui/icons";
 
-/** Narrow column of top-level destinations (agents, admin) on the canvas, with the account at the bottom. */
 export function Rail({ children, bottom }: { children: ReactNode; bottom?: ReactNode }) {
   return (
     <nav className="flex h-full w-[76px] flex-col items-center py-3">
@@ -19,7 +18,6 @@ export function Rail({ children, bottom }: { children: ReactNode; bottom?: React
   );
 }
 
-/** One destination: an icon or avatar with a short label; a badge for things waiting. `square` rings a picture that has no round frame of its own. */
 export function RailItem({
   to,
   label,
@@ -69,7 +67,6 @@ export function RailItem({
   );
 }
 
-/** The signed-in person; click for a small menu. */
 export function AccountButton({
   name,
   avatarUrl,

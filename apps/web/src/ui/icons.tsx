@@ -14,7 +14,6 @@ function icon(Icon: L.LucideIcon) {
   return C;
 }
 
-// Actions
 export const Plus = icon(L.Plus);
 export const Compose = icon(L.SquarePen);
 export const Trash = icon(L.Trash2);
@@ -33,7 +32,6 @@ export const More = icon(L.Ellipsis);
 export const Pencil = icon(L.PenLine);
 export const Refresh = icon(L.RefreshCw);
 
-// Navigation
 export const ArrowLeft = icon(L.ArrowLeft);
 export const ArrowUp = icon(L.ArrowUp);
 export const Chevron = icon(L.ChevronRight);
@@ -41,7 +39,6 @@ export const ChevronDown = icon(L.ChevronDown);
 export const PanelLeft = icon(L.PanelLeft);
 export const PanelRight = icon(L.PanelRight);
 
-// Things
 export const Message = icon(L.MessageCircle);
 export const Users = icon(L.Users);
 export const Doc = icon(L.FileText);
@@ -75,14 +72,12 @@ export const Calendar = icon(L.Calendar);
 export const Translate = icon(L.Languages);
 export const Sparkles = icon(L.Sparkles);
 
-// Admin sections
 export const Chart = icon(L.ChartColumn);
 export const Orbit = icon(L.Orbit);
 export const Bot = icon(L.Bot);
 export const Shield = icon(L.ShieldCheck);
 export const Gear = icon(L.Settings);
 
-/** The Orvia mark on an accent tile. */
 export const Logo = ({ className }: P) => (
   <svg className={className} viewBox="0 0 32 32">
     <rect width="32" height="32" rx="9" fill="var(--accent)" />
@@ -91,7 +86,6 @@ export const Logo = ({ className }: P) => (
   </svg>
 );
 
-/** Loading: a faint ring with a turning arc. */
 export const Spinner = ({ className = "h-4 w-4" }: P) => (
   <svg className={`${className} animate-spin`} viewBox="0 0 24 24" fill="none" aria-hidden>
     <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.2" strokeWidth="3" />

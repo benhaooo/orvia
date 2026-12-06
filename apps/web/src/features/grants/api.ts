@@ -1,5 +1,3 @@
-// The connectors an employee authorized with their own account.
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 

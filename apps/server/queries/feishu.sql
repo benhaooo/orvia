@@ -1,5 +1,3 @@
--- Feishu apps, identities, employee tokens, and the long connection's status.
-
 -- name: FeishuChannels :many
 select id, tenant_id, app_id, secret, settings, enabled from channels where type = 'feishu';
 
@@ -27,7 +25,6 @@ select external_id, tenant_id from external_identities where user_id = $1 and pr
 insert into external_identities (tenant_id, user_id, provider, app_id, external_id, union_id) values ($1, $2, 'feishu', $3, $4, $5);
 
 -- name: KnownNames :many
--- Names of people we already know (they used the bot or signed in), by Feishu open_id.
 select e.external_id, u.name
 from external_identities e join users u on u.id = e.user_id
 where e.provider = 'feishu' and e.app_id = @app_id and e.external_id = any(@open_ids::text[]) and u.name <> @unknown_name::text;

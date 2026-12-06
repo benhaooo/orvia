@@ -1,5 +1,3 @@
--- Sandboxes, their settings and the file library.
-
 -- name: SandboxSettings :one
 select * from sandbox_settings where tenant_id = $1;
 
@@ -74,7 +72,6 @@ select ((select count(*) from sandboxes s
   + (select count(*) from sandbox_ephemeral e where e.tenant_id = @tenant_id and e.expires_at > now()))::int;
 
 -- name: LiveSandboxes :many
--- With who they belong to, for the admin console.
 select s.*, c.kind, c.title, c.deleted_at as conversation_deleted_at,
   coalesce((select u.name from runs r join users u on u.id = r.user_id where r.conversation_id = s.conversation_id
    order by r.created_at desc limit 1), '')::text as last_user
@@ -103,7 +100,6 @@ values (@tenant_id, @conversation_id, sqlc.narg('run_id'), sqlc.narg('user_id'),
 returning id, version, created_at;
 
 -- name: LatestFile :one
--- The newest version of a path, without its content.
 select id, version, sha256, size, delivered, created_at from files where conversation_id = $1 and path = $2
 order by version desc limit 1;
 
@@ -114,12 +110,10 @@ select content from files where conversation_id = $1 and path = $2 order by vers
 update files set delivered = true, last_used_at = now() where id = $1;
 
 -- name: ConversationFiles :many
--- Every version of every file, newest first, without content.
 select id, run_id, source, path, version, name, mime_type, size, delivered, created_at from files
 where conversation_id = $1 order by path, version desc;
 
 -- name: LatestFiles :many
--- The newest version of each path, with content, to put back into a new sandbox.
 select distinct on (path) id, path, content from files where conversation_id = $1 order by path, version desc;
 
 -- name: FileContent :one
@@ -135,7 +129,6 @@ delete from files where tenant_id = @tenant_id and last_used_at < now() - make_i
 select count(*)::int as files, coalesce(sum(size), 0)::bigint as bytes from files where tenant_id = $1;
 
 -- name: InputFiles :many
--- Attachments uploaded to a conversation, by id.
 select id, name, size, path from files
 where conversation_id = @conversation_id and source = 'input' and id = any(@ids::uuid[]);
 
@@ -149,7 +142,6 @@ select tenant_id, name, has_preview from files where id = $1;
 select name, content from files where id = $1;
 
 -- name: SaveFilePreview :exec
--- The PDF and the mark that the file has one, together.
 with saved as (
   insert into file_previews (file_id, pdf) values (@file_id, @pdf) on conflict (file_id) do update set pdf = excluded.pdf
 )

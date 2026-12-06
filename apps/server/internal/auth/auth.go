@@ -20,7 +20,6 @@ const (
 	sessionDays = 30
 )
 
-// User is the signed-in user.
 type User struct {
 	ID        string  `json:"id"`
 	TenantID  string  `json:"-"`
@@ -34,9 +33,10 @@ type Sessions struct {
 	publicURL string
 }
 
-func New(pool *db.Pool, publicURL string) *Sessions { return &Sessions{q: query.New(pool), publicURL: publicURL} }
+func New(pool *db.Pool, publicURL string) *Sessions {
+	return &Sessions{q: query.New(pool), publicURL: publicURL}
+}
 
-// Create starts a session for a user and sets the cookie.
 func (s *Sessions) Create(ctx context.Context, w http.ResponseWriter, userID, tenantID string) error {
 	token := crypto.RandomToken()
 	expires := time.Now().Add(sessionDays * 24 * time.Hour)
@@ -50,7 +50,6 @@ func (s *Sessions) Create(ctx context.Context, w http.ResponseWriter, userID, te
 	return nil
 }
 
-// User is the signed-in, active user of a request, or nil.
 func (s *Sessions) User(r *http.Request) (*User, error) {
 	token := cookie(r)
 	if token == "" {
@@ -66,7 +65,6 @@ func (s *Sessions) User(r *http.Request) (*User, error) {
 	return &User{ID: row.ID, TenantID: row.TenantID, Name: row.Name, AvatarURL: row.AvatarUrl, Role: row.Role}, nil
 }
 
-// Destroy ends the request's session and clears the cookie.
 func (s *Sessions) Destroy(w http.ResponseWriter, r *http.Request) error {
 	if token := cookie(r); token != "" {
 		if err := s.q.DeleteSession(r.Context(), crypto.SHA256Hex(token)); err != nil {
@@ -89,7 +87,6 @@ func cookie(r *http.Request) string {
 	return v
 }
 
-// Handler is an API handler that needs a signed-in user.
 type Handler func(w http.ResponseWriter, r *http.Request, u *User) error
 
 // Required lets only signed-in users through. Writes must come from our own origin: agent output can contain links
@@ -110,7 +107,6 @@ func (s *Sessions) Required(h Handler) http.Handler {
 	})
 }
 
-// Admin lets only signed-in admins through.
 func (s *Sessions) Admin(h Handler) http.Handler {
 	return s.Required(func(w http.ResponseWriter, r *http.Request, u *User) error {
 		if u.Role != "admin" {

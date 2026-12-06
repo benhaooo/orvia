@@ -1,13 +1,10 @@
 package integrations
 
-// What the "接入" page knows about each platform: what it is, which skills it brings, what it needs.
-
 type Platform struct {
 	ID          string
 	Name        string
 	Description string
-	// Available: can be connected from the console now.
-	Available bool
+	Available   bool
 }
 
 var Platforms = []Platform{
@@ -16,15 +13,12 @@ var Platforms = []Platform{
 	{"wecom", "企业微信", "在企业微信里使用同一个智能体。", false},
 }
 
-// Scope is a permission an app or employee grants.
 type Scope struct {
-	Scope string `json:"scope"`
-	Label string `json:"label"`
-	// Required: always requested (the integration does not work without it).
-	Required bool `json:"required,omitempty"`
+	Scope    string `json:"scope"`
+	Label    string `json:"label"`
+	Required bool   `json:"required,omitempty"`
 }
 
-// UserScopes are the user-identity scopes Orvia can request when an employee authorizes.
 var UserScopes = []Scope{
 	{"offline_access", "保持授权（刷新令牌），员工不用反复授权", true},
 	{"search:docs:read", "搜索云文档", false},
@@ -38,7 +32,6 @@ var UserScopes = []Scope{
 	{"drive:drive.metadata:readonly", "找到员工云空间的根目录（存文件时用）", false},
 }
 
-// AppScopes are the app-identity scopes to enable in the Feishu console (the bot itself).
 var AppScopes = []Scope{
 	{"im:message.p2p_msg:readonly", "读取用户发给机器人的单聊消息", true},
 	{"im:message.group_at_msg:readonly", "接收群聊中 @ 机器人的消息", true},
@@ -53,13 +46,11 @@ var AppScopes = []Scope{
 	{"contact:user.department:readonly", "获取员工所在部门（连接器按部门限制范围时用，可选）", false},
 }
 
-// SkillGroup is what connecting Feishu lets an agent do, grouped as an admin thinks about it.
 type SkillGroup struct {
 	ID          string
 	Name        string
 	Description string
-	// Tools and the user-identity scopes each needs.
-	Tools []SkillTool
+	Tools       []SkillTool
 }
 
 type SkillTool struct {
@@ -87,7 +78,6 @@ var Skills = []SkillGroup{
 	}},
 }
 
-// Event is an event or callback to subscribe in the Feishu console, both over the long connection.
 type Event struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`

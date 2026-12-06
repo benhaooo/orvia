@@ -26,7 +26,6 @@ const (
 	RoleCompaction = "compaction"
 )
 
-// Stop reasons of an assistant message.
 const (
 	StopDone    = "stop"
 	StopLength  = "length"
@@ -35,7 +34,6 @@ const (
 	StopAborted = "aborted"
 )
 
-// Block is one piece of a message's content.
 type Block struct {
 	// text | thinking | toolCall | image
 	Type string `json:"type"`
@@ -94,7 +92,6 @@ type Message struct {
 	Role    string  `json:"role"`
 	Content Content `json:"content"`
 
-	// assistant
 	API          string `json:"api,omitempty"`
 	Provider     string `json:"provider,omitempty"`
 	Model        string `json:"model,omitempty"`
@@ -102,7 +99,6 @@ type Message struct {
 	StopReason   string `json:"stopReason,omitempty"`
 	ErrorMessage string `json:"errorMessage,omitempty"`
 
-	// toolResult
 	ToolCallID string `json:"toolCallId,omitempty"`
 	ToolName   string `json:"toolName,omitempty"`
 	Details    any    `json:"details,omitempty"`
@@ -119,7 +115,6 @@ type Message struct {
 	Compacted int `json:"-"`
 }
 
-// Text joins the message's text blocks.
 func (m *Message) Text() string {
 	var b strings.Builder
 	for _, c := range m.Content {
@@ -130,7 +125,6 @@ func (m *Message) Text() string {
 	return b.String()
 }
 
-// ToolCalls are the assistant's tool call blocks, in order.
 func (m *Message) ToolCalls() []Block {
 	var out []Block
 	for _, c := range m.Content {
@@ -141,7 +135,6 @@ func (m *Message) ToolCalls() []Block {
 	return out
 }
 
-// Images are the message's image blocks.
 func (m *Message) Images() []Block {
 	var out []Block
 	for _, c := range m.Content {
@@ -152,7 +145,6 @@ func (m *Message) Images() []Block {
 	return out
 }
 
-// ResultText is a tool result's text, as the model saw it.
 func (m *Message) ResultText() string {
 	parts := make([]string, 0, len(m.Content))
 	for _, c := range m.Content {
@@ -195,7 +187,6 @@ func WithoutImages(msgs []Message) []Message {
 
 func now() int64 { return time.Now().UnixMilli() }
 
-// UserMessage is a prompt as stored.
 func UserMessage(text string) Message {
 	return Message{Role: RoleUser, Content: Content{{Type: "text", Text: text}}, Timestamp: now()}
 }

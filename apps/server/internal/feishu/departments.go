@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// Department is a node of the company's org chart (open_department_id).
 type Department struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -90,7 +89,6 @@ func (s *Service) UserDepartments(ctx context.Context, appID, openID string) ([]
 	return ids, nil
 }
 
-// ConnectorAuthCard is sent privately: it asks the employee to authorize a connector with their own account.
 func ConnectorAuthCard(name, link string) string {
 	return encode(card([]any{
 		md("智能体要用你自己的账号访问「**" + name + "**」。授权后，它只能看到和操作**你本来就有权限**的内容；可以随时在网页「我的授权」里撤销。"),

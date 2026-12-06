@@ -13,7 +13,6 @@ import type { Check, FeishuDetail, PlatformStatus } from "./types";
 
 type Tab = "overview" | "skills" | "config" | "guide";
 
-/** Feishu in detail: is it healthy, what can agents do with it, how it is configured, how to set it up. */
 export function FeishuPage() {
   const { data: d } = useFeishu();
   const { data: agents = [] } = useAgents();
@@ -21,7 +20,6 @@ export function FeishuPage() {
   const testFeishu = useTestFeishu();
   const [tab, setTab] = useState<Tab>("overview");
 
-  // Not connected yet: start with the setup guide.
   const configured = d?.configured;
   useEffect(() => {
     if (configured === false) setTab("guide");

@@ -3,7 +3,6 @@ import { useStoredState } from "@/lib/storage";
 import { cx } from "@/ui";
 
 interface Frame {
-  /** Desktop: show or hide the sidebar. Phones: open the sidebar drawer. */
   toggleSidebar(): void;
   closeDrawer(): void;
 }
@@ -11,10 +10,6 @@ interface Frame {
 const FrameContext = createContext<Frame>({ toggleSidebar() {}, closeDrawer() {} });
 export const useFrame = () => useContext(FrameContext);
 
-/**
- * The app's frame: a rail of top-level destinations on the canvas, and a floating panel holding the sidebar, the main
- * pane and an optional side pane (`aside`). On phones the rail is hidden, the sidebar is a drawer and `aside` covers the screen.
- */
 export function AppFrame({ rail, sidebar, aside, children }: { rail: ReactNode; sidebar: ReactNode; aside?: ReactNode; children: ReactNode }) {
   const [collapsed, setCollapsed] = useStoredState("orvia.sidebarCollapsed", false);
   const [drawer, setDrawer] = useState(false);

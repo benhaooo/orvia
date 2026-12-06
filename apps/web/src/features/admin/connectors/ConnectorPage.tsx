@@ -109,7 +109,6 @@ export function ConnectorPage({ id }: { id: string }) {
   );
 }
 
-/** What the last check found: needs the admin's authorization, failed, or what changed. */
 function TestBanner({ d, result, testing }: { d: ConnectorDetail; result: TestResult | null; testing: boolean }) {
   if (testing)
     return <div className="mb-6 rounded-xl border border-line bg-sunken px-4 py-3 text-[13.5px] text-muted">正在连接 {d.url.replace(/\?.*$/, "")} …</div>;
@@ -455,7 +454,6 @@ function SettingsTab({ d }: { d: ConnectorDetail }) {
   );
 }
 
-/** The signing key and what the company's server should check. */
 function IdentityKey({ d, onRegenerate }: { d: ConnectorDetail; onRegenerate: () => void }) {
   const [shown, setShown] = useState(false);
   const key = d.credential.identityKey!;

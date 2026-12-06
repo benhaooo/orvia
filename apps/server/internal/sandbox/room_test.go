@@ -44,7 +44,6 @@ func TestClaimsAreOneStep(t *testing.T) {
 	st := Settings{MaxRunning: 3, IdleMinutes: 10}
 	m := &machine{Template: "t", Network: NetworkOpen}
 
-	// Ten conversations and two previews ask at once: three get a place.
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var won []*seat
@@ -85,13 +84,11 @@ func TestClaimsAreOneStep(t *testing.T) {
 		t.Fatal("a fourth place")
 	}
 
-	// Giving one back makes room for one more.
 	s.giveBack(ctx, won[0], ErrNoCapacity)
 	if ok, err := s.claim(ctx, st, &seat{tenantID: tenant, conversationID: waiting[0], create: m}); !ok || err != nil {
 		t.Fatalf("no room after a place was given back: %v", err)
 	}
 
-	// Places claimed by runs that died stop counting after 3 minutes.
 	if _, err := pool.Exec(ctx, `update sandboxes set last_used_at = now() - interval '4 minutes' where tenant_id = $1 and sandbox_id = ''`, tenant); err != nil {
 		t.Fatal(err)
 	}

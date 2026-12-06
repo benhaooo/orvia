@@ -1,5 +1,3 @@
-// The employee's own scheduled tasks.
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { ScheduledTask } from "./types";
@@ -14,7 +12,6 @@ export const useMyTasks = () => useQuery({ queryKey: taskKeys.mine, queryFn: () 
 
 export type TaskAction = "toggle" | "run" | "delete";
 
-/** Pause or resume, run now, or delete one of the user's tasks. */
 export function useTaskAction() {
   const qc = useQueryClient();
   return useMutation({

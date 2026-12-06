@@ -1,5 +1,3 @@
--- Web sign-in sessions and users.
-
 -- name: CreateSession :exec
 insert into web_sessions (tenant_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4);
 

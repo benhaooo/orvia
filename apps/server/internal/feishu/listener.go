@@ -20,35 +20,29 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Inbound is a message someone sent the bot.
 type Inbound struct {
 	AppID    string
 	ChatID   string
 	ChatType string // p2p | group
 	// MessageID is the platform message id; redelivered events carry the same one.
-	MessageID string
-	OpenID    string
-	UnionID   string
-	Text      string
-	// Attachments: a file or picture sent to the bot in a private chat.
+	MessageID   string
+	OpenID      string
+	UnionID     string
+	Text        string
 	Attachments []Attachment
-	// Unsupported: a message type we can't read yet (audio, stickers, ...).
 	Unsupported bool
 }
 
-// MessageHandler turns messages into runs.
 type MessageHandler interface {
 	EnqueueFeishu(ctx context.Context, m Inbound) error
 }
 
-// CardResponse answers a card button: a toast, and the card re-rendered when the decision was taken.
 type CardResponse struct {
 	ToastType    string
 	ToastContent string
 	Card         map[string]any
 }
 
-// ActionHandler decides confirmations from card buttons.
 type ActionHandler interface {
 	DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID, decision string) CardResponse
 }
@@ -194,7 +188,6 @@ func (l *Listener) connect(parent context.Context, app *App) {
 	}()
 }
 
-// report refreshes each connection's status, which also keeps it from going stale.
 func (l *Listener) report(ctx context.Context) {
 	l.mu.Lock()
 	states := map[string]string{}
@@ -316,8 +309,6 @@ func (l *Listener) onMessage(ctx context.Context, appID string, e *larkim.P2Mess
 
 type mention struct{ key, name, openID string }
 
-// MessageText is the plain text of a message, with @-mentions written as names and the bot's own mention dropped.
-// ok is false for a type we don't read yet.
 func MessageText(msgType, content string, mentions []mention, botID string) (text string, ok bool) {
 	var body map[string]any
 	if json.Unmarshal([]byte(content), &body) != nil {
@@ -388,7 +379,6 @@ func postText(body map[string]any, sep string, at func(map[string]any) string) s
 	return strings.Join(parts, sep)
 }
 
-// PostText is postText for chat history, where mentions carry the user's name.
 func PostText(body map[string]any) string {
 	return postText(body, " / ", func(n map[string]any) string {
 		if name, _ := n["user_name"].(string); name != "" {

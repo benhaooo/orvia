@@ -8,7 +8,6 @@ import { Home } from "./home/Home";
 import { ChatSidebar } from "./sidebar/ChatSidebar";
 import { useChat } from "./store";
 
-/** The employee side: conversations (/, /c/:id) and their scheduled tasks (/tasks). */
 export function ChatApp({ me, path, rail, mobileNav }: { me: Me; path: string; rail: ReactNode; mobileNav: ReactNode }) {
   const open = useChat((s) => s.open);
   const send = useChat((s) => s.send);

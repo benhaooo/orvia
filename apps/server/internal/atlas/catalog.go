@@ -1,8 +1,5 @@
 package atlas
 
-// What the atlas draws: where requests come in, and the resources the agent reaches through its tools.
-
-// Entry is where requests come in.
 type Entry struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`

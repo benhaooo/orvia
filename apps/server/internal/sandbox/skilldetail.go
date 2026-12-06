@@ -18,25 +18,20 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// maxShownFile is the largest skill file the admin console shows as text.
 const maxShownFile = 256 << 10
 
-// SkillFile is a file of a skill.
 type SkillFile struct {
 	Path string `json:"path"`
 	Size int    `json:"size"`
 }
 
-// SkillAgent is an agent with the computer switched on, and whether it may use the skill.
 type SkillAgent struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	On   bool   `json:"on"`
-	// All: the agent may use every enabled skill.
-	All bool `json:"all"`
+	All  bool   `json:"all"`
 }
 
-// SkillUse is a run that read the skill.
 type SkillUse struct {
 	RunID          string    `json:"runId"`
 	ConversationID string    `json:"conversationId"`
@@ -46,7 +41,6 @@ type SkillUse struct {
 	At             time.Time `json:"at"`
 }
 
-// SkillDetail is a skill's page in the admin console.
 type SkillDetail struct {
 	SkillInfo
 	Readme string       `json:"readme"`
@@ -65,7 +59,6 @@ func mayUse(raw json.RawMessage, name string) bool {
 	return contains(list, name)
 }
 
-// skillInfo reads one skill, without its archive.
 func (s *Service) skillInfo(ctx context.Context, tenantID, name string) (SkillInfo, error) {
 	row, err := s.q.TenantSkill(ctx, query.TenantSkillParams{TenantID: tenantID, Name: name})
 	if db.NoRows(err) {
@@ -77,7 +70,6 @@ func (s *Service) skillInfo(ctx context.Context, tenantID, name string) (SkillIn
 	return skillInfoOf(query.TenantSkillsRow(row)), nil
 }
 
-// skillFiles reads a skill's files from its archive.
 func (s *Service) skillFiles(ctx context.Context, tenantID string, sk SkillInfo) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	row, err := s.q.SkillArchive(ctx, query.SkillArchiveParams{TenantID: tenantID, Name: sk.Name})
@@ -113,7 +105,6 @@ func (s *Service) skillFiles(ctx context.Context, tenantID string, sk SkillInfo)
 	return out, nil
 }
 
-// SkillDetail gives a skill's SKILL.md, its files, the agents that may use it and its latest uses.
 func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*SkillDetail, error) {
 	sk, err := s.skillInfo(ctx, tenantID, name)
 	if err != nil {
@@ -128,7 +119,6 @@ func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*Skil
 		d.Files = append(d.Files, SkillFile{Path: p, Size: len(data)})
 	}
 	sort.Slice(d.Files, func(i, j int) bool {
-		// SKILL.md first, then files at the top before those in folders.
 		a, b := d.Files[i].Path, d.Files[j].Path
 		if (a == "SKILL.md") != (b == "SKILL.md") {
 			return a == "SKILL.md"
@@ -148,7 +138,6 @@ func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*Skil
 			d.Agents++
 		}
 	}
-	// Only this skill's uses: the audit log is read for one name, on its own page.
 	if rows, err := s.q.SkillUses(ctx, query.SkillUsesParams{TenantID: tenantID, Names: []string{name}, Days: 30}); err == nil && len(rows) > 0 {
 		d.Uses = int(rows[0].Runs)
 	}

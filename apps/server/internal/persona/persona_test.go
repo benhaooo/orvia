@@ -41,7 +41,6 @@ func TestNext(t *testing.T) {
 	if len(characters) > 1 && second.Character == looks[0].Character {
 		t.Errorf("second agent should get another animal, got %v", second)
 	}
-	// Every look taken: go round again.
 	if got := Next(looks); got != looks[0] {
 		t.Errorf("all taken: got %v, want %v", got, looks[0])
 	}

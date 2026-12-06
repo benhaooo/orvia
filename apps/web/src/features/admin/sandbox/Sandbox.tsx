@@ -188,7 +188,6 @@ const toInput = (s: SandboxSettings): SandboxInput => {
 };
 
 type NumKey = "maxRunning" | "idleMinutes" | "keepDays" | "maxPaused" | "fileDays";
-// The server's limits for each number.
 const RANGE: Record<NumKey, [number, number]> = { maxRunning: [1, 200], idleMinutes: [1, 120], keepDays: [1, 90], maxPaused: [0, 10000], fileDays: [1, 3650] };
 const NUMS = Object.keys(RANGE) as NumKey[];
 const numsOf = (s: SandboxSettings) => Object.fromEntries(NUMS.map((k) => [k, String(s[k])])) as Record<NumKey, string>;
@@ -321,7 +320,6 @@ function SettingsForm({ settings }: { settings: SandboxSettings }) {
           </div>
         </Group>
       </div>
-      {/* Stays at the bottom of the view, so saving is in reach wherever the admin is on the form. */}
       <div className="sticky bottom-0 -mx-1 flex items-center gap-3 border-t border-line bg-panel/95 px-1 py-3 backdrop-blur">
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-muted">
           {dirty && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />}

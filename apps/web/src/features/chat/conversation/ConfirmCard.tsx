@@ -12,7 +12,6 @@ const STATUS: Record<ConfirmItem["status"], { text: string; tone: "warn" | "acce
   failed: { text: "执行失败", tone: "bad" },
 };
 
-/** A side effect (sending a message, creating a task) waiting for the user's go-ahead, and what became of it. */
 export function ConfirmCard({ item }: { item: ConfirmItem }) {
   const decide = useChat((s) => s.decide);
   const [busy, setBusy] = useState<string | null>(null);

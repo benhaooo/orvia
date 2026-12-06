@@ -10,9 +10,7 @@ const VARIANT: Record<Variant, string> = {
   primary: "bg-fg text-panel hover:bg-fg/85",
   secondary: "border border-line bg-panel text-fg shadow-soft hover:bg-sunken",
   ghost: "text-muted hover:bg-hover hover:text-fg",
-  /** Secondary button for a risky action. */
   danger: "border border-line bg-panel text-bad hover:border-bad/40 hover:bg-bad/5",
-  /** Primary button that confirms a destructive action. */
   // A deeper red in dark mode, where the theme's red is too light for white text.
   destructive: "bg-bad text-white hover:bg-bad/90 dark:bg-red-700 dark:hover:bg-red-600",
 };
@@ -40,7 +38,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
   );
 });
 
-/** Square icon-only button; `label` is its tooltip and accessible name. */
 export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean; tooltipSide?: "top" | "right" | "bottom" | "left" }>(
   function IconButton({ label, active, tooltipSide, className, children, ...rest }, ref) {
     return (

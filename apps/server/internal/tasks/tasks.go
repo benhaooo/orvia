@@ -1,6 +1,3 @@
-// Package tasks is scheduled tasks: a prompt that runs on a schedule as its creator (with their permissions) and
-// sends the result to Feishu. Each task carries its next run time; a once-a-minute tick (on one node) starts the
-// ones that are due.
 package tasks
 
 import (
@@ -28,7 +25,6 @@ const (
 	DefaultTimezone = "Asia/Shanghai"
 )
 
-// Target is where a task's result is delivered.
 type Target struct {
 	// feishu_user | feishu_chat
 	Type  string `json:"type"`
@@ -37,7 +33,6 @@ type Target struct {
 	Label string `json:"label"`
 }
 
-// Label is how the target reads in a sentence.
 func (t Target) Describe() string {
 	if t.Type == "feishu_chat" {
 		return "群「" + t.Label + "」"
@@ -45,7 +40,6 @@ func (t Target) Describe() string {
 	return t.Label + "（私聊）"
 }
 
-// Task is a scheduled task with its target decoded.
 type Task struct {
 	query.ScheduledTask
 	Target Target
@@ -98,7 +92,6 @@ func location(tz string) *time.Location {
 	return time.FixedZone("CST", 8*3600)
 }
 
-// next is the first run time after t, or zero.
 func next(expr, tz string, after time.Time) time.Time {
 	s, err := schedule(expr)
 	if err != nil {
@@ -107,8 +100,6 @@ func next(expr, tz string, after time.Time) time.Time {
 	return s.Next(after.In(location(tz)))
 }
 
-// Validate returns an error meant for the user/model if the schedule is invalid or too frequent, else the next
-// three run times.
 func Validate(expr string) ([]time.Time, error) {
 	if len(strings.Fields(expr)) != 5 {
 		return nil, fmt.Errorf("时间表需要是 5 段的 cron 表达式，例如「0 9 * * 1-5」表示工作日早上 9 点")
@@ -134,7 +125,6 @@ func Validate(expr string) ([]time.Time, error) {
 	return times[:3], nil
 }
 
-// NextRun is when an enabled task runs next, or nil.
 func NextRun(t *Task) *time.Time {
 	if !t.Enabled {
 		return nil
@@ -146,7 +136,6 @@ func NextRun(t *Task) *time.Time {
 	return &n
 }
 
-// CreateInput is a new task.
 type CreateInput struct {
 	TenantID, UserID, AgentID, Name, Prompt, Cron string
 	Target                                        Target
@@ -185,13 +174,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 	return t, nil
 }
 
-// List is a user's tasks, newest first.
 func (s *Service) List(ctx context.Context, userID string) ([]*Task, error) {
 	rows, err := s.q.UserTasks(ctx, userID)
 	return tasksOf(rows), err
 }
 
-// ListTenant is every task of a tenant with its owner's name, for admins.
 func (s *Service) ListTenant(ctx context.Context, tenantID string) ([]*Task, []string, error) {
 	rows, err := s.q.TenantTasks(ctx, tenantID)
 	if err != nil {
@@ -205,7 +192,6 @@ func (s *Service) ListTenant(ctx context.Context, tenantID string) ([]*Task, []s
 	return tasks, owners, nil
 }
 
-// Get is a task the user owns (or any task of the tenant, for admins), or nil.
 func (s *Service) Get(ctx context.Context, id, userID, tenantID string, admin bool) (*Task, error) {
 	row, err := s.q.TenantTask(ctx, query.TenantTaskParams{ID: id, TenantID: tenantID})
 	if db.NoRows(err) {
@@ -220,7 +206,6 @@ func (s *Service) Get(ctx context.Context, id, userID, tenantID string, admin bo
 	return taskOf(row), nil
 }
 
-// ByID is a task, deleted or not.
 func (s *Service) ByID(ctx context.Context, id string) (*Task, error) {
 	row, err := s.q.TaskByID(ctx, id)
 	if err != nil {
@@ -240,7 +225,6 @@ func (s *Service) Remove(ctx context.Context, t *Task) error {
 	return s.q.DeleteTask(ctx, t.ID)
 }
 
-// RunNow starts a run outside the schedule.
 func (s *Service) RunNow(ctx context.Context, t *Task) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		_, err := s.startRun(ctx, tx, t)
@@ -248,7 +232,6 @@ func (s *Service) RunNow(ctx context.Context, t *Task) error {
 	})
 }
 
-// startRun records a run in the task's conversation and queues it.
 func (s *Service) startRun(ctx context.Context, tx pgx.Tx, t *Task) (string, error) {
 	if t.ConversationID == nil {
 		return "", fmt.Errorf("task %s has no conversation", t.ID)
@@ -262,7 +245,6 @@ func (s *Service) startRun(ctx context.Context, tx pgx.Tx, t *Task) (string, err
 	return runID, s.Queue.EnqueueRun(ctx, tx, runID)
 }
 
-// RecordResult notes how the last run went.
 func (s *Service) RecordResult(ctx context.Context, taskID string, ok bool) error {
 	status := "failed"
 	if ok {
@@ -319,7 +301,6 @@ func (s *Service) Backfill(ctx context.Context) error {
 	return nil
 }
 
-// View is a task as the API returns it: with a readable schedule and the next run time.
 type View struct {
 	ID             string      `json:"id"`
 	Name           string      `json:"name"`
@@ -349,7 +330,6 @@ var (
 	dowList   = regexp.MustCompile(`^[0-7](,[0-7])*$`)
 )
 
-// DescribeCron reads a schedule in words: "0 9 * * 1-5" → "工作日 09:00". Shapes it doesn't know stay as written.
 func DescribeCron(expr string) string {
 	f := strings.Fields(expr)
 	if len(f) != 5 {

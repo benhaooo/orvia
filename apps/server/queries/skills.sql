@@ -1,12 +1,8 @@
--- Installed skills.
-
 -- name: TenantSkills :many
--- Without their archives.
 select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
 from skills where tenant_id = $1 order by name;
 
 -- name: TenantSkill :one
--- One skill, without its archive.
 select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
 from skills where tenant_id = $1 and name = $2;
 
@@ -60,7 +56,6 @@ select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' 
 update agents set skills = $3, updated_at = now() where id = $1 and tenant_id = $2;
 
 -- name: SkillUses :many
--- Runs in the last @days days that read a skill's files (through view, or a command naming its folder), per skill.
 select n.name::text as name, count(distinct a.run_id)::int as runs
 from audit_logs a cross join unnest(@names::text[]) as n(name)
 where a.tenant_id = @tenant_id and a.created_at > now() - make_interval(days => @days::int) and a.tool in ('view', 'bash')
@@ -68,7 +63,6 @@ where a.tenant_id = @tenant_id and a.created_at > now() - make_interval(days => 
 group by n.name;
 
 -- name: RecentSkillUses :many
--- The latest runs that read a skill's files.
 select r.id as run_id, r.created_at, r.conversation_id, coalesce(c.title, '')::text as title,
   coalesce(u.name, '')::text as user_name, coalesce(ag.name, '')::text as agent_name
 from runs r

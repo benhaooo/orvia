@@ -2,7 +2,6 @@ import { create } from "zustand";
 import type { Source } from "./types";
 
 interface SourcesState {
-  /** Open tabs, in the order they were opened. */
   tabs: Source[];
   active: string | null;
   show(s: Source): void;

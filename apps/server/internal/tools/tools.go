@@ -1,5 +1,3 @@
-// Package tools are the tools an agent can enable: what each is (for people, in the admin console) and what it does
-// (for the model).
 package tools
 
 import (
@@ -15,31 +13,25 @@ import (
 	"orvia/internal/tasks"
 )
 
-// Context is what a tool may need to know about the run it serves.
 type Context struct {
 	TenantID       string
 	RunID          string
 	AgentID        string
 	ConversationID string
 	// feishu_p2p | feishu_group | web | scheduled
-	Kind     string
-	UserID   string
-	UserName string
-	// Feishu is the requester's Feishu identity (from a Feishu chat, or a web user who signed in with Feishu).
-	Feishu *Identity
-	// FeishuChatID is this conversation's Feishu chat, when it is one (also when opened from the web).
+	Kind         string
+	UserID       string
+	UserName     string
+	Feishu       *Identity
 	FeishuChatID string
-	// Confirm is where confirmations of side effects are shown (Feishu card or web).
-	Confirm actions.Presenter
+	Confirm      actions.Presenter
 }
 
-// Identity is a Feishu account.
 type Identity struct {
 	AppID  string
 	OpenID string
 }
 
-// Deps are the services tools use.
 type Deps struct {
 	Pool    *db.Pool
 	Feishu  *feishu.Service
@@ -48,7 +40,6 @@ type Deps struct {
 	Tasks   *tasks.Service
 }
 
-// Info is what the admin console shows about a tool.
 type Info struct {
 	Name        string `json:"name"`
 	Label       string `json:"label"`
@@ -57,7 +48,6 @@ type Info struct {
 	SideEffect  bool   `json:"sideEffect"`
 }
 
-// Catalog is every tool, for the admin console (agent editor, audit log, overview).
 var Catalog = []Info{
 	{"current_time", "当前时间", "获取当前日期和时间", "—", false},
 	{"search_docs", "搜索飞书文档", "搜索云文档和知识库，可列出「我创建的」「最近编辑的」", "员工本人", false},
@@ -75,7 +65,6 @@ var Catalog = []Info{
 // the sandbox package, not here.
 const Computer = "computer"
 
-// Label is a tool's name for people.
 func Label(name string) string {
 	for _, t := range Catalog {
 		if t.Name == name {
@@ -85,7 +74,6 @@ func Label(name string) string {
 	return name
 }
 
-// Known reports whether a tool exists.
 func Known(name string) bool {
 	for _, t := range Catalog {
 		if t.Name == name {
@@ -122,10 +110,7 @@ func Build(names []string, c *Context, d *Deps) []*agent.Tool {
 	return out
 }
 
-// CurrentTime is the one tool that needs nothing, for the command line.
 func CurrentTime() *agent.Tool { return currentTime(nil, nil) }
-
-// JSON Schema helpers.
 
 type schema = map[string]any
 
@@ -147,7 +132,6 @@ func enum(desc string, values ...string) schema {
 	return s
 }
 
-// parse reads a tool's arguments.
 func parse(args json.RawMessage, v any) error {
 	if err := json.Unmarshal(args, v); err != nil {
 		return fmt.Errorf("参数格式不正确：%v", err)
@@ -155,10 +139,8 @@ func parse(args json.RawMessage, v any) error {
 	return nil
 }
 
-// fail is an error the model reads.
 func fail(format string, a ...any) error { return errors.New(fmt.Sprintf(format, a...)) }
 
-// run wraps a typed tool body.
 func run[T any](fn func(ctx context.Context, p T) (agent.Result, error)) func(context.Context, json.RawMessage) (agent.Result, error) {
 	return func(ctx context.Context, args json.RawMessage) (agent.Result, error) {
 		var p T

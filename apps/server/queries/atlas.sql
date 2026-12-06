@@ -27,7 +27,6 @@ where r.tenant_id = @tenant_id and r.created_at > now() - make_interval(days => 
 group by 1, 2;
 
 -- name: AtlasReplayRuns :one
--- The most recent runs of the period, oldest first, for replaying it.
 select coalesce(json_agg(d order by d.at), '[]')::json from (
   select r.id, r.user_id as "userId",
          case when r.source->>'type' = 'scheduled' then 'scheduled' when r.source->>'type' = 'web' then 'web'

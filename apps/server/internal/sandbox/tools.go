@@ -14,20 +14,17 @@ import (
 	"orvia/internal/agent"
 )
 
-// ToolNames are the sandbox's tools, in the order the model sees them.
 var ToolNames = []string{"bash", "view", "create_file", "str_replace", "present_files"}
 
-// Labels are the tools' names for people.
 var Labels = map[string]string{
 	"bash": "执行命令", "view": "查看文件", "create_file": "写文件", "str_replace": "修改文件", "present_files": "交付文件",
 	"save_to_feishu": "存到云空间",
 }
 
 const (
-	maxOutput   = 20_000
-	maxTextFile = 2 << 20
-	maxImage    = 5 << 20
-	// maxImageSource is the largest picture view shrinks; the shrunk copy must fit maxImage.
+	maxOutput      = 20_000
+	maxTextFile    = 2 << 20
+	maxImage       = 5 << 20
 	maxImageSource = 50 << 20
 	maxLines       = 2000
 )
@@ -136,7 +133,6 @@ func (r *Run) tools() []*agent.Tool {
 			Execute:    r.saveToFeishu,
 		})
 	}
-	// Whenever the sandbox may have changed, the web learns what outputs/ holds now.
 	for _, t := range list {
 		if t.Name == "view" {
 			continue
@@ -233,7 +229,6 @@ func (r *Run) bash(ctx context.Context, args json.RawMessage) (agent.Result, err
 	return agent.Result{Text: text, Details: map[string]any{"exitCode": out.ExitCode}}, nil
 }
 
-// clip keeps the start and end of a long output.
 func clip(s string, limit int) string {
 	rs := []rune(s)
 	if len(rs) <= limit {

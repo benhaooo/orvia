@@ -13,7 +13,6 @@ import (
 
 const statusStale = 90 * time.Second
 
-// ConnectionStatus is the state of an app's long connection.
 type ConnectionStatus struct {
 	// idle | connecting | connected | reconnecting | failed
 	State string
@@ -21,7 +20,6 @@ type ConnectionStatus struct {
 	At    time.Time
 }
 
-// ReadStatus is the connection status (nil when nobody holds the connection) and when the last event arrived.
 func ReadStatus(ctx context.Context, q *query.Queries, appID string) (*ConnectionStatus, *time.Time, error) {
 	row, err := q.ConnectionStatus(ctx, appID)
 	if db.NoRows(err) {

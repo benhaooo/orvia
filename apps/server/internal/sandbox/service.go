@@ -21,31 +21,26 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Network policies for sandboxes' own outbound traffic.
 const (
 	NetworkOpen      = "open"
 	NetworkAllowlist = "allowlist"
 	NetworkClosed    = "closed"
 )
 
-// Service manages sandboxes, their settings and the file library.
 type Service struct {
 	pool *db.Pool
 	q    *query.Queries
 	box  *crypto.Box
 	def  config.Sandbox
 
-	// Describe asks the deployment's model for a short answer; it writes skill profiles. Nil when no model is set.
 	Describe func(ctx context.Context, system, prompt string) (string, error)
-	// Jobs queues background work (skill profiles); nil in tools that run without the queue.
-	Jobs Jobs
+	Jobs     Jobs
 }
 
 func New(pool *db.Pool, box *crypto.Box, def config.Sandbox) *Service {
 	return &Service{pool: pool, q: query.New(pool), box: box, def: def}
 }
 
-// Settings are a tenant's sandbox service and rules.
 type Settings struct {
 	Enabled      bool     `json:"enabled"`
 	APIURL       string   `json:"apiUrl"`
@@ -60,13 +55,11 @@ type Settings struct {
 	KeepDays     int      `json:"keepDays"`
 	MaxPaused    int      `json:"maxPaused"`
 	FileDays     int      `json:"fileDays"`
-	// Specs are the templates agents may pick; Template is the default.
-	Specs []Spec `json:"specs"`
+	Specs        []Spec   `json:"specs"`
 
 	apiKey string
 }
 
-// Settings reads a tenant's settings; the deployment's defaults fill what was never set.
 func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, error) {
 	row, err := s.q.SandboxSettings(ctx, tenantID)
 	if db.NoRows(err) {
@@ -102,7 +95,6 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, erro
 	return st, nil
 }
 
-// Ready: sandboxes are switched on and the service is configured.
 func (st Settings) Ready() bool {
 	return st.Enabled && st.APIURL != "" && st.ProxyURL != "" && st.Domain != ""
 }
@@ -176,7 +168,6 @@ func (in *Input) clean() error {
 	return nil
 }
 
-// Save stores the settings.
 func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings, error) {
 	if err := in.clean(); err != nil {
 		return Settings{}, err
@@ -204,7 +195,6 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 	return s.Settings(ctx, tenantID)
 }
 
-// Test checks the service answers with the given settings (an empty key means the stored one).
 func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
 	cur, err := s.Settings(ctx, tenantID)
 	if err != nil {
@@ -244,7 +234,6 @@ func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
 	return nil
 }
 
-// Upload keeps a file an employee attached on the web, until a message sends it to the agent.
 func (s *Service) Upload(ctx context.Context, tenantID, conversationID, userID, name string, data []byte) (File, error) {
 	if len(data) == 0 {
 		return File{}, apperr.Invalidf("文件是空的")
@@ -263,7 +252,6 @@ func (s *Service) Upload(ctx context.Context, tenantID, conversationID, userID, 
 	return File{ID: row.ID, Name: name, MimeType: mimeOf(name), Size: int64(len(data)), Version: int(row.Version)}, nil
 }
 
-// Live is a sandbox for the admin console.
 type Live struct {
 	ConversationID string    `json:"conversationId"`
 	SandboxID      string    `json:"sandboxId"`
@@ -279,14 +267,12 @@ type Live struct {
 	Network        string    `json:"network"`
 }
 
-// Overview is the admin console's sandbox page.
 type Overview struct {
 	Settings  Settings `json:"settings"`
 	Sandboxes []Live   `json:"sandboxes"`
 	Files     int      `json:"files"`
 	FileBytes int64    `json:"fileBytes"`
-	// Error: the service could not be reached for the live states.
-	Error string `json:"error,omitempty"`
+	Error     string   `json:"error,omitempty"`
 }
 
 func (s *Service) Overview(ctx context.Context, tenantID string) (*Overview, error) {
@@ -328,7 +314,6 @@ func (s *Service) Overview(ctx context.Context, tenantID string) (*Overview, err
 	return out, nil
 }
 
-// Destroy kills a conversation's sandbox now. Its delivered files and attachments stay in the library.
 func (s *Service) Destroy(ctx context.Context, tenantID, conversationID string) error {
 	row, err := s.q.ConversationSandbox(ctx, conversationID)
 	if db.NoRows(err) || (err == nil && row.TenantID != tenantID) {
@@ -349,7 +334,6 @@ func (s *Service) Destroy(ctx context.Context, tenantID, conversationID string) 
 	return s.q.KillSandboxRow(ctx, conversationID)
 }
 
-// Cleanup destroys sandboxes past their time (and those of deleted conversations) and deletes expired files.
 func (s *Service) Cleanup(ctx context.Context) error {
 	tenants, err := s.q.SandboxTenants(ctx)
 	if err != nil {
@@ -407,7 +391,6 @@ func (s *Service) insertFile(ctx context.Context, p query.InsertFileParams) (que
 	}
 }
 
-// friendly turns service errors into words for the model and the employee.
 func friendly(err error) error {
 	switch {
 	case errors.Is(err, ErrNoCapacity):

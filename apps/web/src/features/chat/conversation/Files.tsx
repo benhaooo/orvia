@@ -23,7 +23,6 @@ const ext = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase(
 const PAGED = new Set(["ppt", "pptx", "doc", "docx", "xls", "xlsx", "pdf", "odp", "odt", "ods", "rtf"]);
 const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
 const TEXT = new Set(["txt", "md", "csv", "json", "log", "py", "js", "ts", "html", "xml", "yaml", "yml", "sql", "sh"]);
-/** Files the web can show without downloading. */
 export const canPreview = (name: string) => PAGED.has(ext(name)) || IMAGE.has(ext(name)) || TEXT.has(ext(name));
 
 function FileIcon({ name, className = "h-5 w-5" }: { name: string; className?: string }) {
@@ -35,7 +34,6 @@ function FileIcon({ name, className = "h-5 w-5" }: { name: string; className?: s
   return <FileAny className={cx(className, "text-muted")} />;
 }
 
-/** Saves a file to the person's own Feishu drive; asks them to authorize first when needed. */
 function useSaveToFeishu() {
   return useMutation({
     mutationFn: (id: string) => api<{ url?: string; authUrl?: string; reason?: string }>(`/api/files/${id}/save-to-feishu`, { body: {} }),
@@ -52,7 +50,6 @@ function useSaveToFeishu() {
   });
 }
 
-/** Buttons for one file: preview, save to Feishu, download. */
 function FileActions({ id, name, onPreview }: { id: string; name: string; onPreview: () => void }) {
   const save = useSaveToFeishu();
   return (
@@ -72,7 +69,6 @@ function FileActions({ id, name, onPreview }: { id: string; name: string; onPrev
   );
 }
 
-/** The files delivered with a reply: one card each; click to preview. */
 export function DeliveredFiles({ files }: { files: DeliveredFile[] }) {
   const [open, setOpen] = useState<DeliveredFile | null>(null);
   return (
@@ -101,7 +97,6 @@ export function DeliveredFiles({ files }: { files: DeliveredFile[] }) {
   );
 }
 
-/** A file shown in place: Office files and PDFs as a PDF, the picture itself, Markdown laid out, or the text. */
 export function PreviewDialog({ file, onClose }: { file: { id: string; name: string } | null; onClose: () => void }) {
   return (
     <Dialog open={!!file} onOpenChange={(o) => !o && onClose()} title={file?.name ?? ""} width="w-[min(980px,calc(100vw-32px))]">
@@ -197,7 +192,6 @@ function Waiting({ text }: { text: string }) {
 export const useConversationFiles = (conversationId: string) =>
   useQuery({ queryKey: chatKeys.files(conversationId), queryFn: () => api<ConversationFile[]>(`/api/conversations/${conversationId}/files`) });
 
-/** Every file of the conversation: what the agent is making right now, what it made, and what people sent it. */
 export function FilesSheet({
   conversationId,
   live,

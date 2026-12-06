@@ -20,10 +20,8 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// ErrNeedsAuthorization: the employee hasn't authorized us (or the grant expired / lacks a scope).
 var ErrNeedsAuthorization = errors.New("not authorized")
 
-// UnknownName is used until we can read someone's real name (contact permission, or the employee authorizing us).
 const UnknownName = "飞书用户"
 
 const (
@@ -38,11 +36,9 @@ type authState struct {
 	K string `json:"k,omitempty"`
 	U string `json:"u,omitempty"`
 	A string `json:"a"`
-	// N is where to go after web sign-in.
 	N string `json:"n,omitempty"`
 }
 
-// AuthResult is what the OAuth callback produced.
 type AuthResult struct {
 	Login    bool
 	UserID   string
@@ -82,12 +78,10 @@ func NewUserAuth(pool *db.Pool, box *crypto.Box, feishu *Service, publicURL stri
 
 func (a *UserAuth) RedirectURI() string { return a.publicURL + "/api/feishu/oauth/callback" }
 
-// Link is a short link (ours) that starts authorization for this user; valid 30 minutes.
 func (a *UserAuth) Link(userID, appID string) string {
 	return a.publicURL + "/api/feishu/oauth/start?s=" + a.box.Sign(map[string]any{"u": userID, "a": appID}, 30*time.Minute)
 }
 
-// LoginURL is the authorize URL for signing in to the web with Feishu (the same grant lets tools act as the employee).
 func (a *UserAuth) LoginURL(next string) string {
 	app := a.feishu.FirstApp()
 	if app == nil {
@@ -96,7 +90,6 @@ func (a *UserAuth) LoginURL(next string) string {
 	return a.AuthorizeURL(a.box.Sign(map[string]any{"k": "login", "a": app.AppID, "n": next}, 10*time.Minute))
 }
 
-// AuthorizeURL is the Feishu authorize URL for a signed state, or "" if the state is invalid or expired.
 func (a *UserAuth) AuthorizeURL(state string) string {
 	var s authState
 	if !a.box.Verify(state, &s) {
@@ -110,12 +103,10 @@ func (a *UserAuth) AuthorizeURL(state string) string {
 	return a.feishu.Hosts(s.A).Accounts + "/open-apis/authen/v1/authorize?" + q.Encode()
 }
 
-// UserError is a failure whose message is meant for the person in the browser.
 type UserError struct{ Msg string }
 
 func (e *UserError) Error() string { return e.Msg }
 
-// Complete is the OAuth callback: exchange the code, find (or, for sign-in, create) our user, store the tokens.
 func (a *UserAuth) Complete(ctx context.Context, code, state string) (*AuthResult, error) {
 	var s authState
 	if !a.box.Verify(state, &s) {
@@ -199,7 +190,6 @@ func (a *UserAuth) userForOpenID(ctx context.Context, appID, openID, unionID, na
 	return userID, tenantID, nil
 }
 
-// CreateLinkedUser creates a member and links their Feishu account, in one transaction.
 func CreateLinkedUser(ctx context.Context, pool *db.Pool, tenantID, appID, openID, unionID, name string) (string, error) {
 	var userID string
 	err := db.Tx(ctx, pool, func(tx pgx.Tx) error {
@@ -213,7 +203,6 @@ func CreateLinkedUser(ctx context.Context, pool *db.Pool, tenantID, appID, openI
 	return userID, err
 }
 
-// AccessToken is a valid access token for the employee, refreshed if needed. ErrNeedsAuthorization if there is none.
 func (a *UserAuth) AccessToken(ctx context.Context, userID, appID string) (string, error) {
 	var token string
 	err := db.Tx(ctx, a.pool, func(tx pgx.Tx) error {
@@ -265,7 +254,6 @@ func (a *UserAuth) Forget(ctx context.Context, userID, appID string, onlyExpired
 	return a.q.DeleteUserToken(ctx, query.DeleteUserTokenParams{UserID: userID, AppID: appID})
 }
 
-// SendCard DMs the employee an authorization card, at most once per cooldown. False if one was sent recently.
 func (a *UserAuth) SendCard(ctx context.Context, userID, appID, openID string) (bool, error) {
 	key := appID + ":" + userID
 	a.mu.Lock()

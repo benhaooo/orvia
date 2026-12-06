@@ -1,7 +1,6 @@
 import { External } from "@/ui/icons";
 import { parseSearch } from "../derive";
 
-/** Search results as a list of documents linking to Feishu. */
 export function SearchView({ text }: { text: string }) {
   const hits = parseSearch(text);
   if (hits.length === 0) return <p className="px-6 py-6 text-sm text-muted">{text}</p>;

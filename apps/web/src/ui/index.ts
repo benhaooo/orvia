@@ -1,4 +1,3 @@
-// The design system: presentational building blocks with no knowledge of Orvia's data.
 export * from "./Avatar";
 export * from "./Badge";
 export * from "./Button";

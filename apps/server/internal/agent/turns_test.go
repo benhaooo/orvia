@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// toolLover calls a tool on every turn, even when asked to stop.
 type toolLover struct{ calls int }
 
 func (m *toolLover) Stream(_ context.Context, req Request, _ func(Delta)) Message {
@@ -36,7 +35,6 @@ func TestOutOfTurnsWrapsUp(t *testing.T) {
 	}
 }
 
-// cachedModel answers twice, reporting cached prompt tokens each time.
 type cachedModel struct{ calls int }
 
 func (m *cachedModel) Stream(context.Context, Request, func(Delta)) Message {
@@ -66,7 +64,6 @@ func TestToldToWrapUpNearTheEnd(t *testing.T) {
 	for i, msg := range stored {
 		if msg.Role == RoleToolResult && strings.Contains(msg.ResultText(), "只剩 5 步") {
 			told++
-			// After the 7th call: 5 left.
 			if calls := strings.Count(roles(stored[:i]), RoleAssistant); calls != 7 {
 				t.Fatalf("told after %d calls", calls)
 			}
@@ -78,7 +75,6 @@ func TestToldToWrapUpNearTheEnd(t *testing.T) {
 }
 
 func TestInboxJoinsBetweenSteps(t *testing.T) {
-	// Calls a tool twice, then answers.
 	m := &scripted{turn: func(n int, req Request) Message {
 		if n <= 2 {
 			return toolTurn("c", 10)

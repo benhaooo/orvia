@@ -21,7 +21,6 @@ func New(pool *db.Pool, cs *connectors.Service) *Service {
 	return &Service{q: query.New(pool), connectors: cs}
 }
 
-// identityText says, for the atlas, whose identity a connector acts with.
 var identityText = map[string]string{
 	connectors.AuthNone:      "无需认证",
 	connectors.AuthShared:    "使用公司统一的凭据访问",
@@ -29,7 +28,6 @@ var identityText = map[string]string{
 	connectors.AuthIdentity:  "带上签名的员工身份，由公司系统按员工权限返回",
 }
 
-// Picture is the atlas over a period, plus the recent activity to replay.
 type Picture struct {
 	Days       int                        `json:"days"`
 	Agents     []map[string]any           `json:"agents"`

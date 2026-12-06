@@ -10,7 +10,6 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// CheckArgs re-checks connectors not checked for a day: health, and tools added or removed on the server.
 type CheckArgs struct{}
 
 func (CheckArgs) Kind() string { return "connectors_check" }

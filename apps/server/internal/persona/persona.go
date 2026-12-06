@@ -1,6 +1,3 @@
-// Package persona is how agents look: a library of pixel characters (characters/*.json, built into the binary) and
-// the one each agent wears (agents.persona). The web app draws and animates them; this package serves the library
-// and checks what admins pick.
 package persona
 
 import (
@@ -17,13 +14,11 @@ import (
 //go:embed characters/*.json
 var files embed.FS
 
-// Persona is the look an agent wears: a character from the library and one of its colourways.
 type Persona struct {
 	Character string `json:"character"`
 	Variant   string `json:"variant"`
 }
 
-// character is what the server needs of a library entry; the web app reads the rest (sprites, anchors, palette).
 type character struct {
 	ID       string    `json:"id"`
 	Name     string    `json:"name"`
@@ -39,8 +34,7 @@ type variant struct {
 var (
 	characters []character
 	library    json.RawMessage
-	// etag names this build's library, so browsers can keep it and still see a changed one right after a deploy.
-	etag string
+	etag       string
 )
 
 func init() {
@@ -91,10 +85,8 @@ func load() ([]character, json.RawMessage, error) {
 	return cs, lib, err
 }
 
-// Library is every character, in the order the admin console offers them, as the web app reads them.
 func Library() json.RawMessage { return library }
 
-// Valid reports whether p names a character in the library and one of its variants.
 func Valid(p Persona) bool {
 	for _, c := range characters {
 		if c.ID == p.Character {
@@ -121,11 +113,8 @@ func rotation() []Persona {
 	}
 }
 
-// Default is the first look in the library, for the agent a new deployment starts with.
 func Default() Persona { return rotation()[0] }
 
-// Next is the look for a new agent: the first one in rotation no agent wears yet, or, when every one is taken, the
-// next in turn.
 func Next(used []Persona) Persona {
 	looks := rotation()
 	for _, p := range looks {
@@ -136,7 +125,6 @@ func Next(used []Persona) Persona {
 	return looks[len(used)%len(looks)]
 }
 
-// Parse reads the persona stored on an agent; a missing or broken one counts as none.
 func Parse(raw json.RawMessage) (Persona, bool) {
 	var p Persona
 	if json.Unmarshal(raw, &p) != nil || !Valid(p) {

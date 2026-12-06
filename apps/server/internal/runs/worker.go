@@ -49,7 +49,6 @@ type Worker struct {
 	running map[string]context.CancelFunc
 }
 
-// Listen makes stop requests (published by any gateway) reach runs in this process.
 func (w *Worker) Listen() {
 	w.q = query.New(w.Pool)
 	w.running = map[string]context.CancelFunc{}
@@ -161,7 +160,6 @@ func (w *Worker) merge(ctx context.Context, lead *run) []*run {
 	return out
 }
 
-// receivedEmoji is the Feishu emoji reply on a message taken into the reply going on.
 const receivedEmoji = "OK"
 
 type taskInfo struct {
@@ -221,7 +219,6 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	}
 	sink := w.sinkFor(r, task)
 	if task != nil {
-		// The task's history shows what was asked each time.
 		w.webEvent(bg, r, "user", map[string]any{"text": r.Prompt, "name": task.ownerName, "userId": r.UserID, "via": "scheduled"})
 	}
 	sink.Start(ctx)
@@ -278,11 +275,9 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	}
 	deps := &tools.Deps{Pool: w.Pool, Feishu: w.Feishu, Auth: w.Auth, Actions: w.Actions, Tasks: w.Tasks}
 	toolset := tools.Build(toolNames, tc, deps)
-	// Connector tools (MCP) this person may use; their sessions close when the run ends.
 	conn := w.Connectors.ForRun(ctx, tc, toolNames, task != nil, deps)
 	defer conn.Close()
 	toolset = append(toolset, conn.Tools...)
-	// The computer: a sandbox for this conversation, opened when the model first uses it.
 	info := sandbox.RunInfo{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
 		OnOutputs: func(list []sandbox.LiveOutput) { w.webEvent(bg, r, "outputs", map[string]any{"files": list}) }}
 	if tc.Feishu != nil {
@@ -309,7 +304,6 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	if task != nil {
 		taskCtx = &TaskContext{Name: task.task.Name, Target: task.target}
 	}
-	// say is one message as the model reads it: when, who (a group has many speakers), and the files that came with it.
 	say := func(m *run) string {
 		text := m.Prompt
 		if kind == "feishu_group" {
@@ -318,7 +312,6 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		return Stamp(time.Now()) + text + w.attachments(ctx, m, box)
 	}
 	prompt := say(r)
-	// What the same person sent while waiting is answered together with it.
 	for _, m := range w.merge(ctx, r) {
 		prompt += "\n\n" + say(m)
 	}
@@ -332,7 +325,6 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		Seq:      seq,
 		Room:     agent.Room{Window: cfg.Window(), MaxOutput: w.LLM.MaxTokens, Limit: cfg.CompactLimit},
 		Prompt:   prompt,
-		// What they send while it works joins at the next step.
 		Inbox: func() []string {
 			var more []string
 			for _, m := range w.merge(ctx, r) {
@@ -403,7 +395,6 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	slog.Info("run finished", "run", r.ID, "status", status, "ms", time.Since(started).Milliseconds(), "tokens", res.Usage.TotalTokens)
 }
 
-// attachments puts the files the employee sent into the sandbox and tells the model where they are.
 func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) string {
 	if len(r.Source.Attachments) == 0 && len(r.Source.Uploads) == 0 {
 		return ""
@@ -478,8 +469,6 @@ func (w *Worker) interrupted(ctx context.Context, r *run) {
 	w.sinkFor(r, nil).Finish(ctx, End{Error: "处理到一半服务重启了，请再发一次。"})
 }
 
-// requester is the name of whoever started the run, and their Feishu identity if they have one (web users sign in
-// with Feishu).
 func (w *Worker) requester(ctx context.Context, r *run) (string, *tools.Identity) {
 	if r.UserID == nil {
 		return "未知用户", nil
@@ -502,8 +491,6 @@ func (w *Worker) requester(ctx context.Context, r *run) (string, *tools.Identity
 	return name, &tools.Identity{AppID: appID, OpenID: ident.ExternalID}
 }
 
-// sinkFor: web runs reply on the web; Feishu runs reply in Feishu and are mirrored to the web; scheduled runs
-// deliver their result to Feishu.
 func (w *Worker) sinkFor(r *run, task *taskInfo) Sink {
 	web := NewWebSink(w.Pool, r.TenantID, r.ConversationID, r.ID)
 	switch {
@@ -550,7 +537,6 @@ func (w *Worker) webEvent(ctx context.Context, r *run, typ string, data any) {
 	wait(ctx, ack)
 }
 
-// activity tells the admin atlas what is happening; best effort.
 func (w *Worker) activity(ctx context.Context, r *run, data map[string]any) {
 	data["runId"] = r.ID
 	data["userId"] = r.UserID
@@ -561,7 +547,6 @@ func (w *Worker) activity(ctx context.Context, r *run, data map[string]any) {
 	}
 }
 
-// EntryOf is a run's entry point: where it came from (web, scheduled), or the kind of Feishu chat.
 func EntryOf(sourceType, conversationKind string) string {
 	switch sourceType {
 	case "scheduled", "web":
@@ -583,7 +568,6 @@ func agentSkills(raw json.RawMessage) []string {
 	return list
 }
 
-// modelHistory is the history as this run's model takes it: a model that cannot see gets no picture data.
 func modelHistory(history []agent.Message, vision bool) []agent.Message {
 	if vision {
 		return history

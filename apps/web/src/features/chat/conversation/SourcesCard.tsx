@@ -4,7 +4,6 @@ import { Chevron, Doc, Message, Search } from "@/ui/icons";
 
 const ICON = { doc: Doc, chat: Message, search: Search };
 
-/** What the reply drew on, as a compact list; each row opens in the side panel. */
 export function SourcesCard({ sources }: { sources: Source[] }) {
   const { show, active } = useSources();
   return (

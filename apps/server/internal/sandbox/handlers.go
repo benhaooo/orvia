@@ -165,7 +165,6 @@ func (h *Handlers) setSkillAgents(w http.ResponseWriter, r *http.Request, u *aut
 	return httpx.OK(w, map[string]bool{"ok": true})
 }
 
-// FileVersion is one version of a file in a conversation.
 type FileVersion struct {
 	ID        string    `json:"id"`
 	Version   int       `json:"version"`
@@ -175,7 +174,6 @@ type FileVersion struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// FileEntry is a file of a conversation: its newest version first.
 type FileEntry struct {
 	Path     string        `json:"path"`
 	Name     string        `json:"name"`
@@ -387,7 +385,6 @@ func (h *Handlers) deleteSkill(w http.ResponseWriter, r *http.Request, u *auth.U
 	return httpx.OK(w, map[string]bool{"ok": true})
 }
 
-// visible reports whether the user may open the conversation (and so its files).
 func (h *Handlers) visible(r *http.Request, u *auth.User, conversationID string) error {
 	conv, err := h.Access.Conversation(r.Context(), u, conversationID)
 	if err != nil {

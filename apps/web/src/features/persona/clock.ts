@@ -27,10 +27,8 @@ const still = () => () => {};
 const now = () => tick;
 const zero = () => 0;
 
-/** People who asked for less motion get every state as a still pose. */
 export const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The shared frame counter while `active`, else 0 (and no re-renders). */
 export function useTick(active: boolean) {
   const on = active && !reducedMotion;
   return useSyncExternalStore(on ? subscribe : still, on ? now : zero);

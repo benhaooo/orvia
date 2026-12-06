@@ -7,7 +7,6 @@ import (
 	"orvia/internal/platform/httpx"
 )
 
-// Handlers serve the character library to signed-in people (the web app draws every agent from it).
 type Handlers struct {
 	Sessions *auth.Sessions
 }

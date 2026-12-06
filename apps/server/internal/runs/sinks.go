@@ -15,18 +15,14 @@ import (
 	"orvia/internal/tasks"
 )
 
-// End is how a run finished, as its sinks report it.
 type End struct {
 	Text    string
 	Error   string
 	Aborted bool
 	Usage   *agent.RunUsage
-	// Files the agent delivered from its sandbox.
-	Files []sandbox.File
+	Files   []sandbox.File
 }
 
-// Sink is where a run's progress and answer go: a Feishu card that gets patched, the web event stream, or both.
-// It also shows confirmations and keeps them up to date.
 type Sink interface {
 	Start(ctx context.Context)
 	Event(e agent.Event, label func(string) string)
@@ -38,8 +34,6 @@ type Sink interface {
 // coalesce: text pieces arriving within this window become one event (fewer rows, same result).
 const coalesce = 60 * time.Millisecond
 
-// WebSink emits UI events for the web: stored for replay, announced to live viewers. Events are written in order by
-// one goroutine.
 type WebSink struct {
 	pool                    *db.Pool
 	tenantID, convID, runID string
@@ -128,7 +122,6 @@ func (s *WebSink) Event(e agent.Event, label func(string) string) {
 		output := []rune(e.Output)
 		s.emit("tool_end", map[string]any{"id": e.ToolCallID, "name": e.Name, "ok": !e.IsError, "output": string(output[:min(len(output), 4000)]), "ms": e.DurationMs}, false)
 	case "compact_start":
-		// Shown like a step: the conversation is being summarized.
 		s.emit("tool_start", map[string]any{"id": e.ToolCallID, "name": e.Name, "label": compactLabel, "args": map[string]any{}}, false)
 	case "compact_end":
 		s.emit("tool_end", map[string]any{"id": e.ToolCallID, "name": e.Name, "ok": !e.IsError, "output": e.Output, "ms": e.DurationMs}, false)
@@ -183,8 +176,6 @@ func wait(ctx context.Context, ch chan struct{}) {
 // patchInterval: Feishu limits how often one message can be updated; one patch per interval is well within it.
 const patchInterval = 900 * time.Millisecond
 
-// FeishuSink replies with one card, then patches it as the text grows. Confirmations are separate cards under the
-// same message.
 type FeishuSink struct {
 	feishu         *feishu.Service
 	appID, replyTo string
@@ -341,7 +332,6 @@ func (s *FeishuSink) Update(ctx context.Context, c feishu.ConfirmState) error {
 	return nil
 }
 
-// TeeSink sends everything to several sinks: a Feishu conversation is also watched live on the web.
 type TeeSink []Sink
 
 func (t TeeSink) Start(ctx context.Context) {

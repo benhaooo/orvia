@@ -19,7 +19,6 @@ import (
 
 const maxMessage = 20_000
 
-// Handlers are the HTTP side: they parse requests, call the services and write responses.
 type Handlers struct {
 	Conversations *Service
 	Sessions      *auth.Sessions
@@ -148,7 +147,6 @@ func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	return httpx.JSON(w, http.StatusCreated, map[string]string{"runId": runID})
 }
 
-// toolCall is the full output of one tool call, for opening a source in the side panel.
 func (h *Handlers) toolCall(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	id, err := httpx.UUID(r, "id")
 	if err != nil {

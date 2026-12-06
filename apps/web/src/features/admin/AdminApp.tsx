@@ -28,7 +28,6 @@ const NAV = [
   { to: "/admin/integrations", label: "接入", icon: Plug, page: (_me: Me, path: string) => <Integrations path={path} /> },
 ];
 
-/** The admin console (/admin/…): one page per section, picked in the sidebar. */
 export function AdminApp({ me, path, rail, mobileNav }: { me: Me; path: string; rail: ReactNode; mobileNav: ReactNode }) {
   const current = [...NAV].reverse().find((n) => path === n.to || path.startsWith(n.to + "/")) ?? NAV[0];
   return (

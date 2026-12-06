@@ -18,7 +18,6 @@ export function toast(text: string, tone: Tone = "ok") {
   push?.({ id: ++seq, text, tone });
 }
 
-/** Renders toast() messages; mount once near the root. */
 export function ToastHost() {
   const [items, setItems] = useState<Item[]>([]);
   useEffect(() => {

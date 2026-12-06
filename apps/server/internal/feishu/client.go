@@ -1,5 +1,3 @@
-// Package feishu talks to Feishu (and Lark): the apps the tenant configured, the open API, cards, employee
-// authorization, the bot's long connection, and the small pages around authorization.
 package feishu
 
 import (
@@ -15,7 +13,6 @@ import (
 	"time"
 )
 
-// Error is an open API error with Feishu's numeric code.
 type Error struct {
 	Code int
 	Msg  string
@@ -23,7 +20,6 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("Feishu %d: %s", e.Code, e.Msg) }
 
-// Code is the Feishu error code of err, or 0.
 func Code(err error) int {
 	var fe *Error
 	if errors.As(err, &fe) {
@@ -36,7 +32,6 @@ func Code(err error) int {
 // never granted.
 var UserTokenUnusable = map[int]bool{99991663: true, 99991668: true, 99991677: true, 99991679: true, 20005: true, 20026: true, 20037: true}
 
-// Hosts of an edition of the platform.
 type Hosts struct {
 	Open     string
 	Accounts string
@@ -52,7 +47,6 @@ func HostsFor(edition string) Hosts {
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
 
-// Client calls the open API as one app (tenant access token, cached) or, with a user token, as an employee.
 type Client struct {
 	appID, appSecret string
 	hosts            Hosts
@@ -66,13 +60,11 @@ func NewClient(appID, appSecret, edition string) *Client {
 	return &Client{appID: appID, appSecret: appSecret, hosts: HostsFor(edition)}
 }
 
-// Call is one request. Path starts with /open-apis.
 type Call struct {
-	Method string
-	Path   string
-	Query  url.Values
-	Body   any
-	// UserToken: call as the employee instead of the app.
+	Method    string
+	Path      string
+	Query     url.Values
+	Body      any
 	UserToken string
 }
 
@@ -179,7 +171,6 @@ func (c *Client) tenantToken(ctx context.Context) (string, error) {
 	return c.token, nil
 }
 
-// Paged is the data of a paged list.
 type Paged[T any] struct {
 	Data struct {
 		Items     []T    `json:"items"`

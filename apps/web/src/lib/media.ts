@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-/** Whether a media query matches, kept current. */
 export function useMedia(query: string): boolean {
   const [match, setMatch] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {

@@ -1,6 +1,3 @@
--- Skills an admin installs for the agents' computer (Agent Skills: a folder with SKILL.md), which skills each agent
--- may use, and page previews of files.
-
 -- +goose Up
 CREATE TABLE skills (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

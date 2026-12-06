@@ -9,7 +9,6 @@ import type { Character, Persona } from "./types";
 export const usePersonaLibrary = () =>
   useQuery({ queryKey: ["personas"], queryFn: () => api<Character[]>("/api/personas", { cache: "no-cache" }), staleTime: Infinity, gcTime: Infinity });
 
-/** The character and colours a persona names; an unknown one (removed from the library) falls back to the first. */
 export function resolve(library: Character[] | undefined, persona: Persona | undefined) {
   if (!library?.length) return null;
   const character = library.find((c) => c.id === persona?.character) ?? library[0];
@@ -17,7 +16,6 @@ export function resolve(library: Character[] | undefined, persona: Persona | und
   return { character, variant, palette: { ...character.palette, ...variant.palette } };
 }
 
-/** Every look the library offers, in order: each character in each colourway. */
 export const looks = (library: Character[]): Persona[] => library.flatMap((c) => c.variants.map((v) => ({ character: c.id, variant: v.id })));
 
 /** The order new agents get looks in: every character's first colourway, then every second…, animals before colours. */

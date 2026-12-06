@@ -6,7 +6,6 @@ interface Request {
   title: ReactNode;
   body?: ReactNode;
   confirmLabel?: string;
-  /** Destructive: the confirm button is red. */
   danger?: boolean;
   resolve: (ok: boolean) => void;
 }
@@ -18,7 +17,6 @@ export function confirmDialog(opts: Omit<Request, "resolve">): Promise<boolean> 
   return new Promise((resolve) => (show ? show({ ...opts, resolve }) : resolve(window.confirm(String(opts.title)))));
 }
 
-/** Renders confirmDialog() requests; mount once near the root. */
 export function ConfirmHost() {
   const [req, setReq] = useState<Request | null>(null);
   useEffect(() => {

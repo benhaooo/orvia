@@ -12,7 +12,6 @@ import (
 	"orvia/internal/platform/notify"
 )
 
-// UIEvent is one event as stored and as sent over SSE.
 type UIEvent struct {
 	ID    int64           `json:"id"`
 	Type  string          `json:"type"`
@@ -35,7 +34,6 @@ func Emit(ctx context.Context, db query.DBTX, tenantID, conversationID string, r
 	return id, q.Notify(ctx, query.NotifyParams{Channel: notify.Conv, Payload: conversationID})
 }
 
-// After are the stored events of a conversation after an id, oldest first.
 func After(ctx context.Context, q *query.Queries, conversationID string, afterID int64) ([]UIEvent, error) {
 	rows, err := q.EventsAfter(ctx, query.EventsAfterParams{ConversationID: conversationID, ID: afterID})
 	if err != nil {

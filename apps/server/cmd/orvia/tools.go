@@ -16,7 +16,6 @@ import (
 	"orvia/internal/tools"
 )
 
-// ask talks to the default model from the terminal, without Feishu, the database or the queue.
 func ask(ctx context.Context, cfg *config.Config, prompt string) error {
 	if prompt == "" {
 		return errors.New(`usage: orvia ask "<message>"`)
@@ -78,7 +77,6 @@ func describer(cfg *config.Config) func(ctx context.Context, system, prompt stri
 	}
 }
 
-// devSession creates (or reuses) a local test user without Feishu and prints a session cookie for it.
 func devSession(ctx context.Context, cfg *config.Config, args []string) error {
 	if os.Getenv("NODE_ENV") == "production" || os.Getenv("APP_ENV") == "production" {
 		return errors.New("refusing to run in production")

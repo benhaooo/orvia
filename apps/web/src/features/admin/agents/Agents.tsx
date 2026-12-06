@@ -8,7 +8,6 @@ import { Page } from "../Page";
 import { AgentEditor } from "./AgentEditor";
 import { abilitySummary, groupsOf } from "./tools";
 
-/** /admin/agents: the agents; /admin/agents/new and /admin/agents/:id: one agent's settings. */
 export function Agents({ path }: { path: string }) {
   const id = path.match(/^\/admin\/agents\/([^/]+)/)?.[1];
   if (id) return <AgentEditor key={id} id={id === "new" ? null : id} />;

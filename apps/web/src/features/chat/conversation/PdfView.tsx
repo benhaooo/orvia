@@ -12,7 +12,6 @@ const MAX_PIXELS = 16_000_000;
 
 type Size = { w: number; h: number };
 
-/** A PDF fitted to the width, each page drawn when it scrolls into view, with text that can be selected and found. */
 export default function PdfView({ url }: { url: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -104,7 +103,6 @@ function ZoomButton({ label, disabled, onClick, children }: { label: string; dis
   );
 }
 
-/** One page: drawn once it comes into view, and again at a new scale. */
 function Page({ doc, n, size, scale }: { doc: PDFDocumentProxy; n: number; size: Size; scale: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState(false);

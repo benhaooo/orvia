@@ -1,5 +1,3 @@
-// GET /api/admin/integrations and /api/admin/integrations/feishu
-
 export type PlatformStatus = "connected" | "attention" | "error" | "off" | "not_configured" | "unavailable";
 
 export interface Bot {

@@ -1,4 +1,3 @@
-/* Syntax colours for highlighted code (highlight.js classes), quiet enough to read in long files. */
 :root {
   --code-keyword: #7c3aed;
   --code-string: #15803d;

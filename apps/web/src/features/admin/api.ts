@@ -1,5 +1,3 @@
-// The admin console's server data: queries and the changes that refresh them.
-
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { chatKeys } from "@/features/chat";
 import { taskKeys, type ScheduledTask } from "@/features/tasks";
@@ -48,14 +46,12 @@ export const adminKeys = {
 
 export interface AuditFilter {
   tool?: string;
-  /** A connector's slug: only its tools. */
   connector?: string;
 }
 
 export const useOverview = (days: number) =>
   useQuery({ queryKey: adminKeys.overview(days), queryFn: () => api<Overview>(`/api/admin/overview?days=${days}`) });
 
-/** Built-in tools, and each connector's enabled tools (refreshed when connectors change). */
 export const useTools = () => useQuery({ queryKey: adminKeys.tools, queryFn: () => api<ToolCatalog>("/api/admin/tools") });
 
 export const useAgents = () => useQuery({ queryKey: adminKeys.agents, queryFn: () => api<Agent[]>("/api/admin/agents") });
@@ -63,7 +59,6 @@ export const useAgents = () => useQuery({ queryKey: adminKeys.agents, queryFn: (
 /** A persona of null on a new agent: the server picks one. */
 export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns">> & { persona?: Persona | null };
 
-/** Creates an agent (no id) or changes some of its fields. Agents show up in several places, all refreshed. */
 export function useSaveAgent() {
   const qc = useQueryClient();
   return useMutation({
@@ -83,7 +78,6 @@ export function useSaveAgent() {
 
 export const AUDIT_PAGE = 50;
 
-/** Tool calls, newest first, a page at a time (each page continues before the last row's time). */
 export const useAudit = (filter: AuditFilter) =>
   useInfiniteQuery({
     queryKey: adminKeys.audit(filter),
@@ -112,7 +106,6 @@ export function useUpdateMember() {
 
 export const useAdminTasks = () => useQuery({ queryKey: adminKeys.tasks, queryFn: () => api<ScheduledTask[]>("/api/admin/tasks") });
 
-/** Pause, resume or delete any task of the company. Owners see it on their own page too. */
 export function useAdminTaskChange() {
   const qc = useQueryClient();
   return useMutation({
@@ -140,7 +133,6 @@ export interface FeishuConfig {
   enabled?: boolean;
 }
 
-/** Saves Feishu's configuration (any subset); the answer is the new detail. */
 export function useSaveFeishu() {
   const qc = useQueryClient();
   return useMutation({
@@ -162,8 +154,6 @@ export interface FeishuTest {
 export const useTestFeishu = () =>
   useMutation({ mutationFn: (body: FeishuConfig) => api<FeishuTest>("/api/admin/integrations/feishu/test", { body }) });
 
-// Connectors (MCP servers).
-
 export const useConnectors = () => useQuery({ queryKey: adminKeys.connectors, queryFn: () => api<Connector[]>("/api/admin/connectors") });
 
 export const useConnector = (id: string) =>
@@ -181,7 +171,6 @@ export const useDepartments = (enabled: boolean) =>
     retry: false,
   });
 
-/** After a connector changes: its page, the list, and what agents and the atlas show of it. */
 function refreshConnectors(qc: ReturnType<typeof useQueryClient>, detail?: ConnectorDetail) {
   if (detail) qc.setQueryData(adminKeys.connector(detail.id), detail);
   void qc.invalidateQueries({ queryKey: adminKeys.connectors });
@@ -213,7 +202,6 @@ export function useDeleteConnector() {
   });
 }
 
-/** Connects as the admin and fetches the tools; the page then shows what changed. */
 export function useTestConnector(id: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -232,8 +220,6 @@ export function useSaveConnectorTools(id: string) {
     onSuccess: (d) => refreshConnectors(qc, d),
   });
 }
-
-// Sandboxes (the agents' computer).
 
 export const useSandbox = () => useQuery({ queryKey: adminKeys.sandbox, queryFn: () => api<SandboxOverview>("/api/admin/sandbox"), refetchInterval: 15_000 });
 
@@ -260,7 +246,6 @@ export function useDestroySandbox() {
   });
 }
 
-/** The templates on the sandbox service, for picking specs. */
 export const useSandboxTemplates = (enabled: boolean) =>
   useQuery({ queryKey: adminKeys.sandboxTemplates, queryFn: () => api<CubeTemplate[]>("/api/admin/sandbox/templates"), enabled });
 
@@ -272,8 +257,6 @@ export function useSaveSpecs() {
   });
 }
 
-// Skills for the agents' computer.
-
 /** Skills; while one installed in the last few minutes still has no profile (the server is writing it), asks again. */
 export const useSkills = () =>
   useQuery({
@@ -282,7 +265,6 @@ export const useSkills = () =>
     refetchInterval: (q) => (q.state.data?.some((s) => !s.profile && Date.now() - Date.parse(s.updatedAt ?? "") < 5 * 60_000) ? 4000 : false),
   });
 
-/** Lists the skills in a GitHub / skills.sh source without installing. */
 export const usePreviewSkills = () => useMutation({ mutationFn: (source: string) => api<FoundSkill[]>("/api/admin/skills/preview", { body: { source } }) });
 
 function useSkillChange<T, R = unknown>(fn: (v: T) => Promise<R>) {
@@ -314,7 +296,6 @@ export const useDeleteSkill = () => useSkillChange((id: string) => api(`/api/adm
 
 const byName = (name: string) => `/api/admin/skills/by-name/${encodeURIComponent(name)}`;
 
-/** One skill; asks again while its profile is being written (as useSkills does). */
 export const useSkill = (name: string) =>
   useQuery({
     queryKey: adminKeys.skill(name),
@@ -329,7 +310,6 @@ export const useSkillFile = (name: string, path: string | null) =>
     enabled: !!path,
   });
 
-/** Which agents may use a skill; their skill lists change, so agents are refreshed too. */
 export function useSetSkillAgents(name: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -344,5 +324,4 @@ export function useSetSkillAgents(name: string) {
 export const useSetSkillProfile = (name: string) =>
   useSkillChange((p: SkillProfile) => api<SkillProfile>(`${byName(name)}/profile`, { method: "PUT", body: p }));
 
-/** Writes the profile again: the recommended one, or by the model. */
 export const useRewriteSkillProfile = (name: string) => useSkillChange(() => api<SkillProfile>(`${byName(name)}/profile/rewrite`, { body: {} }));

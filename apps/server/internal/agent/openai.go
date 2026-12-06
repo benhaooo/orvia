@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// openaiModel speaks the Chat Completions API, which most vendors (DeepSeek, Qwen, Doubao, vLLM, ...) also offer.
 type openaiModel struct {
 	modelInfo
 	// DeepSeek: thinking is switched off explicitly, and assistant turns carry reasoning_content.
@@ -165,7 +164,6 @@ func (m *openaiModel) Stream(ctx context.Context, req Request, onDelta func(Delt
 	return msg
 }
 
-// convert writes the conversation as Chat Completions messages.
 func (m *openaiModel) convert(req Request) []map[string]any {
 	out := []map[string]any{}
 	if req.System != "" {

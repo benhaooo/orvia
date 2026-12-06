@@ -5,7 +5,6 @@ import { Trash } from "@/ui/icons";
 import { useAdminTaskChange, useAdminTasks } from "../api";
 import { Page } from "../Page";
 
-/** Every scheduled task in the company: who made it, when it runs, where it posts. Admins can pause or delete any. */
 export function AdminTasks() {
   const { data: rows } = useAdminTasks();
   const change = useAdminTaskChange();

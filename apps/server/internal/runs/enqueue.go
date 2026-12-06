@@ -1,5 +1,3 @@
-// Package runs turns messages into runs and executes them: the gateway records a run and queues it in one
-// transaction; a worker runs the agent and sends progress and the answer where the message came from.
 package runs
 
 import (
@@ -23,21 +21,17 @@ import (
 	"orvia/internal/platform/queue"
 )
 
-// Source is where a run came from and where its reply goes (runs.source).
 type Source struct {
 	// feishu | web | scheduled
-	Type      string `json:"type"`
-	AppID     string `json:"appId,omitempty"`
-	ChatID    string `json:"chatId,omitempty"`
-	MessageID string `json:"messageId,omitempty"`
-	TaskID    string `json:"taskId,omitempty"`
-	// Attachments of the Feishu message; the worker downloads them into the sandbox.
+	Type        string              `json:"type"`
+	AppID       string              `json:"appId,omitempty"`
+	ChatID      string              `json:"chatId,omitempty"`
+	MessageID   string              `json:"messageId,omitempty"`
+	TaskID      string              `json:"taskId,omitempty"`
 	Attachments []feishu.Attachment `json:"attachments,omitempty"`
-	// Uploads are files attached on the web (already in the file library), by id.
-	Uploads []string `json:"uploads,omitempty"`
+	Uploads     []string            `json:"uploads,omitempty"`
 }
 
-// Enqueuer records runs and queues them. Gateway side.
 type Enqueuer struct {
 	pool   *db.Pool
 	q      *query.Queries
@@ -51,7 +45,6 @@ func NewEnqueuer(pool *db.Pool, q queue.Enqueuer, n notify.Notifier, f *feishu.S
 	return &Enqueuer{pool: pool, q: query.New(pool), queue: q, notify: n, feishu: f, access: a}
 }
 
-// EnqueueFeishu handles a message to the bot: who sent it, in which conversation, record the run, queue it.
 func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	ch, err := e.q.EnabledFeishuChannel(ctx, m.AppID)
 	if db.NoRows(err) {
@@ -127,7 +120,6 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 
 var whitespace = regexp.MustCompile(`\s+`)
 
-// ErrScheduled: a task's history can't take messages.
 var ErrScheduled = fmt.Errorf("这是定时任务的运行记录，不能在这里发消息")
 
 // EnqueueWeb handles a message typed in the web UI. In a web conversation it runs and replies on the web. In a
@@ -213,7 +205,6 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 	return runID, err
 }
 
-// userEvent is the "user said …" event the web shows, with who said it (group chats have many speakers).
 func (e *Enqueuer) userEvent(ctx context.Context, tx query.DBTX, tenantID, convID, runID, text, via, userID, name string) error {
 	if name == "" {
 		name, _ = query.New(tx).UserName(ctx, userID)
@@ -225,8 +216,6 @@ func (e *Enqueuer) userEvent(ctx context.Context, tx query.DBTX, tenantID, convI
 	return err
 }
 
-// Abort stops a run: a queued one never starts; a running one (or the one a message was taken into) is stopped by
-// whichever worker has it.
 func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error) {
 	run, err := e.q.UserRun(ctx, query.UserRunParams{ID: runID, UserID: &userID})
 	if db.NoRows(err) {
@@ -257,7 +246,6 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 	return true, e.notify.Publish(ctx, e.pool, notify.Abort, runID)
 }
 
-// feishuUser is our user for a Feishu account, created on first contact.
 func (e *Enqueuer) feishuUser(ctx context.Context, tenantID, appID, openID, unionID string) (string, error) {
 	found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
 	if err == nil {

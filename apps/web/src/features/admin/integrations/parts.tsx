@@ -72,7 +72,6 @@ const LOGOS: Record<string, { bg: string; fg: string; viewBox: string; logo: Rea
   },
 };
 
-/** A platform's tile: its logo as its app icon looks; greyed out while it isn't available. */
 export function PlatformMark({ id, size = "h-11 w-11", muted }: { id: string; size?: string; muted?: boolean }) {
   if (id === "web")
     return (
@@ -94,7 +93,6 @@ export function PlatformMark({ id, size = "h-11 w-11", muted }: { id: string; si
   );
 }
 
-/** Health checks as a list: icon, what, and what to do about it. */
 export function Checks({ checks }: { checks: CheckT[] }) {
   return (
     <ul className="divide-y divide-line">
@@ -129,7 +127,6 @@ function StateIcon({ state }: { state: CheckT["state"] }) {
   return <span className={cx(cls, "bg-sunken text-faint")}>–</span>;
 }
 
-/** A number with a caption, for summary rows. */
 export function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">

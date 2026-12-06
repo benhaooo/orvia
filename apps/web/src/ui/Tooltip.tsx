@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Tooltip as T } from "radix-ui";
 
-/** Mount once near the root: tooltips share open delays. */
 export function TooltipProvider({ children }: { children: ReactNode }) {
   return (
     <T.Provider delayDuration={350} skipDelayDuration={150}>

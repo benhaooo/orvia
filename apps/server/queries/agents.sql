@@ -1,5 +1,3 @@
--- Agents.
-
 -- name: Agents :many
 select * from agents where tenant_id = $1 order by created_at;
 

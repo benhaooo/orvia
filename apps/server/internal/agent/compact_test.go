@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// scripted answers summary requests with a summary and hands everything else to turn.
 type scripted struct {
 	mu       sync.Mutex
 	requests []Request
@@ -41,7 +40,6 @@ func doneTurn(text string) Message {
 	return Message{Role: RoleAssistant, StopReason: StopDone, Content: Content{{Type: "text", Text: text}}, Usage: &Usage{Input: 100, Output: 5, TotalTokens: 105}}
 }
 
-// testRoom leaves 1000 tokens for a request.
 var testRoom = Room{Window: 1100, MaxOutput: 100}
 
 var noopTool = &Tool{Name: "noop", Execute: func(context.Context, json.RawMessage) (Result, error) { return Text("ok", nil) }}
@@ -60,7 +58,7 @@ func TestCompactsAtTheMark(t *testing.T) {
 		case 1:
 			return toolTurn("c1", 100)
 		case 2:
-			return toolTurn("c2", 900) // 90% of the window
+			return toolTurn("c2", 900)
 		default:
 			return doneTurn("报告好了")
 		}
@@ -82,7 +80,6 @@ func TestCompactsAtTheMark(t *testing.T) {
 	if marker.Role != RoleCompaction || marker.Seq != 16 || marker.KeepFrom != 12 || !strings.Contains(marker.Text(), "摘要") {
 		t.Fatalf("compaction = %+v", marker)
 	}
-	// The request after it: the summary, then the last two rounds.
 	last := m.requests[len(m.requests)-1]
 	if got := roles(last.Messages); got != "user,assistant,toolResult,assistant,toolResult" {
 		t.Fatalf("roles after compaction = %s", got)
@@ -98,7 +95,6 @@ func TestCompactsAtTheMark(t *testing.T) {
 		t.Fatalf("usage counts the summary call: %+v", res.Usage)
 	}
 
-	// The next run continues from the same messages, in the same order.
 	again := LoadHistory(stored)
 	if got := roles(again); got != "user,assistant,toolResult,assistant,toolResult,assistant" {
 		t.Fatalf("reloaded roles = %s", got)
@@ -225,7 +221,6 @@ func TestRoom(t *testing.T) {
 }
 
 func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
-	// An earlier run left 20 pictures; this one looks at one more.
 	var stored []Message
 	seq := 0
 	add := func(m Message) { seq++; m.Seq = seq; stored = append(stored, m) }
@@ -264,7 +259,6 @@ func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
 	if images != imageKeep {
 		t.Fatalf("pictures sent after trimming: %d", images)
 	}
-	// The next run loads what the last request sent, then the reply.
 	next := LoadHistory(stored)
 	a, _ := json.Marshal(sent)
 	b, _ := json.Marshal(next[:len(sent)])

@@ -1,5 +1,3 @@
-// Package web serves the built web app (apps/web/dist, copied into web/static when the binary is built):
-// hashed assets with long caching, and index.html for every other non-API GET (client-side routes).
 package web
 
 import (
