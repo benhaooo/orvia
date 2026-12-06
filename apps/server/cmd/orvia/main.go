@@ -31,6 +31,7 @@ import (
 	"orvia/internal/conversations"
 	"orvia/internal/feishu"
 	"orvia/internal/integrations"
+	"orvia/internal/persona"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
@@ -195,6 +196,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth}).Register(mux)
 	(&integrations.Handlers{Integrations: integrations.New(pool, fs, box, hub, cfg), Sessions: sessions}).Register(mux)
+	(&persona.Handlers{Sessions: sessions}).Register(mux)
 	mux.Handle("/api/", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		return &httpx.Error{Status: http.StatusNotFound, Message: "Cannot " + r.Method + " " + r.URL.Path}
 	}))

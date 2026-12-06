@@ -43,14 +43,14 @@ apps/web/src
   layout/                 应用外框（窄栏 + 浮起的主面板 + 右侧面板）、页头
   styles/                 设计令牌（tokens.css）、Markdown 排版、动效
   features/               业务模块，各自带类型、接口数据（api.ts）、界面状态（store.ts）、组件，对外只通过 index.ts 暴露
-    auth/  chat/  sources/  tasks/  grants/  admin/（按页面再分：overview、atlas、agents、audit、members、connectors、sandbox、integrations、tasks）
+    auth/  chat/  sources/  tasks/  grants/  persona/  admin/（按页面再分：overview、atlas、agents、audit、members、connectors、sandbox、integrations、tasks）
 
 apps/sandbox              沙箱镜像（Dockerfile）：Python、Office 库、LibreOffice、中文字体
 
 docs/                     项目文档
 ```
 
-可配置的清单放在代码里：连接器模板在 `apps/server/internal/connectors/catalog.go`，后台推荐安装的技能在 `apps/server/internal/sandbox/recommended.go`，全景的资源清单在 `apps/server/internal/atlas/catalog.go`，飞书接入页的平台、权限和技能在 `apps/server/internal/integrations/catalog.go`。
+可配置的清单放在代码里：连接器模板在 `apps/server/internal/connectors/catalog.go`，后台推荐安装的技能在 `apps/server/internal/sandbox/recommended.go`，全景的资源清单在 `apps/server/internal/atlas/catalog.go`，飞书接入页的平台、权限和技能在 `apps/server/internal/integrations/catalog.go`。智能体的形象（像素角色）在 `apps/server/internal/persona/characters/*.json`，见下面的「形象」。
 
 ## 约定
 
@@ -62,6 +62,18 @@ docs/                     项目文档
 - 依赖单向：前端导入用 `@/…`，`ui` 只被 `features` 引用；后端 `internal/platform` 只被业务包引用。
 - 改了 `apps/server/queries/` 或加了迁移，在 `apps/server` 里运行 `make generate`。
 - 文档跟着代码一起改：数据库加了迁移，更新[数据表关系图](database.html)；架构、模块或关键流程变了，更新[项目地图](project-map.html)和这份指南。
+
+## 形象
+
+每个智能体穿一个像素角色（`agents.persona`：`{ "character": "cat", "variant": "orange" }`），网页按它正在做的事播放动作，没有头像框。
+
+- **角色库**是数据，放在服务端：`internal/persona/characters/*.json`，打进程序，`GET /api/personas` 下发给网页。角色库只随版本变，但一部署就要生效，所以不按时间缓存：浏览器留一份，每次带 ETag 问服务端（`no-cache`），没变返回 304。一个角色有调色板和配色（`variants`，覆盖调色板里的几个颜色）、身体和各种姿势的像素（`sprites`：站姿 `body`、蹲着的 `loaf`、`legs`、`ears.*`、`tail.*`，每行一串调色板字母，`.` 是透明），以及锚点（`anchors`：眼睛、嘴、肩膀、手里拿东西的位置、头顶右上方放气泡的位置……）。服务端只用到 id 和配色，用来校验后台的选择；新建智能体不选形象时，给本租户还没人用的下一个（`persona.Next`）：先轮完每种动物的第一个配色，再轮第二个，所以智能体先在动物上区分开；都用过了就轮着来。
+- 现有角色：猫（橘猫、灰猫、黑猫）、猫头鹰（褐色、雪鸮、灰林鸮）、熊猫（黑白、棕色）、企鹅（企鹅、帝企鹅、跳岩企鹅）、兔子（白兔、灰兔、花兔）、狐狸（赤狐、银狐、北极狐）。企鹅没有耳朵，`ears.*` 画的是头顶的呆毛，跳岩企鹅把它染成黄色冠羽；帝企鹅的金黄脸斑是调色板里的 `C`，其他配色里它和白脸同色。浅色角色的肚子、脚这些更浅的部分不要贴着轮廓边，否则在白色页面上轮廓会断掉（兔子的肚子收在里面，脚比毛色深一点）。熊猫的眼圈是黑的，眼珠用白色（`roles.eye`）。角色没有 `nose` 锚点就不吹睡觉的泡泡：猫头鹰和熊猫的泡泡总落在眼睛下面，像在哭。
+- **动作**是代码，放在网页：`features/persona/rig.ts` 按状态把表情、道具和特效画到锚点上（思考、查找、阅读、用电脑、发送、定时、回复中、等确认、完成、出错、休眠），每 0.1 秒一帧，整格移动。加一个新角色只需要画它自己的身体、耳朵、尾巴并标好锚点，动作规则共用。
+- **状态**从时间线推出来（`features/chat/conversation/avatarState.ts`）：有待确认的操作是「等确认」，否则看正在调用的工具（内置工具查表，连接器工具按名字里的动词），在出字是「回复中」，都没有是「思考」；回复结束时如果正看着，播一下「完成」或「出错」再停下，打开旧会话不播。侧栏里有会话在进行的智能体播「思考」。
+- 只有正在进行的回复、侧栏里忙着的智能体和首页会动，其他地方只画一帧；所有头像共用一个时钟，页面看不见时停；系统设置了减少动态效果时只显示静止的姿势。
+- 像素图按整数倍放大才清楚：小头像（`view="avatar"`，16 格）用 32 或 48 像素，首页的大图（`view="full"`，24 格宽）用 96、120、168。
+- 飞书机器人的头像在飞书开放平台设置；后台形象设置里可以下载 PNG（空闲姿势，透明背景）上传。
 
 ## 上下文
 

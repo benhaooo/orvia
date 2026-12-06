@@ -5,7 +5,7 @@ import { Badge, IconButton, Loading } from "@/ui";
 import { Folder, PanelRight } from "@/ui/icons";
 import { Composer } from "../composer/Composer";
 import { convTitle, KIND_LABEL } from "../labels";
-import { useConversations } from "../api";
+import { useAgentSummaries, useConversations } from "../api";
 import { useChat } from "../store";
 import { myOpenRuns } from "../timeline";
 import { FilesSheet, useConversationFiles } from "./Files";
@@ -15,6 +15,8 @@ export function ConversationView({ id }: { id: string }) {
   const { timeline, ready, connected, send, stop, me } = useChat();
   const { data: conversations = [] } = useConversations();
   const conv = conversations.find((c) => c.id === id);
+  const { data: agents } = useAgentSummaries();
+  const persona = agents?.find((a) => a.id === conv?.agentId)?.persona;
   const running = myOpenRuns(timeline, me?.id).length > 0;
   const { tabs, show, closeAll } = useSources();
   const { data: files = [] } = useConversationFiles(id);
@@ -80,7 +82,7 @@ export function ConversationView({ id }: { id: string }) {
         }}
         className="min-h-0 flex-1 page-scroll overflow-y-auto"
       >
-        {ready ? <MessageList conversationId={id} agentName={conv?.agentName ?? "助手"} /> : <Loading className="h-full" />}
+        {ready ? <MessageList conversationId={id} persona={persona} /> : <Loading className="h-full" />}
       </div>
       <div className="shrink-0 px-4 pt-1 pb-4 md:px-8">
         <div className="mx-auto max-w-[760px]">

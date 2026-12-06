@@ -19,12 +19,13 @@ export function Rail({ children, bottom }: { children: ReactNode; bottom?: React
   );
 }
 
-/** One destination: an icon or avatar with a short label; a badge for things waiting. */
+/** One destination: an icon or avatar with a short label; a badge for things waiting. `square` rings a picture that has no round frame of its own. */
 export function RailItem({
   to,
   label,
   active,
   badge,
+  square,
   onSelect,
   children,
 }: {
@@ -32,6 +33,7 @@ export function RailItem({
   label: string;
   active?: boolean;
   badge?: number;
+  square?: boolean;
   onSelect?: () => void;
   children: ReactNode;
 }) {
@@ -46,7 +48,11 @@ export function RailItem({
         className="group flex w-[68px] flex-col items-center gap-1 rounded-xl py-1.5"
       >
         <span
-          className={cx("relative rounded-full p-[3px] transition", active ? "ring-2 ring-accent" : "ring-2 ring-transparent group-hover:ring-line-strong")}
+          className={cx(
+            "relative p-[3px] transition",
+            square ? "rounded-[14px]" : "rounded-full",
+            active ? "ring-2 ring-accent" : "ring-2 ring-transparent group-hover:ring-line-strong",
+          )}
         >
           {children}
           {!!badge && (

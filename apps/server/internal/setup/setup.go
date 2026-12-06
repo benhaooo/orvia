@@ -11,6 +11,7 @@ import (
 
 	"orvia/internal/agent"
 	"orvia/internal/feishu"
+	"orvia/internal/persona"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
@@ -44,8 +45,9 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 			agentID = first.ID
 		case db.NoRows(err):
 			tools, _ := json.Marshal(runs.DefaultTools)
+			look, _ := json.Marshal(persona.Default())
 			a, err := q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: "办公助手", Description: "在飞书里回答问题、帮忙办事",
-				SystemPrompt: runs.DefaultSystemPrompt, Tools: tools, MaxTurns: agent.DefaultMaxTurns})
+				SystemPrompt: runs.DefaultSystemPrompt, Tools: tools, MaxTurns: agent.DefaultMaxTurns, Persona: look})
 			if err != nil {
 				return err
 			}

@@ -1,0 +1,130 @@
+{
+  "id": "penguin",
+  "name": "企鹅",
+  "order": 4,
+  "palette": {
+    "D": "#2E3A4C",
+    "W": "#FBFAF7",
+    "Y": "#F2A93B",
+    "K": "#1E2430",
+    "X": "#1E2430",
+    "P": "#F49AA2",
+    "C": "#FBFAF7",
+    "R": "#2E3A4C"
+  },
+  "variants": [
+    {
+      "id": "blue",
+      "name": "企鹅",
+      "palette": {}
+    },
+    {
+      "id": "emperor",
+      "name": "帝企鹅",
+      "palette": {
+        "D": "#33363D",
+        "R": "#33363D",
+        "C": "#F6B93B"
+      }
+    },
+    {
+      "id": "rockhopper",
+      "name": "跳岩企鹅",
+      "palette": {
+        "D": "#3A3F48",
+        "R": "#F2D13B",
+        "Y": "#E2533F"
+      }
+    }
+  ],
+  "roles": {
+    "fur": "D",
+    "eye": "K",
+    "mouth": "X",
+    "paw": "D",
+    "blush": "P"
+  },
+  "sprites": {
+    "body": {
+      "at": [1, 0],
+      "rows": [
+        "..DDDDDDD..",
+        ".DDDDDDDDD.",
+        "DDWWWDWWWDD",
+        "DWWWWWWWWWD",
+        "DCWWWWWWWCD",
+        "DCWWWYWWWCD",
+        "DDWWWYWWWDD",
+        "DDWWWWWWWDD",
+        "DDWWWWWWWDD",
+        ".DDWWWWWDD."
+      ]
+    },
+    "loaf": {
+      "at": [0, 1],
+      "rows": [
+        "...DDDDDDD...",
+        ".DDDDDDDDDDD.",
+        "DDDWWWDWWWDDD",
+        "DDWWWWWWWWWDD",
+        "DDCWWWWWWWCDD",
+        "DDCWWWYWWWCDD",
+        "DDDWWWYWWWDDD",
+        "DDDWWWWWWWDDD",
+        ".DDDWWWWWDDD."
+      ]
+    },
+    "legs": {
+      "at": [3, 10],
+      "rows": [
+        "YY...YY"
+      ]
+    },
+    "ears.normal": {
+      "at": [6, -2],
+      "rows": [
+        ".R",
+        "R."
+      ]
+    },
+    "ears.perk": {
+      "at": [6, -3],
+      "rows": [
+        ".R",
+        ".R",
+        "R."
+      ]
+    },
+    "ears.flat": {
+      "at": [5, -1],
+      "rows": [
+        "RR"
+      ]
+    },
+    "ears.flick": {
+      "at": [5, -2],
+      "rows": [
+        "R.",
+        ".R"
+      ]
+    }
+  },
+  "anchors": {
+    "eyes": [[4, 3], [8, 3]],
+    "mouth": [6, 7],
+    "blush": [[3, 6], [9, 6]],
+    "armL": [0, 6],
+    "armR": [12, 6],
+    "hold": [6, 7],
+    "fx": [12, 0],
+    "sweat": [12, 1],
+    "shadow": [1, 11, 11],
+    "sparkles": [[-3, -1], [15, 0], [16, 7], [-4, 7]]
+  },
+  "loafShift": 1,
+  "frame": {
+    "origin": [5, 6],
+    "full": [0, 0, 24, 18],
+    "avatar": [4, 1, 16, 16]
+  }
+}

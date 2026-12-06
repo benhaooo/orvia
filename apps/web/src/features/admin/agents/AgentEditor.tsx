@@ -7,12 +7,15 @@ import { ChevronDown, Monitor } from "@/ui/icons";
 import { useAgents, useSandbox, useSaveAgent, useSkills, useTools } from "../api";
 import { ConnectorMark } from "../connectors/marks";
 import { SkillIcon, look } from "../skills/look";
+import type { Persona } from "@/features/persona";
 import type { Agent, AgentComputer, ModelConfig } from "../types";
+import { PersonaPicker } from "./PersonaPicker";
 import { COMPUTER, groupsOf, type ToolGroup } from "./tools";
 
-type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns">;
+/** A new agent's persona stays null until the admin picks one; the server then gives it the next free look. */
+type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns"> & { persona: Persona | null };
 
-const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: ["current_time", "search_docs", "read_doc"], model: null, skills: null, computer: null, maxTurns: 60 };
+const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: ["current_time", "search_docs", "read_doc"], model: null, skills: null, computer: null, maxTurns: 60, persona: null };
 
 const draftOf = (a: Agent): Draft => ({
   name: a.name,
@@ -23,10 +26,12 @@ const draftOf = (a: Agent): Draft => ({
   skills: a.skills,
   computer: a.computer,
   maxTurns: a.maxTurns,
+  persona: a.persona,
 });
 
 const SECTIONS = [
   { id: "basics", label: "基本信息" },
+  { id: "look", label: "形象" },
   { id: "prompt", label: "提示词" },
   { id: "model", label: "模型" },
   { id: "abilities", label: "能力" },
@@ -144,13 +149,13 @@ export function AgentEditor({ id }: { id: string | null }) {
       ) : !d || !catalog ? (
         <Loading />
       ) : (
-        <Body d={d} setD={setD} groups={groups} defaultModel={catalog.defaultModel} />
+        <Body d={d} setD={setD} groups={groups} defaultModel={catalog.defaultModel} taken={(agents ?? []).filter((a) => a.id !== id).map((a) => a.persona)} />
       )}
     </>
   );
 }
 
-function Body({ d, setD, groups, defaultModel }: { d: Draft; setD: (d: Draft) => void; groups: ToolGroup[]; defaultModel?: ModelConfig }) {
+function Body({ d, setD, groups, defaultModel, taken }: { d: Draft; setD: (d: Draft) => void; groups: ToolGroup[]; defaultModel?: ModelConfig; taken: Persona[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(SECTIONS[0].id);
   const offered = new Set(groups.flatMap((g) => g.tools.map((t) => t.name)));
@@ -204,6 +209,11 @@ function Body({ d, setD, groups, defaultModel }: { d: Draft; setD: (d: Draft) =>
               <Field label="描述" hint="员工在网页里选智能体时看到">
                 <Input value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} maxLength={200} placeholder="比如：回答考勤、报销、入职相关的问题" />
               </Field>
+            </Card>
+          </Section>
+          <Section id="look" title="形象" desc="员工在网页里看到的样子，会跟着它正在做的事动起来">
+            <Card className="px-5 py-5">
+              <PersonaPicker value={d.persona} onChange={(persona) => setD({ ...d, persona })} name={d.name} taken={taken} />
             </Card>
           </Section>
           <Section id="prompt" title="提示词" desc="告诉它是谁、怎么回答、有什么规矩" aside={`${d.systemPrompt.length} 字`}>

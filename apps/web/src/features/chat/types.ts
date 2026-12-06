@@ -1,7 +1,10 @@
+import type { Persona } from "@/features/persona";
+
 export interface AgentSummary {
   id: string;
   name: string;
   description: string;
+  persona: Persona;
 }
 
 export type ConversationKind = "web" | "feishu_p2p" | "feishu_group" | "scheduled";

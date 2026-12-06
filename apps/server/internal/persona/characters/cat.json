@@ -1,0 +1,171 @@
+{
+  "id": "cat",
+  "name": "猫",
+  "order": 1,
+  "palette": {
+    "O": "#F08C3C",
+    "D": "#C8652A",
+    "K": "#2B1D14",
+    "X": "#2B1D14",
+    "P": "#F49AA2",
+    "C": "#FFE6C8",
+    "G": "#9C9189"
+  },
+  "variants": [
+    {
+      "id": "orange",
+      "name": "橘猫",
+      "palette": {}
+    },
+    {
+      "id": "gray",
+      "name": "灰猫",
+      "palette": {
+        "O": "#A3A9B3",
+        "D": "#7C828D"
+      }
+    },
+    {
+      "id": "black",
+      "name": "黑猫",
+      "palette": {
+        "O": "#45434F",
+        "D": "#2E2C36",
+        "K": "#FFD34A",
+        "X": "#16151A"
+      }
+    }
+  ],
+  "roles": {
+    "fur": "O",
+    "eye": "K",
+    "mouth": "X",
+    "paw": "C",
+    "blush": "P"
+  },
+  "sprites": {
+    "body": {
+      "at": [-1, 2],
+      "rows": [
+        "..OOODODODOOO..",
+        "..OOOOODOOOOO..",
+        "..OOOOOOOOOOO..",
+        "G.OOOOOOOOOOO.G",
+        ".GOOOOOPOOOOOG.",
+        "..OOOOCCCOOOO..",
+        "..OOOOCCCOOOO..",
+        "...OOOOOOOOO..."
+      ]
+    },
+    "loaf": {
+      "at": [-2, 3],
+      "rows": [
+        "..OOOODODODOOOO..",
+        "..OOOOOODOOOOOO..",
+        "..OOOOOOOOOOOOO..",
+        "G.OOOOOOOOOOOOO.G",
+        ".GOOOOOCPCOOOOOG.",
+        "..OOOOOCCCOOOOO..",
+        "...OOOOOOOOOOO..."
+      ]
+    },
+    "legs": {
+      "at": [2, 10],
+      "rows": [
+        "C.C...C.C"
+      ]
+    },
+    "ears.normal": {
+      "at": [1, 0],
+      "rows": [
+        "O.........O",
+        "OO.......OO"
+      ]
+    },
+    "ears.perk": {
+      "at": [1, -1],
+      "rows": [
+        "O.........O",
+        "O.........O",
+        "OO.......OO"
+      ]
+    },
+    "ears.flat": {
+      "at": [-1, 1],
+      "rows": [
+        ".OO.........OO.",
+        "O.............O"
+      ]
+    },
+    "ears.flick": {
+      "at": [1, 0],
+      "rows": [
+        "O..........O",
+        "OO.......OO."
+      ]
+    },
+    "tail.a": {
+      "at": [12, 4],
+      "rows": [
+        "D.",
+        ".O",
+        ".O",
+        ".O",
+        "OO"
+      ]
+    },
+    "tail.b": {
+      "at": [12, 4],
+      "rows": [
+        "...D",
+        "..O.",
+        "..O.",
+        "..O.",
+        "OO.."
+      ]
+    },
+    "tail.up": {
+      "at": [12, 3],
+      "rows": [
+        ".D",
+        ".O",
+        ".O",
+        ".O",
+        ".O",
+        "O."
+      ]
+    },
+    "tail.down": {
+      "at": [12, 9],
+      "rows": [
+        "OOOD"
+      ]
+    },
+    "tail.wrap": {
+      "at": [13, 8],
+      "rows": [
+        ".D",
+        "OO"
+      ]
+    }
+  },
+  "anchors": {
+    "eyes": [[3, 4], [9, 4]],
+    "nose": [6, 6],
+    "mouth": [6, 7],
+    "blush": [[2, 6], [10, 6]],
+    "armL": [0, 6],
+    "armR": [12, 6],
+    "hold": [6, 7],
+    "fx": [12, 0],
+    "sweat": [13, 2],
+    "shadow": [1, 11, 11],
+    "sparkles": [[-3, -1], [15, 0], [16, 7], [-4, 7]]
+  },
+  "loafShift": 1,
+  "frame": {
+    "origin": [5, 6],
+    "full": [0, 0, 24, 18],
+    "avatar": [4, 1, 16, 16]
+  }
+}

@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import { sourceOf, type Source } from "@/features/sources";
-import { AgentAvatar, IconButton, Markdown, cx } from "@/ui";
+import { PixelAvatar, type Persona } from "@/features/persona";
+import { IconButton, Markdown, cx } from "@/ui";
 import { Check, Copy } from "@/ui/icons";
 import { replyText, type Block } from "../blocks";
 import { Activity } from "./Activity";
+import { useReplyAvatar } from "./avatarState";
 import { ConfirmCard } from "./ConfirmCard";
 import { DeliveredFiles } from "./Files";
 import { SourcesCard } from "./SourcesCard";
@@ -11,17 +13,18 @@ import { SourcesCard } from "./SourcesCard";
 type ReplyBlock = Extract<Block, { kind: "reply" }>;
 
 /** The agent's reply: the folded work, the answer, confirmations, what it drew on, and a copy button. */
-export function Reply({ block, agentName, conversationId }: { block: ReplyBlock; agentName: string; conversationId: string }) {
+export function Reply({ block, persona, conversationId }: { block: ReplyBlock; persona: Persona | undefined; conversationId: string }) {
   const sources = useMemo(
     () => block.tools.map((t) => sourceOf(t, conversationId)).filter((s): s is Source => !!s),
     [block.tools, conversationId],
   );
   const lastText = block.parts.findLast((p) => p.kind === "assistant");
   const showActivity = block.tools.length > 0 || block.live;
+  const avatar = useReplyAvatar(block);
 
   return (
     <div className="fade-up flex gap-3.5">
-      <AgentAvatar name={agentName} className="mt-0.5 h-8 w-8 text-[13px]" />
+      <PixelAvatar persona={persona} state={avatar.state} animate={avatar.animate} size={32} className="mt-0.5" />
       <div className="min-w-0 flex-1 space-y-4 pt-1">
         {showActivity && <Activity tools={block.tools} live={block.live} writing={!!block.writing} startedAt={block.startedAt} endedAt={block.endedAt} />}
         {block.parts.map((p) =>

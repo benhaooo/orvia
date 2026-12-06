@@ -199,6 +199,7 @@ type OverviewTotalsRow struct {
 
 // The admin console: usage overview, audit log, members. Lists come back as JSON built by Postgres, in the shape
 // the web app reads.
+// Messages taken into another reply (status merged) are not counted: they got no reply of their own.
 func (q *Queries) OverviewTotals(ctx context.Context, arg OverviewTotalsParams) (OverviewTotalsRow, error) {
 	row := q.db.QueryRow(ctx, overviewTotals, arg.TenantID, arg.Days)
 	var i OverviewTotalsRow

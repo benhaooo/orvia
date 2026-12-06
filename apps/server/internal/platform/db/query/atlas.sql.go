@@ -184,6 +184,7 @@ type AtlasTotalsRow struct {
 
 // The admin atlas: who comes in where, and which resources the agent reaches, over a period.
 // A run's entry point is kept in step with runs.EntryOf.
+// Messages taken into another reply (status merged) are not counted: they got no reply of their own.
 func (q *Queries) AtlasTotals(ctx context.Context, arg AtlasTotalsParams) (AtlasTotalsRow, error) {
 	row := q.db.QueryRow(ctx, atlasTotals, arg.TenantID, arg.Days)
 	var i AtlasTotalsRow

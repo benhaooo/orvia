@@ -1,0 +1,193 @@
+{
+  "id": "fox",
+  "name": "狐狸",
+  "order": 6,
+  "palette": {
+    "O": "#E8743B",
+    "W": "#FFF6EC",
+    "D": "#2E2420",
+    "N": "#2E2420",
+    "I": "#F7C9A8",
+    "T": "#F6E7D6",
+    "K": "#2B1D14",
+    "X": "#5A2E22",
+    "P": "#F49AA2"
+  },
+  "variants": [
+    {
+      "id": "red",
+      "name": "赤狐",
+      "palette": {}
+    },
+    {
+      "id": "silver",
+      "name": "银狐",
+      "palette": {
+        "O": "#4E505A",
+        "W": "#F1F1F4",
+        "D": "#1E1F24",
+        "N": "#1E1F24",
+        "I": "#8A8C96",
+        "T": "#F1F1F4",
+        "K": "#F2B33D",
+        "X": "#1E1F24"
+      }
+    },
+    {
+      "id": "arctic",
+      "name": "北极狐",
+      "palette": {
+        "O": "#D3D9DF",
+        "W": "#FFFFFF",
+        "D": "#848D96",
+        "N": "#5E656C",
+        "I": "#F2D6D9",
+        "T": "#D3D9DF",
+        "X": "#6A6F75"
+      }
+    }
+  ],
+  "roles": {
+    "fur": "O",
+    "eye": "K",
+    "mouth": "X",
+    "paw": "D",
+    "blush": "P"
+  },
+  "sprites": {
+    "body": {
+      "at": [1, 0],
+      "rows": [
+        ".OOOOOOOOO.",
+        "OOOOOOOOOOO",
+        "OOOOOOOOOOO",
+        "OOOOOOOOOOO",
+        "OWOOOOOOOWO",
+        "OWWOOOOOWWO",
+        "OWWWWNWWWWO",
+        "OOWWWWWWWOO",
+        "OOOWWWWWOOO",
+        ".OOOOOOOOO."
+      ]
+    },
+    "loaf": {
+      "at": [0, 1],
+      "rows": [
+        ".OOOOOOOOOOO.",
+        "OOOOOOOOOOOOO",
+        "OOOOOOOOOOOOO",
+        "OOOOOOOOOOOOO",
+        "OOWOOOOOOOWOO",
+        "OOWWOOOOOWWOO",
+        "OOWWWWNWWWWOO",
+        "OOOWWWWWWWOOO",
+        ".OOOOOOOOOOO."
+      ]
+    },
+    "legs": {
+      "at": [2, 10],
+      "rows": [
+        "DD.....DD"
+      ]
+    },
+    "ears.normal": {
+      "at": [2, -3],
+      "rows": [
+        "D.......D",
+        "OI.....IO",
+        "OIO...OIO"
+      ]
+    },
+    "ears.perk": {
+      "at": [2, -4],
+      "rows": [
+        "D.......D",
+        "OI.....IO",
+        "OIO...OIO",
+        "OOO...OOO"
+      ]
+    },
+    "ears.flat": {
+      "at": [-1, -1],
+      "rows": [
+        ".OIO.....OIO.",
+        "DO.........OD"
+      ]
+    },
+    "ears.flick": {
+      "at": [2, -3],
+      "rows": [
+        "D........D",
+        "OI.....IO.",
+        "OIO...OIO."
+      ]
+    },
+    "tail.a": {
+      "at": [12, 4],
+      "rows": [
+        "..TT",
+        "..OT",
+        ".OO.",
+        ".OO.",
+        "OOO.",
+        "OO.."
+      ]
+    },
+    "tail.b": {
+      "at": [12, 4],
+      "rows": [
+        "...TT",
+        "...OT",
+        "..OO.",
+        ".OO..",
+        "OOO..",
+        "OO..."
+      ]
+    },
+    "tail.up": {
+      "at": [12, 2],
+      "rows": [
+        ".TT",
+        ".TT",
+        ".OO",
+        ".OO",
+        ".OO",
+        ".OO",
+        "OOO",
+        "OO."
+      ]
+    },
+    "tail.down": {
+      "at": [12, 8],
+      "rows": [
+        "..OOT",
+        "OOOOT"
+      ]
+    },
+    "tail.wrap": {
+      "at": [12, 8],
+      "rows": [
+        ".OT",
+        "OOT"
+      ]
+    }
+  },
+  "anchors": {
+    "eyes": [[4, 3], [8, 3]],
+    "mouth": [6, 7],
+    "blush": [[2, 5], [10, 5]],
+    "armL": [0, 6],
+    "armR": [12, 6],
+    "hold": [6, 7],
+    "fx": [12, 0],
+    "sweat": [12, 1],
+    "shadow": [1, 11, 11],
+    "sparkles": [[-3, -1], [15, 0], [16, 7], [-4, 7]]
+  },
+  "loafShift": 1,
+  "frame": {
+    "origin": [5, 6],
+    "full": [0, 0, 24, 18],
+    "avatar": [4, 1, 16, 16]
+  }
+}

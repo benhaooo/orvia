@@ -9,8 +9,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+/** `cache` is the browser cache mode, e.g. "no-cache" to always check a kept copy with the server. */
+export async function api<T>(path: string, init: { method?: string; body?: unknown; cache?: RequestCache } = {}): Promise<T> {
   const res = await fetch(path, {
+    cache: init.cache,
     method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
     headers: init.body !== undefined ? { "content-type": "application/json" } : undefined,
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,

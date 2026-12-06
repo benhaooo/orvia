@@ -1,10 +1,11 @@
 import { useMemo } from "react";
+import type { Persona } from "@/features/persona";
 import { useChat } from "../store";
 import { toBlocks } from "../blocks";
 import { Reply } from "./Reply";
 import { UserMessage } from "./UserMessage";
 
-export function MessageList({ conversationId, agentName }: { conversationId: string; agentName: string }) {
+export function MessageList({ conversationId, persona }: { conversationId: string; persona: Persona | undefined }) {
   const timeline = useChat((s) => s.timeline);
   const me = useChat((s) => s.me);
   const blocks = useMemo(() => toBlocks(timeline), [timeline]);
@@ -16,7 +17,7 @@ export function MessageList({ conversationId, agentName }: { conversationId: str
         b.kind === "user" ? (
           <UserMessage key={b.key} item={b.item} mine={!b.item.userId || b.item.userId === me?.id} waiting={b.waiting} />
         ) : (
-          <Reply key={b.key} block={b} agentName={agentName} conversationId={conversationId} />
+          <Reply key={b.key} block={b} persona={persona} conversationId={conversationId} />
         ),
       )}
     </div>

@@ -10,6 +10,7 @@ import (
 
 	"orvia/internal/agent"
 	"orvia/internal/connectors"
+	"orvia/internal/persona"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -143,6 +144,8 @@ type AgentInput struct {
 	Computer json.RawMessage `json:"computer"`
 	// MaxTurns is how many model calls one reply may make.
 	MaxTurns *int32 `json:"maxTurns"`
+	// Persona is how the agent looks; a new agent without one gets the first look no other agent wears.
+	Persona json.RawMessage `json:"persona"`
 }
 
 type agentValues struct {
@@ -155,6 +158,7 @@ type agentValues struct {
 	setComputer                     bool
 	computer                        json.RawMessage
 	maxTurns                        *int32
+	persona                         json.RawMessage
 }
 
 func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) (*agentValues, error) {
@@ -206,6 +210,13 @@ func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) 
 			return nil, apperr.Invalidf("最多步数要在 5 到 200 之间")
 		}
 		v.maxTurns = b.MaxTurns
+	}
+	if len(b.Persona) > 0 && string(b.Persona) != "null" {
+		p, ok := persona.Parse(b.Persona)
+		if !ok {
+			return nil, apperr.Invalidf("形象不正确")
+		}
+		v.persona, _ = json.Marshal(p)
 	}
 	if len(b.Model) > 0 {
 		v.setModel = true
@@ -271,9 +282,29 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 	if v.maxTurns != nil {
 		maxTurns = *v.maxTurns
 	}
+	if v.persona == nil {
+		if v.persona, err = s.nextPersona(ctx, tenantID); err != nil {
+			return nil, err
+		}
+	}
 	a, err := s.q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
-		Tools: v.tools, Model: v.model, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns})
+		Tools: v.tools, Model: v.model, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns, Persona: v.persona})
 	return &a, err
+}
+
+// nextPersona is the look for a new agent: one the tenant's other agents don't wear yet.
+func (s *Service) nextPersona(ctx context.Context, tenantID string) (json.RawMessage, error) {
+	agents, err := s.q.Agents(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	used := []persona.Persona{}
+	for _, a := range agents {
+		if p, ok := persona.Parse(a.Persona); ok {
+			used = append(used, p)
+		}
+	}
+	return json.Marshal(persona.Next(used))
 }
 
 func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in AgentInput) (*query.Agent, error) {
@@ -286,7 +317,7 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 		return nil, err
 	}
 	a, err := s.q.UpdateAgent(ctx, query.UpdateAgentParams{ID: id, TenantID: tenantID, Name: v.name, Description: v.description,
-		SystemPrompt: v.systemPrompt, Tools: v.tools, MaxTurns: v.maxTurns, SetModel: v.setModel, Model: v.model, SetSkills: v.setSkills, Skills: v.skills,
+		SystemPrompt: v.systemPrompt, Tools: v.tools, MaxTurns: v.maxTurns, Persona: v.persona, SetModel: v.setModel, Model: v.model, SetSkills: v.setSkills, Skills: v.skills,
 		SetComputer: v.setComputer, Computer: v.computer})
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound

@@ -21,6 +21,7 @@ import type {
   Spec,
 } from "./sandbox/types";
 import type { Agent, AuditRow, Member, Overview, ToolCatalog } from "./types";
+import type { Persona } from "@/features/persona";
 
 export const adminKeys = {
   all: ["admin"] as const,
@@ -59,7 +60,8 @@ export const useTools = () => useQuery({ queryKey: adminKeys.tools, queryFn: () 
 
 export const useAgents = () => useQuery({ queryKey: adminKeys.agents, queryFn: () => api<Agent[]>("/api/admin/agents") });
 
-export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns">>;
+/** A persona of null on a new agent: the server picks one. */
+export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns">> & { persona?: Persona | null };
 
 /** Creates an agent (no id) or changes some of its fields. Agents show up in several places, all refreshed. */
 export function useSaveAgent() {

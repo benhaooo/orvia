@@ -3,7 +3,8 @@ import { logout, type Me } from "@/features/auth";
 import { useChat, useConversations, useCurrentAgent } from "@/features/chat";
 import { GrantsDialog } from "@/features/grants";
 import { AccountButton, Rail, RailItem } from "@/layout/Rail";
-import { AgentAvatar, Avatar, IconButton, cx } from "@/ui";
+import { PixelAvatar } from "@/features/persona";
+import { Avatar, IconButton, cx } from "@/ui";
 import { Gear, Key, Logout } from "@/ui/icons";
 import { linkClick } from "./router";
 
@@ -31,18 +32,14 @@ export function AppRail({ me, area }: { me: Me; area: Area }) {
         </>
       }
     >
-      {agents.map((a) => (
-        <RailItem
-          key={a.id}
-          to="/"
-          label={a.name}
-          active={area === "chat" && a.id === agentId}
-          badge={conversations.filter((c) => c.agentId === a.id && c.running).length}
-          onSelect={() => pickAgent(a.id)}
-        >
-          <AgentAvatar name={a.name} className="h-10 w-10 text-[15px]" />
-        </RailItem>
-      ))}
+      {agents.map((a) => {
+        const busy = conversations.filter((c) => c.agentId === a.id && c.running).length;
+        return (
+          <RailItem key={a.id} to="/" label={a.name} active={area === "chat" && a.id === agentId} badge={busy} square onSelect={() => pickAgent(a.id)}>
+            <PixelAvatar persona={a.persona} size={48} state={busy ? "think" : "idle"} animate={busy > 0} />
+          </RailItem>
+        );
+      })}
     </Rail>
   );
 }
@@ -60,9 +57,9 @@ export function MobileNav({ me, area }: { me: Me; area: Area }) {
             <button
               key={a.id}
               onClick={() => pickAgent(a.id)}
-              className={cx("flex items-center gap-1.5 rounded-full py-1 pr-2.5 pl-1 text-[13px]", a.id === agentId ? "bg-hover font-medium" : "text-muted")}
+              className={cx("flex items-center gap-1 rounded-full py-0.5 pr-2.5 pl-0.5 text-[13px]", a.id === agentId ? "bg-hover font-medium" : "text-muted")}
             >
-              <AgentAvatar name={a.name} className="h-6 w-6 text-[11px]" />
+              <PixelAvatar persona={a.persona} size={32} />
               {a.name}
             </button>
           ))}

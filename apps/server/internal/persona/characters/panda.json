@@ -1,0 +1,119 @@
+{
+  "id": "panda",
+  "name": "熊猫",
+  "order": 3,
+  "palette": {
+    "O": "#F7F5F0",
+    "D": "#34343A",
+    "W": "#FFFFFF",
+    "X": "#34343A",
+    "P": "#F49AA2"
+  },
+  "variants": [
+    {
+      "id": "panda",
+      "name": "熊猫",
+      "palette": {}
+    },
+    {
+      "id": "brown",
+      "name": "棕熊猫",
+      "palette": {
+        "O": "#F4EEE6",
+        "D": "#7A5440",
+        "X": "#5E3E2E"
+      }
+    }
+  ],
+  "roles": {
+    "fur": "D",
+    "eye": "W",
+    "mouth": "X",
+    "paw": "D",
+    "blush": "P"
+  },
+  "sprites": {
+    "body": {
+      "at": [1, 0],
+      "rows": [
+        ".OOOOOOOOO.",
+        "OOOOOOOOOOO",
+        "OODDOOODDOO",
+        "OODDDODDDOO",
+        "ODDDDODDDDO",
+        "ODDDDODDDDO",
+        "OOOOODOOOOO",
+        "DOOOOOOOOOD",
+        "DDOOOOOOODD",
+        ".DDOOOOODD."
+      ]
+    },
+    "loaf": {
+      "at": [0, 1],
+      "rows": [
+        ".OOOOOOOOOOO.",
+        "OOOOOOOOOOOOO",
+        "OOODDOOODDOOO",
+        "OOODDDODDDOOO",
+        "OODDDDODDDDOO",
+        "OODDDDODDDDOO",
+        "OOOOOODOOOOOO",
+        "DDOOOOOOOOODD",
+        ".DDDOOOOODDD."
+      ]
+    },
+    "legs": {
+      "at": [2, 10],
+      "rows": [
+        "DD.....DD"
+      ]
+    },
+    "ears.normal": {
+      "at": [1, -1],
+      "rows": [
+        "DD.......DD",
+        "D.........D"
+      ]
+    },
+    "ears.perk": {
+      "at": [1, -2],
+      "rows": [
+        "DD.......DD",
+        "DD.......DD",
+        "D.........D"
+      ]
+    },
+    "ears.flat": {
+      "at": [0, 0],
+      "rows": [
+        "DD.........DD",
+        "D...........D"
+      ]
+    },
+    "ears.flick": {
+      "at": [1, -1],
+      "rows": [
+        "DD........DD",
+        "D..........D"
+      ]
+    }
+  },
+  "anchors": {
+    "eyes": [[4, 3], [8, 3]],
+    "mouth": [6, 7],
+    "blush": [[2, 6], [10, 6]],
+    "armL": [0, 6],
+    "armR": [12, 6],
+    "hold": [6, 7],
+    "fx": [12, 0],
+    "sweat": [13, 1],
+    "shadow": [1, 11, 11],
+    "sparkles": [[-3, -1], [15, 0], [16, 7], [-4, 7]]
+  },
+  "loafShift": 1,
+  "frame": {
+    "origin": [5, 6],
+    "full": [0, 0, 24, 18],
+    "avatar": [4, 1, 16, 16]
+  }
+}

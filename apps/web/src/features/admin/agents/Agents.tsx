@@ -1,7 +1,8 @@
 import { linkClick, navigate } from "@/app/router";
 import { fmtTime } from "@/lib/format";
 import { Button, Card, Empty, Failed, Loading } from "@/ui";
-import { Bot, Chevron, Plus } from "@/ui/icons";
+import { PixelAvatar } from "@/features/persona";
+import { Chevron, Plus } from "@/ui/icons";
 import { useAgents, useTools } from "../api";
 import { Page } from "../Page";
 import { AgentEditor } from "./AgentEditor";
@@ -51,9 +52,7 @@ function AgentList() {
                 onClick={linkClick(href(a.id))}
                 className="group flex items-start gap-3 rounded-2xl border border-line bg-panel p-5 shadow-soft transition hover:border-line-strong"
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
-                  <Bot className="h-5 w-5" />
-                </span>
+                <PixelAvatar persona={a.persona} size={48} className="-my-1" />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{a.name}</div>
                   <div className="mt-0.5 line-clamp-2 text-sm text-muted">{a.description || "（没有描述）"}</div>

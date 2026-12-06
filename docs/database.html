@@ -215,6 +215,7 @@ const TABLES = [
     ["skills", "jsonb", "null", "电脑上能用的技能名；为空表示所有已启用的技能", "~skills.name"],
     ["computer", "jsonb", "null", "电脑的规格和网络（spec、network、allowDomains）；为空或缺的项用沙箱设置里的默认值"],
     ["max_turns", "integer", "", "每次回复最多调用几次模型（5–200，新建默认 60）"],
+    ["persona", "jsonb", "", "形象：像素角色和配色（character、variant），角色库在 internal/persona/characters；新建时给一个还没人用的"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。目前每行是一个飞书应用：凭证、设置，以及这个渠道默认用哪个智能体回答。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["type", "text", "", "feishu"], ["name", "text", "", ""],

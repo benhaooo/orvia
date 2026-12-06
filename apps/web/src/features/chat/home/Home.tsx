@@ -1,6 +1,6 @@
 import { PaneHeader } from "@/layout/PaneHeader";
 import type { Me } from "@/features/auth";
-import { AgentAvatar } from "@/ui";
+import { PixelAvatar } from "@/features/persona";
 import { Clock, Doc, Message } from "@/ui/icons";
 import { Composer } from "../composer/Composer";
 import { useCurrentAgent } from "../api";
@@ -23,8 +23,8 @@ export function Home({ me }: { me: Me }) {
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center px-5 pb-10">
           <div className="fade-up text-center">
-            {agent && <AgentAvatar name={agent.name} className="mx-auto h-12 w-12 text-lg" />}
-            <h1 className="mt-5 text-[28px] font-semibold tracking-tight">
+            {agent && <PixelAvatar persona={agent.persona} view="full" size={120} animate className="mx-auto" />}
+            <h1 className="mt-3 text-[28px] font-semibold tracking-tight">
               {greeting()}，{me.name}
             </h1>
             <p className="mt-2 text-[15px] text-muted">

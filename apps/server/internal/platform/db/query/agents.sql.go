@@ -11,7 +11,7 @@ import (
 )
 
 const agentByID = `-- name: AgentByID :one
-select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns from agents where id = $1
+select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona from agents where id = $1
 `
 
 func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
@@ -30,18 +30,20 @@ func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
 		&i.Skills,
 		&i.Computer,
 		&i.MaxTurns,
+		&i.Persona,
 	)
 	return i, err
 }
 
 const agentSummaries = `-- name: AgentSummaries :many
-select id, name, description from agents where tenant_id = $1 order by created_at
+select id, name, description, persona from agents where tenant_id = $1 order by created_at
 `
 
 type AgentSummariesRow struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Persona     json.RawMessage `json:"persona"`
 }
 
 func (q *Queries) AgentSummaries(ctx context.Context, tenantID string) ([]AgentSummariesRow, error) {
@@ -53,7 +55,12 @@ func (q *Queries) AgentSummaries(ctx context.Context, tenantID string) ([]AgentS
 	items := []AgentSummariesRow{}
 	for rows.Next() {
 		var i AgentSummariesRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Description); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Persona,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -66,7 +73,7 @@ func (q *Queries) AgentSummaries(ctx context.Context, tenantID string) ([]AgentS
 
 const agents = `-- name: Agents :many
 
-select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns from agents where tenant_id = $1 order by created_at
+select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona from agents where tenant_id = $1 order by created_at
 `
 
 // Agents.
@@ -92,6 +99,7 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 			&i.Skills,
 			&i.Computer,
 			&i.MaxTurns,
+			&i.Persona,
 		); err != nil {
 			return nil, err
 		}
@@ -104,8 +112,8 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 }
 
 const createAgent = `-- name: CreateAgent :one
-insert into agents (tenant_id, name, description, system_prompt, tools, model, skills, computer, max_turns)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns
+insert into agents (tenant_id, name, description, system_prompt, tools, model, skills, computer, max_turns, persona)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona
 `
 
 type CreateAgentParams struct {
@@ -118,6 +126,7 @@ type CreateAgentParams struct {
 	Skills       json.RawMessage `json:"skills"`
 	Computer     json.RawMessage `json:"computer"`
 	MaxTurns     int32           `json:"maxTurns"`
+	Persona      json.RawMessage `json:"persona"`
 }
 
 func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent, error) {
@@ -131,6 +140,7 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		arg.Skills,
 		arg.Computer,
 		arg.MaxTurns,
+		arg.Persona,
 	)
 	var i Agent
 	err := row.Scan(
@@ -146,6 +156,7 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		&i.Skills,
 		&i.Computer,
 		&i.MaxTurns,
+		&i.Persona,
 	)
 	return i, err
 }
@@ -194,12 +205,13 @@ update agents set
   system_prompt = coalesce($3, system_prompt),
   tools = coalesce($4::jsonb, tools),
   max_turns = coalesce($5::int, max_turns),
-  model = case when $6::bool then $7::jsonb else model end,
-  skills = case when $8::bool then $9::jsonb else skills end,
-  computer = case when $10::bool then $11::jsonb else computer end,
+  persona = coalesce($6::jsonb, persona),
+  model = case when $7::bool then $8::jsonb else model end,
+  skills = case when $9::bool then $10::jsonb else skills end,
+  computer = case when $11::bool then $12::jsonb else computer end,
   updated_at = now()
-where id = $12 and tenant_id = $13
-returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns
+where id = $13 and tenant_id = $14
+returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona
 `
 
 type UpdateAgentParams struct {
@@ -208,6 +220,7 @@ type UpdateAgentParams struct {
 	SystemPrompt *string         `json:"systemPrompt"`
 	Tools        json.RawMessage `json:"tools"`
 	MaxTurns     *int32          `json:"maxTurns"`
+	Persona      json.RawMessage `json:"persona"`
 	SetModel     bool            `json:"setModel"`
 	Model        json.RawMessage `json:"model"`
 	SetSkills    bool            `json:"setSkills"`
@@ -227,6 +240,7 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		arg.SystemPrompt,
 		arg.Tools,
 		arg.MaxTurns,
+		arg.Persona,
 		arg.SetModel,
 		arg.Model,
 		arg.SetSkills,
@@ -250,6 +264,7 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		&i.Skills,
 		&i.Computer,
 		&i.MaxTurns,
+		&i.Persona,
 	)
 	return i, err
 }

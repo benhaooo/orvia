@@ -22,6 +22,7 @@ type Agent struct {
 	Skills       json.RawMessage `json:"skills"`
 	Computer     json.RawMessage `json:"computer"`
 	MaxTurns     int32           `json:"maxTurns"`
+	Persona      json.RawMessage `json:"persona"`
 }
 
 type AuditLog struct {

@@ -1,3 +1,5 @@
+import type { Persona } from "@/features/persona";
+
 export interface Agent {
   id: string;
   name: string;
@@ -11,6 +13,8 @@ export interface Agent {
   computer: AgentComputer | null;
   /** How many model calls one reply may make. */
   maxTurns: number;
+  /** How it looks: a pixel character and colourway. */
+  persona: Persona;
   createdAt: string;
   updatedAt: string;
 }
