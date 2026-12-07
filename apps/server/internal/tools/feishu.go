@@ -386,7 +386,7 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 			}
 
 			text := p.Text + "\n\n—— " + c.UserName + " 通过机器人发送"
-			id, decision, err := d.Actions.Request(ctx, actionsRequest(c, "send_message",
+			act, decision, err := d.Actions.Request(ctx, actionsRequest(c, "send_message",
 				map[string]any{"to": map[string]string{"type": toType, "id": toID, "label": label}, "text": text},
 				"发送消息", "**发给**："+label+"\n\n**内容**：\n"+quote(text)))
 			if err != nil {
@@ -404,10 +404,10 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 				if feishu.Code(err) == 230002 {
 					why = "机器人不在这个群里"
 				}
-				d.Actions.Finish(context.WithoutCancel(ctx), id, "failed", why)
+				act.Finish(context.WithoutCancel(ctx), "failed", why)
 				return agent.Result{}, fail("发送失败：%s", why)
 			}
-			d.Actions.Finish(context.WithoutCancel(ctx), id, "done", "已发给"+label)
+			act.Finish(context.WithoutCancel(ctx), "done", "已发给"+label)
 			return agent.Text("用户确认后已发送给"+label+"。", map[string]any{"decision": decision, "messageId": messageID})
 		}),
 	}

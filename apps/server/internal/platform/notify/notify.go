@@ -23,9 +23,12 @@ const (
 	Activity = "orvia_activity"
 	// Channels: an entry point's configuration changed; every process reloads. Payload: the platform.
 	Channels = "orvia_channels"
+	// Action: a pending action was confirmed or cancelled. Payload: the action id; the worker waiting on it re-reads
+	// pending_actions.
+	Action = "orvia_action"
 )
 
-var all = []string{Conv, Abort, Activity, Channels}
+var all = []string{Conv, Abort, Activity, Channels, Action}
 
 // Resync is delivered to every subscriber after the listening connection was re-established: anything sent while it
 // was down is lost, so subscribers should re-read whatever they follow.
@@ -38,15 +41,16 @@ type Notifier interface {
 type Hub struct {
 	cfg *pgx.ConnConfig
 
-	mu    sync.Mutex
-	subs  map[string]map[int]func(string)
+	mu sync.Mutex
+	// channel → key → subscriber id → fn; key "" takes every payload.
+	subs  map[string]map[string]map[int]func(string)
 	next  int
 	ready chan struct{}
 	once  sync.Once
 }
 
 func New(pool *db.Pool) *Hub {
-	return &Hub{cfg: pool.Config().ConnConfig.Copy(), subs: map[string]map[int]func(string){}, ready: make(chan struct{})}
+	return &Hub{cfg: pool.Config().ConnConfig.Copy(), subs: map[string]map[string]map[int]func(string){}, ready: make(chan struct{})}
 }
 
 // Publish sends a notification. Pass a transaction to deliver it only if the transaction commits.
@@ -57,18 +61,35 @@ func (h *Hub) Publish(ctx context.Context, q query.DBTX, channel, payload string
 // Subscribe calls fn with every payload on the channel (and Resync after a reconnect) until the returned function is called.
 // fn runs on the listener goroutine and must not block.
 func (h *Hub) Subscribe(channel string, fn func(payload string)) (unsubscribe func()) {
+	return h.subscribe(channel, "", fn)
+}
+
+// SubscribeKey is Subscribe for channels whose payload is an id: fn gets only that payload (and Resync), and a
+// notification costs one lookup instead of a call to every subscriber of the channel.
+func (h *Hub) SubscribeKey(channel, key string, fn func(payload string)) (unsubscribe func()) {
+	return h.subscribe(channel, key, fn)
+}
+
+func (h *Hub) subscribe(channel, key string, fn func(string)) func() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.subs[channel] == nil {
-		h.subs[channel] = map[int]func(string){}
+		h.subs[channel] = map[string]map[int]func(string){}
+	}
+	if h.subs[channel][key] == nil {
+		h.subs[channel][key] = map[int]func(string){}
 	}
 	id := h.next
 	h.next++
-	h.subs[channel][id] = fn
+	h.subs[channel][key][id] = fn
 	return func() {
 		h.mu.Lock()
-		delete(h.subs[channel], id)
-		h.mu.Unlock()
+		defer h.mu.Unlock()
+		delete(h.subs[channel][key], id)
+		// Keys are ids that come and go: an emptied one is dropped, or the map would keep every id ever followed.
+		if len(h.subs[channel][key]) == 0 {
+			delete(h.subs[channel], key)
+		}
 	}
 }
 
@@ -129,9 +150,19 @@ func (h *Hub) listen(ctx context.Context, onListening func()) error {
 
 func (h *Hub) deliver(channel, payload string) {
 	h.mu.Lock()
-	fns := make([]func(string), 0, len(h.subs[channel]))
-	for _, fn := range h.subs[channel] {
-		fns = append(fns, fn)
+	var fns []func(string)
+	add := func(m map[int]func(string)) {
+		for _, fn := range m {
+			fns = append(fns, fn)
+		}
+	}
+	if payload == Resync {
+		for _, m := range h.subs[channel] {
+			add(m)
+		}
+	} else {
+		add(h.subs[channel][""])
+		add(h.subs[channel][payload])
 	}
 	h.mu.Unlock()
 	for _, fn := range fns {

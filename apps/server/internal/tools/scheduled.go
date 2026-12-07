@@ -102,7 +102,7 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			}
 			body := fmt.Sprintf("**名称**：%s\n**时间**：%s（接下来：%s）\n**结果发到**：%s\n**每次做什么**：\n%s\n\n以你的飞书权限运行，可以随时在网页的「定时任务」里暂停或删除。",
 				p.Name, tasks.DescribeCron(p.Cron), strings.Join(times, "，"), target.Describe(), quote(p.Instruction))
-			id, decision, err := d.Actions.Request(ctx, actionsRequest(c, "create_scheduled_task",
+			act, decision, err := d.Actions.Request(ctx, actionsRequest(c, "create_scheduled_task",
 				map[string]any{"name": p.Name, "cron": p.Cron, "target": target}, "创建定时任务", body))
 			if err != nil {
 				return agent.Result{}, err
@@ -117,11 +117,11 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			bg := context.WithoutCancel(ctx)
 			t, err := d.Tasks.Create(bg, tasks.CreateInput{TenantID: c.TenantID, UserID: c.UserID, AgentID: c.AgentID, Name: p.Name, Prompt: p.Instruction, Cron: p.Cron, Target: target})
 			if err != nil {
-				d.Actions.Finish(bg, id, "failed", err.Error())
+				act.Finish(bg, "failed", err.Error())
 				return agent.Result{}, err
 			}
 			nextRun := when(tasks.NextRun(t))
-			d.Actions.Finish(bg, id, "done", "已创建，下次运行："+nextRun)
+			act.Finish(bg, "done", "已创建，下次运行："+nextRun)
 			return agent.Text(fmt.Sprintf("已创建定时任务「%s」，%s运行，下次：%s。", p.Name, tasks.DescribeCron(p.Cron), nextRun), map[string]any{"taskId": t.ID})
 		}),
 	}

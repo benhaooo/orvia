@@ -95,7 +95,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 
 	fs := feishu.NewService(pool, box, cfg)
 	userAuth := feishu.NewUserAuth(pool, box, fs, cfg.PublicURL)
-	acts := actions.New(pool)
+	acts := actions.New(pool, hub)
 	ts := tasks.New(pool)
 	cs := connectors.New(pool, box, fs, cfg.PublicURL)
 	sbx := sandbox.New(pool, box, cfg.Sandbox)

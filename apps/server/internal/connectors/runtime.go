@@ -151,9 +151,9 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 				}
 			}
 
-			var actionID string
+			var act *actions.Action
 			if r.Confirm {
-				id, decision, err := deps.Actions.Request(ctx, actions.Request{TenantID: tc.TenantID, RunID: tc.RunID, UserID: tc.UserID,
+				a, decision, err := deps.Actions.Request(ctx, actions.Request{TenantID: tc.TenantID, RunID: tc.RunID, UserID: tc.UserID,
 					Kind: "connector_tool", Payload: map[string]any{"connectorId": c.ID, "tool": r.Name, "args": args},
 					Shown: actions.Shown{Title: label, Body: confirmBody(c.Name, r.Label, args)}, Present: tc.Confirm})
 				if err != nil {
@@ -165,11 +165,11 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 				case "expired":
 					return agent.Text("用户 10 分钟内没有确认，没有执行。", map[string]any{"decision": decision})
 				}
-				actionID = id
+				act = a
 			}
 			finish := func(status, detail string) {
-				if actionID != "" {
-					deps.Actions.Finish(context.WithoutCancel(ctx), actionID, status, detail)
+				if act != nil {
+					act.Finish(context.WithoutCancel(ctx), status, detail)
 				}
 			}
 

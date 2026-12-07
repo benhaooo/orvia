@@ -225,12 +225,10 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	sent, _ := strconv.ParseInt(after, 10, 64)
 
 	wake := make(chan struct{}, 1)
-	off := h.Hub.Subscribe(notify.Conv, func(payload string) {
-		if payload == id || payload == notify.Resync {
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
+	off := h.Hub.SubscribeKey(notify.Conv, id, func(string) {
+		select {
+		case wake <- struct{}{}:
+		default:
 		}
 	})
 	defer off()

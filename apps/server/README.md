@@ -8,12 +8,12 @@
 
 接入层和 worker 之间不直接通信，都经过 Postgres：
 
-| 用途 | 做法 |
-|---|---|
-| 任务队列 | River（`run`、`scheduled_tick`、`connectors_check`、`sandbox_cleanup` 四种任务） |
-| 定时调度 | `scheduled_tasks.next_run_at`，到点由 `scheduled_tick` 创建 run |
-| 实时通知 | LISTEN/NOTIFY：`orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（接入配置变更） |
-| 飞书长连接状态 | `integration_status` 表 |
+| 用途           | 做法                                                                                                                               |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 任务队列       | River（`run`、`scheduled_tick`、`connectors_check`、`sandbox_cleanup` 四种任务）                                           |
+| 定时调度       | `scheduled_tasks.next_run_at`，到点由 `scheduled_tick` 创建 run                                                                |
+| 实时通知       | LISTEN/NOTIFY：`orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（接入配置变更）、`orvia_action`（确认结果） |
+| 飞书长连接状态 | `integration_status` 表                                                                                                          |
 
 ## 运行
 
@@ -63,11 +63,11 @@ make test
 
 支持三种接口，其他厂商一般都提供其中一种：
 
-| `api` | 接口 | 例子 |
-|---|---|---|
-| `openai` | Chat Completions | OpenAI、DeepSeek、通义、豆包、vLLM |
-| `anthropic` | Messages | Claude |
-| `google` | Gemini | Gemini |
+| `api`       | 接口             | 例子                               |
+| ------------- | ---------------- | ---------------------------------- |
+| `openai`    | Chat Completions | OpenAI、DeepSeek、通义、豆包、vLLM |
+| `anthropic` | Messages         | Claude                             |
+| `google`    | Gemini           | Gemini                             |
 
 默认模型用 `LLM_API`、`LLM_PROVIDER`、`LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY` 配置；智能体可以单独设 `model`（`{ api, provider, model, baseUrl }`）。`api` 不填时按 `provider` 推断：`anthropic`、`google` / `gemini` 各自对应，其余都按 OpenAI 兼容处理。模型能看图时设 `LLM_VISION=true`（智能体的 `model` 里是 `vision: true`），工具返回的图片才会发给模型。模型的上下文窗口用 `LLM_CONTEXT_WINDOW` 设（智能体的 `model` 里是 `contextWindow`），不设时用已知值（`internal/agent/model.go` 的 `contextWindows`），未知按 128000 token；整理上下文的上限用 `LLM_COMPACT_LIMIT` 设（智能体的 `model` 里是 `compactLimit`），默认 200000。
 

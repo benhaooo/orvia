@@ -15,6 +15,7 @@ import (
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/connectors"
+	"orvia/internal/events"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/db"
@@ -528,13 +529,9 @@ func (w *Worker) taskInfo(ctx context.Context, taskID string) *taskInfo {
 }
 
 func (w *Worker) webEvent(ctx context.Context, r *run, typ string, data any) {
-	s := NewWebSink(w.Pool, r.TenantID, r.ConversationID, r.ID)
-	s.mu.Lock()
-	ack := s.emit(typ, data, true)
-	s.closed = true
-	close(s.jobs)
-	s.mu.Unlock()
-	wait(ctx, ack)
+	if _, err := events.Emit(context.WithoutCancel(ctx), w.Pool, r.TenantID, r.ConversationID, &r.ID, typ, data); err != nil {
+		slog.Warn("web event", "type", typ, "err", err)
+	}
 }
 
 func (w *Worker) activity(ctx context.Context, r *run, data map[string]any) {

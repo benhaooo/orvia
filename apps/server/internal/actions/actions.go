@@ -1,24 +1,23 @@
 // Package actions makes side effects wait for the requester's confirmation. The worker shows the request (a Feishu
-// card or a web event) and waits; the decision arrives at a gateway (card button or web API) and is recorded in
-// pending_actions, where the waiting worker picks it up.
+// card or a web event) and waits; the decision arrives at a gateway (card button or web API), is recorded in
+// pending_actions and announced on notify.Action, which wakes the waiting worker.
 package actions
 
 import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/notify"
 )
 
-const (
-	confirmTimeout = 10 * time.Minute
-	pollInterval   = time.Second
-)
+const confirmTimeout = 10 * time.Minute
 
 type Presenter interface {
 	Show(ctx context.Context, s feishu.ConfirmState) error
@@ -41,91 +40,103 @@ type Request struct {
 }
 
 type Service struct {
-	q *query.Queries
-
-	mu   sync.Mutex
-	live map[string]live
+	pool *db.Pool
+	q    *query.Queries
+	hub  *notify.Hub
 }
 
-type live struct {
+func New(pool *db.Pool, hub *notify.Hub) *Service {
+	return &Service{pool: pool, q: query.New(pool), hub: hub}
+}
+
+// Action is what Request hands back, so the presenter lives only as long as the caller holds it: a caller that never
+// gets to Finish (cancelled, timed out, failed) leaves nothing behind in the Service.
+type Action struct {
+	ID      string
+	s       *Service
 	present Presenter
 	shown   Shown
 }
 
-func New(pool *db.Pool) *Service { return &Service{q: query.New(pool), live: map[string]live{}} }
-
 // Request shows a confirmation and waits for the decision (or the timeout, or ctx ending): confirmed, cancelled
-// or expired.
-func (s *Service) Request(ctx context.Context, r Request) (id, decision string, err error) {
+// or expired. Only after "confirmed" is the caller expected to call Finish.
+func (s *Service) Request(ctx context.Context, r Request) (*Action, string, error) {
 	payload := map[string]any{}
 	for k, v := range r.Payload {
 		payload[k] = v
 	}
 	payload["shown"] = r.Shown
 	raw, _ := json.Marshal(payload)
-	id, err = s.q.CreatePendingAction(ctx, query.CreatePendingActionParams{TenantID: r.TenantID, RunID: &r.RunID, UserID: r.UserID, Kind: r.Kind, Payload: raw})
+	id, err := s.q.CreatePendingAction(ctx, query.CreatePendingActionParams{TenantID: r.TenantID, RunID: &r.RunID, UserID: r.UserID, Kind: r.Kind, Payload: raw})
 	if err != nil {
-		return "", "", err
+		return nil, "", err
 	}
-	state := func(status string) feishu.ConfirmState {
-		return feishu.ConfirmState{ActionID: id, Title: r.Shown.Title, Body: r.Shown.Body, Status: status}
-	}
-	s.mu.Lock()
-	s.live[id] = live{r.Present, r.Shown}
-	s.mu.Unlock()
-	if err := r.Present.Show(ctx, state("pending")); err != nil {
+	a := &Action{ID: id, s: s, present: r.Present, shown: r.Shown}
+
+	// Subscribed before Show and before the first read: a decision committed earlier is seen by the read, a later
+	// one wakes us (or Resync does, if the listener was down when it was sent).
+	wake := make(chan struct{}, 1)
+	off := s.hub.SubscribeKey(notify.Action, id, func(string) {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	defer off()
+
+	if err := r.Present.Show(ctx, a.state("pending", "")); err != nil {
 		slog.Warn("show confirmation", "err", err)
 	}
 
 	bg := context.WithoutCancel(ctx)
-	deadline := time.Now().Add(confirmTimeout)
-	t := time.NewTicker(pollInterval)
-	defer t.Stop()
-	for time.Now().Before(deadline) && ctx.Err() == nil {
-		select {
-		case <-t.C:
-		case <-ctx.Done():
-		}
+	deadline, cancel := context.WithTimeout(ctx, confirmTimeout)
+	defer cancel()
+	// Before the hub's first LISTEN nothing is delivered, not even Resync: a decision made then would go unnoticed.
+	_ = s.hub.Ready(deadline)
+	end := ""
+	for end == "" {
 		cur, err := s.q.PendingAction(bg, id)
 		if err != nil {
-			return id, "", err
+			return a, "", err
 		}
 		if cur.Status != "pending" {
-			_ = r.Present.Update(bg, state(cur.Status))
-			return id, cur.Status, nil
+			_ = r.Present.Update(bg, a.state(cur.Status, ""))
+			return a, cur.Status, nil
 		}
-	}
-	end := "expired"
-	if ctx.Err() != nil {
-		end = "cancelled"
+		select {
+		case <-wake:
+		case <-deadline.Done():
+			end = "expired"
+			if ctx.Err() != nil {
+				end = "cancelled"
+			}
+		}
 	}
 	n, err := s.q.DecidePendingAction(bg, query.DecidePendingActionParams{ID: id, Status: end})
 	if err != nil {
-		return id, "", err
+		return a, "", err
 	}
 	cur, err := s.q.PendingAction(bg, id)
 	if err != nil {
-		return id, "", err
+		return a, "", err
 	}
 	if n > 0 || cur.Status != "confirmed" {
-		_ = r.Present.Update(bg, state(cur.Status))
+		_ = r.Present.Update(bg, a.state(cur.Status, ""))
 	}
-	return id, cur.Status, nil
+	return a, cur.Status, nil
 }
 
-func (s *Service) Finish(ctx context.Context, id, status, detail string) {
-	if err := s.q.SetPendingActionStatus(ctx, query.SetPendingActionStatusParams{ID: id, Status: status}); err != nil {
+func (a *Action) Finish(ctx context.Context, status, detail string) {
+	if err := a.s.q.SetPendingActionStatus(ctx, query.SetPendingActionStatusParams{ID: a.ID, Status: status}); err != nil {
 		slog.Warn("finish action", "err", err)
 	}
-	s.mu.Lock()
-	l, ok := s.live[id]
-	delete(s.live, id)
-	s.mu.Unlock()
-	if ok {
-		if err := l.present.Update(ctx, feishu.ConfirmState{ActionID: id, Title: l.shown.Title, Body: l.shown.Body, Status: status, Detail: detail}); err != nil {
-			slog.Warn("update confirmation", "err", err)
-		}
+	if err := a.present.Update(ctx, a.state(status, detail)); err != nil {
+		slog.Warn("update confirmation", "err", err)
 	}
+}
+
+func (a *Action) state(status, detail string) feishu.ConfirmState {
+	return feishu.ConfirmState{ActionID: a.ID, Title: a.shown.Title, Body: a.shown.Body, Status: status, Detail: detail}
 }
 
 // DecideFromFeishu handles a card button (must answer within 3 s).
@@ -169,7 +180,15 @@ func (s *Service) DecideFromWeb(ctx context.Context, userID, actionID, decision 
 	return s.record(ctx, actionID, decision)
 }
 
+// record notifies in the same transaction, so the waiting worker is woken exactly when the decision is visible.
 func (s *Service) record(ctx context.Context, actionID, decision string) (bool, error) {
-	n, err := s.q.DecidePendingAction(ctx, query.DecidePendingActionParams{ID: actionID, Status: decision})
-	return n > 0, err
+	var n int64
+	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		if n, err = query.New(tx).DecidePendingAction(ctx, query.DecidePendingActionParams{ID: actionID, Status: decision}); err != nil || n == 0 {
+			return err
+		}
+		return s.hub.Publish(ctx, tx, notify.Action, actionID)
+	})
+	return err == nil && n > 0, err
 }
