@@ -48,11 +48,13 @@ export interface ToolInfo {
 
 export interface ConnectorToolGroup {
   id: string;
+  /** "mcp", or a native tool pack ("feishu"). */
+  kind: string;
   slug: string;
   name: string;
   template: string | null;
   iconUrl: string | null;
-  auth: "none" | "shared" | "user_oauth" | "identity";
+  auth: "none" | "shared" | "user_oauth" | "identity" | "platform";
   enabled: boolean;
   status: "unknown" | "ok" | "error";
   tools: { name: string; label: string; description: string; confirm: boolean; readOnly: boolean }[];
@@ -98,5 +100,10 @@ export interface Member {
   createdAt: string;
   lastActiveAt: string | null;
   runs: number;
+  /** Has authorized Feishu tools as themself. */
   authorized: boolean;
+  email: string | null;
+  hasPassword: boolean;
+  /** Linked SSO / IM accounts; name is the OIDC provider's button text. */
+  signIns: { type: "feishu" | "oidc"; name: string | null }[];
 }

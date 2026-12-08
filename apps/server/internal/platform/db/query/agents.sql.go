@@ -72,11 +72,9 @@ func (q *Queries) AgentSummaries(ctx context.Context, tenantID string) ([]AgentS
 }
 
 const agents = `-- name: Agents :many
-
 select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona from agents where tenant_id = $1 order by created_at
 `
 
-// Agents.
 func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) {
 	rows, err := q.db.Query(ctx, agents, tenantID)
 	if err != nil {

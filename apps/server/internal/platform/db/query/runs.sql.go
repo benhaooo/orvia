@@ -231,7 +231,6 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 }
 
 const insertRun = `-- name: InsertRun :one
-
 insert into runs (tenant_id, conversation_id, agent_id, user_id, prompt, source, external_message_id)
 values ($1, $2, $3, $4, $5, $6, $7) returning id
 `
@@ -246,7 +245,6 @@ type InsertRunParams struct {
 	ExternalMessageID *string         `json:"externalMessageId"`
 }
 
-// Runs, the agent's message history, audit, and confirmations.
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertRun,
 		arg.TenantID,
@@ -442,7 +440,6 @@ type UpdateMessageDataParams struct {
 	Seq            int32           `json:"seq"`
 }
 
-// A stored message whose content changed (old pictures taken out of the context).
 func (q *Queries) UpdateMessageData(ctx context.Context, arg UpdateMessageDataParams) error {
 	_, err := q.db.Exec(ctx, updateMessageData, arg.Data, arg.ConversationID, arg.Seq)
 	return err

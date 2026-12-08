@@ -1,1 +1,1 @@
-export { GrantsDialog } from "./GrantsDialog";
+export { GrantsList } from "./GrantsList";

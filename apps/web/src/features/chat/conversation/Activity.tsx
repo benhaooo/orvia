@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { fmtDuration } from "@/lib/format";
 import { cx } from "@/ui";
-import { Check, Chevron, Clock, Doc, Message, Monitor, Paperclip, Search, Spinner, Users, X } from "@/ui/icons";
+import { Check, Chevron, Clock, Doc, Message, Monitor, Paperclip, Pencil, Search, Spinner, Users, X } from "@/ui/icons";
 import type { ToolItem } from "../blocks";
 
 export function Activity({
@@ -52,7 +52,7 @@ function ToolRow({ t }: { t: ToolItem }) {
   return (
     <li>
       <button onClick={() => body && setOpen(!open)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-sunken">
-        <span className={cx("grid h-6 w-6 shrink-0 place-items-center rounded-md", failed ? "bg-bad/10 text-bad" : "bg-sunken text-muted")}>{ICON[t.name] ?? <Search className="h-3.5 w-3.5" />}</span>
+        <span className={cx("grid h-6 w-6 shrink-0 place-items-center rounded-md", failed ? "bg-bad/10 text-bad" : "bg-sunken text-muted")}>{ICON[t.name] ?? (t.toolKind && BY_KIND[t.toolKind]) ?? <Search className="h-3.5 w-3.5" />}</span>
         <span className="shrink-0 text-[13.5px]">{t.label}</span>
         <span className="min-w-0 flex-1 truncate text-[13px] text-faint">{detail(t)}</span>
         {t.ms != null && <span className="shrink-0 text-[12px] text-faint tabular-nums">{fmtDuration(t.ms)}</span>}
@@ -84,6 +84,14 @@ const ICON: Record<string, ReactNode> = {
   present_files: <Paperclip className="h-3.5 w-3.5" />,
 };
 
+/** Icons for connector tools, by the kind their description gives. */
+const BY_KIND: Record<string, ReactNode> = {
+  search: <Search className="h-3.5 w-3.5" />,
+  read: <Doc className="h-3.5 w-3.5" />,
+  send: <Message className="h-3.5 w-3.5" />,
+  write: <Pencil className="h-3.5 w-3.5" />,
+};
+
 function detail(t: ToolItem): string {
   const a = t.args ?? {};
   switch (t.name) {
@@ -106,6 +114,6 @@ function detail(t: ToolItem): string {
     case "present_files":
       return (a.paths ?? []).map((p: string) => p.split("/").pop()).join("、");
     default:
-      return "";
+      return t.summary ?? "";
   }
 }

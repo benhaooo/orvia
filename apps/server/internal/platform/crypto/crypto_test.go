@@ -43,3 +43,21 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal("expired token verified")
 	}
 }
+
+func TestPassword(t *testing.T) {
+	h := HashPassword("correct horse")
+	if !CheckPassword(h, "correct horse") || CheckPassword(h, "correct horsE") {
+		t.Fatal("check")
+	}
+	if HashPassword("correct horse") == h {
+		t.Fatal("same salt twice")
+	}
+	for _, bad := range []string{"", "plain", "$argon2id$v=19$m=1,t=1,p=1$$", "$bcrypt$x$y$z$w"} {
+		if CheckPassword(bad, "") {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+	if CheckPasswordOrDummy(nil, "x") {
+		t.Fatal("no hash must never match")
+	}
+}

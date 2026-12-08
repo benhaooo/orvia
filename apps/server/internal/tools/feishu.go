@@ -52,7 +52,7 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
 	var zero T
 	if c.Feishu == nil || c.UserID == "" {
-		return zero, fail("这个工具只能在飞书对话里用")
+		return zero, noFeishu(c, d)
 	}
 	f := c.Feishu
 	ask := func(why string) (T, error) {
@@ -65,7 +65,7 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 		case "feishu_group":
 			where = "已经私聊发给他一张授权卡片"
 		case "web":
-			where = "已经在飞书里私聊发给他一张授权卡片（也可以退出网页重新登录）"
+			where = "已经在飞书里私聊发给他一张授权卡片（也可以在网页的个人页面 " + d.Auth.ProfileURL() + " 重新关联飞书）"
 		}
 		if !sent {
 			where = "授权卡片刚发过"
@@ -81,18 +81,31 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 	}
 	out, err := fn(token)
 	if code := feishu.Code(err); feishu.UserTokenUnusable[code] {
-		_ = d.Auth.Forget(ctx, c.UserID, f.AppID, false)
-		if code == 99991679 {
-			return ask("用户的授权里缺少这项权限，需要重新授权")
+		if code == feishu.CodeScopeMissing {
+			return ask("用户的授权里缺少这项权限，需要补授权一次（如果补授权后还是不行，是管理员还没在飞书开放平台开通这项用户身份权限）")
 		}
+		_ = d.Auth.Forget(ctx, c.UserID, f.AppID, false)
 		return ask("用户的授权已失效，需要重新授权")
 	}
 	return out, err
 }
 
+// noFeishu explains why a Feishu tool can't run for this person: the company has no Feishu, or they haven't linked
+// their Feishu account (they sign in some other way) and can do so on their own page.
+func noFeishu(c *Context, d *Deps) error {
+	switch {
+	case d.Feishu.FirstApp() == nil:
+		return fail("企业没有接入飞书，这个工具用不了")
+	case c.UserID == "":
+		return fail("这个工具只能在飞书对话里用")
+	default:
+		return fail("用户还没有关联飞书账号，这个工具用不了。请告诉用户：到个人页面 %s 关联飞书后再问一次。不要编造结果。", d.Auth.ProfileURL())
+	}
+}
+
 func client(c *Context, d *Deps) (*feishu.Client, error) {
 	if c.Feishu == nil {
-		return nil, fail("这个工具只能在飞书对话里用")
+		return nil, noFeishu(c, d)
 	}
 	return d.Feishu.Client(c.Feishu.AppID)
 }
@@ -303,7 +316,7 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 			Text string `json:"text"`
 		}) (agent.Result, error) {
 			if c.Feishu == nil || c.UserID == "" {
-				return agent.Result{}, fail("这个工具只能在飞书对话里用")
+				return agent.Result{}, noFeishu(c, d)
 			}
 			f := c.Feishu
 			cl, err := d.Feishu.Client(f.AppID)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Card, Checkbox, Field, Input, Segmented, Select, toast } from "@/ui";
+import { Button, Card, Field, Input, Segmented, Select, toast } from "@/ui";
 import { Check, X } from "@/ui/icons";
 import { useSaveFeishu, useTestFeishu } from "../api";
 import type { Edition, FeishuDetail } from "./types";
@@ -10,7 +10,6 @@ export function ConfigForm({ detail }: { detail: FeishuDetail }) {
   const [appId, setAppId] = useState(c?.appId ?? "");
   const [secret, setSecret] = useState("");
   const [agentId, setAgentId] = useState(c?.agentId ?? detail.agents[0]?.id);
-  const [scopes, setScopes] = useState<string[]>(c?.userScopes ?? detail.setup.userScopes.map((s) => s.scope));
   const saveFeishu = useSaveFeishu();
   const testFeishu = useTestFeishu();
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -28,7 +27,7 @@ export function ConfigForm({ detail }: { detail: FeishuDetail }) {
 
   function save() {
     saveFeishu.mutate(
-      { ...creds, agentId, userScopes: scopes },
+      { ...creds, agentId },
       {
         onSuccess: () => {
           setSecret("");
@@ -82,22 +81,14 @@ export function ConfigForm({ detail }: { detail: FeishuDetail }) {
         </Card>
         <Card className="p-5">
           <div className="text-[15px] font-semibold">员工授权范围</div>
-          <p className="mt-1 mb-3 text-[12.5px] leading-relaxed text-muted">员工第一次用需要本人权限的技能时会被请求授权。这里的勾选要和开放平台「用户身份权限」一致。</p>
+          <p className="mt-1 mb-3 text-[12.5px] leading-relaxed text-muted">
+            跟着开着的飞书工具自动决定，在「连接器 → 飞书」里开关工具。开放平台「用户身份权限」要开通下面这些。
+          </p>
           <ul className="space-y-2">
             {detail.setup.userScopes.map((s) => (
-              <li key={s.scope}>
-                <label className="flex cursor-pointer items-start gap-2.5">
-                  <Checkbox
-                    checked={s.required || scopes.includes(s.scope)}
-                    disabled={s.required}
-                    onChange={(v) => setScopes(v ? [...scopes, s.scope] : scopes.filter((x) => x !== s.scope))}
-                    className="mt-0.5"
-                  />
-                  <span className="min-w-0">
-                    <span className="block font-mono text-[12px]">{s.scope}</span>
-                    <span className="block text-[12.5px] text-muted">{s.label}</span>
-                  </span>
-                </label>
+              <li key={s.scope} className="min-w-0">
+                <span className="block font-mono text-[12px]">{s.scope}</span>
+                <span className="block text-[12.5px] text-muted">{s.label}</span>
               </li>
             ))}
           </ul>

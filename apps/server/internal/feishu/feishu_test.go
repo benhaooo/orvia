@@ -38,3 +38,21 @@ func TestCards(t *testing.T) {
 		t.Fatal("long text not truncated")
 	}
 }
+
+func TestScopesFollowTheToolsThatAreOn(t *testing.T) {
+	got := ScopesFor([]string{"search_docs", "read_doc"})
+	want := []string{"offline_access", "auth:user.id:read", "search:docs:read", "docx:document:readonly", "wiki:wiki:readonly"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("got %v", got)
+	}
+	if got := ScopesFor(nil); len(got) != len(BaseScopes) {
+		t.Errorf("nothing on asks only the base scopes: %v", got)
+	}
+	for _, tool := range Pack {
+		for _, s := range tool.Scopes {
+			if ScopeLabels[s] == "" {
+				t.Errorf("%s: scope %s has no label for the admin", tool.Name, s)
+			}
+		}
+	}
+}

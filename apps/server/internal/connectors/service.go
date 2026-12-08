@@ -25,6 +25,7 @@ import (
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tooldesc"
 )
 
 type Service struct {
@@ -92,7 +93,9 @@ func parseAccess(raw json.RawMessage) Access {
 }
 
 type View struct {
-	ID             string         `json:"id"`
+	ID string `json:"id"`
+	// Kind is "mcp", or the native pack's name ("feishu"): no address, credentials or test, and it can't be deleted.
+	Kind           string         `json:"kind"`
 	Slug           string         `json:"slug"`
 	Name           string         `json:"name"`
 	Description    string         `json:"description"`
@@ -147,10 +150,18 @@ func hint(v string) string {
 }
 
 func (s *Service) view(c query.Connector, withKey bool) View {
-	v := View{ID: c.ID, Slug: c.Slug, Name: c.Name, Description: c.Description, Template: c.Template, URL: c.Url, Transport: c.Transport,
+	v := View{ID: c.ID, Kind: c.Kind, Slug: c.Slug, Name: c.Name, Description: c.Description, Template: c.Template, URL: c.Url, Transport: c.Transport,
 		Auth: c.Auth, Instructions: c.Instructions, TimeoutSeconds: c.TimeoutSeconds, Access: parseAccess(c.Access), Enabled: c.Enabled,
 		Status: c.Status, StatusDetail: c.StatusDetail, CheckedAt: c.CheckedAt, ToolsChanged: c.ToolsChanged, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 		IconURL: c.IconUrl}
+	if IsPack(&c) {
+		v.Status, v.StatusDetail = "ok", nil
+		if !s.packReady(c.TenantID) {
+			detail := "还没有接入飞书，到「接入」里接好飞书应用后这些工具才能用"
+			v.Status, v.StatusDetail = "error", &detail
+		}
+		return v
+	}
 	cr := s.credential(&c)
 	switch c.Auth {
 	case AuthShared:
@@ -267,7 +278,7 @@ func (s *Service) Detail(ctx context.Context, tenantID, id string) (*Detail, err
 			d.Usage.Agents = append(d.Usage.Agents, AgentUse{ID: a.ID, Name: a.Name, Tools: n})
 		}
 	}
-	u, err := s.q.ConnectorUsage(ctx, query.ConnectorUsageParams{TenantID: tenantID, Days: 7, Slug: c.Slug})
+	u, err := s.q.ConnectorUsage(ctx, query.ConnectorUsageParams{TenantID: tenantID, Days: 7, ConnectorID: c.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +335,7 @@ func validIconURL(raw string) (*string, error) {
 }
 
 func validSlug(slug string) bool {
-	return slugRe.MatchString(slug) && !strings.Contains(slug, "__") && !strings.HasSuffix(slug, "_")
+	return slugRe.MatchString(slug) && !strings.Contains(slug, "__") && !strings.HasSuffix(slug, "_") && !reserved[slug]
 }
 
 // validURL allows https anywhere and plain http only for internal addresses (private deployments).
@@ -539,8 +550,19 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 		_ = json.Unmarshal(c.Oauth, &r.oauth)
 	}
 	wasOAuth := c.Auth == AuthUserOAuth
+	if IsPack(c) {
+		// A pack's address, credentials and name are Orvia's; the admin decides whether it's on, who sees it, and
+		// what the model is told.
+		in = Input{Enabled: in.Enabled, Access: in.Access, Instructions: in.Instructions, IconURL: in.IconURL}
+		// apply checks an MCP server's address and auth; a pack has neither, so give it ones that pass and put
+		// the real ones back after.
+		r.url, r.auth = "https://orvia.invalid", AuthNone
+	}
 	if err := s.apply(r, in); err != nil {
 		return nil, err
+	}
+	if IsPack(c) {
+		r.url, r.auth = c.Url, c.Auth
 	}
 	access, _ := json.Marshal(r.access)
 	if _, err := s.q.UpdateConnector(ctx, query.UpdateConnectorParams{ID: c.ID, TenantID: tenantID, Name: r.name, Description: r.description,
@@ -560,6 +582,9 @@ func (s *Service) Delete(ctx context.Context, tenantID, id string) error {
 	c, err := s.get(ctx, tenantID, id)
 	if err != nil {
 		return err
+	}
+	if IsPack(c) {
+		return apperr.Invalidf("「%s」跟着「接入」走，不能单独删除；不想用可以停用", c.Name)
 	}
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
@@ -635,6 +660,12 @@ type TestResult struct {
 
 func (s *Service) PersonOf(ctx context.Context, tenantID, userID, name string) Person {
 	p := Person{UserID: userID, Name: name, TenantID: tenantID}
+	if x, err := s.q.PersonExtras(ctx, userID); err == nil {
+		if x.Email != nil {
+			p.Email = *x.Email
+		}
+		p.SSOIssuer, p.SSOSubject = x.SsoIssuer, x.SsoSubject
+	}
 	if id, err := s.q.IdentityForConnector(ctx, userID); err == nil {
 		p.FeishuAppID, p.FeishuOpenID = id.AppID, id.ExternalID
 		if id.UnionID != nil {
@@ -649,7 +680,26 @@ func (s *Service) Test(ctx context.Context, tenantID, id string, me Person) (*Te
 	if err != nil {
 		return nil, err
 	}
+	if IsPack(c) {
+		if !s.packReady(tenantID) {
+			return &TestResult{Error: "还没有接入飞书"}, nil
+		}
+		if err := s.syncFeishuPack(ctx, tenantID); err != nil {
+			return nil, err
+		}
+		return &TestResult{OK: true, Server: "Orvia", Tools: len(feishu.Pack)}, nil
+	}
 	return s.check(ctx, c, me, true)
+}
+
+// packReady: the platform a pack works through is connected for this tenant.
+func (s *Service) packReady(tenantID string) bool {
+	for _, a := range s.feishu.Apps() {
+		if a.TenantID == tenantID {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) check(ctx context.Context, c *query.Connector, p Person, byPerson bool) (*TestResult, error) {
@@ -777,9 +827,10 @@ func (s *Service) sync(ctx context.Context, c *query.Connector, list []*mcp.Tool
 			if len(schema) == 0 || string(schema) == "null" {
 				schema = json.RawMessage(`{"type":"object"}`)
 			}
+			meta, _ := json.Marshal(tooldesc.FromMeta(t.Meta))
 			r, err := q.UpsertConnectorTool(ctx, query.UpsertConnectorToolParams{ConnectorID: c.ID, Name: t.Name, Key: toolKey(c.Slug, t.Name),
 				Title: title, Description: cutRunes(t.Description, 4000), InputSchema: schema, ReadOnly: readOnly, Destructive: destructive,
-				Label: cutRunes(label, 40), Confirm: !readOnly})
+				Label: cutRunes(label, 40), Confirm: !readOnly, Meta: meta})
 			if err != nil {
 				return err
 			}
@@ -835,6 +886,7 @@ func (s *Service) headerFunc(c *query.Connector, p Person, needsAuth *atomic.Boo
 
 type CatalogGroup struct {
 	ID       string        `json:"id"`
+	Kind     string        `json:"kind"`
 	Slug     string        `json:"slug"`
 	Name     string        `json:"name"`
 	Template *string       `json:"template"`
@@ -868,7 +920,7 @@ func (s *Service) Catalog(ctx context.Context, tenantID string) ([]CatalogGroup,
 		if !ok {
 			i = len(out)
 			index[t.ConnectorID] = i
-			out = append(out, CatalogGroup{ID: t.ConnectorID, Slug: t.Slug, Name: t.ConnectorName, Template: t.Template, IconURL: t.IconUrl, Auth: t.Auth, Enabled: t.ConnectorEnabled, Status: t.Status})
+			out = append(out, CatalogGroup{ID: t.ConnectorID, Kind: t.Kind, Slug: t.Slug, Name: t.ConnectorName, Template: t.Template, IconURL: t.IconUrl, Auth: t.Auth, Enabled: t.ConnectorEnabled, Status: t.Status})
 		}
 		desc := t.Description
 		if desc == "" {
@@ -889,6 +941,20 @@ func (s *Service) Labels(ctx context.Context, tenantID string) map[string]string
 	}
 	for _, t := range rows {
 		out[t.Key] = t.ConnectorName + " · " + t.Label
+	}
+	return out
+}
+
+// Descs are the tool descriptions (kind, summary argument) of connector and pack tools, by the name the model sees.
+func (s *Service) Descs(ctx context.Context, tenantID string) map[string]tooldesc.Desc {
+	out := map[string]tooldesc.Desc{}
+	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
+	if err != nil {
+		slog.Warn("connector tool descriptions", "err", err)
+		return out
+	}
+	for _, t := range rows {
+		out[t.Key] = tooldesc.Parse(t.Meta)
 	}
 	return out
 }

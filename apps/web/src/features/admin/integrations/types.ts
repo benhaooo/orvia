@@ -49,7 +49,8 @@ export interface SkillTool {
   identity: string;
   sideEffect: boolean;
   userScopes: string[];
-  missingScopes: string[];
+  /** The tool is on in the Feishu pack (connectors). */
+  on: boolean;
   agents: { id: string; name: string; enabled: boolean }[];
   calls: number;
   errors: number;
@@ -66,11 +67,13 @@ export type Edition = "feishu" | "lark";
 
 export interface FeishuDetail {
   configured: boolean;
-  config: { appId: string; hasSecret: boolean; edition: Edition; userScopes: string[]; agentId: string; enabled: boolean; updatedAt: string } | null;
+  config: { appId: string; hasSecret: boolean; edition: Edition; agentId: string; enabled: boolean; updatedAt: string } | null;
   bot: Bot | null;
   checks: Check[];
   stats: FeishuStats | null;
   skills: SkillGroup[];
   setup: { redirectUrl: string; appScopes: Scope[]; userScopes: Scope[]; events: { kind: string; name: string; key: string }[] };
   agents: { id: string; name: string }[];
+  /** The Feishu tool pack's connector; id is null before Feishu is connected. */
+  pack: { id: string | null; enabled: boolean };
 }

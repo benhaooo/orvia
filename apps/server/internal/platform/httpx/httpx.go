@@ -42,7 +42,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var he *Error
 	if !errors.As(err, &he) {
 		if ae, ok := apperr.As(err); ok {
-			status := map[apperr.Kind]int{apperr.Invalid: http.StatusBadRequest, apperr.NotFound: http.StatusNotFound, apperr.Forbidden: http.StatusForbidden}[ae.Kind]
+			status := map[apperr.Kind]int{apperr.Invalid: http.StatusBadRequest, apperr.NotFound: http.StatusNotFound, apperr.Forbidden: http.StatusForbidden, apperr.TooMany: http.StatusTooManyRequests}[ae.Kind]
 			he = &Error{status, ae.Msg}
 		}
 	}

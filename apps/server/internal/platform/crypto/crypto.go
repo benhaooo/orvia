@@ -91,6 +91,13 @@ func (b *Box) Verify(token string, out any) bool {
 	return json.Unmarshal(raw, out) == nil
 }
 
+// Derive is a stable secret for one purpose (label), the same on every process sharing SECRET_KEY.
+func (b *Box) Derive(label string) []byte {
+	h := hmac.New(sha256.New, b.key)
+	h.Write([]byte("derive:" + label))
+	return h.Sum(nil)
+}
+
 func (b *Box) mac(body string) string {
 	h := hmac.New(sha256.New, b.key)
 	h.Write([]byte(body))

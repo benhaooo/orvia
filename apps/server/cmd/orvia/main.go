@@ -4,6 +4,7 @@
 //	orvia                          start the server
 //	orvia ask "现在几点了？"         talk to the default model from the terminal
 //	orvia dev-session [name] [role] development only: print a session cookie for a local test user
+//	orvia setup-code                the code the first-run form asks for (while there is no admin)
 package main
 
 import (
@@ -41,6 +42,7 @@ import (
 	"orvia/internal/runs"
 	"orvia/internal/sandbox"
 	"orvia/internal/setup"
+	"orvia/internal/signin"
 	"orvia/internal/tasks"
 	"orvia/web"
 )
@@ -71,6 +73,8 @@ func main() {
 		err = ask(ctx, cfg, strings.TrimSpace(strings.Join(os.Args[2:], " ")))
 	case "dev-session":
 		err = devSession(ctx, cfg, os.Args[2:])
+	case "setup-code":
+		fmt.Println(signin.New(nil, crypto.New(cfg.SecretKey), nil, cfg.PublicURL).SetupCode())
 	default:
 		err = fmt.Errorf("unknown command %q", cmd)
 	}
@@ -135,6 +139,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	if cfg.Gateway {
 		setup.Finish(ctx, ts)
+		cs.SyncPacks(ctx)
+		// Connecting or changing Feishu creates its tool pack; OnChange runs on every process, packs only here.
+		fs.OnChange(func() { cs.SyncPacks(context.WithoutCancel(ctx)) })
 	}
 
 	if worker != nil {
@@ -181,6 +188,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 
 	sessions := auth.New(pool, cfg.PublicURL)
+	signIn := signin.New(pool, box, sessions, cfg.PublicURL)
+	signIn.Feishu = func() bool { return fs.FirstApp() != nil }
+	signIn.Announce(ctx)
 	acc := access.New(pool, fs)
 	enq := runs.NewEnqueuer(pool, q, hub, fs, acc)
 
@@ -188,6 +198,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		_ = httpx.OK(w, map[string]any{"ok": true, "role": cfg.Role})
 	})
+	sessions.Register(mux)
+	(&signin.Handlers{SignIn: signIn, Sessions: sessions}).Register(mux)
 	(&feishu.OAuthHandlers{Auth: userAuth, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&conversations.Handlers{Conversations: conversations.New(pool, acc), Sessions: sessions, Access: acc, Runs: enq, Actions: acts, Hub: hub}).Register(mux)
 	(&tasks.Handlers{Tasks: ts, Sessions: sessions}).Register(mux)

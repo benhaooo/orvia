@@ -168,7 +168,7 @@ func (h *Handlers) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if me == nil {
-		http.Redirect(w, r, "/api/auth/feishu?next="+url.QueryEscape("/api/connectors/oauth/start?s="+url.QueryEscape(s)), http.StatusFound)
+		http.Redirect(w, r, "/login?next="+url.QueryEscape("/api/connectors/oauth/start?s="+url.QueryEscape(s)), http.StatusFound)
 		return
 	}
 	if me.ID != userID {

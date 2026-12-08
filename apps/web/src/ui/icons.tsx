@@ -41,6 +41,7 @@ export const PanelRight = icon(L.PanelRight);
 
 export const Message = icon(L.MessageCircle);
 export const Users = icon(L.Users);
+export const User = icon(L.UserRound);
 export const Doc = icon(L.FileText);
 export const Folder = icon(L.Folder);
 export const Download = icon(L.Download);
@@ -63,6 +64,8 @@ export const Mail = icon(L.Mail);
 export const Plug = icon(L.Plug);
 export const Blocks = icon(L.Blocks);
 export const Key = icon(L.KeyRound);
+export const Lock = icon(L.LockKeyhole);
+export const Building = icon(L.Building2);
 export const FilePdf = icon(L.FileType);
 export const Image = icon(L.Image);
 export const Palette = icon(L.Palette);

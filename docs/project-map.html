@@ -267,8 +267,8 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <text class="t-sub" x="70" y="100">名字 · 角色（成员 / 管理员）</text><text class="t-sub" x="70" y="120">状态（启用 / 停用）</text>
         <path class="ln-soft" d="M34 96 V492"/><path class="ln-soft" d="M34 96 H52"/>
         <rect class="b-soft" x="52" y="168" width="240" height="84" rx="12"/>
-        <text class="t-sm" x="70" y="194">飞书账号</text><text class="t-code" x="132" y="194">external_identities</text>
-        <text class="t-sub" x="70" y="216">哪个应用里的 open_id</text><text class="t-code" x="70" y="236">→ 成员</text>
+        <text class="t-sm" x="70" y="194">外部账号</text><text class="t-code" x="132" y="194">external_identities</text>
+        <text class="t-sub" x="70" y="216">飞书 open_id / OIDC sub</text><text class="t-code" x="70" y="236">→ 成员</text>
         <path class="ln-soft" d="M34 210 H52"/>
         <rect class="b-soft" x="52" y="272" width="240" height="96" rx="12"/>
         <text class="t-sm" x="70" y="298">员工授权</text><text class="t-code" x="132" y="298">user_tokens</text>
@@ -366,14 +366,15 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/feishu</span><span>飞书客户端、卡片、长连接、员工授权、OAuth</span></div>
           <div class="row"><span class="mono">internal/runs</span><span>入队（接入层）、执行和输出（worker）、提示词</span></div>
           <div class="row"><span class="mono">internal/tools</span><span>内置工具和工具目录</span></div>
-          <div class="row"><span class="mono">internal/connectors</span><span>连接器：MCP 客户端、OAuth、身份透传、工具快照、每日检查</span></div>
+          <div class="row"><span class="mono">internal/connectors</span><span>连接器：MCP 客户端、OAuth、身份透传、工具快照、每日检查；原生工具包（飞书）的同步和统一管理</span></div>
           <div class="row"><span class="mono">internal/sandbox</span><span>电脑：沙箱客户端、工具、技能（安装和中文名片）、文件库、预览、清理</span></div>
           <div class="row"><span class="mono">internal/actions</span><span>需要确认的操作</span></div>
           <div class="row"><span class="mono">internal/tasks</span><span>定时任务：校验、调度、接口</span></div>
           <div class="row"><span class="mono">internal/conversations</span><span>网页对话接口、事件流</span></div>
           <div class="row"><span class="mono">internal/access · auth</span><span>谁能看哪个会话；登录会话</span></div>
+          <div class="row"><span class="mono">internal/signin</span><span>首次创建管理员、账号密码、OIDC 单点登录、登录页可用的方式</span></div>
           <div class="row"><span class="mono">internal/admin · atlas · integrations</span><span>管理后台：概览、智能体、审计、成员；全景；接入（飞书）</span></div>
-          <div class="row"><span class="mono">internal/platform</span><span>配置、加密、数据库和迁移、队列、通知、HTTP</span></div>
+          <div class="row"><span class="mono">internal/platform</span><span>配置、加密、数据库和迁移、队列、通知、HTTP；工具描述的约定（tooldesc）</span></div>
           <div class="row"><span class="mono">queries/</span><span>所有 SQL，sqlc 对照表结构检查并生成代码</span></div>
         </div>
       </div>
@@ -384,9 +385,10 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">features/chat</span><span>对话：侧栏、首页、会话、输入框；实时事件流</span></div>
           <div class="row"><span class="mono">features/sources</span><span>右侧「参考资料」面板</span></div>
           <div class="row"><span class="mono">features/tasks</span><span>我的定时任务</span></div>
-          <div class="row"><span class="mono">features/admin</span><span>管理后台：概览、全景、智能体、定时任务、审计、成员、连接器、技能、沙箱、接入</span></div>
+          <div class="row"><span class="mono">features/admin</span><span>管理后台：概览、全景、智能体、定时任务、审计、成员、登录方式、连接器、技能、沙箱、接入</span></div>
+          <div class="row"><span class="mono">features/account</span><span>个人页面：关联飞书、登录方式、修改密码、我的授权；没关联飞书时登录后先来这里</span></div>
           <div class="row"><span class="mono">features/grants</span><span>我的授权（员工授权过的连接器）</span></div>
-          <div class="row"><span class="mono">features/auth</span><span>登录、当前用户</span></div>
+          <div class="row"><span class="mono">features/auth</span><span>按启用的方式显示的登录页、首次创建管理员、修改密码、当前用户</span></div>
           <div class="row"><span class="mono">ui/ · layout/</span><span>设计系统组件（基于 Radix）、应用外框</span></div>
           <div class="row"><span class="mono">styles/tokens.css</span><span>颜色、字号等设计令牌，明暗两套</span></div>
           <div class="row"><span class="mono">lib/</span><span>请求封装、查询客户端、格式化</span></div>

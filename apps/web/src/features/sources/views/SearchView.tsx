@@ -1,8 +1,8 @@
 import { External } from "@/ui/icons";
-import { parseSearch } from "../derive";
+import { parseSearch, type SearchHit } from "../derive";
 
-export function SearchView({ text }: { text: string }) {
-  const hits = parseSearch(text);
+export function SearchView({ text, hits: given }: { text: string; hits?: SearchHit[] }) {
+  const hits = given ?? parseSearch(text);
   if (hits.length === 0) return <p className="px-6 py-6 text-sm text-muted">{text}</p>;
   return (
     <ul className="divide-y divide-line">

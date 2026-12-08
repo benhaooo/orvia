@@ -36,11 +36,9 @@ func (q *Queries) BusyConversations(ctx context.Context, ids []string) ([]string
 }
 
 const conversation = `-- name: Conversation :one
-
 select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at from conversations where id = $1
 `
 
-// Conversations, who may open them, and the UI events they show.
 func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, error) {
 	row := q.db.QueryRow(ctx, conversation, id)
 	var i Conversation
@@ -263,7 +261,6 @@ type GroupMemberRow struct {
 	ExternalID string `json:"externalId"`
 }
 
-// The user's open_id in the app behind a group conversation's channel.
 func (q *Queries) GroupMember(ctx context.Context, arg GroupMemberParams) (GroupMemberRow, error) {
 	row := q.db.QueryRow(ctx, groupMember, arg.UserID, arg.ChannelID)
 	var i GroupMemberRow
@@ -332,7 +329,6 @@ where user_id = $1 and kind in ('web', 'feishu_p2p', 'scheduled') and deleted_at
 order by updated_at desc limit 200
 `
 
-// Web conversations, task logs and the Feishu direct chat with the bot.
 func (q *Queries) OwnConversations(ctx context.Context, userID *string) ([]Conversation, error) {
 	rows, err := q.db.Query(ctx, ownConversations, userID)
 	if err != nil {

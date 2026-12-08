@@ -18,7 +18,6 @@ import (
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
 	"orvia/internal/platform/notify"
-	"orvia/internal/tools"
 )
 
 type Service struct {
@@ -111,6 +110,8 @@ type Detail struct {
 	Skills     []map[string]any `json:"skills"`
 	Setup      map[string]any   `json:"setup"`
 	Agents     []map[string]any `json:"agents"`
+	// Pack is the Feishu tool pack's connector ({id, enabled}; id is null before Feishu is connected).
+	Pack map[string]any `json:"pack"`
 }
 
 type agentRow struct {
@@ -137,13 +138,27 @@ func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) 
 	for i, a := range agents {
 		agentList[i] = map[string]any{"id": a.ID, "name": a.Name}
 	}
-	scopes := h.feishu.DefaultUserScopes()
-	if ch != nil && len(ch.Settings.UserScopes) > 0 {
-		scopes = ch.Settings.UserScopes
+	enabled, err := h.q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: tenantID, Kind: feishu.PackKind})
+	if err != nil {
+		return nil, err
 	}
-	setup := map[string]any{"redirectUrl": h.config.PublicURL + "/api/feishu/oauth/callback", "appScopes": AppScopes, "userScopes": UserScopes, "events": Events}
+	pack := map[string]any{"id": nil, "enabled": false}
+	if pc, err := h.q.PackConnector(ctx, query.PackConnectorParams{TenantID: tenantID, Kind: feishu.PackKind}); err == nil {
+		pack = map[string]any{"id": pc.ID, "enabled": pc.Enabled}
+	} else {
+		// Before the pack exists every tool counts as on: that is how it starts.
+		for _, t := range feishu.Pack {
+			enabled = append(enabled, t.Name)
+		}
+	}
+	scopes := feishu.ScopesFor(enabled)
+	userScopes := make([]Scope, len(scopes))
+	for i, sc := range scopes {
+		userScopes[i] = Scope{Scope: sc, Label: feishu.ScopeLabels[sc], Required: true}
+	}
+	setup := map[string]any{"redirectUrl": h.config.PublicURL + "/api/feishu/oauth/callback", "appScopes": AppScopes, "userScopes": userScopes, "events": Events}
 	if ch == nil {
-		return &Detail{Configured: false, Checks: []check{}, Skills: skills(agents, scopes, nil), Setup: setup, Agents: agentList}, nil
+		return &Detail{Configured: false, Checks: []check{}, Skills: skills(agents, enabled, nil), Setup: setup, Agents: agentList, Pack: pack}, nil
 	}
 
 	hasSecret := ch.Secret != nil || ch.AppID == h.config.Feishu.AppID
@@ -174,23 +189,7 @@ func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) 
 	for _, x := range usages {
 		byTool[x.Tool] = [2]int{int(x.Calls), int(x.Errors)}
 	}
-	sk := skills(agents, scopes, byTool)
-	var missing []string
-	for _, g := range sk {
-		for _, t := range g["tools"].([]map[string]any) {
-			used := false
-			for _, a := range t["agents"].([]map[string]any) {
-				used = used || a["enabled"].(bool)
-			}
-			if used {
-				for _, s := range t["missingScopes"].([]string) {
-					if !slices.Contains(missing, s) {
-						missing = append(missing, s)
-					}
-				}
-			}
-		}
-	}
+	sk := skills(agents, enabled, byTool)
 
 	checks := []check{}
 	if bot != nil {
@@ -209,17 +208,14 @@ func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) 
 		t := lastEvent.In(shanghai)
 		checks = append(checks, check{"events", "事件订阅", "ok", fmt.Sprintf("最近一次收到事件：%d/%d/%d %02d:%02d:%02d", t.Year(), int(t.Month()), t.Day(), t.Hour(), t.Minute(), t.Second())})
 	}
-	if len(missing) > 0 {
-		checks = append(checks, check{"scopes", "员工授权范围", "warn", "已启用的技能还需要这些权限：" + strings.Join(missing, "、")})
-	} else {
-		checks = append(checks, check{"scopes", "员工授权范围", "ok", fmt.Sprintf("申请 %d 项权限，覆盖所有已启用的技能", len(scopes))})
-	}
+	checks = append(checks, check{"scopes", "员工授权范围", "ok",
+		fmt.Sprintf("按开启的飞书工具申请 %d 项权限。开放平台里要开通「接入指南」第 3 步列出的用户身份权限", len(scopes))})
 
 	return &Detail{
 		Configured: true,
-		Config: map[string]any{"appId": ch.AppID, "hasSecret": hasSecret, "edition": h.edition(ch), "userScopes": scopes, "agentId": ch.AgentID,
+		Config: map[string]any{"appId": ch.AppID, "hasSecret": hasSecret, "edition": h.edition(ch), "agentId": ch.AgentID,
 			"enabled": ch.Enabled, "updatedAt": httpx.Time{Time: ch.UpdatedAt}},
-		Bot: bot, Checks: checks, Stats: stats, Skills: sk, Setup: setup, Agents: agentList,
+		Bot: bot, Checks: checks, Stats: stats, Skills: sk, Setup: setup, Agents: agentList, Pack: pack,
 	}, nil
 }
 
@@ -230,37 +226,25 @@ var shanghai = func() *time.Location {
 	return time.FixedZone("CST", 8*3600)
 }()
 
-func skills(agents []agentRow, scopes []string, usage map[string][2]int) []map[string]any {
+func skills(agents []agentRow, enabled []string, usage map[string][2]int) []map[string]any {
 	out := make([]map[string]any, len(Skills))
 	for i, g := range Skills {
-		ts := make([]map[string]any, len(g.Tools))
-		for j, t := range g.Tools {
-			var info tools.Info
-			for _, x := range tools.Catalog {
-				if x.Name == t.Name {
-					info = x
-				}
-			}
-			missing := []string{}
-			for _, s := range t.UserScopes {
-				if !slices.Contains(scopes, s) {
-					missing = append(missing, s)
-				}
+		ts := []map[string]any{}
+		for _, name := range g.Tools {
+			t := feishu.PackToolByName(name)
+			if t == nil {
+				continue
 			}
 			as := make([]map[string]any, len(agents))
 			for k, a := range agents {
 				as[k] = map[string]any{"id": a.ID, "name": a.Name, "enabled": slices.Contains(a.Tools, t.Name)}
 			}
-			identity := info.Identity
-			if identity == "" {
-				identity = "—"
+			identity := "员工本人"
+			if t.Name == "send_message" {
+				identity = "机器人"
 			}
-			label := info.Label
-			if label == "" {
-				label = t.Name
-			}
-			ts[j] = map[string]any{"name": t.Name, "label": label, "description": info.Description, "identity": identity, "sideEffect": info.SideEffect,
-				"userScopes": t.UserScopes, "missingScopes": missing, "agents": as, "calls": usage[t.Name][0], "errors": usage[t.Name][1]}
+			ts = append(ts, map[string]any{"name": t.Name, "label": t.Label, "description": t.Description, "identity": identity, "sideEffect": t.Confirms,
+				"userScopes": t.Scopes, "on": slices.Contains(enabled, t.Name), "agents": as, "calls": usage[t.Name][0], "errors": usage[t.Name][1]})
 		}
 		out[i] = map[string]any{"id": g.ID, "name": g.Name, "description": g.Description, "tools": ts}
 	}
@@ -343,12 +327,11 @@ func (h *Service) cachedProbe(ctx context.Context, appID string) (*feishu.Bot, s
 }
 
 type ConfigInput struct {
-	AppID      string    `json:"appId"`
-	AppSecret  string    `json:"appSecret"`
-	Edition    string    `json:"edition"`
-	UserScopes *[]string `json:"userScopes"`
-	AgentID    string    `json:"agentId"`
-	Enabled    *bool     `json:"enabled"`
+	AppID     string `json:"appId"`
+	AppSecret string `json:"appSecret"`
+	Edition   string `json:"edition"`
+	AgentID   string `json:"agentId"`
+	Enabled   *bool  `json:"enabled"`
 }
 
 type TestResult struct {
@@ -427,25 +410,6 @@ func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*D
 		}
 	}
 	settings := feishu.ChannelSettings{Edition: edition}
-	if ch != nil {
-		settings.UserScopes = ch.Settings.UserScopes
-	}
-	if in.UserScopes != nil {
-		scopes := []string{"offline_access"}
-		for _, s := range *in.UserScopes {
-			known := false
-			for _, x := range UserScopes {
-				known = known || x.Scope == s
-			}
-			if !known {
-				return nil, apperr.Invalidf("未知的权限")
-			}
-			if !slices.Contains(scopes, s) {
-				scopes = append(scopes, s)
-			}
-		}
-		settings.UserScopes = scopes
-	}
 
 	agentID := in.AgentID
 	if agentID == "" && ch != nil {

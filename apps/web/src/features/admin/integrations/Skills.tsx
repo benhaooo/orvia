@@ -1,9 +1,11 @@
-import { Badge, Card, Switch, Tooltip, toast } from "@/ui";
+import { linkClick } from "@/app/router";
+import { Badge, Card, Switch, toast } from "@/ui";
+import { Chevron } from "@/ui/icons";
 import { useSaveAgent } from "../api";
 import type { Agent } from "../types";
 import type { SkillGroup } from "./types";
 
-export function Skills({ groups, agents }: { groups: SkillGroup[]; agents: Agent[] }) {
+export function Skills({ groups, agents, packId }: { groups: SkillGroup[]; agents: Agent[]; packId: string | null }) {
   const saveAgent = useSaveAgent();
   async function toggle(agentId: string, tool: string, on: boolean) {
     const agent = agents.find((a) => a.id === agentId);
@@ -17,8 +19,18 @@ export function Skills({ groups, agents }: { groups: SkillGroup[]; agents: Agent
     }
   }
 
+  const packPage = packId ? `/admin/connectors/${packId}` : null;
   return (
     <div className="space-y-5">
+      {packPage && (
+        <p className="flex flex-wrap items-center gap-1 text-[13px] text-muted">
+          飞书工具在连接器里统一管理：开关、给模型的补充说明、可用范围。
+          <a href={packPage} onClick={linkClick(packPage)} className="inline-flex items-center text-accent hover:underline">
+            去「连接器 → 飞书」
+            <Chevron className="h-3.5 w-3.5" />
+          </a>
+        </p>
+      )}
       {groups.map((g) => (
         <Card key={g.id} className="overflow-hidden">
           <div className="border-b border-line px-5 py-4">
@@ -31,22 +43,18 @@ export function Skills({ groups, agents }: { groups: SkillGroup[]; agents: Agent
                 <div className="min-w-[240px] flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[14px] font-medium">{t.label}</span>
+                    {!t.on && <Badge>已在连接器里关闭</Badge>}
                     {t.sideEffect && <Badge tone="warn">执行前需确认</Badge>}
                     {t.identity !== "—" && <Badge>以{t.identity}身份</Badge>}
                   </div>
                   <p className="mt-1 text-[13px] text-muted">{t.description}</p>
                   {t.userScopes.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {t.userScopes.map((s) => {
-                        const missing = t.missingScopes.includes(s);
-                        return (
-                          <Tooltip key={s} content={missing ? "员工授权范围里没有这项权限，到「配置」里勾选" : "已在员工授权范围里"}>
-                            <span className={missing ? "rounded-md bg-warn/10 px-1.5 py-0.5 font-mono text-[11.5px] text-warn" : "rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-muted"}>
-                              {s}
-                            </span>
-                          </Tooltip>
-                        );
-                      })}
+                      {t.userScopes.map((s) => (
+                        <span key={s} className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-muted">
+                          {s}
+                        </span>
+                      ))}
                     </div>
                   )}
                 </div>

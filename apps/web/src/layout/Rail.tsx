@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { linkClick } from "@/app/router";
 import { Avatar, Menu, MenuItem, MenuLabel, MenuSeparator, Tooltip, cx } from "@/ui";
-import { Key, Logout } from "@/ui/icons";
+import { Logout, User } from "@/ui/icons";
 
 export function Rail({ children, bottom }: { children: ReactNode; bottom?: ReactNode }) {
   return (
@@ -71,13 +71,13 @@ export function AccountButton({
   name,
   avatarUrl,
   role,
-  onGrants,
+  onProfile,
   onLogout,
 }: {
   name: string;
   avatarUrl: string | null;
   role: string;
-  onGrants: () => void;
+  onProfile: () => void;
   onLogout: () => void;
 }) {
   return (
@@ -98,8 +98,8 @@ export function AccountButton({
         {role}
       </MenuLabel>
       <MenuSeparator />
-      <MenuItem icon={<Key className="h-4 w-4" />} onSelect={onGrants}>
-        我的授权
+      <MenuItem icon={<User className="h-4 w-4" />} onSelect={onProfile}>
+        个人设置
       </MenuItem>
       <MenuItem icon={<Logout className="h-4 w-4" />} onSelect={onLogout}>
         退出登录

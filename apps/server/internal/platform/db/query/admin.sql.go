@@ -36,7 +36,6 @@ type AuditLogParams struct {
 	RowLimit int32      `json:"rowLimit"`
 }
 
-// Newest first, paged by time; optional filters before (a time), tool, and prefix (a connector's slug__).
 func (q *Queries) AuditLog(ctx context.Context, arg AuditLogParams) (json.RawMessage, error) {
 	row := q.db.QueryRow(ctx, auditLog,
 		arg.TenantID,
@@ -52,7 +51,12 @@ func (q *Queries) AuditLog(ctx context.Context, arg AuditLogParams) (json.RawMes
 
 const members = `-- name: Members :one
 select coalesce(json_agg(d order by d."lastActiveAt" desc nulls last, d."createdAt"), '[]')::json from (
-  select u.id, u.name, u.avatar_url as "avatarUrl", u.role, u.status, u.created_at as "createdAt",
+  select u.id, u.name, u.avatar_url as "avatarUrl", u.role, u.status, u.created_at as "createdAt", u.email,
+         u.password_hash is not null as "hasPassword",
+         -- [{ type: feishu | oidc, name: the OIDC provider's button name or null }]
+         coalesce((select json_agg(distinct jsonb_build_object('type', e.provider, 'name', p.name)) from external_identities e
+                   left join identity_providers p on e.provider = 'oidc' and p.id::text = e.app_id
+                   where e.user_id = u.id), '[]') as "signIns",
          (select max(r.created_at) from runs r where r.user_id = u.id) as "lastActiveAt",
          (select count(*)::int from runs r where r.user_id = u.id) as runs,
          exists (select 1 from user_tokens t where t.user_id = u.id) as authorized
@@ -60,7 +64,6 @@ select coalesce(json_agg(d order by d."lastActiveAt" desc nulls last, d."created
 ) d
 `
 
-// Role, status, activity, and whether they authorized their Feishu identity.
 func (q *Queries) Members(ctx context.Context, tenantID string) (json.RawMessage, error) {
 	row := q.db.QueryRow(ctx, members, tenantID)
 	var column_1 json.RawMessage

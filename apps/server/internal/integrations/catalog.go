@@ -19,19 +19,6 @@ type Scope struct {
 	Required bool   `json:"required,omitempty"`
 }
 
-var UserScopes = []Scope{
-	{"offline_access", "保持授权（刷新令牌），员工不用反复授权", true},
-	{"search:docs:read", "搜索云文档", false},
-	{"docx:document:readonly", "读取新版文档", false},
-	{"wiki:wiki:readonly", "读取知识库", false},
-	{"contact:user:search", "按名字找人（给同事发消息时用）", false},
-	{"im:chat:readonly", "列出员工所在的群", false},
-	{"im:message:readonly", "读取员工所在会话的聊天记录", false},
-	{"contact:user.base:readonly", "显示聊天记录里发言人的名字", false},
-	{"drive:file:upload", "把文件存到员工自己的云空间", false},
-	{"drive:drive.metadata:readonly", "找到员工云空间的根目录（存文件时用）", false},
-}
-
 var AppScopes = []Scope{
 	{"im:message.p2p_msg:readonly", "读取用户发给机器人的单聊消息", true},
 	{"im:message.group_at_msg:readonly", "接收群聊中 @ 机器人的消息", true},
@@ -46,36 +33,18 @@ var AppScopes = []Scope{
 	{"contact:user.department:readonly", "获取员工所在部门（连接器按部门限制范围时用，可选）", false},
 }
 
+// SkillGroups group the Feishu pack's tools for the integration page (the tools themselves are feishu.Pack).
 type SkillGroup struct {
 	ID          string
 	Name        string
 	Description string
-	Tools       []SkillTool
-}
-
-type SkillTool struct {
-	Name       string
-	UserScopes []string
+	Tools       []string
 }
 
 var Skills = []SkillGroup{
-	{"docs", "云文档与知识库", "按员工本人的权限搜索和阅读文档，看不到他本来看不到的内容。", []SkillTool{
-		{"search_docs", []string{"search:docs:read"}},
-		{"read_doc", []string{"docx:document:readonly", "wiki:wiki:readonly"}},
-	}},
-	{"chats", "群聊与消息", "读取员工所在群的聊天记录、帮员工给群或同事发消息（发之前要本人确认）。", []SkillTool{
-		{"list_my_chats", []string{"im:chat:readonly"}},
-		{"read_chat", []string{"im:message:readonly", "contact:user.base:readonly"}},
-		{"send_message", []string{"contact:user:search"}},
-	}},
-	{"drive", "存到云空间", "把智能体做好的文件存到员工自己的飞书云空间（需要开启「电脑」）。", []SkillTool{
-		{"computer", []string{"drive:file:upload", "drive:drive.metadata:readonly"}},
-	}},
-	{"schedule", "定时推送", "员工在对话里设置定时任务，到点以本人的权限运行，结果由机器人推送到飞书私聊或群。", []SkillTool{
-		{"create_scheduled_task", []string{}},
-		{"list_scheduled_tasks", []string{}},
-		{"manage_scheduled_task", []string{}},
-	}},
+	{"docs", "云文档与知识库", "按员工本人的权限搜索和阅读文档，看不到他本来看不到的内容。", []string{"search_docs", "read_doc"}},
+	{"chats", "群聊与消息", "读取员工所在群的聊天记录、帮员工给群或同事发消息（发之前要本人确认）。", []string{"list_my_chats", "read_chat", "send_message"}},
+	{"drive", "存到云空间", "把智能体做好的文件存到员工自己的飞书云空间（需要开启「电脑」）。", []string{"save_to_feishu"}},
 }
 
 type Event struct {

@@ -35,7 +35,11 @@ go run ./cmd/orvia ask "现在几点了？"
 go run ./cmd/orvia dev-session "测试用户" admin
 ```
 
-`ask` 不经过数据库和飞书，直接和默认模型对话；`dev-session` 生成一个本地测试用户的会话，把输出设成浏览器的 `orvia_sid` cookie。
+```bash
+go run ./cmd/orvia setup-code
+```
+
+`ask` 不经过数据库和飞书，直接和默认模型对话；`dev-session` 生成一个本地测试用户的会话，把输出设成浏览器的 `orvia_sid` cookie；`setup-code` 打印首次创建管理员时要填的安装口令（由 `SECRET_KEY` 算出，还没有管理员时启动日志里也会打印）。
 
 ## 构建与测试
 
@@ -89,6 +93,7 @@ internal/
     httpx/           JSON、错误格式、SSE
   agent/             调用循环、三种模型接口、历史整理、消息格式
   auth/              登录会话、登录和管理员校验、同源检查
+  signin/            怎么登录：首次创建管理员、账号密码、OIDC 身份源、登录页可用的方式
   feishu/            应用注册表、开放平台客户端、卡片、员工授权、OAuth、长连接
   access/            谁能打开哪个会话
   events/            网页事件：写库并通知
@@ -97,7 +102,7 @@ internal/
   actions/           需要确认的操作
   tasks/             定时任务：校验、调度、接口
   conversations/     网页对话接口和事件流
-  connectors/        连接器：MCP 客户端、OAuth、身份透传、工具快照、每日检查
+  connectors/        连接器：MCP 客户端、OAuth、身份透传、工具快照、每日检查；原生工具包（飞书）
   sandbox/           电脑：沙箱客户端（E2B 接口）、工具、技能安装（含推荐技能）、文件库、预览、清理
   admin/ atlas/ integrations/   管理后台：概览、智能体、审计、成员；全景；接入
   setup/             启动时的初始化

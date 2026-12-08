@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"orvia/internal/platform/tooldesc"
 )
 
 func TestToolKey(t *testing.T) {
@@ -150,7 +152,7 @@ func TestDiscoverAndRegister(t *testing.T) {
 }
 
 func TestConfirmBodyAndCleanError(t *testing.T) {
-	body := confirmBody("客户系统", "创建订单", json.RawMessage(`{"qty":2,"name":"A"}`))
+	body := confirmBody("客户系统", "创建订单", tooldesc.Desc{}, json.RawMessage(`{"qty":2,"name":"A"}`))
 	if !strings.Contains(body, "- name：A") || !strings.Contains(body, "- qty：2") {
 		t.Fatal(body)
 	}

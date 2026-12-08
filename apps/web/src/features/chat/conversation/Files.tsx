@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useProfile } from "@/features/account";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { Badge, Dialog, IconButton, Markdown, Segmented, Sheet, cx, toast } from "@/ui";
@@ -52,6 +53,9 @@ function useSaveToFeishu() {
 
 function FileActions({ id, name, onPreview }: { id: string; name: string; onPreview: () => void }) {
   const save = useSaveToFeishu();
+  const { data: profile } = useProfile();
+  // Only when the admin turned saving to Feishu on and this person linked Feishu.
+  const canSave = !!profile?.feishu.saveToDrive && profile.feishu.linked;
   return (
     <span className="flex shrink-0 items-center">
       {canPreview(name) && (
@@ -59,9 +63,11 @@ function FileActions({ id, name, onPreview }: { id: string; name: string; onPrev
           <Eye className="h-4 w-4" />
         </IconButton>
       )}
-      <IconButton label="存到飞书云空间" className="h-8 w-8" disabled={save.isPending} onClick={() => save.mutate(id)}>
-        {save.isPending ? <Spinner className="h-4 w-4" /> : <CloudUp className="h-4 w-4" />}
-      </IconButton>
+      {canSave && (
+        <IconButton label="存到飞书云空间" className="h-8 w-8" disabled={save.isPending} onClick={() => save.mutate(id)}>
+          {save.isPending ? <Spinner className="h-4 w-4" /> : <CloudUp className="h-4 w-4" />}
+        </IconButton>
+      )}
       <a href={fileUrl(id)} download={name} aria-label={`下载 ${name}`} className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg">
         <Download className="h-4 w-4" />
       </a>

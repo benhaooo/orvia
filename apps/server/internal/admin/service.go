@@ -18,13 +18,14 @@ import (
 )
 
 type Service struct {
+	pool         *db.Pool
 	q            *query.Queries
 	connectors   *connectors.Service
 	defaultModel agent.ModelConfig
 }
 
 func New(pool *db.Pool, cs *connectors.Service, defaultModel agent.ModelConfig) *Service {
-	return &Service{q: query.New(pool), connectors: cs, defaultModel: defaultModel}
+	return &Service{pool: pool, q: query.New(pool), connectors: cs, defaultModel: defaultModel}
 }
 
 // label is a tool's name for people: built-in tools by name, connector tools as 连接器 · 工具.
@@ -347,26 +348,4 @@ func (s *Service) Audit(ctx context.Context, tenantID string, f AuditFilter) ([]
 		r["toolLabel"] = label(name)
 	}
 	return rows, nil
-}
-
-func (s *Service) Members(ctx context.Context, tenantID string) (json.RawMessage, error) {
-	return s.q.Members(ctx, tenantID)
-}
-
-// UpdateMember changes someone's role or status (not your own).
-func (s *Service) UpdateMember(ctx context.Context, tenantID, meID, id string, role, status *string) error {
-	if id == meID {
-		return apperr.Invalidf("不能修改自己的角色和状态")
-	}
-	if role != nil && *role != "admin" && *role != "member" {
-		return apperr.Invalidf("Bad Request")
-	}
-	if status != nil && *status != "active" && *status != "disabled" {
-		return apperr.Invalidf("Bad Request")
-	}
-	n, err := s.q.UpdateMember(ctx, query.UpdateMemberParams{ID: id, TenantID: tenantID, Role: role, Status: status})
-	if err == nil && n == 0 {
-		return apperr.ErrNotFound
-	}
-	return err
 }

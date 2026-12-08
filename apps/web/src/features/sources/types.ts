@@ -7,6 +7,8 @@ export interface Source {
   meta: string;
   url?: string;
   excerpt: string;
+  /** Hits a connector sent with its result; otherwise search results are read from the text. */
+  hits?: { title: string; meta: string; url: string; summary: string }[];
 }
 
 export interface ToolCall {
@@ -16,4 +18,6 @@ export interface ToolCall {
   done: boolean;
   ok?: boolean;
   output?: string;
+  sources?: { title: string; url?: string; snippet?: string }[];
+  label?: string;
 }

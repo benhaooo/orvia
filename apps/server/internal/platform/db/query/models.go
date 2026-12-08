@@ -77,6 +77,7 @@ type Connector struct {
 	CreatedAt      time.Time       `json:"createdAt"`
 	UpdatedAt      time.Time       `json:"updatedAt"`
 	IconUrl        *string         `json:"iconUrl"`
+	Kind           string          `json:"kind"`
 }
 
 type ConnectorToken struct {
@@ -108,6 +109,7 @@ type ConnectorTool struct {
 	RemovedAt   *time.Time      `json:"removedAt"`
 	CreatedAt   time.Time       `json:"createdAt"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
+	Meta        json.RawMessage `json:"meta"`
 }
 
 type Conversation struct {
@@ -168,6 +170,22 @@ type File struct {
 type FilePreview struct {
 	FileID string `json:"fileId"`
 	Pdf    []byte `json:"pdf"`
+}
+
+type IdentityProvider struct {
+	ID             string    `json:"id"`
+	TenantID       string    `json:"tenantId"`
+	Type           string    `json:"type"`
+	Name           string    `json:"name"`
+	Issuer         string    `json:"issuer"`
+	ClientID       string    `json:"clientId"`
+	ClientSecret   *string   `json:"clientSecret"`
+	Scopes         string    `json:"scopes"`
+	Enabled        bool      `json:"enabled"`
+	AutoCreate     bool      `json:"autoCreate"`
+	AllowedDomains []string  `json:"allowedDomains"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type IntegrationStatus struct {
@@ -278,6 +296,12 @@ type ScheduledTask struct {
 	NextRunAt      *time.Time      `json:"nextRunAt"`
 }
 
+type SignInFailure struct {
+	ID        int64     `json:"id"`
+	Key       string    `json:"key"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type Skill struct {
 	ID          string          `json:"id"`
 	TenantID    string          `json:"tenantId"`
@@ -299,20 +323,24 @@ type Skill struct {
 }
 
 type Tenant struct {
-	ID        string    `json:"id"`
-	Slug      string    `json:"slug"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID                  string    `json:"id"`
+	Slug                string    `json:"slug"`
+	Name                string    `json:"name"`
+	CreatedAt           time.Time `json:"createdAt"`
+	MemberPasswordLogin bool      `json:"memberPasswordLogin"`
+	SsoAutoRedirect     bool      `json:"ssoAutoRedirect"`
 }
 
 type User struct {
-	ID        string    `json:"id"`
-	TenantID  string    `json:"tenantId"`
-	Name      string    `json:"name"`
-	AvatarUrl *string   `json:"avatarUrl"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"createdAt"`
-	Role      string    `json:"role"`
+	ID           string    `json:"id"`
+	TenantID     string    `json:"tenantId"`
+	Name         string    `json:"name"`
+	AvatarUrl    *string   `json:"avatarUrl"`
+	Status       string    `json:"status"`
+	CreatedAt    time.Time `json:"createdAt"`
+	Role         string    `json:"role"`
+	Email        *string   `json:"email"`
+	PasswordHash *string   `json:"passwordHash"`
 }
 
 type UserToken struct {

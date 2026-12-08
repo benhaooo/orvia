@@ -133,7 +133,6 @@ type InsertRunEventParams struct {
 	RunID          string          `json:"runId"`
 }
 
-// An event dated like its run.
 func (q *Queries) InsertRunEvent(ctx context.Context, arg InsertRunEventParams) error {
 	_, err := q.db.Exec(ctx, insertRunEvent,
 		arg.TenantID,

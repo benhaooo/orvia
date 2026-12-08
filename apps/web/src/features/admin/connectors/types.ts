@@ -1,4 +1,4 @@
-export type AuthMode = "none" | "shared" | "user_oauth" | "identity";
+export type AuthMode = "none" | "shared" | "user_oauth" | "identity" | "platform";
 export type Transport = "auto" | "streamable" | "sse";
 
 export interface Access {
@@ -9,6 +9,8 @@ export interface Access {
 
 export interface Connector {
   id: string;
+  /** "mcp", or a native tool pack Orvia implements ("feishu"): no address, credentials or test; can't be deleted. */
+  kind: string;
   slug: string;
   name: string;
   description: string;
@@ -114,6 +116,7 @@ export const AUTH_LABEL: Record<AuthMode, string> = {
   shared: "共享凭据",
   user_oauth: "员工本人授权",
   identity: "身份透传",
+  platform: "员工关联的平台账号",
 };
 
 export const AUTH_HINT: Record<AuthMode, string> = {
@@ -121,6 +124,7 @@ export const AUTH_HINT: Record<AuthMode, string> = {
   shared: "管理员填一个 API Key 或令牌，所有员工共用它的权限",
   user_oauth: "每个员工第一次用到时用自己的账号授权，只能看到自己有权限的内容",
   identity: "每次调用带上签名的员工身份，公司自己的服务校验签名后按员工权限返回",
+  platform: "用员工自己关联的飞书账号，只能看到他本来有权限的内容",
 };
 
 export const AUTH_SHORT: Record<AuthMode, string> = {
@@ -128,4 +132,5 @@ export const AUTH_SHORT: Record<AuthMode, string> = {
   shared: "共享凭据",
   user_oauth: "员工本人",
   identity: "身份透传",
+  platform: "员工本人",
 };

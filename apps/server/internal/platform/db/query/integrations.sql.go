@@ -90,11 +90,9 @@ func (q *Queries) SetChannelSecret(ctx context.Context, arg SetChannelSecretPara
 }
 
 const tenantFeishuChannel = `-- name: TenantFeishuChannel :one
-
 select id, tenant_id, type, name, app_id, agent_id, enabled, created_at, secret, settings, updated_at from channels where tenant_id = $1 and type = 'feishu' order by created_at limit 1
 `
 
-// The admin "接入" page.
 func (q *Queries) TenantFeishuChannel(ctx context.Context, tenantID string) (Channel, error) {
 	row := q.db.QueryRow(ctx, tenantFeishuChannel, tenantID)
 	var i Channel

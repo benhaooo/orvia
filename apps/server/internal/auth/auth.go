@@ -21,11 +21,13 @@ const (
 )
 
 type User struct {
-	ID        string  `json:"id"`
-	TenantID  string  `json:"-"`
-	Name      string  `json:"name"`
-	AvatarURL *string `json:"avatarUrl"`
-	Role      string  `json:"role"`
+	ID          string  `json:"id"`
+	TenantID    string  `json:"-"`
+	Name        string  `json:"name"`
+	AvatarURL   *string `json:"avatarUrl"`
+	Role        string  `json:"role"`
+	Email       *string `json:"email"`
+	HasPassword bool    `json:"hasPassword"`
 }
 
 type Sessions struct {
@@ -62,7 +64,7 @@ func (s *Sessions) User(r *http.Request) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &User{ID: row.ID, TenantID: row.TenantID, Name: row.Name, AvatarURL: row.AvatarUrl, Role: row.Role}, nil
+	return &User{ID: row.ID, TenantID: row.TenantID, Name: row.Name, AvatarURL: row.AvatarUrl, Role: row.Role, Email: row.Email, HasPassword: row.HasPassword}, nil
 }
 
 func (s *Sessions) Destroy(w http.ResponseWriter, r *http.Request) error {
@@ -73,6 +75,37 @@ func (s *Sessions) Destroy(w http.ResponseWriter, r *http.Request) error {
 	}
 	http.SetCookie(w, &http.Cookie{Name: Cookie, Value: "", Path: "/", Expires: time.Unix(0, 0), MaxAge: -1})
 	return nil
+}
+
+// EndOthers signs the user out everywhere except the request's own session (pass nil to end them all).
+func (s *Sessions) EndOthers(ctx context.Context, userID string, r *http.Request) error {
+	keep := ""
+	if r != nil {
+		if token := cookie(r); token != "" {
+			keep = crypto.SHA256Hex(token)
+		}
+	}
+	return s.q.DeleteUserSessions(ctx, query.DeleteUserSessionsParams{UserID: userID, KeepHash: keep})
+}
+
+// SafeNext allows only same-site paths after sign-in, never another host ("//x" and "/\\x" are hosts to browsers).
+func SafeNext(n string) string {
+	if strings.HasPrefix(n, "/") && !strings.HasPrefix(n, "//") && !strings.HasPrefix(n, "/\\") {
+		return n
+	}
+	return "/"
+}
+
+func (s *Sessions) Register(mux *http.ServeMux) {
+	mux.Handle("GET /api/auth/me", s.Required(func(w http.ResponseWriter, r *http.Request, u *User) error {
+		return httpx.OK(w, u)
+	}))
+	mux.Handle("POST /api/auth/logout", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.Destroy(w, r); err != nil {
+			return err
+		}
+		return httpx.OK(w, map[string]bool{"ok": true})
+	}))
 }
 
 func cookie(r *http.Request) string {
@@ -104,6 +137,17 @@ func (s *Sessions) Required(h Handler) http.Handler {
 			return httpx.Unauthorized()
 		}
 		return h(w, r, u)
+	})
+}
+
+// Public is for writes that need no session yet (signing in): still only from our own origin, so another site
+// can't sign a visitor into an account of its choosing.
+func (s *Sessions) Public(h httpx.HandlerFunc) http.Handler {
+	return httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.sameOrigin(r) {
+			return httpx.Forbidden("cross-origin request")
+		}
+		return h(w, r)
 	})
 }
 

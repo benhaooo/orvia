@@ -1,11 +1,35 @@
 import type { DeliveredFile, UiEvent } from "./types";
 
+export interface ToolSource {
+  title: string;
+  url?: string;
+  snippet?: string;
+}
+
 export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
 
 export type Item =
   | { kind: "user"; key: string; runId: string | null; text: string; name: string; userId: string | null; via: "web" | "feishu" | "scheduled"; at: string; files?: { id: string; name: string; size: number }[] }
   | { kind: "assistant"; key: string; runId: string | null; text: string }
-  | { kind: "tool"; key: string; runId: string | null; id: string; name: string; label: string; args: any; done: boolean; ok?: boolean; output?: string; ms?: number }
+  | {
+      kind: "tool";
+      key: string;
+      runId: string | null;
+      id: string;
+      name: string;
+      label: string;
+      args: any;
+      done: boolean;
+      ok?: boolean;
+      output?: string;
+      ms?: number;
+      /** From the tool's description (server tooldesc): search | read | send | write. */
+      toolKind?: string;
+      /** The argument the description names, for the activity line. */
+      summary?: string;
+      /** Documents the result points to (connectors that send them). */
+      sources?: ToolSource[];
+    }
   | { kind: "confirm"; key: string; actionId: string; title: string; body: string; status: ConfirmStatus; detail?: string }
   | { kind: "notice"; key: string; level: "info" | "error"; text: string }
   | { kind: "files"; key: string; runId: string | null; files: DeliveredFile[] };
@@ -46,11 +70,11 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       else items.push({ kind: "assistant", key: `e${ev.id}`, runId: ev.runId, text: d.delta });
       break;
     case "tool_start":
-      items.push({ kind: "tool", key: `e${ev.id}`, runId: ev.runId, id: d.id, name: d.name, label: d.label, args: d.args, done: false });
+      items.push({ kind: "tool", key: `e${ev.id}`, runId: ev.runId, id: d.id, name: d.name, label: d.label, args: d.args, done: false, toolKind: d.kind, summary: d.summary });
       break;
     case "tool_end": {
       const i = findLastIndex(items, (x) => x.kind === "tool" && x.id === d.id);
-      if (i >= 0) items[i] = { ...(items[i] as Extract<Item, { kind: "tool" }>), done: true, ok: d.ok, output: d.output, ms: d.ms };
+      if (i >= 0) items[i] = { ...(items[i] as Extract<Item, { kind: "tool" }>), done: true, ok: d.ok, output: d.output, ms: d.ms, sources: d.sources };
       break;
     }
     case "confirm": {

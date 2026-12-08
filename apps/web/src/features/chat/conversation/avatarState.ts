@@ -21,8 +21,12 @@ const BY_TOOL: Record<string, AvatarState> = {
   manage_scheduled_task: "sched",
 };
 
-export function toolState(name: string): AvatarState {
+const BY_KIND: Record<string, AvatarState> = { search: "search", read: "read", send: "send", write: "compute" };
+
+/** By the tool's own name, then the kind its description gives, then a verb in a connector tool's name. */
+export function toolState(name: string, kind?: string): AvatarState {
   if (BY_TOOL[name]) return BY_TOOL[name];
+  if (kind && BY_KIND[kind]) return BY_KIND[kind];
   const [, tool] = name.split("__");
   if (!tool) return "think";
   if (/send|post|notify|reply|message/i.test(tool)) return "send";
@@ -33,7 +37,7 @@ export function toolState(name: string): AvatarState {
 export function liveState(b: ReplyBlock): AvatarState {
   if (b.parts.some((p) => p.kind === "confirm" && p.status === "pending")) return "ask";
   const tool = b.tools.findLast((t) => !t.done);
-  if (tool) return toolState(tool.name);
+  if (tool) return toolState(tool.name, tool.toolKind);
   return b.writing ? "write" : "think";
 }
 

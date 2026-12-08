@@ -79,7 +79,7 @@ export function SourcePanel() {
         ) : current.kind === "chat" ? (
           <ChatView text={text} />
         ) : (
-          <SearchView text={text} />
+          <SearchView text={text} hits={current.hits} />
         )}
       </div>
     </>

@@ -3,9 +3,10 @@ import { Card, CopyButton } from "@/ui";
 import { External } from "@/ui/icons";
 import type { Edition, FeishuDetail } from "./types";
 
-export function SetupGuide({ setup, edition, scopes }: { setup: FeishuDetail["setup"]; edition: Edition; scopes?: string[] }) {
+export function SetupGuide({ setup, edition }: { setup: FeishuDetail["setup"]; edition: Edition }) {
   const consoleUrl = `https://open.${edition === "lark" ? "larksuite.com" : "feishu.cn"}/app`;
-  const userScopes = setup.userScopes.filter((s) => s.required || !scopes || scopes.includes(s.scope));
+  // What the Feishu tools that are on need (the server works it out).
+  const userScopes = setup.userScopes;
   return (
     <Card className="p-6">
       <ol className="space-y-7">

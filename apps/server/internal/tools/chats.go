@@ -121,7 +121,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 			Limit int     `json:"limit"`
 		}) (agent.Result, error) {
 			if c.Feishu == nil {
-				return agent.Result{}, fail("这个工具需要用飞书账号登录")
+				return agent.Result{}, noFeishu(c, d)
 			}
 			cl, err := client(c, d)
 			if err != nil {

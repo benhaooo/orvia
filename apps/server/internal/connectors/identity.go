@@ -21,17 +21,24 @@ type Person struct {
 	UserID       string
 	Name         string
 	TenantID     string
+	Email        string
+	SSOIssuer    string
+	SSOSubject   string
 	FeishuAppID  string
 	FeishuOpenID string
 	FeishuUnion  string
 }
 
 type identityClaims struct {
-	Iss          string `json:"iss"`
-	Aud          string `json:"aud"`
-	Sub          string `json:"sub"`
-	Name         string `json:"name"`
-	Tenant       string `json:"tenant"`
+	Iss    string `json:"iss"`
+	Aud    string `json:"aud"`
+	Sub    string `json:"sub"`
+	Name   string `json:"name"`
+	Tenant string `json:"tenant"`
+	Email  string `json:"email,omitempty"`
+	// The person at the company's single sign-on (OIDC iss and sub), for systems that use the same sign-on.
+	SSOIssuer    string `json:"sso_iss,omitempty"`
+	SSOSubject   string `json:"sso_sub,omitempty"`
 	FeishuAppID  string `json:"feishu_app_id,omitempty"`
 	FeishuOpenID string `json:"feishu_open_id,omitempty"`
 	FeishuUnion  string `json:"feishu_union_id,omitempty"`
@@ -54,6 +61,7 @@ func signIdentity(key string, connectorURL string, p Person, now time.Time) stri
 	jti := make([]byte, 12)
 	_, _ = rand.Read(jti)
 	c := identityClaims{Iss: "orvia", Aud: audience(connectorURL), Sub: p.UserID, Name: p.Name, Tenant: p.TenantID,
+		Email: p.Email, SSOIssuer: p.SSOIssuer, SSOSubject: p.SSOSubject,
 		FeishuAppID: p.FeishuAppID, FeishuOpenID: p.FeishuOpenID, FeishuUnion: p.FeishuUnion,
 		Iat: now.Unix(), Exp: now.Add(identityTTL).Unix(), Jti: hex.EncodeToString(jti)}
 	enc := base64.RawURLEncoding

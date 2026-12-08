@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react";
+import { AccountPage } from "@/features/account";
 import type { Me } from "@/features/auth";
 import { SourcePanel, useSources } from "@/features/sources";
 import { TasksPage } from "@/features/tasks";
@@ -20,7 +21,15 @@ export function ChatApp({ me, path, rail, mobileNav }: { me: Me; path: string; r
 
   return (
     <AppFrame rail={rail} sidebar={<ChatSidebar activeId={routeId} path={path} footer={mobileNav} />} aside={routeId && hasSource ? <SourcePanel /> : undefined}>
-      {routeId ? <ConversationView id={routeId} /> : path === "/tasks" ? <TasksPage onTry={(t) => send(t)} /> : <Home me={me} />}
+      {routeId ? (
+        <ConversationView id={routeId} />
+      ) : path === "/tasks" ? (
+        <TasksPage onTry={(t) => send(t)} />
+      ) : path === "/me" ? (
+        <AccountPage me={me} />
+      ) : (
+        <Home me={me} />
+      )}
     </AppFrame>
   );
 }

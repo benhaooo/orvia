@@ -135,7 +135,6 @@ type AtlasReplayRunsParams struct {
 	Days     int32  `json:"days"`
 }
 
-// The most recent runs of the period, oldest first, for replaying it.
 func (q *Queries) AtlasReplayRuns(ctx context.Context, arg AtlasReplayRunsParams) (json.RawMessage, error) {
 	row := q.db.QueryRow(ctx, atlasReplayRuns, arg.TenantID, arg.Days)
 	var column_1 json.RawMessage

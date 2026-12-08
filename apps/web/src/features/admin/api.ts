@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { meKey } from "@/features/auth";
 import { chatKeys } from "@/features/chat";
 import { taskKeys, type ScheduledTask } from "@/features/tasks";
 import { api } from "@/lib/api";
@@ -18,6 +19,7 @@ import type {
   SkillProfile,
   Spec,
 } from "./sandbox/types";
+import type { Provider, ProviderInput, SignInSettings } from "./signin/types";
 import type { Agent, AuditRow, Member, Overview, ToolCatalog } from "./types";
 import type { Persona } from "@/features/persona";
 
@@ -28,6 +30,7 @@ export const adminKeys = {
   agents: ["admin", "agents"] as const,
   audit: (filter: AuditFilter) => ["admin", "audit", filter.tool ?? "", filter.connector ?? ""] as const,
   members: ["admin", "members"] as const,
+  signIn: ["admin", "sign-in"] as const,
   tasks: ["admin", "tasks"] as const,
   atlas: (days: number) => ["admin", "atlas", days] as const,
   integrations: ["admin", "integrations"] as const,
@@ -101,6 +104,67 @@ export function useUpdateMember() {
   return useMutation({
     mutationFn: ({ id, ...body }: { id: string; role?: string; status?: string }) => api(`/api/admin/users/${id}`, { method: "PUT", body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.members }),
+  });
+}
+
+export function useCreateAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; email: string; password: string; role: string }) => api<{ id: string }>("/api/admin/users", { body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.members }),
+  });
+}
+
+/** An empty password keeps the current one. */
+export function useSetAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; email: string; password: string }) => api(`/api/admin/users/${id}/account`, { method: "PUT", body }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminKeys.members });
+      void qc.invalidateQueries({ queryKey: meKey });
+    },
+  });
+}
+
+export function useRemovePassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/api/admin/users/${id}/password`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminKeys.members });
+      void qc.invalidateQueries({ queryKey: meKey });
+    },
+  });
+}
+
+export const useSignInSettings = () => useQuery({ queryKey: adminKeys.signIn, queryFn: () => api<SignInSettings>("/api/admin/sign-in") });
+
+export function useSaveSignInSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { company: string; memberPassword: boolean; autoRedirect: boolean }) => api("/api/admin/sign-in", { method: "PUT", body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.signIn }),
+  });
+}
+
+export function useSaveProvider() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: ProviderInput & { id?: string }) =>
+      id ? api<Provider>(`/api/admin/sign-in/providers/${id}`, { method: "PUT", body }) : api<Provider>("/api/admin/sign-in/providers", { body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.signIn }),
+  });
+}
+
+export function useDeleteProvider() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/api/admin/sign-in/providers/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminKeys.signIn });
+      void qc.invalidateQueries({ queryKey: adminKeys.members });
+    },
   });
 }
 

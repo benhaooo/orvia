@@ -11,6 +11,7 @@ import (
 	"orvia/internal/events"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db"
+	"orvia/internal/platform/tooldesc"
 	"orvia/internal/sandbox"
 	"orvia/internal/tasks"
 )
@@ -23,9 +24,17 @@ type End struct {
 	Files   []sandbox.File
 }
 
+// ToolInfo is how a tool shows: its name for people, and its description (kind, summary argument).
+type ToolInfo struct {
+	Label string
+	Desc  tooldesc.Desc
+}
+
+type Describe func(name string) ToolInfo
+
 type Sink interface {
 	Start(ctx context.Context)
-	Event(e agent.Event, label func(string) string)
+	Event(e agent.Event, describe Describe)
 	Finish(ctx context.Context, end End)
 	Show(ctx context.Context, s feishu.ConfirmState) error
 	Update(ctx context.Context, s feishu.ConfirmState) error
@@ -100,7 +109,7 @@ func (s *WebSink) Start(ctx context.Context) {
 	wait(ctx, ack)
 }
 
-func (s *WebSink) Event(e agent.Event, label func(string) string) {
+func (s *WebSink) Event(e agent.Event, describe Describe) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e.Type == "text" {
@@ -117,10 +126,24 @@ func (s *WebSink) Event(e agent.Event, label func(string) string) {
 	s.flushText()
 	switch e.Type {
 	case "tool_start":
-		s.emit("tool_start", map[string]any{"id": e.ToolCallID, "name": e.Name, "label": label(e.Name), "args": e.Args}, false)
+		info := describe(e.Name)
+		data := map[string]any{"id": e.ToolCallID, "name": e.Name, "label": info.Label, "args": e.Args}
+		if info.Desc.Kind != "" {
+			data["kind"] = info.Desc.Kind
+		}
+		if args, ok := e.Args.(map[string]any); ok {
+			if sum := info.Desc.SummaryOf(args); sum != "" {
+				data["summary"] = sum
+			}
+		}
+		s.emit("tool_start", data, false)
 	case "tool_end":
 		output := []rune(e.Output)
-		s.emit("tool_end", map[string]any{"id": e.ToolCallID, "name": e.Name, "ok": !e.IsError, "output": string(output[:min(len(output), 4000)]), "ms": e.DurationMs}, false)
+		data := map[string]any{"id": e.ToolCallID, "name": e.Name, "ok": !e.IsError, "output": string(output[:min(len(output), 4000)]), "ms": e.DurationMs}
+		if d, ok := e.Details.(map[string]any); ok && d["sources"] != nil {
+			data["sources"] = d["sources"]
+		}
+		s.emit("tool_end", data, false)
 	case "compact_start":
 		s.emit("tool_start", map[string]any{"id": e.ToolCallID, "name": e.Name, "label": compactLabel, "args": map[string]any{}}, false)
 	case "compact_end":
@@ -208,13 +231,13 @@ func (s *FeishuSink) Start(ctx context.Context) {
 	go s.loop()
 }
 
-func (s *FeishuSink) Event(e agent.Event, label func(string) string) {
+func (s *FeishuSink) Event(e agent.Event, describe Describe) {
 	s.mu.Lock()
 	switch e.Type {
 	case "text":
 		s.state.Text = e.Text
 	case "tool_start":
-		s.state.Note = "正在使用：" + label(e.Name)
+		s.state.Note = "正在使用：" + describe(e.Name).Label
 	case "compact_start":
 		s.state.Note = "对话较长，正在" + compactLabel
 	case "tool_end", "compact_end":
@@ -343,9 +366,9 @@ func (t TeeSink) Start(ctx context.Context) {
 	wg.Wait()
 }
 
-func (t TeeSink) Event(e agent.Event, label func(string) string) {
+func (t TeeSink) Event(e agent.Event, describe Describe) {
 	for _, s := range t {
-		s.Event(e, label)
+		s.Event(e, describe)
 	}
 }
 
@@ -385,8 +408,8 @@ type ScheduledSink struct {
 }
 
 func (s *ScheduledSink) Start(ctx context.Context) { s.Web.Start(ctx) }
-func (s *ScheduledSink) Event(e agent.Event, label func(string) string) {
-	s.Web.Event(e, label)
+func (s *ScheduledSink) Event(e agent.Event, describe Describe) {
+	s.Web.Event(e, describe)
 }
 func (s *ScheduledSink) Show(ctx context.Context, c feishu.ConfirmState) error {
 	return s.Web.Show(ctx, c)

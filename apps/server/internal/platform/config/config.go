@@ -57,10 +57,9 @@ type Sandbox struct {
 
 // Feishu is an app given in the environment; it is copied into the database once, after that the admin console manages it.
 type Feishu struct {
-	AppID      string
-	AppSecret  string
-	Domain     string
-	UserScopes []string
+	AppID     string
+	AppSecret string
+	Domain    string
 }
 
 func (c *Config) UsingDevSecret() bool { return c.SecretKey == devSecret }
@@ -115,8 +114,6 @@ func Load() (*Config, error) {
 			AppID:     env("FEISHU_APP_ID", ""),
 			AppSecret: env("FEISHU_APP_SECRET", ""),
 			Domain:    env("FEISHU_DOMAIN", "feishu"),
-			UserScopes: strings.Fields(env("FEISHU_USER_SCOPES",
-				"offline_access search:docs:read docx:document:readonly wiki:wiki:readonly contact:user:search im:chat:readonly im:message:readonly contact:user.base:readonly drive:file:upload drive:drive.metadata:readonly")),
 		},
 		WorkerConcurrency: envInt("WORKER_CONCURRENCY", 4),
 		WebDist:           env("WEB_DIST", ""),

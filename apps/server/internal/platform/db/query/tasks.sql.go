@@ -12,11 +12,9 @@ import (
 )
 
 const countUserTasks = `-- name: CountUserTasks :one
-
 select count(*)::int from scheduled_tasks where user_id = $1 and deleted_at is null
 `
 
-// Scheduled tasks.
 func (q *Queries) CountUserTasks(ctx context.Context, userID string) (int32, error) {
 	row := q.db.QueryRow(ctx, countUserTasks, userID)
 	var column_1 int32

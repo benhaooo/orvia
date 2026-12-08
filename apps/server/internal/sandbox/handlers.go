@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"orvia/internal/access"
@@ -454,6 +455,13 @@ func (h *Handlers) saveToFeishu(w http.ResponseWriter, r *http.Request, u *auth.
 	if err != nil || appID == "" {
 		return httpx.BadRequest("还没有接入飞书")
 	}
+	on, err := h.Sandbox.q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: u.TenantID, Kind: feishu.PackKind})
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(on, "save_to_feishu") {
+		return httpx.BadRequest("管理员没有开启「存到云空间」")
+	}
 	needsAuth := func(why string) error {
 		return httpx.OK(w, map[string]string{"authUrl": h.Auth.Link(u.ID, appID), "reason": why})
 	}
@@ -466,8 +474,11 @@ func (h *Handlers) saveToFeishu(w http.ResponseWriter, r *http.Request, u *auth.
 	}
 	link, err := h.Feishu.SaveToDrive(ctx, appID, token, f.Name, f.Content)
 	if code := feishu.Code(err); feishu.UserTokenUnusable[code] {
+		if code == feishu.CodeScopeMissing {
+			return needsAuth("需要补授权一次，允许 Orvia 把文件存到你的云空间")
+		}
 		_ = h.Auth.Forget(ctx, u.ID, appID, false)
-		return needsAuth("需要重新授权，允许 Orvia 把文件存到你的云空间")
+		return needsAuth("飞书授权已失效，需要重新授权")
 	}
 	if err != nil {
 		return httpx.BadRequest("没能存到飞书云空间：" + err.Error())

@@ -15,9 +15,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"orvia/internal/auth"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/signin"
 )
 
 var ErrNeedsAuthorization = errors.New("not authorized")
@@ -31,7 +33,8 @@ const (
 	cardCooldown = 10 * time.Minute
 )
 
-// authState is signed into the OAuth state: "this employee grants tools access" (u) or "someone signs in" (k: login).
+// authState is signed into the OAuth state: "this employee grants tools access" (u), "someone signs in"
+// (k: login), or "this signed-in member links their Feishu account" (k: link, u).
 type authState struct {
 	K string `json:"k,omitempty"`
 	U string `json:"u,omitempty"`
@@ -41,6 +44,7 @@ type authState struct {
 
 type AuthResult struct {
 	Login    bool
+	Linked   bool
 	UserID   string
 	TenantID string
 	Name     string
@@ -76,21 +80,46 @@ func NewUserAuth(pool *db.Pool, box *crypto.Box, feishu *Service, publicURL stri
 	return &UserAuth{pool: pool, q: query.New(pool), box: box, feishu: feishu, publicURL: publicURL, cardSentAt: map[string]time.Time{}}
 }
 
+// ProfileURL is the web page where people link their Feishu account.
+func (a *UserAuth) ProfileURL() string { return a.publicURL + "/me" }
+
 func (a *UserAuth) RedirectURI() string { return a.publicURL + "/api/feishu/oauth/callback" }
 
 func (a *UserAuth) Link(userID, appID string) string {
 	return a.publicURL + "/api/feishu/oauth/start?s=" + a.box.Sign(map[string]any{"u": userID, "a": appID}, 30*time.Minute)
 }
 
-func (a *UserAuth) LoginURL(next string) string {
+func (a *UserAuth) LoginURL(ctx context.Context, next string) string {
 	app := a.feishu.FirstApp()
 	if app == nil {
 		return ""
 	}
-	return a.AuthorizeURL(a.box.Sign(map[string]any{"k": "login", "a": app.AppID, "n": next}, 10*time.Minute))
+	return a.AuthorizeURL(ctx, a.box.Sign(map[string]any{"k": "login", "a": app.AppID, "n": next}, 10*time.Minute))
 }
 
-func (a *UserAuth) AuthorizeURL(state string) string {
+// LinkURL links the signed-in member's Feishu account; the callback checks it is still them.
+func (a *UserAuth) LinkURL(ctx context.Context, userID string) string {
+	app := a.feishu.FirstApp()
+	if app == nil {
+		return ""
+	}
+	return a.AuthorizeURL(ctx, a.box.Sign(map[string]any{"k": "link", "u": userID, "a": app.AppID}, 10*time.Minute))
+}
+
+// Kind is what a state was made for ("login", "link", or "" for a tools authorization), "" when it doesn't verify.
+func (a *UserAuth) Kind(state string) string {
+	var s authState
+	if !a.box.Verify(state, &s) {
+		return ""
+	}
+	return s.K
+}
+
+// AuthorizeURL asks for scopes by what the state is for. Signing in and linking ask only for who the person is:
+// Feishu refuses the whole authorization when any requested scope isn't opened on the open platform, and signing in
+// must keep working whatever tools an admin turns on. Authorizing tools (the card, a missing scope) asks for what
+// the tenant's Feishu tools need now, so turning a tool on makes the next authorization include it.
+func (a *UserAuth) AuthorizeURL(ctx context.Context, state string) string {
 	var s authState
 	if !a.box.Verify(state, &s) {
 		return ""
@@ -99,7 +128,11 @@ func (a *UserAuth) AuthorizeURL(state string) string {
 	if err != nil {
 		return ""
 	}
-	q := url.Values{"client_id": {s.A}, "response_type": {"code"}, "redirect_uri": {a.RedirectURI()}, "scope": {app.UserScopes}, "state": {state}}
+	scopes := strings.Join(BaseScopes, " ")
+	if s.K != "login" && s.K != "link" {
+		scopes = strings.Join(a.feishu.userScopes(ctx, app.TenantID), " ")
+	}
+	q := url.Values{"client_id": {s.A}, "response_type": {"code"}, "redirect_uri": {a.RedirectURI()}, "scope": {scopes}, "state": {state}}
 	return a.feishu.Hosts(s.A).Accounts + "/open-apis/authen/v1/authorize?" + q.Encode()
 }
 
@@ -107,7 +140,10 @@ type UserError struct{ Msg string }
 
 func (e *UserError) Error() string { return e.Msg }
 
-func (a *UserAuth) Complete(ctx context.Context, code, state string) (*AuthResult, error) {
+// Complete finishes any of the three flows. signedIn is the web session's member ("" if none): linking only goes
+// through for the member who started it, or a link sent to someone else would attach their Feishu account to the
+// sender.
+func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (*AuthResult, error) {
 	var s authState
 	if !a.box.Verify(state, &s) {
 		return nil, &UserError{"链接已过期，请重新发起。"}
@@ -122,11 +158,20 @@ func (a *UserAuth) Complete(ctx context.Context, code, state string) (*AuthResul
 	}
 
 	var userID, tenantID string
-	if s.K == "login" {
+	switch s.K {
+	case "login":
 		if userID, tenantID, err = a.userForOpenID(ctx, s.A, info.OpenID, info.UnionID, info.Name); err != nil {
 			return nil, err
 		}
-	} else {
+	case "link":
+		if signedIn == "" || signedIn != s.U {
+			return nil, &UserError{"请先在网页上登录，再从个人页面关联飞书。"}
+		}
+		if tenantID, err = a.link(ctx, s.U, s.A, info.OpenID, info.UnionID); err != nil {
+			return nil, err
+		}
+		userID = s.U
+	default:
 		// The link was made for one employee; refuse if someone else opened it.
 		ident, err := a.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: s.U, AppID: s.A})
 		if db.NoRows(err) || (err == nil && ident.ExternalID != info.OpenID) {
@@ -138,28 +183,37 @@ func (a *UserAuth) Complete(ctx context.Context, code, state string) (*AuthResul
 		userID, tenantID = s.U, ident.TenantID
 	}
 
-	if err := a.save(ctx, tenantID, userID, s.A, tok); err != nil {
-		return nil, err
+	// Signing in and linking ask for fewer scopes than authorizing tools: keep a token the person already has, or
+	// every sign-in would take away what they granted the tools.
+	keep := false
+	if s.K == "login" || s.K == "link" {
+		if keep, err = a.q.HasUserToken(ctx, query.HasUserTokenParams{UserID: userID, AppID: s.A}); err != nil {
+			return nil, err
+		}
 	}
-	if info.Name != "" {
+	if !keep {
+		if err := a.save(ctx, tenantID, userID, s.A, tok); err != nil {
+			return nil, err
+		}
+	}
+	if s.K == "link" {
+		// The member already has the name they or an admin chose; only fill in a missing avatar.
+		if info.AvatarURL != "" {
+			if err := a.q.SetAvatarIfEmpty(ctx, query.SetAvatarIfEmptyParams{ID: userID, AvatarUrl: &info.AvatarURL}); err != nil {
+				return nil, err
+			}
+		}
+	} else if info.Name != "" {
 		if err := a.q.SetUserProfile(ctx, query.SetUserProfileParams{ID: userID, Name: info.Name, AvatarUrl: nullable(info.AvatarURL)}); err != nil {
 			return nil, err
 		}
 	}
 	slog.Info("feishu user authorized", "user", userID, "login", s.K == "login", "scope", tok.Scope)
-	return &AuthResult{Login: s.K == "login", UserID: userID, TenantID: tenantID, Name: info.Name, Next: safeNext(s.N)}, nil
+	return &AuthResult{Login: s.K == "login", Linked: s.K == "link", UserID: userID, TenantID: tenantID, Name: info.Name, Next: auth.SafeNext(s.N)}, nil
 }
 
-// safeNext allows only same-site paths after sign-in, never another host.
-func safeNext(n string) string {
-	if strings.HasPrefix(n, "/") && !strings.HasPrefix(n, "//") {
-		return n
-	}
-	return "/"
-}
-
-// userForOpenID is our user for a Feishu account, created on first sign-in. The first person to sign in to a tenant
-// becomes its admin.
+// userForOpenID is our user for a Feishu account, created as a member on first sign-in. Admins come from the
+// first-run setup, never from signing in first.
 func (a *UserAuth) userForOpenID(ctx context.Context, appID, openID, unionID, name string) (userID, tenantID string, err error) {
 	found, err := a.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
 	switch {
@@ -180,14 +234,47 @@ func (a *UserAuth) userForOpenID(ctx context.Context, appID, openID, unionID, na
 	default:
 		return "", "", err
 	}
-	n, err := a.q.PromoteFirstAdmin(ctx, query.PromoteFirstAdminParams{UserID: userID, TenantID: tenantID})
-	if err != nil {
-		return "", "", err
-	}
-	if n > 0 {
-		slog.Info("first user to sign in becomes admin", "user", userID)
-	}
 	return userID, tenantID, nil
+}
+
+// link attaches a Feishu account to a member. If the bot had already made a member for that account (they messaged
+// it before linking), that member is merged into this one; a Feishu account that belongs to a real member is refused.
+func (a *UserAuth) link(ctx context.Context, userID, appID, openID, unionID string) (string, error) {
+	var tenantID string
+	err := db.Tx(ctx, a.pool, func(tx pgx.Tx) error {
+		q := query.New(tx)
+		var err error
+		if tenantID, err = q.UserTenant(ctx, userID); err != nil {
+			return err
+		}
+		mine, err := q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: userID, AppID: appID})
+		if err == nil {
+			if mine.ExternalID == openID {
+				return nil
+			}
+			return &UserError{"你已经关联了另一个飞书账号，请先在个人页面解除关联。"}
+		}
+		if !db.NoRows(err) {
+			return err
+		}
+		found, err := q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
+		if db.NoRows(err) {
+			return q.CreateIdentity(ctx, query.CreateIdentityParams{TenantID: tenantID, UserID: userID, AppID: appID, ExternalID: openID, UnionID: nullable(unionID)})
+		}
+		if err != nil {
+			return err
+		}
+		botMade, err := q.IsBotMadeMember(ctx, found.UserID)
+		if err != nil {
+			return err
+		}
+		if !botMade {
+			return &UserError{fmt.Sprintf("这个飞书账号已经属于成员「%s」，请联系管理员。", found.Name)}
+		}
+		slog.Info("merging the bot-made member into the one linking", "from", found.UserID, "to", userID)
+		return signin.MergeMember(ctx, q, found.UserID, userID)
+	})
+	return tenantID, err
 }
 
 func CreateLinkedUser(ctx context.Context, pool *db.Pool, tenantID, appID, openID, unionID, name string) (string, error) {

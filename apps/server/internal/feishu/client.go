@@ -30,7 +30,11 @@ func Code(err error) int {
 
 // UserTokenUnusable are codes meaning the user token can't be used as is: invalid or expired, or a scope the user
 // never granted.
-var UserTokenUnusable = map[int]bool{99991663: true, 99991668: true, 99991677: true, 99991679: true, 20005: true, 20026: true, 20037: true}
+var UserTokenUnusable = map[int]bool{99991663: true, 99991668: true, 99991677: true, CodeScopeMissing: true, 20005: true, 20026: true, 20037: true}
+
+// CodeScopeMissing: the token works but lacks a scope this call needs (an admin turned on a tool after the employee
+// authorized, or the scope isn't opened on the open platform). The token stays: other tools still work with it.
+const CodeScopeMissing = 99991679
 
 type Hosts struct {
 	Open     string

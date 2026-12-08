@@ -48,7 +48,8 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 		}) (agent.Result, error) {
 			f := c.Feishu
 			if f == nil || c.UserID == "" {
-				return agent.Result{}, fail("需要用飞书账号使用，才能把结果发到飞书")
+				// Results go to Feishu, so this needs the person's Feishu account.
+				return agent.Result{}, noFeishu(c, d)
 			}
 			var target tasks.Target
 			switch p.DeliverTo {

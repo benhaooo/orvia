@@ -5,6 +5,11 @@ export function sourceOf(t: ToolCall, conversationId: string): Source | null {
   const base = { key: `${conversationId}:${t.id}`, conversationId, toolCallId: t.id, excerpt: t.output };
   const a = t.args ?? {};
 
+  if (t.sources?.length) {
+    const hits = t.sources.map((s) => ({ title: s.title, meta: "", url: s.url ?? "", summary: s.snippet ?? "" }));
+    return { ...base, kind: "search", title: t.label ?? "查询结果", meta: `${hits.length} 个结果`, hits };
+  }
+
   switch (t.name) {
     case "read_doc": {
       const title = t.output.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? "飞书文档";

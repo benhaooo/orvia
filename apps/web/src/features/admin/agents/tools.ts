@@ -20,8 +20,6 @@ export interface ToolGroup {
   tools: ToolRow[];
 }
 
-const FEISHU_TOOLS = new Set(["search_docs", "read_doc", "list_my_chats", "read_chat", "send_message", "create_scheduled_task", "list_scheduled_tasks", "manage_scheduled_task"]);
-
 export function groupsOf(catalog: ToolCatalog | undefined): ToolGroup[] {
   if (!catalog) return [];
   const row = (t: ToolCatalog["builtin"][number]): ToolRow => ({
@@ -32,8 +30,8 @@ export function groupsOf(catalog: ToolCatalog | undefined): ToolGroup[] {
     identity: t.identity !== "—" ? `以${t.identity}身份` : undefined,
   });
   return [
-    { id: "general", title: "通用", tools: catalog.builtin.filter((t) => !FEISHU_TOOLS.has(t.name)).map(row) },
-    { id: "feishu", title: "飞书", tools: catalog.builtin.filter((t) => FEISHU_TOOLS.has(t.name)).map(row) },
+    { id: "general", title: "通用", tools: catalog.builtin.map(row) },
+    // Connectors and native tool packs (Feishu) alike.
     ...catalog.connectors.map((g) => ({
       id: g.id,
       title: g.name,

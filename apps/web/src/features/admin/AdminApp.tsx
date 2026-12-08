@@ -3,7 +3,7 @@ import { linkClick } from "@/app/router";
 import type { Me } from "@/features/auth";
 import { AppFrame, useFrame } from "@/layout/AppFrame";
 import { cx } from "@/ui";
-import { Blocks, Book, Bot, Chart, Clock, Monitor, Orbit, Plug, Shield, Users } from "@/ui/icons";
+import { Blocks, Book, Bot, Chart, Clock, Lock, Monitor, Orbit, Plug, Shield, Users } from "@/ui/icons";
 import { Agents } from "./agents/Agents";
 import { Atlas } from "./atlas/Atlas";
 import { Audit } from "./audit/Audit";
@@ -13,6 +13,7 @@ import { Skills } from "./skills/Skills";
 import { Integrations } from "./integrations/Integrations";
 import { Members } from "./members/Members";
 import { Overview } from "./overview/Overview";
+import { SignIn } from "./signin/SignIn";
 import { AdminTasks } from "./tasks/AdminTasks";
 
 const NAV = [
@@ -22,6 +23,7 @@ const NAV = [
   { to: "/admin/tasks", label: "定时任务", icon: Clock, page: () => <AdminTasks /> },
   { to: "/admin/audit", label: "审计日志", icon: Shield, page: () => <Audit /> },
   { to: "/admin/members", label: "成员", icon: Users, page: (me: Me, _path: string) => <Members me={me} /> },
+  { to: "/admin/sign-in", label: "登录方式", icon: Lock, page: () => <SignIn /> },
   { to: "/admin/connectors", label: "连接器", icon: Blocks, page: (_me: Me, path: string) => <Connectors path={path} /> },
   { to: "/admin/skills", label: "技能", icon: Book, page: (_me: Me, path: string) => <Skills path={path} /> },
   { to: "/admin/sandbox", label: "沙箱", icon: Monitor, page: () => <Sandbox /> },

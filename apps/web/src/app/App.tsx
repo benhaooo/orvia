@@ -1,6 +1,7 @@
 import { useEffect } from "react";
+import { useLinkFirst } from "@/features/account";
 import { AdminApp } from "@/features/admin";
-import { Login, useMe } from "@/features/auth";
+import { Login, nextPath, useMe, type Me } from "@/features/auth";
 import { ChatApp, useChat } from "@/features/chat";
 import { Logo, Spinner } from "@/ui/icons";
 import { AppRail, MobileNav } from "./AppNav";
@@ -26,6 +27,18 @@ export function App() {
     );
   }
   if (!me || isError) return <Login />;
+  return <SignedIn me={me} path={path} />;
+}
+
+function SignedIn({ me, path }: { me: Me; path: string }) {
+  useLinkFirst(me.id, path);
+  if (path === "/login") {
+    // next can be a server route (a connector's authorization link), which only a page load reaches.
+    const to = nextPath();
+    if (to.startsWith("/api/")) location.replace(to);
+    else navigate(to, { replace: true });
+    return null;
+  }
 
   if (path.startsWith("/admin")) {
     if (me.role !== "admin") {

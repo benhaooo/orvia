@@ -2,7 +2,7 @@
 insert into web_sessions (tenant_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4);
 
 -- name: SessionUser :one
-select u.id, u.tenant_id, u.name, u.avatar_url, u.role
+select u.id, u.tenant_id, u.name, u.avatar_url, u.role, u.email, (u.password_hash is not null)::bool as has_password
 from web_sessions s join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.status = 'active';
 
@@ -32,3 +32,7 @@ update users set name = $2, avatar_url = $3 where id = $1;
 
 -- name: DeleteUser :exec
 delete from users where id = $1;
+
+-- name: DeleteUserSessions :exec
+-- keep_hash spares the session making the change; '' ends them all.
+delete from web_sessions where user_id = @user_id and token_hash <> @keep_hash::text;

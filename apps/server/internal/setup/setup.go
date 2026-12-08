@@ -43,7 +43,7 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 		case db.NoRows(err):
 			tools, _ := json.Marshal(runs.DefaultTools)
 			look, _ := json.Marshal(persona.Default())
-			a, err := q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: "办公助手", Description: "在飞书里回答问题、帮忙办事",
+			a, err := q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: "办公助手", Description: "回答问题、帮忙办事",
 				SystemPrompt: runs.DefaultSystemPrompt, Tools: tools, MaxTurns: agent.DefaultMaxTurns, Persona: look})
 			if err != nil {
 				return err
@@ -67,7 +67,7 @@ func importFeishuApp(ctx context.Context, q *query.Queries, cfg *config.Config, 
 	if f.AppID == "" || f.AppSecret == "" {
 		return nil
 	}
-	settings := feishu.ChannelSettings{Edition: cfg.Edition(), UserScopes: f.UserScopes}
+	settings := feishu.ChannelSettings{Edition: cfg.Edition()}
 	secret := box.Encrypt(f.AppSecret)
 	ch, err := q.FeishuChannelByApp(ctx, f.AppID)
 	if db.NoRows(err) {
@@ -82,9 +82,6 @@ func importFeishuApp(ctx context.Context, q *query.Queries, cfg *config.Config, 
 	_ = json.Unmarshal(ch.Settings, &stored)
 	if stored.Edition != "" {
 		settings.Edition = stored.Edition
-	}
-	if len(stored.UserScopes) > 0 {
-		settings.UserScopes = stored.UserScopes
 	}
 	raw, _ := json.Marshal(settings)
 	return q.SetChannelSecret(ctx, query.SetChannelSecretParams{ID: ch.ID, Secret: &secret, Settings: raw})

@@ -94,7 +94,6 @@ type ConversationFilesRow struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// Every version of every file, newest first, without content.
 func (q *Queries) ConversationFiles(ctx context.Context, conversationID string) ([]ConversationFilesRow, error) {
 	rows, err := q.db.Query(ctx, conversationFiles, conversationID)
 	if err != nil {
@@ -297,7 +296,6 @@ type InputFilesRow struct {
 	Path string `json:"path"`
 }
 
-// Attachments uploaded to a conversation, by id.
 func (q *Queries) InputFiles(ctx context.Context, arg InputFilesParams) ([]InputFilesRow, error) {
 	rows, err := q.db.Query(ctx, inputFiles, arg.ConversationID, arg.Ids)
 	if err != nil {
@@ -401,7 +399,6 @@ type LatestFileRow struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// The newest version of a path, without its content.
 func (q *Queries) LatestFile(ctx context.Context, arg LatestFileParams) (LatestFileRow, error) {
 	row := q.db.QueryRow(ctx, latestFile, arg.ConversationID, arg.Path)
 	var i LatestFileRow
@@ -442,7 +439,6 @@ type LatestFilesRow struct {
 	Content []byte `json:"content"`
 }
 
-// The newest version of each path, with content, to put back into a new sandbox.
 func (q *Queries) LatestFiles(ctx context.Context, conversationID string) ([]LatestFilesRow, error) {
 	rows, err := q.db.Query(ctx, latestFiles, conversationID)
 	if err != nil {
@@ -486,7 +482,6 @@ type LiveSandboxesRow struct {
 	LastUser              string     `json:"lastUser"`
 }
 
-// With who they belong to, for the admin console.
 func (q *Queries) LiveSandboxes(ctx context.Context, tenantID string) ([]LiveSandboxesRow, error) {
 	rows, err := q.db.Query(ctx, liveSandboxes, tenantID)
 	if err != nil {
@@ -565,11 +560,9 @@ func (q *Queries) RestoreSandboxUse(ctx context.Context, arg RestoreSandboxUsePa
 }
 
 const sandboxSettings = `-- name: SandboxSettings :one
-
 select tenant_id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains, max_running, idle_minutes, keep_days, max_paused, file_days, updated_at, specs from sandbox_settings where tenant_id = $1
 `
 
-// Sandboxes, their settings and the file library.
 func (q *Queries) SandboxSettings(ctx context.Context, tenantID string) (SandboxSetting, error) {
 	row := q.db.QueryRow(ctx, sandboxSettings, tenantID)
 	var i SandboxSetting
@@ -685,7 +678,6 @@ type SaveFilePreviewParams struct {
 	Pdf    []byte `json:"pdf"`
 }
 
-// The PDF and the mark that the file has one, together.
 func (q *Queries) SaveFilePreview(ctx context.Context, arg SaveFilePreviewParams) error {
 	_, err := q.db.Exec(ctx, saveFilePreview, arg.FileID, arg.Pdf)
 	return err

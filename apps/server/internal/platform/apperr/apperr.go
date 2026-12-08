@@ -15,6 +15,8 @@ const (
 	NotFound
 	// Forbidden: the caller may see it but not do this.
 	Forbidden
+	// TooMany: too many attempts; try again later.
+	TooMany
 )
 
 type Error struct {
@@ -26,6 +28,10 @@ func (e *Error) Error() string { return e.Msg }
 
 func Invalidf(format string, a ...any) error {
 	return &Error{Kind: Invalid, Msg: fmt.Sprintf(format, a...)}
+}
+
+func TooManyf(format string, a ...any) error {
+	return &Error{Kind: TooMany, Msg: fmt.Sprintf(format, a...)}
 }
 
 var ErrNotFound = &Error{Kind: NotFound, Msg: "Not Found"}

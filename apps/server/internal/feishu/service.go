@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
@@ -22,16 +21,15 @@ type App struct {
 	AppID     string
 	AppSecret string
 	Edition   string
-	// UserScopes are requested when an employee authorizes (space separated).
-	UserScopes string
-	ChannelID  string
-	TenantID   string
-	Enabled    bool
+	ChannelID string
+	TenantID  string
+	Enabled   bool
 }
 
+// ChannelSettings is channels.settings for a Feishu app. The scopes employees authorize are not here: they follow the
+// Feishu tools that are on (ScopesFor).
 type ChannelSettings struct {
-	Edition    string   `json:"edition,omitempty"`
-	UserScopes []string `json:"userScopes,omitempty"`
+	Edition string `json:"edition,omitempty"`
 }
 
 const memberCacheTTL = 5 * time.Minute
@@ -72,8 +70,6 @@ func NewService(pool *db.Pool, box *crypto.Box, cfg *config.Config) *Service {
 		contactDenied: map[string]time.Time{}, members: map[string]cached[map[string]bool]{}, chats: map[string]cached[[]Chat]{},
 	}
 }
-
-func (s *Service) DefaultUserScopes() []string { return s.cfg.Feishu.UserScopes }
 
 // Start follows configuration changes and loads the apps. A worker can start before any gateway has migrated the
 // database, so loading is retried until it works.
@@ -126,11 +122,6 @@ func (s *Service) Reload(ctx context.Context) error {
 		if a.Edition == "" {
 			a.Edition = s.cfg.Edition()
 		}
-		scopes := settings.UserScopes
-		if len(scopes) == 0 {
-			scopes = s.DefaultUserScopes()
-		}
-		a.UserScopes = strings.Join(scopes, " ")
 		next[a.AppID] = &a
 	}
 

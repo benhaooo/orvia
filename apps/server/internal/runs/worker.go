@@ -281,7 +281,8 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	toolset = append(toolset, conn.Tools...)
 	info := sandbox.RunInfo{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
 		OnOutputs: func(list []sandbox.LiveOutput) { w.webEvent(bg, r, "outputs", map[string]any{"files": list}) }}
-	if tc.Feishu != nil {
+	// save_to_feishu is a Feishu pack tool built by the sandbox package: only when the pack grants it to this person.
+	if tc.Feishu != nil && conn.Granted["save_to_feishu"] {
 		info.SaveToDrive = func(ctx context.Context, name string, data []byte) (string, error) {
 			return tools.AsUser(ctx, tc, deps, func(token string) (string, error) {
 				return w.Feishu.SaveToDrive(ctx, tc.Feishu.AppID, token, name, data)
@@ -291,14 +292,15 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	box := w.Sandbox.ForRun(ctx, info, slices.Contains(toolNames, tools.Computer), agentSkills(ag.Skills), sandbox.ParseComputer(ag.Computer))
 	toolset = append(toolset, box.Tools...)
 	labels := w.Connectors.Labels(ctx, r.TenantID)
-	label := func(name string) string {
+	descs := w.Connectors.Descs(ctx, r.TenantID)
+	describe := func(name string) ToolInfo {
+		info := ToolInfo{Label: tools.Label(name), Desc: descs[name]}
 		if l, ok := labels[name]; ok {
-			return l
+			info.Label = l
+		} else if l, ok := sandbox.Labels[name]; ok {
+			info.Label = l
 		}
-		if l, ok := sandbox.Labels[name]; ok {
-			return l
-		}
-		return tools.Label(name)
+		return info
 	}
 
 	var taskCtx *TaskContext
@@ -334,7 +336,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 			return more
 		},
 		OnEvent: func(e agent.Event) {
-			sink.Event(e, label)
+			sink.Event(e, describe)
 			if e.Type == "tool_end" {
 				w.activity(bg, r, map[string]any{"type": "tool", "tool": e.Name, "ok": !e.IsError, "ms": e.DurationMs})
 				args, _ := json.Marshal(e.Args)

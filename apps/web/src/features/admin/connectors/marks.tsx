@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { siAtlassian, siGithub, siLinear, siNotion, siSentry } from "simple-icons";
+import { FEISHU_BLUE, FeishuGlyph } from "@/features/auth";
 import { cx } from "@/ui";
 
 /**
@@ -15,6 +16,8 @@ interface Mark {
   fg?: string;
   logo?: string;
   glyph?: ReactNode;
+  /** A logo drawn on its own viewBox, as is. */
+  art?: { viewBox: string; node: ReactNode };
 }
 
 const BRANDS: Record<string, Mark> = {
@@ -25,6 +28,8 @@ const BRANDS: Record<string, Mark> = {
   github: { bg: `#${siGithub.hex}`, logo: siGithub.path },
   // Not in Simple Icons: AMap's white navigation arrow on its blue.
   amap: { bg: "linear-gradient(145deg, #3aa0ff, #1a6dff)", logo: "M3.5 10.6 20.5 3.5 13.4 20.5l-2.3-7.6z" },
+  // The Feishu tool pack.
+  feishu: { bg: "#ffffff", fg: FEISHU_BLUE, art: { viewBox: "0 0 48 48", node: <FeishuGlyph /> } },
 };
 
 const SERVER = (
@@ -74,7 +79,11 @@ export function ConnectorMark({
       className={cx("grid shrink-0 place-items-center", size, muted ? "bg-sunken text-faint" : "shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]")}
       style={muted ? undefined : { background: m.bg, color: m.fg ?? "#fff" }}
     >
-      {m.logo ? (
+      {m.art ? (
+        <svg viewBox={m.art.viewBox} className="h-[56%] w-[56%]" aria-hidden>
+          {m.art.node}
+        </svg>
+      ) : m.logo ? (
         <svg viewBox="0 0 24 24" className="h-[52%] w-[52%]" fill="currentColor" aria-hidden>
           <path d={m.logo} />
         </svg>

@@ -11,8 +11,24 @@ import (
 	"time"
 )
 
+const addToolsToAgent = `-- name: AddToolsToAgent :exec
+update agents set tools = (select coalesce(jsonb_agg(distinct x), '[]'::jsonb) from jsonb_array_elements_text(tools || to_jsonb($1::text[])) x),
+  updated_at = now()
+where id = $2
+`
+
+type AddToolsToAgentParams struct {
+	Names []string `json:"names"`
+	ID    string   `json:"id"`
+}
+
+func (q *Queries) AddToolsToAgent(ctx context.Context, arg AddToolsToAgentParams) error {
+	_, err := q.db.Exec(ctx, addToolsToAgent, arg.Names, arg.ID)
+	return err
+}
+
 const connectorByID = `-- name: ConnectorByID :one
-select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url from connectors where id = $1
+select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where id = $1
 `
 
 func (q *Queries) ConnectorByID(ctx context.Context, id string) (Connector, error) {
@@ -42,6 +58,7 @@ func (q *Queries) ConnectorByID(ctx context.Context, id string) (Connector, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IconUrl,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -73,7 +90,7 @@ func (q *Queries) ConnectorToken(ctx context.Context, arg ConnectorTokenParams) 
 }
 
 const connectorTools = `-- name: ConnectorTools :many
-select connector_id, name, key, title, description, input_schema, read_only, destructive, label, note, enabled, confirm, is_new, removed_at, created_at, updated_at from connector_tools where connector_id = $1 order by removed_at nulls first, created_at, name
+select connector_id, name, key, title, description, input_schema, read_only, destructive, label, note, enabled, confirm, is_new, removed_at, created_at, updated_at, meta from connector_tools where connector_id = $1 order by removed_at nulls first, created_at, name
 `
 
 func (q *Queries) ConnectorTools(ctx context.Context, connectorID string) ([]ConnectorTool, error) {
@@ -102,6 +119,7 @@ func (q *Queries) ConnectorTools(ctx context.Context, connectorID string) ([]Con
 			&i.RemovedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Meta,
 		); err != nil {
 			return nil, err
 		}
@@ -117,13 +135,13 @@ const connectorUsage = `-- name: ConnectorUsage :one
 select count(*)::int as calls, count(*) filter (where l.is_error)::int as errors, count(distinct l.user_id)::int as people
 from audit_logs l
 where l.tenant_id = $1 and l.created_at > now() - make_interval(days => $2::int)
-  and left(l.tool, length($3::text) + 2) = $3::text || '__'
+  and l.tool in (select t.key from connector_tools t where t.connector_id = $3)
 `
 
 type ConnectorUsageParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-	Slug     string `json:"slug"`
+	TenantID    string `json:"tenantId"`
+	Days        int32  `json:"days"`
+	ConnectorID string `json:"connectorId"`
 }
 
 type ConnectorUsageRow struct {
@@ -132,21 +150,20 @@ type ConnectorUsageRow struct {
 	People int32 `json:"people"`
 }
 
-// Use of one connector over the last days.
 func (q *Queries) ConnectorUsage(ctx context.Context, arg ConnectorUsageParams) (ConnectorUsageRow, error) {
-	row := q.db.QueryRow(ctx, connectorUsage, arg.TenantID, arg.Days, arg.Slug)
+	row := q.db.QueryRow(ctx, connectorUsage, arg.TenantID, arg.Days, arg.ConnectorID)
 	var i ConnectorUsageRow
 	err := row.Scan(&i.Calls, &i.Errors, &i.People)
 	return i, err
 }
 
 const connectorsToCheck = `-- name: ConnectorsToCheck :many
-select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url from connectors
-where enabled and (checked_at is null or checked_at < now() - interval '24 hours')
+select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors
+where enabled and kind = 'mcp' and (checked_at is null or checked_at < now() - interval '24 hours')
   and (auth <> 'user_oauth' or checked_by is not null)
 `
 
-// Enabled connectors not checked for a day; an employee-authorized one needs someone whose authorization to use.
+// Only MCP servers: a native pack has nothing to connect to.
 func (q *Queries) ConnectorsToCheck(ctx context.Context) ([]Connector, error) {
 	rows, err := q.db.Query(ctx, connectorsToCheck)
 	if err != nil {
@@ -180,6 +197,7 @@ func (q *Queries) ConnectorsToCheck(ctx context.Context) ([]Connector, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.IconUrl,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -196,7 +214,7 @@ insert into connectors (tenant_id, slug, name, description, template, url, trans
   timeout_seconds, access, enabled)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
   $10, $11, $12, $13, $14)
-returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url
+returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
 `
 
 type CreateConnectorParams struct {
@@ -258,6 +276,64 @@ func (q *Queries) CreateConnector(ctx context.Context, arg CreateConnectorParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IconUrl,
+		&i.Kind,
+	)
+	return i, err
+}
+
+const createPackConnector = `-- name: CreatePackConnector :one
+insert into connectors (tenant_id, slug, name, description, template, url, transport, auth, instructions, kind)
+values ($1, $2, $3, $4, $5, '', 'auto', 'platform', $6, $7)
+on conflict (tenant_id, slug) do nothing
+returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
+`
+
+type CreatePackConnectorParams struct {
+	TenantID     string  `json:"tenantId"`
+	Slug         string  `json:"slug"`
+	Name         string  `json:"name"`
+	Description  string  `json:"description"`
+	Template     *string `json:"template"`
+	Instructions string  `json:"instructions"`
+	Kind         string  `json:"kind"`
+}
+
+func (q *Queries) CreatePackConnector(ctx context.Context, arg CreatePackConnectorParams) (Connector, error) {
+	row := q.db.QueryRow(ctx, createPackConnector,
+		arg.TenantID,
+		arg.Slug,
+		arg.Name,
+		arg.Description,
+		arg.Template,
+		arg.Instructions,
+		arg.Kind,
+	)
+	var i Connector
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Slug,
+		&i.Name,
+		&i.Description,
+		&i.Template,
+		&i.Url,
+		&i.Transport,
+		&i.Auth,
+		&i.Credential,
+		&i.Oauth,
+		&i.Instructions,
+		&i.TimeoutSeconds,
+		&i.Access,
+		&i.Enabled,
+		&i.Status,
+		&i.StatusDetail,
+		&i.CheckedAt,
+		&i.CheckedBy,
+		&i.ToolsChanged,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IconUrl,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -315,7 +391,6 @@ type IdentityForConnectorRow struct {
 	UnionID    *string `json:"unionId"`
 }
 
-// The Feishu account an identity-passing connector vouches for.
 func (q *Queries) IdentityForConnector(ctx context.Context, userID string) (IdentityForConnectorRow, error) {
 	row := q.db.QueryRow(ctx, identityForConnector, userID)
 	var i IdentityForConnectorRow
@@ -355,7 +430,7 @@ select coalesce(json_agg(d order by d.calls desc), '[]')::json from (
          count(distinct l.user_id)::int as people
   from connectors c
   left join audit_logs l on l.tenant_id = c.tenant_id and l.created_at > now() - make_interval(days => $1::int)
-    and left(l.tool, length(c.slug) + 2) = c.slug || '__'
+    and l.tool in (select t.key from connector_tools t where t.connector_id = c.id)
   where c.tenant_id = $2
   group by c.id, c.name
 ) d
@@ -371,6 +446,98 @@ func (q *Queries) OverviewConnectors(ctx context.Context, arg OverviewConnectors
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const packConnectorRow = `-- name: PackConnectorRow :one
+select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where tenant_id = $1 and kind = $2
+`
+
+type PackConnectorRowParams struct {
+	TenantID string `json:"tenantId"`
+	Kind     string `json:"kind"`
+}
+
+func (q *Queries) PackConnectorRow(ctx context.Context, arg PackConnectorRowParams) (Connector, error) {
+	row := q.db.QueryRow(ctx, packConnectorRow, arg.TenantID, arg.Kind)
+	var i Connector
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Slug,
+		&i.Name,
+		&i.Description,
+		&i.Template,
+		&i.Url,
+		&i.Transport,
+		&i.Auth,
+		&i.Credential,
+		&i.Oauth,
+		&i.Instructions,
+		&i.TimeoutSeconds,
+		&i.Access,
+		&i.Enabled,
+		&i.Status,
+		&i.StatusDetail,
+		&i.CheckedAt,
+		&i.CheckedBy,
+		&i.ToolsChanged,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IconUrl,
+		&i.Kind,
+	)
+	return i, err
+}
+
+const packTenants = `-- name: PackTenants :many
+
+select distinct tenant_id from channels where type = $1
+`
+
+// Native tool packs (kind <> 'mcp'): one connectors row per tenant and pack, tools described by Orvia's code.
+func (q *Queries) PackTenants(ctx context.Context, channelType string) ([]string, error) {
+	rows, err := q.db.Query(ctx, packTenants, channelType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var tenant_id string
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const personExtras = `-- name: PersonExtras :one
+select u.email,
+  coalesce(e.external_id, '')::text as sso_subject, coalesce(p.issuer, '')::text as sso_issuer
+from users u
+left join lateral (select x.external_id, x.app_id from external_identities x where x.user_id = u.id and x.provider = 'oidc'
+  order by x.created_at limit 1) e on true
+left join identity_providers p on p.id::text = e.app_id
+where u.id = $1
+`
+
+type PersonExtrasRow struct {
+	Email      *string `json:"email"`
+	SsoSubject string  `json:"ssoSubject"`
+	SsoIssuer  string  `json:"ssoIssuer"`
+}
+
+// What identity passthrough tells a connector beyond the Feishu ids: the email, and the person's id at the company's
+// single sign-on (the first OIDC identity), so a company system can match them to its own accounts.
+func (q *Queries) PersonExtras(ctx context.Context, id string) (PersonExtrasRow, error) {
+	row := q.db.QueryRow(ctx, personExtras, id)
+	var i PersonExtrasRow
+	err := row.Scan(&i.Email, &i.SsoSubject, &i.SsoIssuer)
+	return i, err
 }
 
 const removeMissingConnectorTools = `-- name: RemoveMissingConnectorTools :execrows
@@ -408,7 +575,7 @@ func (q *Queries) RemoveToolsFromAgents(ctx context.Context, arg RemoveToolsFrom
 }
 
 const runConnectorTools = `-- name: RunConnectorTools :many
-select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.confirm, c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.access, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url
+select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.confirm, t.meta, c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.access, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url, c.kind
 from connector_tools t join connectors c on c.id = t.connector_id
 where c.tenant_id = $1 and c.enabled and t.enabled and t.removed_at is null and t.key = any($2::text[])
 order by c.created_at, t.created_at
@@ -427,10 +594,10 @@ type RunConnectorToolsRow struct {
 	Note        string          `json:"note"`
 	InputSchema json.RawMessage `json:"inputSchema"`
 	Confirm     bool            `json:"confirm"`
+	Meta        json.RawMessage `json:"meta"`
 	Connector   Connector       `json:"connector"`
 }
 
-// The enabled tools of enabled connectors among an agent's tool names.
 func (q *Queries) RunConnectorTools(ctx context.Context, arg RunConnectorToolsParams) ([]RunConnectorToolsRow, error) {
 	rows, err := q.db.Query(ctx, runConnectorTools, arg.TenantID, arg.Keys)
 	if err != nil {
@@ -448,6 +615,7 @@ func (q *Queries) RunConnectorTools(ctx context.Context, arg RunConnectorToolsPa
 			&i.Note,
 			&i.InputSchema,
 			&i.Confirm,
+			&i.Meta,
 			&i.Connector.ID,
 			&i.Connector.TenantID,
 			&i.Connector.Slug,
@@ -471,6 +639,7 @@ func (q *Queries) RunConnectorTools(ctx context.Context, arg RunConnectorToolsPa
 			&i.Connector.CreatedAt,
 			&i.Connector.UpdatedAt,
 			&i.Connector.IconUrl,
+			&i.Connector.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -575,7 +744,7 @@ func (q *Queries) SetConnectorToolsChanged(ctx context.Context, arg SetConnector
 }
 
 const tenantConnector = `-- name: TenantConnector :one
-select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url from connectors where id = $1 and tenant_id = $2
+select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where id = $1 and tenant_id = $2
 `
 
 type TenantConnectorParams struct {
@@ -610,39 +779,41 @@ func (q *Queries) TenantConnector(ctx context.Context, arg TenantConnectorParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IconUrl,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const tenantConnectorTools = `-- name: TenantConnectorTools :many
-select t.connector_id, t.name, t.key, t.label, t.description, t.title, t.enabled, t.confirm, t.read_only, t.removed_at,
-  c.name as connector_name, c.slug, c.auth, c.enabled as connector_enabled, c.status, c.template, c.icon_url
+select t.connector_id, t.name, t.key, t.label, t.description, t.title, t.enabled, t.confirm, t.read_only, t.removed_at, t.meta,
+  c.name as connector_name, c.slug, c.auth, c.kind, c.enabled as connector_enabled, c.status, c.template, c.icon_url
 from connector_tools t join connectors c on c.id = t.connector_id
 where c.tenant_id = $1
 order by c.created_at, t.created_at, t.name
 `
 
 type TenantConnectorToolsRow struct {
-	ConnectorID      string     `json:"connectorId"`
-	Name             string     `json:"name"`
-	Key              string     `json:"key"`
-	Label            string     `json:"label"`
-	Description      string     `json:"description"`
-	Title            string     `json:"title"`
-	Enabled          bool       `json:"enabled"`
-	Confirm          bool       `json:"confirm"`
-	ReadOnly         bool       `json:"readOnly"`
-	RemovedAt        *time.Time `json:"removedAt"`
-	ConnectorName    string     `json:"connectorName"`
-	Slug             string     `json:"slug"`
-	Auth             string     `json:"auth"`
-	ConnectorEnabled bool       `json:"connectorEnabled"`
-	Status           string     `json:"status"`
-	Template         *string    `json:"template"`
-	IconUrl          *string    `json:"iconUrl"`
+	ConnectorID      string          `json:"connectorId"`
+	Name             string          `json:"name"`
+	Key              string          `json:"key"`
+	Label            string          `json:"label"`
+	Description      string          `json:"description"`
+	Title            string          `json:"title"`
+	Enabled          bool            `json:"enabled"`
+	Confirm          bool            `json:"confirm"`
+	ReadOnly         bool            `json:"readOnly"`
+	RemovedAt        *time.Time      `json:"removedAt"`
+	Meta             json.RawMessage `json:"meta"`
+	ConnectorName    string          `json:"connectorName"`
+	Slug             string          `json:"slug"`
+	Auth             string          `json:"auth"`
+	Kind             string          `json:"kind"`
+	ConnectorEnabled bool            `json:"connectorEnabled"`
+	Status           string          `json:"status"`
+	Template         *string         `json:"template"`
+	IconUrl          *string         `json:"iconUrl"`
 }
 
-// Every tool of every connector of a tenant, for labels and the agent editor.
 func (q *Queries) TenantConnectorTools(ctx context.Context, tenantID string) ([]TenantConnectorToolsRow, error) {
 	rows, err := q.db.Query(ctx, tenantConnectorTools, tenantID)
 	if err != nil {
@@ -663,9 +834,11 @@ func (q *Queries) TenantConnectorTools(ctx context.Context, tenantID string) ([]
 			&i.Confirm,
 			&i.ReadOnly,
 			&i.RemovedAt,
+			&i.Meta,
 			&i.ConnectorName,
 			&i.Slug,
 			&i.Auth,
+			&i.Kind,
 			&i.ConnectorEnabled,
 			&i.Status,
 			&i.Template,
@@ -682,14 +855,13 @@ func (q *Queries) TenantConnectorTools(ctx context.Context, tenantID string) ([]
 }
 
 const tenantConnectors = `-- name: TenantConnectors :many
-
-select c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.access, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url,
+select c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.access, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url, c.kind,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null) as tool_count,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.enabled) as enabled_tools,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.is_new) as new_tools,
   (select count(*)::int from connector_tokens k where k.connector_id = c.id) as grants,
   (select count(*)::int from audit_logs l where l.tenant_id = c.tenant_id and l.created_at > now() - interval '7 days'
-     and left(l.tool, length(c.slug) + 2) = c.slug || '__') as calls7d
+     and l.tool in (select t.key from connector_tools t where t.connector_id = c.id)) as calls7d
 from connectors c where c.tenant_id = $1 order by c.created_at
 `
 
@@ -702,8 +874,6 @@ type TenantConnectorsRow struct {
 	Calls7d      int32     `json:"calls7d"`
 }
 
-// Connectors (MCP servers), their tools and employees' authorizations.
-// With what the list shows: tools enabled / offered / new, and use over the last 7 days.
 func (q *Queries) TenantConnectors(ctx context.Context, tenantID string) ([]TenantConnectorsRow, error) {
 	rows, err := q.db.Query(ctx, tenantConnectors, tenantID)
 	if err != nil {
@@ -737,6 +907,7 @@ func (q *Queries) TenantConnectors(ctx context.Context, tenantID string) ([]Tena
 			&i.Connector.CreatedAt,
 			&i.Connector.UpdatedAt,
 			&i.Connector.IconUrl,
+			&i.Connector.Kind,
 			&i.ToolCount,
 			&i.EnabledTools,
 			&i.NewTools,
@@ -758,7 +929,7 @@ update connectors set name = $1, description = $2, url = $3, transport = $4, aut
   credential = $6, oauth = $7, instructions = $8,
   timeout_seconds = $9, access = $10, enabled = $11, icon_url = $12, updated_at = now()
 where id = $13 and tenant_id = $14
-returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url
+returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
 `
 
 type UpdateConnectorParams struct {
@@ -821,6 +992,7 @@ func (q *Queries) UpdateConnector(ctx context.Context, arg UpdateConnectorParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IconUrl,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -885,10 +1057,10 @@ func (q *Queries) UpsertConnectorToken(ctx context.Context, arg UpsertConnectorT
 }
 
 const upsertConnectorTool = `-- name: UpsertConnectorTool :one
-insert into connector_tools (connector_id, name, key, title, description, input_schema, read_only, destructive, label, confirm)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+insert into connector_tools (connector_id, name, key, title, description, input_schema, read_only, destructive, label, confirm, meta)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 on conflict (connector_id, name) do update set key = excluded.key, title = excluded.title, description = excluded.description,
-  input_schema = excluded.input_schema, read_only = excluded.read_only, destructive = excluded.destructive,
+  input_schema = excluded.input_schema, read_only = excluded.read_only, destructive = excluded.destructive, meta = excluded.meta,
   removed_at = null, updated_at = now()
 returning (xmax = 0)::bool as inserted, (connector_tools.removed_at is null)::bool as active
 `
@@ -904,6 +1076,7 @@ type UpsertConnectorToolParams struct {
 	Destructive bool            `json:"destructive"`
 	Label       string          `json:"label"`
 	Confirm     bool            `json:"confirm"`
+	Meta        json.RawMessage `json:"meta"`
 }
 
 type UpsertConnectorToolRow struct {
@@ -924,10 +1097,46 @@ func (q *Queries) UpsertConnectorTool(ctx context.Context, arg UpsertConnectorTo
 		arg.Destructive,
 		arg.Label,
 		arg.Confirm,
+		arg.Meta,
 	)
 	var i UpsertConnectorToolRow
 	err := row.Scan(&i.Inserted, &i.Active)
 	return i, err
+}
+
+const upsertPackTool = `-- name: UpsertPackTool :exec
+insert into connector_tools (connector_id, name, key, title, description, input_schema, read_only, label, confirm, meta, enabled, is_new)
+values ($1, $2, $2, $3, $4, $5, $6, $3, $7, $8, true, false)
+on conflict (connector_id, name) do update set key = excluded.key, title = excluded.title, description = excluded.description,
+  input_schema = excluded.input_schema, read_only = excluded.read_only, confirm = excluded.confirm, meta = excluded.meta,
+  removed_at = null, updated_at = now()
+`
+
+type UpsertPackToolParams struct {
+	ConnectorID string          `json:"connectorId"`
+	Name        string          `json:"name"`
+	Label       string          `json:"label"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+	ReadOnly    bool            `json:"readOnly"`
+	Confirm     bool            `json:"confirm"`
+	Meta        json.RawMessage `json:"meta"`
+}
+
+// New tools start on (Orvia ships them working); confirm follows the code (a pack tool that asks first always
+// does). The admin's enabled, label and note stay.
+func (q *Queries) UpsertPackTool(ctx context.Context, arg UpsertPackToolParams) error {
+	_, err := q.db.Exec(ctx, upsertPackTool,
+		arg.ConnectorID,
+		arg.Name,
+		arg.Label,
+		arg.Description,
+		arg.InputSchema,
+		arg.ReadOnly,
+		arg.Confirm,
+		arg.Meta,
+	)
+	return err
 }
 
 const userConnectorGrants = `-- name: UserConnectorGrants :many

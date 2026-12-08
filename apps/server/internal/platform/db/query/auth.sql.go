@@ -11,7 +11,6 @@ import (
 )
 
 const createSession = `-- name: CreateSession :exec
-
 insert into web_sessions (tenant_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)
 `
 
@@ -22,7 +21,6 @@ type CreateSessionParams struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// Web sign-in sessions and users.
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.Exec(ctx, createSession,
 		arg.TenantID,
@@ -84,6 +82,21 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 	return err
 }
 
+const deleteUserSessions = `-- name: DeleteUserSessions :exec
+delete from web_sessions where user_id = $1 and token_hash <> $2::text
+`
+
+type DeleteUserSessionsParams struct {
+	UserID   string `json:"userId"`
+	KeepHash string `json:"keepHash"`
+}
+
+// keep_hash spares the session making the change; ” ends them all.
+func (q *Queries) DeleteUserSessions(ctx context.Context, arg DeleteUserSessionsParams) error {
+	_, err := q.db.Exec(ctx, deleteUserSessions, arg.UserID, arg.KeepHash)
+	return err
+}
+
 const firstTenant = `-- name: FirstTenant :one
 select id from tenants order by created_at limit 1
 `
@@ -96,17 +109,19 @@ func (q *Queries) FirstTenant(ctx context.Context) (string, error) {
 }
 
 const sessionUser = `-- name: SessionUser :one
-select u.id, u.tenant_id, u.name, u.avatar_url, u.role
+select u.id, u.tenant_id, u.name, u.avatar_url, u.role, u.email, (u.password_hash is not null)::bool as has_password
 from web_sessions s join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.status = 'active'
 `
 
 type SessionUserRow struct {
-	ID        string  `json:"id"`
-	TenantID  string  `json:"tenantId"`
-	Name      string  `json:"name"`
-	AvatarUrl *string `json:"avatarUrl"`
-	Role      string  `json:"role"`
+	ID          string  `json:"id"`
+	TenantID    string  `json:"tenantId"`
+	Name        string  `json:"name"`
+	AvatarUrl   *string `json:"avatarUrl"`
+	Role        string  `json:"role"`
+	Email       *string `json:"email"`
+	HasPassword bool    `json:"hasPassword"`
 }
 
 func (q *Queries) SessionUser(ctx context.Context, tokenHash string) (SessionUserRow, error) {
@@ -118,6 +133,8 @@ func (q *Queries) SessionUser(ctx context.Context, tokenHash string) (SessionUse
 		&i.Name,
 		&i.AvatarUrl,
 		&i.Role,
+		&i.Email,
+		&i.HasPassword,
 	)
 	return i, err
 }

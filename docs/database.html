@@ -182,7 +182,7 @@ button, input { font: inherit; color: inherit; }
 // The schema comes from apps/server/internal/platform/db (baseline.sql and migrations/). When a migration adds or
 // changes a table, a column or a reference, update TABLES (and LAYOUT for a new table) below to match.
 const DOMAINS = {
-  org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书身份，以及网页登录和飞书授权。" },
+  org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书 / 单点登录身份，以及网页登录、登录方式和飞书授权。" },
   agent: { name: "智能体与渠道", color: "--d-agent", desc: "谁来回答、从哪里进来：智能体配置、飞书应用渠道和长连接状态。" },
   conv:  { name: "对话与运行", color: "--d-conv",  desc: "每次提问发生了什么：会话、运行、消息历史、实时事件、确认和审计。" },
   task:  { name: "定时任务", color: "--d-task",  desc: "按计划自动运行，以创建人的身份执行，结果发到飞书。" },
@@ -193,13 +193,15 @@ const DOMAINS = {
 // Column: [name, type, flags, note, ref]. flags: pk fk uq null. ref "table" or "table.col"; "~" marks a link that is not a foreign key.
 const TABLES = [
   { id: "tenants", d: "org", cn: "企业", desc: "一个使用 Orvia 的企业（租户）。几乎每张表都有 tenant_id 指向它，数据按企业隔离。", cols: [
-    ["id", "uuid", "pk", "企业 ID"], ["slug", "text", "uq", "企业短名"], ["name", "text", "", "企业名称"], ["created_at", "timestamptz", "", ""]] },
-  { id: "users", d: "org", cn: "成员", desc: "企业里的人。第一次用飞书登录网页或给机器人发消息时创建；第一个登录网页的人自动成为管理员。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "", "姓名（从飞书读取）"], ["avatar_url", "text", "null", "头像"],
+    ["id", "uuid", "pk", "企业 ID"], ["slug", "text", "uq", "企业短名"], ["name", "text", "", "企业名称（首次创建管理员时填，显示在登录页）"],
+    ["member_password_login", "boolean", "", "成员能否用账号密码登录（管理员始终可以）"], ["sso_auto_redirect", "boolean", "", "只有一种单点登录时，登录页直接跳过去"], ["created_at", "timestamptz", "", ""]] },
+  { id: "users", d: "org", cn: "成员", desc: "企业里的人。首次部署时创建初始管理员；之后由管理员添加，或第一次用飞书 / 单点登录、给机器人发消息时作为成员创建。", cols: [
+    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "", "姓名（飞书、单点登录时读取）"], ["avatar_url", "text", "null", "头像"],
+    ["email", "text", "null", "登录邮箱，小写；企业内唯一"], ["password_hash", "text", "null", "argon2id；为空表示不能用密码登录"],
     ["status", "text", "", "active 正常 / disabled 停用"], ["role", "text", "", "admin 管理员 / member 成员"], ["created_at", "timestamptz", "", ""]] },
-  { id: "external_identities", d: "org", cn: "飞书身份", desc: "成员在某个飞书应用下的身份（open_id）。飞书消息进来时，靠它找到是哪位成员。", cols: [
+  { id: "external_identities", d: "org", cn: "外部身份", desc: "成员在某个飞书应用或单点登录身份源下的身份。飞书消息进来、单点登录回来时，靠它找到是哪位成员。没在网页关联就先找机器人的人，会先有一个只带飞书身份的成员，之后在个人页面关联时合并掉。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "对应的成员", "users"],
-    ["provider", "text", "", "目前都是 feishu"], ["app_id", "text", "", "哪个飞书应用", "~channels.app_id"], ["external_id", "text", "", "飞书 open_id；和 provider、app_id 一起唯一"],
+    ["provider", "text", "", "feishu / oidc"], ["app_id", "text", "", "飞书应用的 App ID，或身份源 id", "~channels.app_id"], ["external_id", "text", "", "飞书 open_id 或 OIDC 的 sub；和 provider、app_id 一起唯一"],
     ["union_id", "text", "null", "飞书 union_id"], ["created_at", "timestamptz", "", ""]] },
   { id: "user_tokens", d: "org", cn: "飞书授权", desc: "员工授权 Orvia 使用他的飞书身份后存下的令牌（加密）。查文档、读群聊这些工具用它，所以只能看到员工本人有权限的内容。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "授权的员工", "users"], ["provider", "text", "", "feishu"],
@@ -208,6 +210,13 @@ const TABLES = [
   { id: "web_sessions", d: "org", cn: "网页会话", desc: "网页登录状态。浏览器 Cookie 里存随机令牌，这里只存它的哈希，有效 30 天。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "登录的成员", "users"],
     ["token_hash", "text", "uq", "令牌的 SHA-256"], ["expires_at", "timestamptz", "", ""], ["created_at", "timestamptz", "", ""]] },
+  { id: "identity_providers", d: "org", cn: "单点登录身份源", desc: "标准 OIDC 身份源（企业统一身份平台）。登录页按创建顺序显示启用的身份源；后台目前只编辑一个。", cols: [
+    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["type", "text", "", "oidc"], ["name", "text", "", "登录按钮的文字"],
+    ["issuer", "text", "", "身份源地址，从 /.well-known/openid-configuration 读配置"], ["client_id", "text", "", ""], ["client_secret", "text", "null", "加密"],
+    ["scopes", "text", "", "空格分隔，总含 openid"], ["enabled", "boolean", "", ""], ["auto_create", "boolean", "", "没有对应成员时自动加入"],
+    ["allowed_domains", "text[]", "", "自动加入只限这些邮箱域名；空表示不限"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
+  { id: "sign_in_failures", d: "org", cn: "登录失败记录", desc: "密码登录、首次创建管理员失败的记录，用来限制尝试次数；各接入层共用，超过一天的会删掉。", cols: [
+    ["id", "bigserial", "pk", ""], ["key", "text", "", "email:地址 / ip:地址 / user:id / setup…"], ["created_at", "timestamptz", "", ""]] },
 
   { id: "agents", d: "agent", cn: "智能体", desc: "一份智能体配置：提示词、用哪个模型、启用哪些工具。工具名存在 tools 数组里，连接器工具的名字是「标识__工具名」。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "", ""], ["description", "text", "", "员工选智能体时看到"],
@@ -258,15 +267,16 @@ const TABLES = [
     ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk null", "运行记录所在的会话", "conversations"], ["last_run_at", "timestamptz", "null", ""], ["last_status", "text", "null", ""],
     ["next_run_at", "timestamptz", "null", "下次运行时间，调度器每分钟查一次"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""], ["deleted_at", "timestamptz", "null", "软删除"]] },
 
-  { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务：地址、身份方式、凭据、可用范围和健康状况。slug 是它的工具名前缀，创建后不能改。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["slug", "text", "uq", "标识；和 tenant_id 一起唯一"], ["name", "text", "", ""], ["description", "text", "", "备注"],
-    ["template", "text", "null", "从哪个模板添加"], ["url", "text", "", "MCP 服务地址"], ["transport", "text", "", "auto / streamable / sse"], ["auth", "text", "", "none / shared / user_oauth / identity"],
+  { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务，或 Orvia 自带的一个工具包（飞书）：地址、身份方式、凭据、可用范围和健康状况。slug 是 MCP 连接器的工具名前缀，创建后不能改。", cols: [
+    ["id", "uuid", "pk", ""], ["kind", "text", "", "mcp，或工具包的名字 feishu（没有地址和凭据，不能删除）"], ["tenant_id", "uuid", "fk", "", "tenants"], ["slug", "text", "uq", "标识；和 tenant_id 一起唯一"], ["name", "text", "", ""], ["description", "text", "", "备注"],
+    ["template", "text", "null", "从哪个模板添加"], ["url", "text", "", "MCP 服务地址"], ["transport", "text", "", "auto / streamable / sse"], ["auth", "text", "", "none / shared / user_oauth / identity；工具包是 platform（员工关联的平台账号）"],
     ["credential", "text", "null", "加密：共享凭据、OAuth 密钥或签名密钥"], ["oauth", "jsonb", "null", "发现到的授权服务器和注册的客户端"], ["instructions", "text", "", "连接器说明，附在提示词后"],
     ["timeout_seconds", "integer", "", "单次调用超时"], ["access", "jsonb", "", "可用范围：所有人，或指定成员和部门"], ["enabled", "boolean", "", ""], ["status", "text", "", "unknown / ok / error"],
     ["status_detail", "text", "null", "失败原因"], ["checked_at", "timestamptz", "null", "最近检查时间"], ["checked_by", "uuid", "fk null", "每日检查用谁的授权", "users"],
     ["tools_changed", "boolean", "", "服务端工具有增减"], ["icon_url", "text", "null", "管理员填的图标链接"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
-  { id: "connector_tools", d: "conn", cn: "连接器工具", desc: "连接器提供的每个工具：服务端的描述（每次刷新更新）加上管理员的设置（启用、中文名、补充说明、是否确认）。删除连接器时一并删除。", cols: [
-    ["connector_id", "uuid", "pk fk", "", "connectors"], ["name", "text", "pk", "服务端的工具名"], ["key", "text", "", "模型看到的名字：标识__工具名"],
+  { id: "connector_tools", d: "conn", cn: "连接器工具", desc: "连接器提供的每个工具：服务端（或工具包代码）的描述，加上管理员的设置（启用、中文名、补充说明、是否确认）。删除连接器时一并删除。", cols: [
+    ["connector_id", "uuid", "pk fk", "", "connectors"], ["name", "text", "pk", "服务端的工具名"], ["key", "text", "", "模型看到的名字：标识__工具名；工具包的工具就是工具名"],
+    ["meta", "jsonb", "", "工具描述：类型、活动摘要用的参数、确认卡片列的参数（tooldesc）"],
     ["title", "text", "", ""], ["description", "text", "", ""], ["input_schema", "jsonb", "", "参数的 JSON Schema"], ["read_only", "boolean", "", "服务声明只读"], ["destructive", "boolean", "", "服务声明有破坏性"],
     ["label", "text", "", "中文名"], ["note", "text", "", "补充说明，接在工具说明后面"], ["enabled", "boolean", "", "管理员是否启用"], ["confirm", "boolean", "", "执行前是否要确认"],
     ["is_new", "boolean", "", "新拉到、管理员还没看过"], ["removed_at", "timestamptz", "null", "服务不再提供的时间"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },

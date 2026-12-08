@@ -34,7 +34,7 @@ function PlatformList() {
                   <span className="text-[15px] font-semibold">网页端</span>
                   <StatusBadge status="connected" />
                 </div>
-                <p className="mt-1 text-[13.5px] leading-relaxed text-muted">员工用飞书账号登录网页，可以和任意智能体对话，也能看到飞书里的会话。</p>
+                <p className="mt-1 text-[13.5px] leading-relaxed text-muted">员工登录网页（登录方式在「登录方式」里设置），可以和任意智能体对话，也能看到在其他平台里的会话。</p>
               </div>
             </div>
             <div className="mt-4 flex items-center gap-2 rounded-xl bg-sunken py-1.5 pr-1.5 pl-3.5">

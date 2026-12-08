@@ -149,10 +149,10 @@ export function FeishuPage() {
                           技能 <span className="text-faint tabular-nums">{d.skills.reduce((a, g) => a + g.tools.length, 0)}</span>
                         </>
                       ),
-                      content: <Skills groups={d.skills} agents={agents} />,
+                      content: <Skills groups={d.skills} agents={agents} packId={d.pack.id} />,
                     },
                     { value: "config", label: "配置", content: <ConfigForm detail={d} /> },
-                    { value: "guide", label: "接入指南", content: <SetupGuide setup={d.setup} edition={d.config?.edition ?? "feishu"} scopes={d.config?.userScopes} /> },
+                    { value: "guide", label: "接入指南", content: <SetupGuide setup={d.setup} edition={d.config?.edition ?? "feishu"} /> },
                   ]}
                 />
               </div>

@@ -118,6 +118,36 @@ func (q *Queries) EnabledFeishuChannel(ctx context.Context, appID string) (Enabl
 	return i, err
 }
 
+const enabledPackTools = `-- name: EnabledPackTools :many
+select t.name from connector_tools t join connectors c on c.id = t.connector_id
+where c.tenant_id = $1 and c.kind = $2 and c.enabled and t.enabled and t.removed_at is null
+`
+
+type EnabledPackToolsParams struct {
+	TenantID string `json:"tenantId"`
+	Kind     string `json:"kind"`
+}
+
+func (q *Queries) EnabledPackTools(ctx context.Context, arg EnabledPackToolsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, enabledPackTools, arg.TenantID, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const feishuChannelByApp = `-- name: FeishuChannelByApp :one
 select id, secret, settings from channels where type = 'feishu' and app_id = $1
 `
@@ -136,7 +166,6 @@ func (q *Queries) FeishuChannelByApp(ctx context.Context, appID string) (FeishuC
 }
 
 const feishuChannels = `-- name: FeishuChannels :many
-
 select id, tenant_id, app_id, secret, settings, enabled from channels where type = 'feishu'
 `
 
@@ -149,7 +178,6 @@ type FeishuChannelsRow struct {
 	Enabled  bool            `json:"enabled"`
 }
 
-// Feishu apps, identities, employee tokens, and the long connection's status.
 func (q *Queries) FeishuChannels(ctx context.Context) ([]FeishuChannelsRow, error) {
 	rows, err := q.db.Query(ctx, feishuChannels)
 	if err != nil {
@@ -186,6 +214,22 @@ func (q *Queries) FirstFeishuAppID(ctx context.Context, tenantID string) (string
 	var app_id string
 	err := row.Scan(&app_id)
 	return app_id, err
+}
+
+const hasUserToken = `-- name: HasUserToken :one
+select exists (select 1 from user_tokens where user_id = $1 and provider = 'feishu' and app_id = $2)::bool
+`
+
+type HasUserTokenParams struct {
+	UserID string `json:"userId"`
+	AppID  string `json:"appId"`
+}
+
+func (q *Queries) HasUserToken(ctx context.Context, arg HasUserTokenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUserToken, arg.UserID, arg.AppID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const identityByOpenID = `-- name: IdentityByOpenID :one
@@ -256,7 +300,6 @@ type KnownNamesRow struct {
 	Name       string `json:"name"`
 }
 
-// Names of people we already know (they used the bot or signed in), by Feishu open_id.
 func (q *Queries) KnownNames(ctx context.Context, arg KnownNamesParams) ([]KnownNamesRow, error) {
 	rows, err := q.db.Query(ctx, knownNames, arg.AppID, arg.OpenIds, arg.UnknownName)
 	if err != nil {
@@ -320,22 +363,25 @@ func (q *Queries) MarkConnectionEvent(ctx context.Context, appID string) error {
 	return err
 }
 
-const promoteFirstAdmin = `-- name: PromoteFirstAdmin :execrows
-update users set role = 'admin'
-where users.id = $1 and not exists (select 1 from users a where a.tenant_id = $2 and a.role = 'admin')
+const packConnector = `-- name: PackConnector :one
+select id, enabled from connectors where tenant_id = $1 and kind = $2
 `
 
-type PromoteFirstAdminParams struct {
-	UserID   string `json:"userId"`
+type PackConnectorParams struct {
 	TenantID string `json:"tenantId"`
+	Kind     string `json:"kind"`
 }
 
-func (q *Queries) PromoteFirstAdmin(ctx context.Context, arg PromoteFirstAdminParams) (int64, error) {
-	result, err := q.db.Exec(ctx, promoteFirstAdmin, arg.UserID, arg.TenantID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+type PackConnectorRow struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+}
+
+func (q *Queries) PackConnector(ctx context.Context, arg PackConnectorParams) (PackConnectorRow, error) {
+	row := q.db.QueryRow(ctx, packConnector, arg.TenantID, arg.Kind)
+	var i PackConnectorRow
+	err := row.Scan(&i.ID, &i.Enabled)
+	return i, err
 }
 
 const refreshConnectionStatus = `-- name: RefreshConnectionStatus :exec
@@ -423,6 +469,17 @@ func (q *Queries) UpsertUserToken(ctx context.Context, arg UpsertUserTokenParams
 		arg.Scope,
 	)
 	return err
+}
+
+const userTenant = `-- name: UserTenant :one
+select tenant_id from users where id = $1
+`
+
+func (q *Queries) UserTenant(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, userTenant, id)
+	var tenant_id string
+	err := row.Scan(&tenant_id)
+	return tenant_id, err
 }
 
 const writeConnectionStatus = `-- name: WriteConnectionStatus :exec

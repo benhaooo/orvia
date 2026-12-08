@@ -69,6 +69,7 @@ function ConnectorCard({ c }: { c: Connector }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[15px] font-semibold">{c.name}</span>
+              {c.kind !== "mcp" && <Badge>内置</Badge>}
               <ConnectorStatus c={c} />
               {(s.newTools > 0 || c.toolsChanged) && <Badge tone="accent">工具有变化</Badge>}
             </div>

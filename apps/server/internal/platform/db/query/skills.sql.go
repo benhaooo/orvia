@@ -161,7 +161,6 @@ type RecentSkillUsesRow struct {
 	AgentName      string    `json:"agentName"`
 }
 
-// The latest runs that read a skill's files.
 func (q *Queries) RecentSkillUses(ctx context.Context, arg RecentSkillUsesParams) ([]RecentSkillUsesRow, error) {
 	rows, err := q.db.Query(ctx, recentSkillUses, arg.TenantID, arg.Name)
 	if err != nil {
@@ -329,7 +328,6 @@ type SkillUsesRow struct {
 	Runs int32  `json:"runs"`
 }
 
-// Runs in the last @days days that read a skill's files (through view, or a command naming its folder), per skill.
 func (q *Queries) SkillUses(ctx context.Context, arg SkillUsesParams) ([]SkillUsesRow, error) {
 	rows, err := q.db.Query(ctx, skillUses, arg.Names, arg.TenantID, arg.Days)
 	if err != nil {
@@ -407,7 +405,6 @@ type TenantSkillRow struct {
 	UpdatedAt   time.Time       `json:"updatedAt"`
 }
 
-// One skill, without its archive.
 func (q *Queries) TenantSkill(ctx context.Context, arg TenantSkillParams) (TenantSkillRow, error) {
 	row := q.db.QueryRow(ctx, tenantSkill, arg.TenantID, arg.Name)
 	var i TenantSkillRow
@@ -431,7 +428,6 @@ func (q *Queries) TenantSkill(ctx context.Context, arg TenantSkillParams) (Tenan
 }
 
 const tenantSkills = `-- name: TenantSkills :many
-
 select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
 from skills where tenant_id = $1 order by name
 `
@@ -453,8 +449,6 @@ type TenantSkillsRow struct {
 	UpdatedAt   time.Time       `json:"updatedAt"`
 }
 
-// Installed skills.
-// Without their archives.
 func (q *Queries) TenantSkills(ctx context.Context, tenantID string) ([]TenantSkillsRow, error) {
 	rows, err := q.db.Query(ctx, tenantSkills, tenantID)
 	if err != nil {

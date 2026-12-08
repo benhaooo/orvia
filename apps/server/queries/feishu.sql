@@ -35,10 +35,6 @@ select coalesce(
   (select t.id from tenants t order by t.created_at limit 1)
 )::uuid as tenant_id;
 
--- name: PromoteFirstAdmin :execrows
-update users set role = 'admin'
-where users.id = @user_id and not exists (select 1 from users a where a.tenant_id = @tenant_id and a.role = 'admin');
-
 -- name: LockUserToken :one
 select id, access_token, refresh_token, expires_at, refresh_expires_at
 from user_tokens where user_id = $1 and provider = 'feishu' and app_id = $2
@@ -75,3 +71,16 @@ on conflict (platform, app_id) do update set last_event_at = now();
 
 -- name: ConnectionStatus :one
 select state, error, updated_at, last_event_at from integration_status where platform = 'feishu' and app_id = $1;
+
+-- name: UserTenant :one
+select tenant_id from users where id = $1;
+
+-- name: EnabledPackTools :many
+select t.name from connector_tools t join connectors c on c.id = t.connector_id
+where c.tenant_id = @tenant_id and c.kind = @kind and c.enabled and t.enabled and t.removed_at is null;
+
+-- name: PackConnector :one
+select id, enabled from connectors where tenant_id = @tenant_id and kind = @kind;
+
+-- name: HasUserToken :one
+select exists (select 1 from user_tokens where user_id = $1 and provider = 'feishu' and app_id = $2)::bool;
