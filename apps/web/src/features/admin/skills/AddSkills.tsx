@@ -5,7 +5,7 @@ import { useInstallSkills, usePreviewSkills, useRecommendedSkills, useUploadSkil
 import type { FoundSkill, RecommendedSkill, Skill } from "../sandbox/types";
 import { SkillIcon } from "./look";
 
-/** Licenses that allow using and sharing a skill; anything else is flagged for the admin to check. */
+/** 允许自由使用与分发的开源许可证白名单；不在此列的许可证会标记警告，提醒管理员自行核查。 */
 export const OPEN = /^(mit|apache|bsd|isc|mpl|cc0|cc-by|unlicense)/i;
 
 export function LicenseBadge({ license }: { license: string }) {
@@ -35,7 +35,7 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
   const [recPicked, setRecPicked] = useState<Set<string>>(new Set());
   const [installing, setInstalling] = useState(false);
   const [dragging, setDragging] = useState(false);
-  // Once per opening, tick the essentials not installed yet; a refetch after a partial install keeps the ticks.
+  // 每次打开弹窗仅在首次加载时自动勾选尚未安装的基础推荐技能，避免部分安装后重新拉取数据时覆盖用户当前勾选状态。
   const ticked = useRef(false);
   useEffect(() => {
     if (!open) ticked.current = false;
@@ -89,7 +89,7 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
   return (
     <Dialog
       open={open}
-      // Not closed while installing: the result would be lost.
+      // 安装或上传进行中禁止关闭弹窗，避免中断或丢失结果反馈。
       onOpenChange={(o) => !o && !busy && close()}
       width="w-[min(640px,calc(100vw-32px))]"
       title="添加技能"
@@ -129,7 +129,7 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
         )
       }
     >
-      {/* One height for every mode, so switching tabs does not move the dialog. */}
+      {/* 固定内容区高度，避免切换标签页时弹窗高度跳动。 */}
       <div className="flex h-[min(480px,62vh)] flex-col gap-4">
         <Segmented<Mode>
           aria-label="安装方式"

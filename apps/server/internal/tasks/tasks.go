@@ -26,7 +26,7 @@ const (
 )
 
 type Target struct {
-	// feishu_user | feishu_chat
+	// 取值：feishu_user | feishu_chat
 	Type  string `json:"type"`
 	AppID string `json:"appId"`
 	ID    string `json:"id"`
@@ -74,7 +74,7 @@ func schedule(expr string) (cron.Schedule, error) {
 	if len(f) != 5 {
 		return nil, fmt.Errorf("need 5 fields")
 	}
-	// Sunday may be written 7.
+	// 兼容将周日写作 7 的 cron 写法，统一转为 0。
 	dow := strings.Split(f[4], ",")
 	for i, d := range dow {
 		if d == "7" {
@@ -214,13 +214,13 @@ func (s *Service) ByID(ctx context.Context, id string) (*Task, error) {
 	return taskOf(row), nil
 }
 
-// SetEnabled pauses or resumes a task. Resuming schedules from now: missed runs are not made up.
+// 暂停或恢复定时任务；恢复时从当前时间重新计算下次执行时间，不补跑停用期间错过的次数。
 func (s *Service) SetEnabled(ctx context.Context, t *Task, enabled bool) error {
 	n := next(t.Cron, t.Timezone, time.Now())
 	return s.q.SetTaskEnabled(ctx, query.SetTaskEnabledParams{ID: t.ID, Enabled: enabled, NextRunAt: &n})
 }
 
-// Remove hides a task (kept for audit).
+// 软删除任务以隐藏展示，保留历史记录用于审计。
 func (s *Service) Remove(ctx context.Context, t *Task) error {
 	return s.q.DeleteTask(ctx, t.ID)
 }
@@ -253,8 +253,7 @@ func (s *Service) RecordResult(ctx context.Context, taskID string, ok bool) erro
 	return s.q.RecordTaskResult(ctx, query.RecordTaskResultParams{ID: taskID, LastStatus: &status})
 }
 
-// Tick starts every task that is due, each in its own transaction with its next run time moved on. A task missed
-// while the service was down runs once, not once per missed time.
+// 逐个在独立事务中触发所有到期任务并推进其下次运行时间；服务停机期间错过的调度周期只补执行一次，不会按错过次数重复补跑。
 func (s *Service) Tick(ctx context.Context) error {
 	for {
 		started := false
@@ -285,7 +284,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 }
 
-// Backfill gives tasks created before next_run_at existed their next run time.
+// 为 next_run_at 字段引入前创建的存量任务补全下次执行时间。
 func (s *Service) Backfill(ctx context.Context) error {
 	rows, err := s.q.TasksWithoutNextRun(ctx)
 	if err != nil {

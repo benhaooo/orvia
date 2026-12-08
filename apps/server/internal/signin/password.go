@@ -20,7 +20,7 @@ const (
 	maxPassword = 128
 )
 
-// NormalizeEmail returns the lower-cased bare address, or an error for anything that isn't one.
+// NormalizeEmail 规范化为小写纯邮箱地址，拒绝带显示名或格式不合法的输入。
 func NormalizeEmail(email string) (string, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	a, err := mail.ParseAddress(email)
@@ -53,7 +53,7 @@ type Account struct {
 	TenantID string
 }
 
-// Setup creates the first admin and names the company. It works only while there is no admin.
+// Setup 创建首位管理员并设置企业名称，仅在系统尚无管理员时允许执行。
 func (s *Service) Setup(ctx context.Context, in SetupInput, ip string) (*Account, error) {
 	limits := []limit{{"setup", 100}, {"setup:ip:" + ip, 10}}
 	if err := s.throttled(ctx, limits...); err != nil {
@@ -111,8 +111,8 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, ip string) (*Account
 	return &acc, nil
 }
 
-// Login checks an email and password. Members may only use it when the admin allows; admins always may, so there
-// is a way in when SSO is broken.
+// Login 校验邮箱密码登录。普通成员仅在管理员开启密码登录时可用；
+// 管理员始终不受该开关限制，确保 SSO 故障时仍能进入后台。
 func (s *Service) Login(ctx context.Context, email, password, ip string) (*Account, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	limits := []limit{{"email:" + email, 10}, {"ip:" + ip, 100}}
@@ -145,7 +145,7 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (*Accou
 	return &Account{UserID: u.ID, TenantID: u.TenantID}, nil
 }
 
-// ChangePassword is someone changing their own password; they must know the current one.
+// ChangePassword 用于用户自助修改密码，必须先校验当前密码。
 func (s *Service) ChangePassword(ctx context.Context, tenantID, userID, current, next string) error {
 	limits := []limit{{"user:" + userID, 10}}
 	if err := s.throttled(ctx, limits...); err != nil {

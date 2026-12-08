@@ -1,8 +1,8 @@
-# Build the server with the web app inside it.
-#   make            web app + binary for this machine (bin/orvia)
-#   make linux      the same for Linux amd64 (bin/orvia-linux-amd64)
-#   make test       unit tests
-#   make generate   regenerate the query code after changing queries/ or a migration
+# 构建内嵌 Web 前端的服务端二进制：
+#   make            构建 Web 前端及当前平台的二进制（bin/orvia）
+#   make linux      构建 Web 前端及 Linux amd64 二进制（bin/orvia-linux-amd64）
+#   make test       运行单元测试
+#   make generate   修改 queries/ 或数据库迁移后重新生成查询代码
 
 BIN := bin
 

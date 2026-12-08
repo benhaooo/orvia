@@ -123,7 +123,7 @@ export function CredentialFields({
   return null;
 }
 
-/** Who may use a connector: everyone, or chosen members and departments (a department includes its sub-departments). */
+/** 连接器可用范围：全员可用，或限定指定成员与部门（选中部门默认包含其子部门）。 */
 export function AccessPicker({ value, onChange }: { value: Access; onChange: (v: Access) => void }) {
   const { data: members = [] } = useMembers();
   const depts = useDepartments(!value.all);

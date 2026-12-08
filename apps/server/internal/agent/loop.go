@@ -14,14 +14,14 @@ type Tool struct {
 	Label       string
 	Description string
 	Parameters  map[string]any
-	// Sequential tools run alone: when the model calls one, the whole batch runs one by one (e.g. a confirmation).
+	// 若设为 true，只要模型本轮调用了该工具，整批工具调用都会串行逐个执行（例如需要用户确认的工具）。
 	Sequential bool
 	Execute    func(ctx context.Context, args json.RawMessage) (Result, error)
 }
 
 type Result struct {
 	Text string
-	// Images are shown to the model with the text; Data is base64.
+	// 图片会随文本结果一起传给模型；Data 为 base64 编码。
 	Images  []Image
 	Details any
 }
@@ -34,10 +34,9 @@ type Image struct {
 func Text(s string, details any) (Result, error) { return Result{Text: s, Details: details}, nil }
 
 type Event struct {
-	// text | thinking | tool_start | tool_end | compact_start | compact_end (compacting the conversation; Output
-	// is the error when it failed)
+	// 事件类型：text | thinking | tool_start | tool_end | compact_start | compact_end（压缩失败时 Output 为错误信息）
 	Type string
-	// text, thinking: the new piece; text also carries the whole text of the current message.
+	// text、thinking 事件中表示本次增量片段；text 事件同时通过 Text 携带当前消息截至目前的完整文本。
 	Delta      string
 	Text       string
 	ToolCallID string
@@ -53,27 +52,25 @@ type RunOptions struct {
 	Model  Model
 	System string
 	Tools  []*Tool
-	// History is what the run continues from (see LoadHistory); its messages carry their Seq.
+	// 本次运行续接的上下文历史（见 LoadHistory），其中消息需已带有 Seq。
 	History []Message
 	Prompt  string
-	// Seq is the last stored message's seq: the run numbers its messages from the next one.
+	// 当前已存储的最后一条消息的序号；本轮新产生的消息将从 Seq + 1 开始编号。
 	Seq      int
 	Room     Room
 	MaxTurns int
-	// Inbox, if set, is asked after each round of tool calls for messages the person sent meanwhile; they join the
-	// conversation before the next model call, so the run can take them into account. Not asked when the run is
-	// about to end (the model stopped calling tools, or the turns are used up): those wait for a run of their own.
+	// 若设置了 Inbox，每轮工具调用结束后都会拉取用户在执行期间新发来的消息，并在下次调用模型前加入对话。
+	// 若本轮即将结束（模型不再调用工具或步数已用完），则不再拉取，留待下一次独立运行处理。
 	Inbox func() []string
-	// OnEvent is called in order, never concurrently.
+	// 按事件发生顺序串行调用，不会并发触发。
 	OnEvent   func(Event)
 	OnMessage func(Message)
-	// OnRewrite is called with a message already handed to OnMessage (or loaded as history) whose content changed:
-	// old pictures were taken out. Callers replace their copy, so the next run continues from the same messages.
+	// 当此前已通过 OnMessage 保存或作为历史加载的消息发生内容改写时（例如旧图片被清理）触发。调用方应同步替换持久化副本，确保下次运行与本次发送一致。
 	OnRewrite func(Message)
 }
 
 type RunUsage struct {
-	// Input is prompt tokens not read from the provider's cache; CacheRead and CacheWrite are the rest.
+	// Input 为未命中提供商缓存的输入 token 数；其余输入 token 分别记在 CacheRead 和 CacheWrite 中。
 	Input       int     `json:"input"`
 	Output      int     `json:"output"`
 	CacheRead   int     `json:"cacheRead"`
@@ -90,8 +87,7 @@ type RunResult struct {
 	Aborted  bool
 }
 
-// DefaultMaxTurns is a new agent's limit on model calls per reply: enough for making and checking a file on the
-// computer.
+// 新建智能体单次回复默认允许的最大模型调用轮数，足以支撑在沙箱电脑上生成并校验文件。
 const DefaultMaxTurns = 60
 
 func Run(ctx context.Context, o RunOptions) RunResult {
@@ -188,8 +184,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		}
 		results := execute(ctx, calls, tools, emit)
 		if left := maxTurns - turn - 1; left == fewTurnsLeft && maxTurns > 2*fewTurnsLeft {
-			// Told with the last result rather than as a message of its own: it is stored with it, and no provider
-			// minds an extra line in a tool result.
+			// 将收尾提示附在最后一条工具结果末尾，而不是单独插入一条 user 消息：既可随工具结果一起落库，也不会触发部分提供商对连续 user 消息的限制。
 			last := &results[len(results)-1]
 			last.Content = append(Content{}, last.Content...)
 			last.Content = append(last.Content, Block{Type: "text", Text: fmt.Sprintf(fewTurnsNote, left)})
@@ -203,8 +198,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			}
 		}
 		if turn == maxTurns-1 && ctx.Err() == nil {
-			// Out of turns while still working: one more call, told to stop and report, so the run ends with a
-			// reply instead of a tool result. Its tool calls, if any, are not run.
+			// 步数耗尽时仍在调用工具：再追加一次模型调用要求立即停止并汇报进度，确保最终以助手回复而非工具结果收尾；此次即便返回工具调用也不会执行。
 			text := ""
 			am := ask([]Message{UserMessage(outOfTurns)}, func(d Delta) {
 				if d.Thinking {
@@ -234,7 +228,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 
 	res := RunResult{Messages: added, Aborted: ctx.Err() != nil}
 	for _, m := range added {
-		// A compaction's summary is a model call too.
+		// 压缩摘要本身也是一次模型调用，需要计入本次运行的用量统计。
 		if (m.Role == RoleAssistant || m.Role == RoleCompaction) && m.Usage != nil {
 			res.Usage.Input += m.Usage.Input
 			res.Usage.Output += m.Usage.Output
@@ -257,8 +251,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 	return res
 }
 
-// fewTurnsLeft model calls before the end, the model is told to start wrapping up, so it hands over what it has
-// instead of being stopped mid-way.
+// 距离步数上限还剩 fewTurnsLeft 轮时提醒模型开始收尾，以便主动交付阶段性成果，避免半途被强行打断。
 const fewTurnsLeft = 5
 
 const fewTurnsNote = "\n\n（系统提示：这次回复只剩 %d 步了。请尽快收尾：先把已经做好的成品交付，再说明完成了什么、还差什么。）"
@@ -266,8 +259,7 @@ const fewTurnsNote = "\n\n（系统提示：这次回复只剩 %d 步了。请�
 const outOfTurns = "（系统提示：这次能用的步骤已经用完，不能再调用工具。请直接回复：已经完成了什么、还差什么、" +
 	"做到一半的文件在哪里，以及员工接下来可以怎么让你继续。）"
 
-// execute runs one turn's tool calls, in parallel unless one of them is sequential, and returns their results in
-// call order.
+// 执行单轮内的工具调用：除非其中包含需串行的工具，否则并发执行，并按原调用顺序返回结果。
 func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit func(Event)) []Message {
 	sequential := false
 	for _, c := range calls {

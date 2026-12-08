@@ -1,14 +1,12 @@
-// Package agent runs the tool loop: send the conversation and tool definitions to a model, stream its answer, run
-// the tools it calls, hand back the results, until it stops calling tools.
+// agent 包负责运行工具调用主循环：将对话与工具定义发给模型、流式接收回复、执行工具并回传结果，直到模型不再调用工具为止。
 //
-// Messages are stored as JSON in messages.data, in the shape the earlier TypeScript runtime (pi) wrote, so old
-// conversations continue unchanged:
+// 消息以 JSON 形式存储在 messages.data 中，保持与早期 TypeScript 运行时（pi）一致的结构，以兼容历史对话：
 //
 //	user:       { role, content: [{type:"text", text}], timestamp }
 //	assistant:  { role, content: [text | thinking | toolCall], api, provider, model, usage, stopReason, errorMessage?, timestamp }
 //	toolResult: { role, toolCallId, toolName, content: [{type:"text", text} | {type:"image", data, mimeType}], details?, isError, timestamp }
 //
-// Image data is base64.
+// 图片数据均为 base64 编码。
 package agent
 
 import (
@@ -21,8 +19,7 @@ const (
 	RoleUser       = "user"
 	RoleAssistant  = "assistant"
 	RoleToolResult = "toolResult"
-	// RoleCompaction is a summary of the conversation before it: runs continue from the latest one (see
-	// LoadHistory). It is never sent to a model as it is.
+	// 对此前对话的压缩摘要：后续运行从最新一条 compaction 续接（见 LoadHistory），不会直接按原角色发给模型。
 	RoleCompaction = "compaction"
 )
 
@@ -35,7 +32,7 @@ const (
 )
 
 type Block struct {
-	// text | thinking | toolCall | image
+	// 块类型：text | thinking | toolCall | image
 	Type string `json:"type"`
 
 	Text string `json:"text,omitempty"`
@@ -53,7 +50,7 @@ type Block struct {
 	MimeType string `json:"mimeType,omitempty"`
 }
 
-// Content is a list of blocks; a plain string is read as one text block.
+// 内容块列表；反序列化时若 JSON 为纯字符串，则兼容读取为单个 text 块。
 type Content []Block
 
 func (c *Content) UnmarshalJSON(b []byte) error {
@@ -70,7 +67,7 @@ func (c *Content) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Usage of one model call. Cost is in US dollars.
+// 单次模型调用的用量统计；Cost 单位为美元。
 type Usage struct {
 	Input       int  `json:"input"`
 	Output      int  `json:"output"`
@@ -104,14 +101,14 @@ type Message struct {
 	Details    any    `json:"details,omitempty"`
 	IsError    bool   `json:"isError,omitempty"`
 
-	// compaction: the seq of the first message kept after the summary; 0 when none is.
+	// 仅用于 compaction 消息：摘要之后第一条保留消息的 seq；若未保留任何消息则为 0。
 	KeepFrom int `json:"keepFrom,omitempty"`
 
 	Timestamp int64 `json:"timestamp"`
 
-	// Seq is the message's place in the conversation (messages.seq); it is not part of the stored data.
+	// 消息在对话中的顺序号（对应数据库 messages.seq），不序列化进 JSON data 字段。
 	Seq int `json:"-"`
-	// Compacted marks the message whose first block is a compaction's summary: that compaction's seq.
+	// 标记首块被注入了压缩摘要的消息，值为对应 compaction 消息的 seq，仅运行时使用。
 	Compacted int `json:"-"`
 }
 
@@ -155,9 +152,8 @@ func (m *Message) ResultText() string {
 	return strings.Join(parts, "\n")
 }
 
-// Stored is the message as kept in the conversation. Pictures stay, so the next run sends what this one did and
-// the provider's cache carries over; they leave the context when there are too many (see trimImages) or with a
-// compaction. A summary put in front of a kept message is not part of it.
+// 返回用于落库保存的消息副本。图片会原样保留，以便下次运行发送完全一致的内容、延续提供商缓存（仅在图片过多或压缩时才移除，见 trimImages）。
+// 若该保留消息头部临时拼入了压缩摘要，落库时会剔除该摘要块。
 func (m Message) Stored() Message {
 	if m.Compacted != 0 && len(m.Content) > 0 {
 		m.Content = m.Content[1:]
@@ -166,7 +162,7 @@ func (m Message) Stored() Message {
 	return m
 }
 
-// WithoutImages drops picture data from messages, for a model that cannot see: it learns there was a picture.
+// 为不支持视觉的模型剥离图片二进制数据，仅保留图片占位信息使其知道曾有图片存在。
 func WithoutImages(msgs []Message) []Message {
 	out := make([]Message, len(msgs))
 	for i, m := range msgs {

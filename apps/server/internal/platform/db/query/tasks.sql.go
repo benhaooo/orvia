@@ -165,7 +165,7 @@ const taskByID = `-- name: TaskByID :one
 select id, tenant_id, user_id, agent_id, name, prompt, cron, timezone, target, enabled, conversation_id, last_run_at, last_status, created_at, updated_at, deleted_at, next_run_at from scheduled_tasks where id = $1
 `
 
-// Deleted tasks too: a run already started still reports.
+// 包含已软删除的任务：已触发运行的定时任务仍需上报执行结果。
 func (q *Queries) TaskByID(ctx context.Context, id string) (ScheduledTask, error) {
 	row := q.db.QueryRow(ctx, taskByID, id)
 	var i ScheduledTask

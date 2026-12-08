@@ -220,12 +220,12 @@ function Agents({ d }: { d: SkillDetail }) {
   const [on, setOn] = useState(stored);
   const changed = d.agentList.some((a) => a.on !== on.includes(a.id));
   useLeaveGuard(changed);
-  // Follow refetches unless there are unsaved ticks.
+  // 没有未保存勾选时同步最新列表；存在未保存修改则保留当前勾选。
   useEffect(() => {
     if (!changed) setOn(stored());
-    // Only when the stored list changes.
+    // 仅在已保存的智能体列表发生变化时重置勾选状态。
   }, [d.agentList]);
-  // Unticking an agent that had every skill turns it into a list of the others.
+  // 若取消勾选原本拥有“全部技能”的智能体，保存后它将转为显式绑定其余技能的列表。
   const narrows = d.agentList.some((a) => a.all && a.on && !on.includes(a.id));
 
   return (
@@ -331,7 +331,7 @@ function EditProfile({ d, open, onClose }: { d: SkillDetail; open: boolean; onCl
     const l = look(d);
     setP(l);
     setExamples(l.examples.join("\n"));
-    // Only on opening: a refetch while the dialog is open keeps what the admin typed.
+    // 仅在打开弹窗时初始化表单，避免弹窗开启期间后台刷新覆盖管理员正在输入的内容。
   }, [open]);
 
   return (

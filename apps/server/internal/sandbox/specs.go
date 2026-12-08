@@ -19,10 +19,10 @@ type Spec struct {
 	Description string `json:"description"`
 }
 
-// Computer is an agent's own sandbox setup; empty fields follow the tenant's defaults.
+// Computer 是单个智能体的沙箱覆盖配置；留空的字段沿用租户默认设置。
 type Computer struct {
 	Spec string `json:"spec,omitempty"`
-	// Network is open, allowlist or closed.
+	// Network 取值为 open、allowlist 或 closed。
 	Network      string   `json:"network,omitempty"`
 	AllowDomains []string `json:"allowDomains,omitempty"`
 }
@@ -74,8 +74,7 @@ func cleanDomains(list []string) ([]string, error) {
 		}
 		out = append(out, d)
 	}
-	// Sorted and without repeats: the list is part of a sandbox's network key, and the same domains typed in
-	// another order must not replace every sandbox.
+	// 排序并去重：域名列表会参与计算沙箱的 network key，不能因为输入顺序不同就误判配置变化而重建所有沙箱。
 	slices.Sort(out)
 	out = slices.Compact(out)
 	if len(out) > 200 {
@@ -97,8 +96,7 @@ func (m machine) key() string {
 	return m.Network
 }
 
-// machine resolves an agent's computer against the tenant's settings. A spec that was removed falls back to the
-// default.
+// machine 结合租户默认设置解析智能体最终使用的沙箱配置；若智能体绑定的规格已被删除，则回退到租户默认模板。
 func (st Settings) machine(c Computer) machine {
 	m := machine{Template: st.Template, Network: st.Network, AllowDomains: st.AllowDomains}
 	for _, sp := range st.Specs {
@@ -165,7 +163,7 @@ func (s *Service) SaveSpecs(ctx context.Context, tenantID string, in SpecsInput)
 		def = specs[0].Template
 	}
 	if len(specs) == 0 {
-		// Without specs the default template stays what it is; it is not set from here.
+		// 清空规格列表时保留当前默认模板不变，不在此处覆盖。
 		cur, err := s.Settings(ctx, tenantID)
 		if err != nil {
 			return Settings{}, err
@@ -182,8 +180,7 @@ func (s *Service) SaveSpecs(ctx context.Context, tenantID string, in SpecsInput)
 	return s.Settings(ctx, tenantID)
 }
 
-// ensureRow writes the settings in effect now (the deployment's defaults) when the tenant never saved any, so that
-// changing one part does not reset the rest.
+// ensureRow 在租户尚未保存过沙箱配置时，先把当前生效的默认配置落库，避免单独修改某一项时把其余默认值重置。
 func (s *Service) ensureRow(ctx context.Context, tenantID string) error {
 	if _, err := s.q.SandboxSettings(ctx, tenantID); !db.NoRows(err) {
 		return err

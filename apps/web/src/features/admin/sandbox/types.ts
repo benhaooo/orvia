@@ -23,7 +23,7 @@ export interface Spec {
   description: string;
 }
 
-/** A template on the sandbox service. cpu is in millicores; 0 when the service does not say. */
+/** 沙箱服务端的模板信息；cpu 单位为 millicore，服务端未返回时为 0。 */
 export interface CubeTemplate {
   templateID: string;
   aliases: string[] | null;
@@ -33,7 +33,7 @@ export interface CubeTemplate {
   memoryMB: number;
 }
 
-/** What the settings form sends; an empty apiKey keeps the stored one. */
+/** 设置表单提交结构；apiKey 留空则保留已保存的密钥。 */
 export type SandboxInput = Omit<SandboxSettings, "hasKey" | "specs" | "template"> & { apiKey: string };
 
 export interface LiveSandbox {
@@ -42,14 +42,14 @@ export interface LiveSandbox {
   kind: "web" | "feishu_p2p" | "feishu_group" | "scheduled";
   title: string | null;
   user: string;
-  /** running | paused | gone | unknown */
+  /** 运行状态：running | paused | gone | unknown */
   state: string;
   createdAt: string;
   lastUsedAt: string;
   memoryMB: number;
   deleted: boolean;
   template: string;
-  /** open | closed | allowlist:a.com,b.com */
+  /** 网络模式：open | closed | allowlist:a.com,b.com */
   network: string;
 }
 
@@ -66,7 +66,7 @@ export interface Skill {
   name: string;
   description: string;
   license: string;
-  /** github | upload */
+  /** 来源：github | upload */
   source: string;
   sourceUrl: string;
   path: string;
@@ -75,7 +75,7 @@ export interface Skill {
   files: number;
   enabled: boolean;
   updatedAt?: string;
-  /** How people see it; null while the server is still writing it. */
+  /** 面向用户展示的技能简介；服务端尚未生成完成时为 null。 */
   profile: SkillProfile | null;
   agents: number;
   uses: number;
@@ -85,7 +85,7 @@ export interface SkillProfile {
   title: string;
   summary: string;
   details: string;
-  /** docs | data | design | writing | research | dev | other */
+  /** 分类：docs | data | design | writing | research | dev | other */
   category: string;
   icon: string;
   examples: string[];
@@ -94,7 +94,7 @@ export interface SkillProfile {
 export interface SkillDetail extends Skill {
   readme: string;
   fileList: { path: string; size: number }[];
-  /** Agents with the computer on; `all` = it may use every enabled skill. */
+  /** 开启了电脑能力的智能体列表；`all` 为 true 表示可使用所有已启用技能。 */
   agentList: { id: string; name: string; on: boolean; all: boolean }[];
   recent: { runId: string; conversationId: string; title: string; user: string; agent: string; at: string }[];
 }
@@ -102,7 +102,7 @@ export interface SkillDetail extends Skill {
 export interface SkillFileContent {
   path: string;
   size: number;
-  /** Empty when binary or too large. */
+  /** 二进制文件或体积过大时为空字符串。 */
   text: string;
   binary: boolean;
 }

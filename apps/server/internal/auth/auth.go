@@ -1,5 +1,5 @@
-// Package auth is web sign-in: a random token in an httpOnly cookie (only its hash in the database), and the
-// checks every API handler wraps itself in.
+// Package auth 负责 Web 会话认证：将随机 token 存入 httpOnly Cookie（数据库仅存其哈希），
+// 并为各类 API handler 提供统一的鉴权与同源校验包装器。
 package auth
 
 import (
@@ -77,7 +77,7 @@ func (s *Sessions) Destroy(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// EndOthers signs the user out everywhere except the request's own session (pass nil to end them all).
+// EndOthers 清除指定用户在其他端的所有会话，仅保留当前请求携带的会话（传入 nil 时清除全部会话）。
 func (s *Sessions) EndOthers(ctx context.Context, userID string, r *http.Request) error {
 	keep := ""
 	if r != nil {
@@ -88,7 +88,7 @@ func (s *Sessions) EndOthers(ctx context.Context, userID string, r *http.Request
 	return s.q.DeleteUserSessions(ctx, query.DeleteUserSessionsParams{UserID: userID, KeepHash: keep})
 }
 
-// SafeNext allows only same-site paths after sign-in, never another host ("//x" and "/\\x" are hosts to browsers).
+// SafeNext 校验登录后的跳转路径，仅允许同站相对路径（浏览器会将 "//x" 与 "/\\x" 解析为外部主机，需拦截）。
 func SafeNext(n string) string {
 	if strings.HasPrefix(n, "/") && !strings.HasPrefix(n, "//") && !strings.HasPrefix(n, "/\\") {
 		return n
@@ -122,8 +122,8 @@ func cookie(r *http.Request) string {
 
 type Handler func(w http.ResponseWriter, r *http.Request, u *User) error
 
-// Required lets only signed-in users through. Writes must come from our own origin: agent output can contain links
-// and the cookie is sent with any request to this host, so this stops cross-site requests riding on it.
+// Required 仅放行已登录用户，且要求所有写请求必须同源：智能体输出可能包含外部链接，
+// 而浏览器会自动在跨站请求中附带 Cookie，以此防止跨站请求伪造（CSRF）。
 func (s *Sessions) Required(h Handler) http.Handler {
 	return httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.sameOrigin(r) {
@@ -140,8 +140,8 @@ func (s *Sessions) Required(h Handler) http.Handler {
 	})
 }
 
-// Public is for writes that need no session yet (signing in): still only from our own origin, so another site
-// can't sign a visitor into an account of its choosing.
+// Public 用于尚未建立会话的公开接口（如登录、初始化），但仍强制校验写请求同源，
+// 防止第三方站点诱导访问者登录到攻击者指定的账号（Login CSRF）。
 func (s *Sessions) Public(h httpx.HandlerFunc) http.Handler {
 	return httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.sameOrigin(r) {
@@ -163,7 +163,7 @@ func (s *Sessions) Admin(h Handler) http.Handler {
 func (s *Sessions) sameOrigin(r *http.Request) bool {
 	origin := r.Header.Get("origin")
 	if origin == "" {
-		return true // non-browser clients; browsers always send Origin on cross-site writes
+		return true // 非浏览器客户端无 Origin 头；浏览器发起跨站写请求时必定携带 Origin
 	}
 	o, err := url.Parse(origin)
 	if err != nil || o.Host == "" {

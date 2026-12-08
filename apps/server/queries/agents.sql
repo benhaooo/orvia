@@ -18,8 +18,7 @@ insert into agents (tenant_id, name, description, system_prompt, tools, model, s
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *;
 
 -- name: UpdateAgent :one
--- Fields left null keep their value; the model, the skills and the computer are replaced (also by null) only when
--- set_model / set_skills / set_computer is true.
+-- 为 null 的字段保留原值；仅当 set_model / set_skills / set_computer 为 true 时，才替换 model、skills、computer（允许置为 null）。
 update agents set
   name = coalesce(sqlc.narg('name'), name),
   description = coalesce(sqlc.narg('description'), description),

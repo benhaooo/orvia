@@ -9,7 +9,7 @@ import (
 	"orvia/internal/platform/db"
 )
 
-// TestKeepsAnAdminWithAPassword needs an empty database: ORVIA_TEST_DATABASE_URL.
+// TestKeepsAnAdminWithAPassword 依赖空测试库，需通过环境变量 ORVIA_TEST_DATABASE_URL 指定连接串。
 func TestKeepsAnAdminWithAPassword(t *testing.T) {
 	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
 	if url == "" {
@@ -62,7 +62,7 @@ func TestKeepsAnAdminWithAPassword(t *testing.T) {
 		t.Fatal("another admin has a password now:", err)
 	}
 
-	// A tenant whose admins never had passwords (dev-session) can still manage members.
+	// 从未设置过密码管理员的租户（如通过 dev-session 初始化）仍可正常管理成员状态。
 	var other, admin, someone string
 	if err := pool.QueryRow(ctx, `insert into tenants (slug, name) values ('nopw-' || gen_random_uuid(), 't') returning id`).Scan(&other); err != nil {
 		t.Fatal(err)

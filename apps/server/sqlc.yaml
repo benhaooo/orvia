@@ -1,5 +1,5 @@
-# Queries live in queries/*.sql, one file per domain; `go tool sqlc generate` checks them against the schema
-# (the baseline plus the goose migrations) and writes typed Go code to internal/platform/db/query.
+# SQL 查询按业务域分文件放在 queries/*.sql；`go tool sqlc generate` 会对照数据库结构
+#（baseline 加上 goose 迁移脚本）做校验，并生成强类型 Go 代码到 internal/platform/db/query。
 version: "2"
 sql:
   - engine: postgresql

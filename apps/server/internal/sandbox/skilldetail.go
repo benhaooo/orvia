@@ -49,7 +49,7 @@ type SkillDetail struct {
 	Recent []SkillUse   `json:"recent"`
 }
 
-// mayUse reads agents.skills (null = every enabled skill).
+// mayUse 解析 agents.skills 配置（null 表示允许使用全部已启用技能）。
 func mayUse(raw json.RawMessage, name string) bool {
 	if len(raw) == 0 || string(raw) == "null" {
 		return true
@@ -152,7 +152,7 @@ func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*Skil
 	return d, nil
 }
 
-// SkillFileContent is one file of a skill; Text is empty when it is binary or too large to show.
+// SkillFileContent 表示技能包内的单个文件；当文件为二进制或体积超过展示上限时，Text 为空。
 type SkillFileContent struct {
 	Path   string `json:"path"`
 	Size   int    `json:"size"`
@@ -183,8 +183,8 @@ func (s *Service) SkillFile(ctx context.Context, tenantID, name, path string) (*
 	return out, nil
 }
 
-// SetSkillAgents chooses which agents (among those with the computer on) may use a skill. An agent that could use
-// every skill keeps that when chosen, and gets every other skill listed when it is not.
+// SetSkillAgents 设置哪些已开启电脑能力的智能体可以使用指定技能。
+// 原本配置为“全部技能（null）”的智能体若被选中则继续保持 null，若被取消则展开并写入除当前技能外的其他全部技能。
 func (s *Service) SetSkillAgents(ctx context.Context, tenantID, name string, agentIDs []string) error {
 	if _, err := s.skillInfo(ctx, tenantID, name); err != nil {
 		return err
@@ -193,7 +193,7 @@ func (s *Service) SetSkillAgents(ctx context.Context, tenantID, name string, age
 	if err != nil {
 		return err
 	}
-	// In one transaction with the agents locked: two admins changing different skills must not undo each other.
+	// 在同一事务内锁定智能体行更新，防止两个管理员同时修改不同技能权限时互相覆盖。
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		agents, err := q.LockComputerAgents(ctx, tenantID)

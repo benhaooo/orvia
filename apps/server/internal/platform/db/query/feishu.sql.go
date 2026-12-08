@@ -357,7 +357,7 @@ insert into integration_status (platform, app_id, state, updated_at, last_event_
 on conflict (platform, app_id) do update set last_event_at = now()
 `
 
-// A new row stays stale (updated an hour ago) until the connection itself reports.
+// 新建记录的 updated_at 设为 1 小时前，保持过期状态，直到连接自身主动上报状态为止。
 func (q *Queries) MarkConnectionEvent(ctx context.Context, appID string) error {
 	_, err := q.db.Exec(ctx, markConnectionEvent, appID)
 	return err

@@ -16,8 +16,7 @@ import (
 	"orvia/internal/platform/httpx"
 )
 
-// Service is conversations as the web sees them. Access to one conversation is checked by the caller; owner-only
-// changes are checked here.
+// Service 提供 Web 端视角的对话能力。单条对话的访问权限由调用方校验；仅限所有者的修改操作在此处校验。
 type Service struct {
 	q      *query.Queries
 	access *access.Access
@@ -107,7 +106,7 @@ func (s *Service) Create(ctx context.Context, u *auth.User, agentID string) (*Vi
 	return &View{ID: c.ID, Kind: c.Kind, Title: c.Title, AgentID: ag.ID, AgentName: ag.Name, UpdatedAt: httpx.Time{Time: c.UpdatedAt}}, nil
 }
 
-// ownWeb: rename and delete apply only to the owner's web conversations (Feishu chats are shared and mirror Feishu).
+// ownWeb 限制仅对话所有者可重命名或删除自己的 Web 对话（飞书对话属于共享会话并镜像飞书侧状态）。
 func (s *Service) ownWeb(ctx context.Context, u *auth.User, id string) error {
 	_, err := s.q.OwnWebConversation(ctx, query.OwnWebConversationParams{ID: id, UserID: &u.ID})
 	if db.NoRows(err) {
@@ -128,7 +127,7 @@ func (s *Service) Rename(ctx context.Context, u *auth.User, id, title string) er
 	return s.q.SetConversationTitle(ctx, query.SetConversationTitleParams{ID: id, Title: &name})
 }
 
-// Remove hides a conversation from the user; it is kept for audit.
+// Remove 仅对用户隐藏对话（软删除），底层记录保留用于审计。
 func (s *Service) Remove(ctx context.Context, u *auth.User, id string) error {
 	if err := s.ownWeb(ctx, u, id); err != nil {
 		return err
@@ -136,7 +135,7 @@ func (s *Service) Remove(ctx context.Context, u *auth.User, id string) error {
 	return s.q.DeleteConversation(ctx, id)
 }
 
-// ToolOutput is the full output of one tool call (the live stream carries a shortened copy).
+// ToolOutput 返回单次工具调用的完整输出（实时事件流中只携带截断后的摘要）。
 func (s *Service) ToolOutput(ctx context.Context, conversationID, callID string) (string, error) {
 	data, err := s.q.ToolResult(ctx, query.ToolResultParams{ConversationID: conversationID, CallID: callID})
 	if db.NoRows(err) {

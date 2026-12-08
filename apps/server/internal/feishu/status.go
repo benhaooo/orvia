@@ -8,13 +8,13 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// The long connection's health, as seen by whichever gateway holds it. Kept in integration_status so the admin
-// console can read it from any process; an entry not refreshed for 90 s means no gateway is connected.
+// 长连接的健康状态由持有连接的 gateway 写入 integration_status，供管理后台跨进程读取；
+// 超过 90 秒未刷新即视为当前没有活跃连接的 gateway。
 
 const statusStale = 90 * time.Second
 
 type ConnectionStatus struct {
-	// idle | connecting | connected | reconnecting | failed
+	// 取值：idle | connecting | connected | reconnecting | failed
 	State string
 	Error string
 	At    time.Time

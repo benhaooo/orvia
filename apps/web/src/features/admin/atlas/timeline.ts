@@ -1,6 +1,6 @@
 import type { Act, AtlasData } from "./types";
 
-/** Real activity, in order, with display times: long quiet gaps are squeezed, a run's own steps keep their rhythm. */
+/** 按真实顺序排布回放时间轴：压缩长段空闲间隔，同时保留单次对话内部各步骤的节奏。 */
 export function buildTimeline(data: AtlasData) {
   const acts: { real: Date; act: Act }[] = [];
   const userOf = new Map(data.replay.runs.map((r) => [r.id, r.userId]));
@@ -11,7 +11,7 @@ export function buildTimeline(data: AtlasData) {
   for (const t of data.replay.tools) {
     acts.push({ real: new Date(t.at), act: { type: "tool", runId: t.runId, userId: userOf.get(t.runId) ?? null, tool: t.tool, ok: t.ok } });
   }
-  // Same timestamp: run before its tools before its end.
+  // 同一时间戳下按「发起 → 工具调用 → 结束」排序。
   const rank = { run: 0, tool: 1, done: 2 };
   acts.sort((a, b) => a.real.getTime() - b.real.getTime() || rank[a.act.type] - rank[b.act.type]);
   let t = 600;

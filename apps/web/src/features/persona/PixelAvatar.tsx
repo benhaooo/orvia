@@ -6,12 +6,11 @@ import { frame, runs } from "./rig";
 import type { AvatarState, Fidget, Persona } from "./types";
 
 /**
- * An agent drawn as its pixel character, doing `state`. No frame around it: the character is the avatar.
+ * 按指定 `state` 绘制智能体的像素角色，无外框，角色本身即头像。
  *
- * `view="avatar"` is a square around the character, for rows and the rail; `view="full"` adds room above and around
- * it for bubbles and effects. Pixel art stays crisp at whole multiples of the grid: the avatar view is 16 pixels, so
- * 32 or 48; the full view is 24 wide, so 96, 120, 168. Only `animate` avatars move; the rest show the state's first
- * frame.
+ * `view="avatar"` 为贴合角色的正方形视图（用于列表行与侧边栏）；`view="full"` 在上方与四周预留空间以容纳气泡和特效。
+ * 像素画需按网格整数倍缩放才能保持边缘锐利：avatar 视图宽 16px，建议尺寸 32 或 48；full 视图宽 24px，建议尺寸 96、120、168。
+ * 仅当 `animate` 为 true 时播放动画，其余情况固定显示该状态的首帧。
  */
 export function PixelAvatar({
   persona,

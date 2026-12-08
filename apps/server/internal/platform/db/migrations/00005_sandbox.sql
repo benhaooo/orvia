@@ -2,26 +2,26 @@
 CREATE TABLE sandbox_settings (
   tenant_id uuid PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
   enabled boolean NOT NULL DEFAULT false,
-  -- E2B-compatible control API, the proxy that reaches envd inside sandboxes, its routing domain, and the template.
+  -- 兼容 E2B 的控制面 API、访问沙箱内 envd 的代理地址、路由域名及默认模板。
   api_url text NOT NULL DEFAULT '',
   api_key text,
   proxy_url text NOT NULL DEFAULT '',
   domain text NOT NULL DEFAULT '',
   template text NOT NULL DEFAULT '',
-  -- open | allowlist | closed
+  -- 网络策略：open | allowlist | closed
   network text NOT NULL DEFAULT 'open',
   allow_domains text[] NOT NULL DEFAULT '{}',
   max_running int NOT NULL DEFAULT 2,
   idle_minutes int NOT NULL DEFAULT 10,
-  -- A sandbox unused this long is destroyed; at most max_paused are kept paused (0 = no limit).
+  -- 沙箱闲置超过该天数即销毁；最多保留 max_paused 个暂停状态的沙箱（0 表示不限制）。
   keep_days int NOT NULL DEFAULT 7,
   max_paused int NOT NULL DEFAULT 0,
-  -- Attachments and delivered files are deleted this long after they were last used.
+  -- 附件与交付文件在最后一次使用后保留的天数，到期后删除。
   file_days int NOT NULL DEFAULT 90,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- The sandbox of each conversation. A destroyed one keeps its row (killed_at) until the next sandbox replaces it.
+-- 每个会话对应的沙箱。已销毁的沙箱会保留记录（标记 killed_at），直到被新沙箱替换。
 CREATE TABLE sandboxes (
   conversation_id uuid PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
   tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -32,17 +32,16 @@ CREATE TABLE sandboxes (
 );
 CREATE INDEX sandboxes_live ON sandboxes (tenant_id, last_used_at) WHERE killed_at IS NULL;
 
--- Files kept by Orvia: attachments (input) and what the agent made in outputs/ (output). Each change of a path is
--- a new version.
+-- Orvia 持久化保存的文件：用户上传的附件（input）及 Agent 在 outputs/ 中生成的文件（output）；同一路径每次变更生成新版本。
 CREATE TABLE files (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
   run_id uuid REFERENCES runs(id) ON DELETE SET NULL,
   user_id uuid REFERENCES users(id) ON DELETE SET NULL,
-  -- input | output
+  -- 文件来源：input | output
   source text NOT NULL,
-  -- Relative to the sandbox's /workspace, e.g. outputs/周报.pptx.
+  -- 相对于沙箱 /workspace 的路径，例如 outputs/周报.pptx。
   path text NOT NULL,
   version int NOT NULL,
   name text NOT NULL,

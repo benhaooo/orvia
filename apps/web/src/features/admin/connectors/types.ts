@@ -9,7 +9,7 @@ export interface Access {
 
 export interface Connector {
   id: string;
-  /** "mcp", or a native tool pack Orvia implements ("feishu"): no address, credentials or test; can't be deleted. */
+  /** `"mcp"` 或 Orvia 原生工具包（如 `"feishu"`）；原生工具包无服务地址、凭据与连通性测试，且不可删除。 */
   kind: string;
   slug: string;
   name: string;
@@ -30,7 +30,7 @@ export interface Connector {
   updatedAt: string;
   credential: { header?: string; valueHint?: string; hasClientSecret?: boolean; identityKey?: string };
   oauth?: { clientId?: string; manual: boolean; authorizationEndpoint?: string };
-  /** A picture the admin linked; null shows the template's icon. */
+  /** 管理员自定义的图标链接；为 null 时回退显示模板默认图标。 */
   iconUrl: string | null;
   stats?: { toolCount: number; enabledTools: number; newTools: number; grants: number; calls7d: number };
 }
@@ -81,7 +81,7 @@ export interface TestResult {
   removed: number;
 }
 
-/** A create, or a change of some settings. Secrets left empty keep their stored value. */
+/** 创建或更新连接器配置；密钥类字段留空则保留已保存的值。 */
 export interface ConnectorInput {
   name?: string;
   slug?: string;
@@ -99,7 +99,7 @@ export interface ConnectorInput {
   access?: Access;
   enabled?: boolean;
   regenerateKey?: boolean;
-  /** Empty goes back to the template's icon. */
+  /** 留空则恢复为模板默认图标。 */
   iconUrl?: string;
 }
 

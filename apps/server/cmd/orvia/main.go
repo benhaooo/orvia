@@ -1,10 +1,10 @@
-// Command orvia is the whole server in one program. ROLE picks what it runs: gateway (HTTP API, web app, Feishu
-// long connection), worker (executes queued runs and the scheduler), or all (both, the default).
+// orvia 将完整服务端打包为单个可执行程序，通过 ROLE 选择运行角色：gateway（HTTP API、Web 应用与飞书长连接）、
+// worker（执行队列任务与定时调度）或 all（同时运行两者，默认值）。
 //
-//	orvia                          start the server
-//	orvia ask "现在几点了？"         talk to the default model from the terminal
-//	orvia dev-session [name] [role] development only: print a session cookie for a local test user
-//	orvia setup-code                the code the first-run form asks for (while there is no admin)
+//	orvia                           启动服务端
+//	orvia ask "现在几点了？"          在终端中直接向默认模型提问
+//	orvia dev-session [name] [role] 仅限开发环境：为本地测试用户生成并打印会话 Cookie
+//	orvia setup-code                打印首次初始化表单所需的安装码（仅在尚无管理员时有效）
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	_ "time/tzdata" // schedules and timestamps use Asia/Shanghai even where the system has no zone files
+	_ "time/tzdata" // 定时调度与时间戳固定使用 Asia/Shanghai，即使宿主系统缺少时区文件也能正常运行
 
 	"github.com/riverqueue/river"
 
@@ -140,15 +140,15 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	if cfg.Gateway {
 		setup.Finish(ctx, ts)
 		cs.SyncPacks(ctx)
-		// Connecting or changing Feishu creates its tool pack; OnChange runs on every process, packs only here.
+		// 接入或修改飞书配置时会同步创建对应的工具包；OnChange 会在每个进程触发，但工具包仅由 gateway 同步。
 		fs.OnChange(func() { cs.SyncPacks(context.WithoutCancel(ctx)) })
 	}
 
 	if worker != nil {
 		worker.Listen()
-		// A worker may start before any gateway has migrated the database: keep trying.
+		// worker 可能比 gateway 更早启动并先于数据库迁移完成：持续重试直到队列就绪。
 		for attempt := 1; ; attempt++ {
-			// Not tied to the signal: on shutdown the queue stops softly (below) instead of cancelling runs.
+			// 不绑定进程退出信号：停机时需走下方的优雅停止流程，避免直接中断正在执行的运行。
 			err := q.Client.Start(context.WithoutCancel(ctx))
 			if err == nil {
 				break
@@ -166,7 +166,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 			}
 		}
 		defer func() {
-			// Take no new runs and let the ones in flight finish; after 90 s, stop them.
+			// 停止接收新任务并等待进行中的运行结束，超过 90 秒后强制中止。
 			sctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			defer cancel()
 			if err := q.Client.Stop(sctx); err != nil {
@@ -175,7 +175,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 				_ = q.Client.StopAndCancel(hctx)
 			}
 		}()
-		// Profiles for skills that have none (installed before they were jobs, or whose job gave up).
+		// 为尚无画像的技能补齐画像任务（例如在任务化之前已安装，或此前生成任务已放弃重试的技能）。
 		if _, err := q.Client.Insert(ctx, sandbox.ProfileBackfillArgs{}, nil); err != nil {
 			slog.Warn("queue skill profiles", "err", err)
 		}

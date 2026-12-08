@@ -154,7 +154,7 @@ type EnsureGroupConversationParams struct {
 	Title      *string `json:"title"`
 }
 
-// updated_at = epoch: sorts below groups with activity.
+// 将 updated_at 设为 epoch（1970-01-01），使尚未产生对话的群排在有活跃记录的群之后。
 func (q *Queries) EnsureGroupConversation(ctx context.Context, arg EnsureGroupConversationParams) error {
 	_, err := q.db.Exec(ctx, ensureGroupConversation,
 		arg.TenantID,

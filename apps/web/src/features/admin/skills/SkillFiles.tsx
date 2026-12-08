@@ -45,7 +45,7 @@ export function SkillFiles({ d, open, onClose }: { d: SkillDetail; open: boolean
   const tree = useMemo(() => treeOf(d.fileList), [d.fileList]);
   const first = d.fileList.find((f) => f.path === "SKILL.md")?.path ?? d.fileList[0]?.path ?? null;
   const [chosen, setPath] = useState<string | null>(first);
-  // A file gone after an update (or another skill's page) falls back to the first one.
+  // 技能更新或切换导致当前选中文件不存在时，回退到默认首文件。
   const path = chosen && d.fileList.some((f) => f.path === chosen) ? chosen : first;
   const [opened, setOpened] = useState<Set<string>>(() => new Set(tree.filter((n) => n.children).map((n) => n.path)));
   const toggle = (p: string) => setOpened((s) => (s.has(p) ? new Set([...s].filter((x) => x !== p)) : new Set([...s, p])));

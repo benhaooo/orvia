@@ -33,7 +33,7 @@ var AppScopes = []Scope{
 	{"contact:user.department:readonly", "获取员工所在部门（连接器按部门限制范围时用，可选）", false},
 }
 
-// SkillGroups group the Feishu pack's tools for the integration page (the tools themselves are feishu.Pack).
+// SkillGroups 将 feishu.Pack 中的飞书工具按能力维度分组，供接入配置页展示。
 type SkillGroup struct {
 	ID          string
 	Name        string

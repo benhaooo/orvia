@@ -41,7 +41,7 @@ export const useChat = create<ChatState>((set, get) => ({
     try {
       saved = localStorage.getItem(AGENT_KEY);
     } catch {
-      /* none */
+      /* 读取受限时回退为空 */
     }
     set({ me, agentId: saved });
   },
@@ -51,7 +51,7 @@ export const useChat = create<ChatState>((set, get) => ({
     try {
       localStorage.setItem(AGENT_KEY, id);
     } catch {
-      /* not remembered */
+      /* 写入受限时静默忽略 */
     }
   },
 
@@ -62,7 +62,7 @@ export const useChat = create<ChatState>((set, get) => ({
     set({ activeId: id, timeline: emptyTimeline(), ready: id === null, connected: true });
     if (!id) return;
 
-    // EventSource reconnects by itself and sends Last-Event-ID, so the server resumes where we left off.
+    // EventSource 断线后会自动重连并携带 Last-Event-ID，服务端据此从断点续推
     const es = new EventSource(`/api/conversations/${id}/stream`);
     source = es;
     es.onmessage = (m) => {

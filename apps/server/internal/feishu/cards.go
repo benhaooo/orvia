@@ -5,9 +5,9 @@ import (
 	"unicode/utf8"
 )
 
-// Interactive cards, JSON 1.0. update_multi lets us patch a card after sending it.
+// 飞书交互卡片（JSON 1.0）。开启 update_multi 以便在发出后局部更新卡片内容。
 
-// maxCardText: Feishu caps the whole card at 30 KB; leave room for the rest.
+// 飞书整张卡片上限为 30 KB，正文预留空间给其余字段。
 const maxCardText = 12_000
 
 type obj = map[string]any
@@ -94,7 +94,7 @@ type ConfirmState struct {
 	ActionID string `json:"actionId"`
 	Title    string `json:"title"`
 	Body     string `json:"body"`
-	// pending | confirmed | cancelled | expired | done | failed
+	// 取值：pending | confirmed | cancelled | expired | done | failed
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
 }
@@ -108,7 +108,7 @@ var confirmStatus = map[string][2]string{
 	"failed":    {"执行失败", "red"},
 }
 
-// ConfirmCardObject asks the requester to confirm a side effect; buttons report back through card.action.trigger.
+// 生成确认卡片，请发起人确认有副作用的操作；按钮点击通过 card.action.trigger 回调。
 func ConfirmCardObject(s ConfirmState) obj {
 	st := confirmStatus[s.Status]
 	elements := []any{md(s.Body)}

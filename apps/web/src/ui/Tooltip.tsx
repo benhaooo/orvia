@@ -9,7 +9,7 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** A short label on hover / keyboard focus, in place of the browser's `title`. The child must accept a ref. */
+/** 悬停或键盘聚焦时显示的简短提示，用于替代浏览器原生 title。子节点必须支持透传 ref。 */
 export function Tooltip({ content, side = "bottom", children }: { content: ReactNode; side?: "top" | "right" | "bottom" | "left"; children: ReactNode }) {
   if (!content) return <>{children}</>;
   return (

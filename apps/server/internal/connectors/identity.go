@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// IdentityHeader carries the employee's identity to a connector that trusts Orvia (auth "identity"): a JWT (HS256)
-// signed with the connector's own key, valid for 5 minutes.
+// IdentityHeader 在身份透传模式（auth = "identity"）下携带员工身份，值为使用连接器密钥签名的 HS256 JWT，有效期 5 分钟。
 const IdentityHeader = "X-Orvia-Identity"
 
 const identityTTL = 5 * time.Minute
@@ -36,7 +35,7 @@ type identityClaims struct {
 	Name   string `json:"name"`
 	Tenant string `json:"tenant"`
 	Email  string `json:"email,omitempty"`
-	// The person at the company's single sign-on (OIDC iss and sub), for systems that use the same sign-on.
+	// 企业单点登录身份（OIDC iss 与 sub），供共用同一套 SSO 的外部系统关联用户。
 	SSOIssuer    string `json:"sso_iss,omitempty"`
 	SSOSubject   string `json:"sso_sub,omitempty"`
 	FeishuAppID  string `json:"feishu_app_id,omitempty"`
@@ -47,7 +46,7 @@ type identityClaims struct {
 	Jti          string `json:"jti"`
 }
 
-// audience is the connector's address without its query, as the token's aud.
+// audience 去掉连接器地址的 query 和 fragment 作为 JWT 的 aud，避免查询参数（如密钥）混入受众校验。
 func audience(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {

@@ -22,7 +22,7 @@ values (@tenant_id, @slug, @name, @description, sqlc.narg('template'), @url, @tr
 returning *;
 
 -- name: UpdateConnector :one
--- Every setting at once (the service merges a partial change into the current row).
+-- 全量更新所有配置字段（局部修改需由 service 层先与当前记录合并）。
 update connectors set name = @name, description = @description, url = @url, transport = @transport, auth = @auth,
   credential = sqlc.narg('credential'), oauth = sqlc.narg('oauth'), instructions = @instructions,
   timeout_seconds = @timeout_seconds, access = @access, enabled = @enabled, icon_url = sqlc.narg('icon_url'), updated_at = now()
@@ -38,7 +38,7 @@ update connectors set status = @status, status_detail = sqlc.narg('detail'), che
 where id = @id;
 
 -- name: SetConnectorHealth :exec
--- What a run learned; only touches the row when the status changes.
+-- 运行期间探测到的连接器健康状态；仅在状态或详情发生变化时才更新该行。
 update connectors set status = @status, status_detail = sqlc.narg('detail')
 where id = @id and (status <> @status or status_detail is distinct from sqlc.narg('detail'));
 
@@ -49,7 +49,7 @@ update connectors set tools_changed = @changed where id = @id;
 delete from connectors where id = $1 and tenant_id = $2 returning slug;
 
 -- name: ConnectorsToCheck :many
--- Only MCP servers: a native pack has nothing to connect to.
+-- 仅检查 MCP 服务：内置工具包无需建立外部连接。
 select * from connectors
 where enabled and kind = 'mcp' and (checked_at is null or checked_at < now() - interval '24 hours')
   and (auth <> 'user_oauth' or checked_by is not null);
@@ -58,7 +58,7 @@ where enabled and kind = 'mcp' and (checked_at is null or checked_at < now() - i
 select * from connector_tools where connector_id = $1 order by removed_at nulls first, created_at, name;
 
 -- name: UpsertConnectorTool :one
--- A tool as the server describes it now. The admin's settings (enabled, label, note, confirm) stay.
+-- 同步服务端当前描述的工具元数据；管理员配置的 enabled、label、note、confirm 保持不变。
 insert into connector_tools (connector_id, name, key, title, description, input_schema, read_only, destructive, label, confirm, meta)
 values (@connector_id, @name, @key, @title, @description, @input_schema, @read_only, @destructive, @label, @confirm, @meta)
 on conflict (connector_id, name) do update set key = excluded.key, title = excluded.title, description = excluded.description,
@@ -133,8 +133,7 @@ from connector_tokens k join connectors c on c.id = k.connector_id
 where k.user_id = $1 order by c.name;
 
 -- name: PersonExtras :one
--- What identity passthrough tells a connector beyond the Feishu ids: the email, and the person's id at the company's
--- single sign-on (the first OIDC identity), so a company system can match them to its own accounts.
+-- 身份透传时除飞书 ID 外额外提供给连接器的信息：邮箱以及企业单点登录账号 ID（取最早绑定的 OIDC 身份），便于内部系统匹配自有账号。
 select u.email,
   coalesce(e.external_id, '')::text as sso_subject, coalesce(p.issuer, '')::text as sso_issuer
 from users u
@@ -153,7 +152,7 @@ update connectors set instructions = @instructions where id = @id and instructio
 -- name: DeleteConnectorTokens :exec
 delete from connector_tokens where connector_id = $1;
 
--- Native tool packs (kind <> 'mcp'): one connectors row per tenant and pack, tools described by Orvia's code.
+-- 内置工具包（kind <> 'mcp'）：每个租户与每个工具包对应一条 connectors 记录，工具定义由 Orvia 代码维护。
 
 -- name: PackTenants :many
 select distinct tenant_id from channels where type = @channel_type;
@@ -168,8 +167,7 @@ on conflict (tenant_id, slug) do nothing
 returning *;
 
 -- name: UpsertPackTool :exec
--- New tools start on (Orvia ships them working); confirm follows the code (a pack tool that asks first always
--- does). The admin's enabled, label and note stay.
+-- 新增工具默认启用（Orvia 内置即开箱可用）；confirm 始终跟随代码定义（要求二次确认的工具不可关闭）。管理员设置的 enabled、label 和 note 保持不变。
 insert into connector_tools (connector_id, name, key, title, description, input_schema, read_only, label, confirm, meta, enabled, is_new)
 values (@connector_id, @name, @name, @label, @description, @input_schema, @read_only, @label, @confirm, @meta, true, false)
 on conflict (connector_id, name) do update set key = excluded.key, title = excluded.title, description = excluded.description,

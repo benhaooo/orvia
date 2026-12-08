@@ -17,7 +17,7 @@ func (CheckArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 1}
 }
 
-// Hourly is the check's schedule; each connector is checked at most once a day.
+// Hourly 每小时触发一次巡检调度，但每个连接器每天最多只检查一次。
 func Hourly() *river.PeriodicJob {
 	return river.NewPeriodicJob(river.PeriodicInterval(time.Hour), func() (river.JobArgs, *river.InsertOpts) {
 		return CheckArgs{}, nil
@@ -39,8 +39,7 @@ func (w *CheckWorker) Work(ctx context.Context, _ *river.Job[CheckArgs]) error {
 	}
 	for i := range list {
 		c := &list[i]
-		// An employee-authorized connector is checked with the grant of whoever tested it last; the others
-		// sign as the system.
+		// 员工授权模式的连接器使用上次测试者的授权凭据进行检查，其余模式以系统身份签名。
 		p := Person{UserID: "orvia-check", Name: "Orvia 每日检查", TenantID: c.TenantID}
 		if c.CheckedBy != nil {
 			p = s.PersonOf(ctx, c.TenantID, *c.CheckedBy, "")

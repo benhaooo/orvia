@@ -1,5 +1,5 @@
--- How each agent looks: a pixel character from the library (internal/persona/characters) and one of its colourways,
--- { "character": "cat", "variant": "orange" }. Existing agents get the cat, the colourways in turn by age.
+-- Agent 外观配置：引用角色库（internal/persona/characters）中的像素形象及配色，如 { "character": "cat", "variant": "orange" }。
+-- 存量 Agent 默认分配 cat 形象，并按创建时间顺序轮流分配配色。
 
 -- +goose Up
 ALTER TABLE agents ADD COLUMN persona jsonb;

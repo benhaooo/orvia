@@ -8,7 +8,7 @@ import { Page } from "../Page";
 import { OIDCSheet } from "./OIDCSheet";
 import type { Provider, SignInSettings } from "./types";
 
-/** Laid out like the login page: one row per way in, in the order the page shows them. */
+/** 按实际登录页的展示顺序排列，每行对应一种登录方式。 */
 export function SignIn() {
   const { data } = useSignInSettings();
   return (
@@ -22,13 +22,13 @@ function Body({ data }: { data: SignInSettings }) {
   const settings = useSaveSignInSettings();
   const saveProvider = useSaveProvider();
   const [sheet, setSheet] = useState(false);
-  // Remounting the sheet each time it opens makes its form start from what is saved.
+  // 每次打开抽屉时递增 key 以重新挂载，确保表单初始状态与已保存配置一致。
   const [sheetKey, setSheetKey] = useState(0);
   const openSheet = () => {
     setSheetKey((k) => k + 1);
     setSheet(true);
   };
-  // One provider for now; the server takes more.
+  // 前端暂只展示和配置单个 OIDC 提供方（服务端已支持多条）。
   const oidc = data.providers[0];
   const sso = data.providers.filter((p) => p.enabled).length + (data.feishu ? 1 : 0);
 
@@ -126,7 +126,7 @@ function Body({ data }: { data: SignInSettings }) {
           <Switch
             label="直接跳转到单点登录"
             checked={data.autoRedirect}
-            // Off can always be chosen; on only when it would take effect.
+            // 随时允许关闭；仅在满足唯一单点登录条件（即开启后能实际生效）时才允许打开。
             disabled={settings.isPending || (sso !== 1 && !data.autoRedirect)}
             onChange={(v) => update({ autoRedirect: v })}
           />

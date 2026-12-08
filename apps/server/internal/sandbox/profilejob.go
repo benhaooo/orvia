@@ -21,8 +21,7 @@ type Jobs interface {
 	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
 }
 
-// unqueued are the states in which a job for the same skill counts as already there; one that finished or gave up
-// does not stop a new one (a skill deleted and installed again needs its profile again).
+// unqueued 定义仍视为“队列中已存在”的任务状态；已完成或已放弃的旧任务不会阻塞重新入队（例如技能被删后重装需要重新生成 profile）。
 var unqueued = river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending,
 	rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled}}
 
@@ -84,11 +83,11 @@ func (s *Service) queueProfiles(ctx context.Context, tx pgx.Tx, tenantID string,
 	return err
 }
 
-// fillProfile writes a skill's profile unless it has one; an admin's edit made meanwhile is kept.
+// fillProfile 仅在技能尚无 profile 时补全；若管理员在此期间手动编辑过，则保留管理员的修改。
 func (s *Service) fillProfile(ctx context.Context, tenantID, name string) error {
 	sk, err := s.skillInfo(ctx, tenantID, name)
 	if errors.Is(err, apperr.ErrNotFound) {
-		return nil // deleted meanwhile
+		return nil // 技能在此期间已被删除
 	}
 	if err != nil || sk.Profile != nil {
 		return err

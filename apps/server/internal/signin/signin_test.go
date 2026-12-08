@@ -22,8 +22,7 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// fakeIdP is an OIDC provider whose token endpoint answers with idToken(), after checking the PKCE verifier
-// against the challenge the test registered.
+// fakeIdP 模拟 OIDC 身份源：token 端点会先校验 PKCE verifier 与测试注册的 challenge 是否匹配，再返回 idToken() 签发的令牌。
 type fakeIdP struct {
 	*httptest.Server
 	key       *rsa.PrivateKey

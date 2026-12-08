@@ -11,7 +11,7 @@ export function useUnlinkFeishu() {
   return useMutation({ mutationFn: () => api("/api/me/feishu", { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: key }) });
 }
 
-/** A full page load: the server sends the browser on to Feishu and back to /me. */
+/** 必须整页跳转：服务端会重定向到飞书授权，完成后再跳回 /me。 */
 export const linkFeishu = () => {
   location.href = "/api/me/feishu/link";
 };

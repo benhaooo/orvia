@@ -8,7 +8,7 @@ import { Building, Lock } from "@/ui/icons";
 import { linkFeishu, useProfile, useUnlinkFeishu } from "./api";
 import { linkLater, skippedLink } from "./onboarding";
 
-/** Someone's own page: who they are, how they sign in, which platforms are linked, what they have authorized. */
+/** 当前用户的个人页面：展示身份信息、登录方式、已关联平台及授权列表。 */
 export function AccountPage({ me }: { me: Me }) {
   const { data } = useProfile();
   const unlink = useUnlinkFeishu();

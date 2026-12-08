@@ -20,16 +20,15 @@ const (
 )
 
 type ModelConfig struct {
-	// API is openai, anthropic or google; empty means "guess from the provider" (anthropic, google/gemini, else openai).
+	// 协议类型（openai、anthropic 或 google）；为空时按 Provider 自动推断（anthropic、google/gemini，其余默认 openai）。
 	API      string `json:"api,omitempty"`
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	BaseURL  string `json:"baseUrl,omitempty"`
 	Vision   bool   `json:"vision,omitempty"`
-	// ContextWindow is how many tokens the model takes in one request; 0 means known, else DefaultContextWindow.
+	// 单次请求最大上下文窗口（token 数）；为 0 时优先使用内置已知窗口值，未知则回退到 DefaultContextWindow。
 	ContextWindow int `json:"contextWindow,omitempty"`
-	// CompactLimit is how long the conversation may grow before it is summarized, for models that use a long
-	// context less well than their window suggests; 0 means DefaultCompactLimit.
+	// 触发摘要压缩前的对话容量上限，用于限制长上下文退化明显的模型；为 0 时使用 DefaultCompactLimit。
 	CompactLimit int `json:"compactLimit,omitempty"`
 }
 
@@ -50,13 +49,12 @@ type Delta struct {
 	Text     string
 }
 
-// Model streams one assistant message. It never returns an error: failures come back as a message with
-// StopReason error (or aborted when ctx ended), so they are stored like any other turn.
+// 流式生成一条 assistant 消息。接口本身不返回 error：请求失败会通过 StopReason=error（或 ctx 取消时为 aborted）体现在返回消息中，以便像正常轮次一样持久化。
 type Model interface {
 	Stream(ctx context.Context, req Request, onDelta func(Delta)) Message
 }
 
-// Price is US dollars per million tokens.
+// 单价，单位为美元 / 百万 token。
 type Price struct{ Input, Output, CacheRead, CacheWrite float64 }
 
 var prices = map[string]Price{
@@ -64,7 +62,7 @@ var prices = map[string]Price{
 	"deepseek-v4-pro":   {Input: 0.435, Output: 0.87, CacheRead: 0.003625},
 }
 
-// contextWindows are the windows of models we have checked (the provider's own error states it).
+// 已核实（以提供商报错信息为准）的模型上下文窗口大小。
 var contextWindows = map[string]int{
 	"deepseek-v4-flash": 1_048_576,
 	"deepseek-v4-pro":   1_048_576,
@@ -237,8 +235,7 @@ func providerError(b []byte) string {
 	return s
 }
 
-// readSSE calls fn with the data of each server-sent event (multi-line data joined), until the stream ends.
-// "[DONE]" ends the stream.
+// 逐条解析 SSE 事件并回调 fn（多行 data 会用换行符拼接），直到流结束或遇到 "[DONE]"。
 func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
@@ -288,7 +285,7 @@ func ignoreEOF(err error) error {
 	return err
 }
 
-// parseArgs reads streamed tool arguments; invalid or empty JSON becomes an empty object.
+// 解析流式拼接的工具参数；空字符串或非法 JSON 一律兜底为空对象。
 func parseArgs(s string) map[string]any {
 	args := map[string]any{}
 	if strings.TrimSpace(s) != "" {
@@ -300,7 +297,7 @@ func parseArgs(s string) map[string]any {
 	return args
 }
 
-// argsJSON is the arguments as the model sent them (an object, never null).
+// 将工具参数序列化为 JSON 对象字符串（确保不为 null）。
 func argsJSON(args map[string]any) string {
 	if args == nil {
 		return "{}"

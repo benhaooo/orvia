@@ -11,14 +11,14 @@ import (
 const devSecret = "dev-only-secret-change-me"
 
 type Config struct {
-	// Role is all, gateway or worker: which parts of the app this process runs.
+	// Role 取值为 all、gateway 或 worker，决定当前进程启用哪些职责。
 	Role    string
 	Gateway bool
 	Worker  bool
 
 	Port      int
 	PublicURL string
-	// SecretKey encrypts stored credentials and signs links. Changing it invalidates every stored user token.
+	// SecretKey 用于加密存储的凭证和签名链接；一旦更换，所有已存用户凭据与 token 都会失效。
 	SecretKey   string
 	DatabaseURL string
 
@@ -27,12 +27,12 @@ type Config struct {
 	Sandbox Sandbox
 
 	WorkerConcurrency int
-	// WebDist is the directory of the built web app; empty means the copy embedded in the binary.
+	// WebDist 为前端构建产物目录；为空时使用二进制内置的静态资源。
 	WebDist string
 }
 
 type LLM struct {
-	// API is the wire protocol: openai, anthropic or google. Empty means "guess from the provider".
+	// API 指定通信协议（openai、anthropic 或 google）；为空时根据 Provider 自动推断。
 	API       string
 	Provider  string
 	BaseURL   string
@@ -40,10 +40,9 @@ type LLM struct {
 	APIKey    string
 	MaxTokens int
 	Vision    bool
-	// ContextWindow is the default model's context window in tokens; 0 means known or the agent package's default.
+	// ContextWindow 为默认模型的上下文窗口大小（单位 token）；0 表示使用已知模型规格或 agent 包的默认值。
 	ContextWindow int
-	// CompactLimit is how long a conversation with the default model may grow before it is summarized; 0 means
-	// the agent package's default.
+	// CompactLimit 为默认模型触发对话摘要压缩的阈值；0 表示使用 agent 包的默认值。
 	CompactLimit int
 }
 
@@ -55,7 +54,7 @@ type Sandbox struct {
 	Template string
 }
 
-// Feishu is an app given in the environment; it is copied into the database once, after that the admin console manages it.
+// Feishu 从环境变量读取初始飞书应用配置，仅在首次初始化时写入数据库，之后由管理后台接管。
 type Feishu struct {
 	AppID     string
 	AppSecret string
@@ -64,7 +63,7 @@ type Feishu struct {
 
 func (c *Config) UsingDevSecret() bool { return c.SecretKey == devSecret }
 
-// Load reads .env (if present, without overriding variables already set) and then the environment.
+// Load 按顺序尝试加载 .env（若存在，且不覆盖已有的环境变量），再读取进程环境变量。
 func Load() (*Config, error) {
 	for _, f := range []string{os.Getenv("ENV_FILE"), ".env", "../../.env"} {
 		if f != "" && loadEnvFile(f) {
@@ -121,7 +120,7 @@ func Load() (*Config, error) {
 	return c, nil
 }
 
-// Edition is the default Feishu edition for apps that don't say: feishu (China) or lark (international).
+// Edition 返回未显式指定版本时的默认飞书版本：feishu（国内版）或 lark（国际版）。
 func (c *Config) Edition() string {
 	if c.Feishu.Domain == "lark" {
 		return "lark"

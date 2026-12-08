@@ -27,7 +27,7 @@ type Output struct {
 
 func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Duration, onOutput func(stdout, stderr string)) (Output, error) {
 	secs := max(int(timeout.Seconds()), 1)
-	// coreutils timeout ends the whole command tree, so nothing keeps running after we stop waiting.
+	// 用 coreutils timeout 结束整个命令进程树，避免超时停止等待后仍有残留进程在后台运行。
 	wrapped := fmt.Sprintf("timeout -k 5 %d bash -lc %s", secs, shellQuote(command))
 	msg, _ := json.Marshal(map[string]any{"process": map[string]any{
 		"cmd": "/bin/bash", "args": []string{"-c", wrapped}, "envs": map[string]string{}, "cwd": dir,
@@ -114,14 +114,14 @@ func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Dur
 	if !ended {
 		return out, errors.New("sandbox: the command's output ended early")
 	}
-	// timeout(1) exits 124 when it had to stop the command (137 when it then needed SIGKILL); 137 alone is also how
-	// a process killed for memory ends, so it only counts when the command ran about as long as it was allowed.
+	// timeout(1) 主动终止命令时返回 124（若升级到 SIGKILL 则返回 137）；但进程因 OOM 被杀同样会返回 137，
+	// 因此仅当实际运行时长接近超时阈值时，才将 137 判定为超时。
 	out.TimedOut = out.ExitCode == 124 || (out.ExitCode == 137 && timeout > 0 && time.Since(started) >= timeout-2*time.Second)
 	return out, nil
 }
 
-// maxKept is how much of a command's stdout (and of its stderr) is kept: the start and the end, each half of it.
-// A command that prints without end must not fill the server's memory; the model sees a clipped output anyway.
+// maxKept 限制单次命令 stdout/stderr 各自保留的最大字节数（首尾各占一半），
+// 防止无限刷屏的命令撑爆服务端内存，且传给模型的输出本身也会截断。
 const maxKept = 1 << 20
 
 type capped struct {
@@ -166,7 +166,7 @@ func exitStatus(s string) (int, bool) {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// writeEnvelope frames one Connect streaming message: flags byte, big-endian length, payload.
+// writeEnvelope 按 Connect 流式协议封装单帧消息：1 字节 flags + 4 字节大端长度 + payload。
 func writeEnvelope(w io.Writer, flags byte, data []byte) {
 	var h [5]byte
 	h[0] = flags

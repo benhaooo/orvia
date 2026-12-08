@@ -22,8 +22,7 @@ var converted = map[string]bool{
 	".odp": true, ".odt": true, ".ods": true, ".rtf": true,
 }
 
-// Spreadsheets have no pages: each sheet becomes one page as large as its content, instead of being cut into
-// printed pages that split a row across them.
+// 电子表格没有固定分页概念：启用 SinglePageSheets 让每个工作表按内容自适应为一整页，避免跨页打印时把同一行截断。
 var sheets = map[string]bool{".xlsx": true, ".xls": true, ".ods": true}
 
 const sheetPDF = `pdf:calc_pdf_Export:{"SinglePageSheets":{"type":"boolean","value":"true"}}`
@@ -117,8 +116,8 @@ func (s *Service) makePreview(ctx context.Context, fileID string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 
-	// Always a throwaway sandbox of its own: converting in the conversation's sandbox would run LibreOffice next to
-	// the model's, and wait for or hold the conversation. Its place under the running limit is held until the end.
+	// 预览转换始终使用独立的一次性沙箱：若复用会话沙箱，LibreOffice 会和模型命令抢资源，还会阻塞或拖住会话锁。
+	// 其在并发运行上限中的名额会一直占用到转换结束并释放。
 	c := st.client()
 	seat := &seat{tenantID: info.TenantID, ephemeral: 4 * time.Minute}
 	sbx, err := s.withRoom(ctx, st, seat, func() (*Sandbox, error) {
@@ -156,8 +155,7 @@ func (s *Service) makePreview(ctx context.Context, fileID string) error {
 	if err != nil {
 		return friendly(err)
 	}
-	// Out of time or memory may pass on another try, so nothing is remembered; a file that cannot be converted, or
-	// whose PDF is too large to keep, is remembered as having no preview.
+	// 超时或 OOM 重试后可能成功，因此不落库标记失败；若是文件本身无法转换或生成的 PDF 超过上限，则记录为不可预览。
 	if out.TimedOut || out.ExitCode == 137 {
 		return errors.New("转换预览超时")
 	}

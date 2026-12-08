@@ -49,7 +49,7 @@ export interface SkillTool {
   identity: string;
   sideEffect: boolean;
   userScopes: string[];
-  /** The tool is on in the Feishu pack (connectors). */
+  /** 该工具在飞书连接器工具包中是否已启用。 */
   on: boolean;
   agents: { id: string; name: string; enabled: boolean }[];
   calls: number;
@@ -74,6 +74,6 @@ export interface FeishuDetail {
   skills: SkillGroup[];
   setup: { redirectUrl: string; appScopes: Scope[]; userScopes: Scope[]; events: { kind: string; name: string; key: string }[] };
   agents: { id: string; name: string }[];
-  /** The Feishu tool pack's connector; id is null before Feishu is connected. */
+  /** 对应的飞书工具包连接器；未接入飞书前 id 为 null。 */
   pack: { id: string | null; enabled: boolean };
 }

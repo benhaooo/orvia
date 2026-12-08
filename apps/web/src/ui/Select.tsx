@@ -8,7 +8,7 @@ export interface SelectOption<T extends string> {
   hint?: string;
 }
 
-/** A dropdown in our style (the list is ours, not the browser's). Option values must be non-empty strings. */
+/** 自定义样式的下拉选择器（非浏览器原生列表）。选项 value 必须为非空字符串。 */
 export function Select<T extends string>({
   value,
   options,

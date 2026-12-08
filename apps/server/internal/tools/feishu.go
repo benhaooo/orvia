@@ -47,8 +47,7 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 	}
 }
 
-// AsUser runs fn with the employee's own token. When there is no usable token, it DMs them an authorization card and
-// fails the tool with a message telling the model what happened, so it can explain instead of guessing.
+// AsUser 使用员工本人令牌执行 fn；若无可用令牌或已失效，则私聊发送授权卡片并返回明确错误提示，避免模型自行编造结果。
 func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
 	var zero T
 	if c.Feishu == nil || c.UserID == "" {
@@ -90,8 +89,7 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 	return out, err
 }
 
-// noFeishu explains why a Feishu tool can't run for this person: the company has no Feishu, or they haven't linked
-// their Feishu account (they sign in some other way) and can do so on their own page.
+// noFeishu 区分飞书工具不可用的具体原因（企业未接入飞书、非飞书会话或当前用户未关联飞书账号），便于给出准确引导。
 func noFeishu(c *Context, d *Deps) error {
 	switch {
 	case d.Feishu.FirstApp() == nil:
@@ -124,7 +122,7 @@ func cut(s string, n int) string {
 	return string(r[:n])
 }
 
-// flexInt reads a number that may come as a JSON number or string.
+// flexInt 兼容飞书接口中可能以 JSON 数字或字符串形式返回的整数时间戳。
 type flexInt int64
 
 func (f *flexInt) UnmarshalJSON(b []byte) error {

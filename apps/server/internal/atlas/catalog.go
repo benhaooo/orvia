@@ -13,7 +13,7 @@ var Entries = []Entry{
 	{"scheduled", "定时任务", "clock"},
 }
 
-// Resource is something the agent can reach. One without tools is shown as available to connect.
+// Resource 表示智能体可触达的资源；Tools 为空时在界面上展示为“可接入”状态。
 type Resource struct {
 	ID          string   `json:"id"`
 	Label       string   `json:"label"`

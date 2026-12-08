@@ -24,7 +24,7 @@ select exists (select 1 from runs where conversation_id = $1 and user_id = $2);
 select id, tenant_id, agent_id, app_id from channels where tenant_id = $1 and type = 'feishu' and enabled;
 
 -- name: EnsureGroupConversation :exec
--- updated_at = epoch: sorts below groups with activity.
+-- 将 updated_at 设为 epoch（1970-01-01），使尚未产生对话的群排在有活跃记录的群之后。
 insert into conversations (tenant_id, agent_id, channel_id, kind, external_id, title, updated_at)
 values ($1, $2, $3, 'feishu_group', $4, $5, to_timestamp(0))
 on conflict (channel_id, external_id) do nothing;

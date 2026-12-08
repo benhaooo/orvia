@@ -13,7 +13,7 @@ const adminLock = `-- name: AdminLock :exec
 select pg_advisory_xact_lock(hashtext('orvia:admins:' || $1::text))
 `
 
-// Held while creating the first admin or taking away an admin's way in, so two requests can't both pass the check.
+// 在创建首个管理员或移除管理员登录方式时加锁，防止并发请求同时绕过校验。
 func (q *Queries) AdminLock(ctx context.Context, tenantID string) error {
 	_, err := q.db.Exec(ctx, adminLock, tenantID)
 	return err
@@ -284,8 +284,7 @@ select (u.role = 'member' and u.password_hash is null and u.email is null
 from users u where u.id = $1
 `
 
-// A member the Feishu bot created on its own when someone messaged it before signing in to the web: nothing but a
-// Feishu identity, no other way in, nothing an admin set. Linking that Feishu account from the web merges it away.
+// 判断是否是由飞书机器人自动创建的成员（用户在登录 Web 端前先私聊机器人触发）：仅有飞书身份、无其他登录方式且未经管理员配置。从 Web 端绑定该飞书账号时会将其合并并删除。
 func (q *Queries) IsBotMadeMember(ctx context.Context, id string) (bool, error) {
 	row := q.db.QueryRow(ctx, isBotMadeMember, id)
 	var column_1 bool
@@ -342,8 +341,7 @@ type MergeUserTokensParams struct {
 	ToID   string `json:"toId"`
 }
 
-// Moving everything of one member onto another (MergeMember, in this order, in one transaction). Rows that would
-// clash with the target's own (one token per provider/app or connector) keep the target's.
+// 将一个成员名下的所有资产迁移至另一个成员（MergeMember 在同一事务中按此顺序执行）。与目标成员冲突的令牌记录（每个 provider/app 或 connector 仅保留一份）保留目标成员原有的。
 func (q *Queries) MergeUserTokens(ctx context.Context, arg MergeUserTokensParams) error {
 	_, err := q.db.Exec(ctx, mergeUserTokens, arg.FromID, arg.ToID)
 	return err
@@ -375,7 +373,7 @@ type MoveConnectorAccessParams struct {
 	ToID   string `json:"toId"`
 }
 
-// access.users lists member ids who may use a connector.
+// access.users 保存允许使用该连接器的成员 ID 列表。
 func (q *Queries) MoveConnectorAccess(ctx context.Context, arg MoveConnectorAccessParams) error {
 	_, err := q.db.Exec(ctx, moveConnectorAccess, arg.FromID, arg.ToID)
 	return err
@@ -539,7 +537,7 @@ const passwordAdmins = `-- name: PasswordAdmins :one
 select count(*)::int from users where tenant_id = $1 and role = 'admin' and status = 'active' and password_hash is not null
 `
 
-// Admins who can always sign in: the way in that stays when SSO breaks.
+// 统计可始终通过密码登录的活跃管理员数：保证 SSO 故障时仍保留管理员兜底入口。
 func (q *Queries) PasswordAdmins(ctx context.Context, tenantID string) (int32, error) {
 	row := q.db.QueryRow(ctx, passwordAdmins, tenantID)
 	var column_1 int32
@@ -575,7 +573,7 @@ type RefreshProfileParams struct {
 	ID        string  `json:"id"`
 }
 
-// A provider that sends no picture leaves the avatar as it was.
+// 若认证提供方未返回头像，则保留用户原有头像不变。
 func (q *Queries) RefreshProfile(ctx context.Context, arg RefreshProfileParams) error {
 	_, err := q.db.Exec(ctx, refreshProfile, arg.Name, arg.AvatarUrl, arg.ID)
 	return err
@@ -672,7 +670,7 @@ type SignInTenantRow struct {
 	SsoAutoRedirect     bool   `json:"ssoAutoRedirect"`
 }
 
-// Sign-in: first-run setup, email + password, OIDC providers, and the tenant's sign-in settings.
+// 登录与认证：首次初始化设置、邮箱密码登录、OIDC 提供方及租户登录配置。
 func (q *Queries) SignInTenant(ctx context.Context) (SignInTenantRow, error) {
 	row := q.db.QueryRow(ctx, signInTenant)
 	var i SignInTenantRow
@@ -723,7 +721,7 @@ type UpdateIdentityProviderParams struct {
 	TenantID       string   `json:"tenantId"`
 }
 
-// A null client_secret keeps the stored one: the console never sees it.
+// client_secret 为 null 时保留库中原有密钥：管理后台前端不会回显或回传该密钥。
 func (q *Queries) UpdateIdentityProvider(ctx context.Context, arg UpdateIdentityProviderParams) (IdentityProvider, error) {
 	row := q.db.QueryRow(ctx, updateIdentityProvider,
 		arg.Name,

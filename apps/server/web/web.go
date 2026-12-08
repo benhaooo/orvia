@@ -13,8 +13,7 @@ import (
 //go:embed all:static
 var embedded embed.FS
 
-// Handler serves the app from dir, or from the copy embedded in the binary when dir is empty.
-// It returns nil when there is no built app.
+// Handler 优先从 dir 提供前端资源，dir 为空时回退到二进制内嵌的构建产物；若两者均未构建则返回 nil。
 func Handler(dir string) http.Handler {
 	var files fs.FS
 	if dir != "" {
@@ -49,7 +48,7 @@ func Handler(dir string) http.Handler {
 				return
 			}
 		}
-		// Read each time: a WEB_DIST directory may be rebuilt while the server runs.
+		// 每次请求重新读取：服务运行期间 WEB_DIST 目录下的前端产物可能会被重新构建。
 		index, err := fs.ReadFile(files, "index.html")
 		if err != nil {
 			http.Error(w, "web app not built", http.StatusServiceUnavailable)

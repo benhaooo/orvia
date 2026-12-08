@@ -1,5 +1,4 @@
-// Package apperr is how business code says why something failed, without knowing about HTTP: the handler layer
-// (platform/httpx) turns these into status codes, keeping the message for people.
+// Package apperr 让业务层无需感知 HTTP 即可表达失败原因：由 handler 层（platform/httpx）映射为状态码，并保留面向用户的错误信息。
 package apperr
 
 import (
@@ -11,11 +10,11 @@ type Kind int
 
 const (
 	Invalid Kind = iota + 1
-	// NotFound: it doesn't exist, or the caller may not see it.
+	// NotFound 表示资源不存在，或调用方无权查看（对外统一按不存在处理）。
 	NotFound
-	// Forbidden: the caller may see it but not do this.
+	// Forbidden 表示调用方可见该资源，但无权执行此操作。
 	Forbidden
-	// TooMany: too many attempts; try again later.
+	// TooMany 表示请求或尝试次数过多，需稍后重试。
 	TooMany
 )
 

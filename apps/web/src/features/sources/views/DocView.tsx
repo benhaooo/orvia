@@ -1,6 +1,6 @@
 /**
- * A document's plain text (Feishu gives no structure): the first line is the title, short lines that don't end like a
- * sentence ("一、适用范围", "注意事项") read as headings, the rest as paragraphs.
+ * 飞书文档仅返回纯文本而不含排版结构：约定首行为标题，非句子结尾的短行
+ * （如 "一、适用范围"、"注意事项"）识别为小标题，其余按正文段落渲染。
  */
 export function DocView({ text }: { text: string }) {
   const [title, ...rest] = text.trim().split("\n");

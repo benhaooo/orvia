@@ -5,7 +5,7 @@ import type { Me, SignInMethods } from "./types";
 export const meKey = ["me"] as const;
 const methodsKey = ["auth", "methods"] as const;
 
-/** The signed-in user, or null when nobody is (the server answers 401). */
+/** 当前登录用户信息；未登录时服务端返回 401，此处转换为 null。 */
 export const useMe = () =>
   useQuery({
     queryKey: meKey,

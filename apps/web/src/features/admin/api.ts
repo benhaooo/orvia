@@ -59,7 +59,7 @@ export const useTools = () => useQuery({ queryKey: adminKeys.tools, queryFn: () 
 
 export const useAgents = () => useQuery({ queryKey: adminKeys.agents, queryFn: () => api<Agent[]>("/api/admin/agents") });
 
-/** A persona of null on a new agent: the server picks one. */
+/** 新建时传 null 表示由服务端自动分配形象。 */
 export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns">> & { persona?: Persona | null };
 
 export function useSaveAgent() {
@@ -68,10 +68,10 @@ export function useSaveAgent() {
     mutationFn: ({ id, ...body }: AgentChange & { id?: string }) =>
       id ? api<Agent>(`/api/admin/agents/${id}`, { method: "PUT", body }) : api<Agent>("/api/admin/agents", { body }),
     onSuccess: (a) => {
-      // The saved agent is in the list at once (a new one's page opens right after), then the list is refetched.
+      // 保存后立即写入列表缓存（新建保存后会马上跳往详情页），再触发后台重新拉取。
       qc.setQueryData<Agent[]>(adminKeys.agents, (list) => (list ? (list.some((x) => x.id === a.id) ? list.map((x) => (x.id === a.id ? a : x)) : [...list, a]) : list));
       void qc.invalidateQueries({ queryKey: adminKeys.agents });
-      // Which agents use which skills shows on the skills pages.
+      // 技能详情页会展示使用该技能的智能体列表。
       void qc.invalidateQueries({ queryKey: adminKeys.skills });
       void qc.invalidateQueries({ queryKey: adminKeys.feishu });
       void qc.invalidateQueries({ queryKey: chatKeys.agents });
@@ -115,7 +115,7 @@ export function useCreateAccount() {
   });
 }
 
-/** An empty password keeps the current one. */
+/** 密码留空则保留原密码不变。 */
 export function useSetAccount() {
   const qc = useQueryClient();
   return useMutation({
@@ -214,7 +214,7 @@ export interface FeishuTest {
   error?: string;
 }
 
-/** Checks credentials without saving (empty = the stored ones). */
+/** 不保存配置直接校验凭据；字段留空时沿用已保存的值。 */
 export const useTestFeishu = () =>
   useMutation({ mutationFn: (body: FeishuConfig) => api<FeishuTest>("/api/admin/integrations/feishu/test", { body }) });
 
@@ -226,7 +226,7 @@ export const useConnector = (id: string) =>
 export const useTemplates = () =>
   useQuery({ queryKey: adminKeys.templates, queryFn: () => api<Template[]>("/api/admin/connectors/templates"), staleTime: Infinity });
 
-/** The Feishu org chart, for limiting who may use a connector (needs a contacts scope). */
+/** 拉取飞书组织架构用于限制连接器可用部门（需要通讯录权限）。 */
 export const useDepartments = (enabled: boolean) =>
   useQuery({
     queryKey: adminKeys.departments,
@@ -293,13 +293,13 @@ export function useSaveSandbox() {
     mutationFn: (body: SandboxInput) => api("/api/admin/sandbox", { method: "PUT", body }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminKeys.sandbox });
-      // Another service address or key may list other templates.
+      // 更换服务地址或密钥后，可用模板列表可能随之变化。
       void qc.invalidateQueries({ queryKey: adminKeys.sandboxTemplates });
     },
   });
 }
 
-/** Checks the service answers, without saving (an empty key = the stored one). */
+/** 不保存配置直接测试服务连通性；apiKey 留空时沿用已保存的值。 */
 export const useTestSandbox = () => useMutation({ mutationFn: (body: SandboxInput) => api("/api/admin/sandbox/test", { body }) });
 
 export function useDestroySandbox() {
@@ -321,7 +321,7 @@ export function useSaveSpecs() {
   });
 }
 
-/** Skills; while one installed in the last few minutes still has no profile (the server is writing it), asks again. */
+/** 获取技能列表；若 5 分钟内新装技能尚无 profile（服务端仍在生成简介），则每 4 秒轮询一次。 */
 export const useSkills = () =>
   useQuery({
     queryKey: adminKeys.skills,

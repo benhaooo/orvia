@@ -13,7 +13,7 @@ interface Item {
 let push: ((t: Item) => void) | null = null;
 let seq = 0;
 
-/** A short message at the bottom of the screen that goes away by itself. Needs <ToastHost /> mounted. */
+/** 屏幕底部自动消失的轻提示。需预先挂载 <ToastHost />。 */
 export function toast(text: string, tone: Tone = "ok") {
   push?.({ id: ++seq, text, tone });
 }

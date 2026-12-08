@@ -11,8 +11,7 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// argon2id parameters from OWASP's password storage guidance (m=19 MiB, t=2, p=1). Stored with each hash, so
-// raising them later only affects new hashes.
+// argon2id 参数参考 OWASP 密码存储建议（m=19 MiB, t=2, p=1）。参数会随哈希串一并存储，后续调高只影响新生成的哈希。
 const (
 	argonMemory  = 19 * 1024
 	argonTime    = 2
@@ -22,7 +21,7 @@ const (
 
 var std = base64.RawStdEncoding
 
-// HashPassword returns the PHC string: $argon2id$v=19$m=…,t=…,p=…$<salt>$<hash>.
+// HashPassword 返回 PHC 格式字符串：$argon2id$v=19$m=…,t=…,p=…$<salt>$<hash>。
 func HashPassword(password string) string {
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
@@ -53,7 +52,7 @@ func CheckPassword(hash, password string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// dummyHash is checked against when there is no such account, so a wrong email takes as long as a wrong password.
+// 账号不存在时改用 dummyHash 走一遍完整校验，使“邮箱不存在”与“密码错误”耗时接近，防止时序侧信道探测。
 var dummyHash = sync.OnceValue(func() string { return HashPassword("orvia-no-such-account") })
 
 func CheckPasswordOrDummy(hash *string, password string) bool {

@@ -163,7 +163,7 @@ where enabled and kind = 'mcp' and (checked_at is null or checked_at < now() - i
   and (auth <> 'user_oauth' or checked_by is not null)
 `
 
-// Only MCP servers: a native pack has nothing to connect to.
+// 仅检查 MCP 服务：内置工具包无需建立外部连接。
 func (q *Queries) ConnectorsToCheck(ctx context.Context) ([]Connector, error) {
 	rows, err := q.db.Query(ctx, connectorsToCheck)
 	if err != nil {
@@ -494,7 +494,7 @@ const packTenants = `-- name: PackTenants :many
 select distinct tenant_id from channels where type = $1
 `
 
-// Native tool packs (kind <> 'mcp'): one connectors row per tenant and pack, tools described by Orvia's code.
+// 内置工具包（kind <> 'mcp'）：每个租户与每个工具包对应一条 connectors 记录，工具定义由 Orvia 代码维护。
 func (q *Queries) PackTenants(ctx context.Context, channelType string) ([]string, error) {
 	rows, err := q.db.Query(ctx, packTenants, channelType)
 	if err != nil {
@@ -531,8 +531,7 @@ type PersonExtrasRow struct {
 	SsoIssuer  string  `json:"ssoIssuer"`
 }
 
-// What identity passthrough tells a connector beyond the Feishu ids: the email, and the person's id at the company's
-// single sign-on (the first OIDC identity), so a company system can match them to its own accounts.
+// 身份透传时除飞书 ID 外额外提供给连接器的信息：邮箱以及企业单点登录账号 ID（取最早绑定的 OIDC 身份），便于内部系统匹配自有账号。
 func (q *Queries) PersonExtras(ctx context.Context, id string) (PersonExtrasRow, error) {
 	row := q.db.QueryRow(ctx, personExtras, id)
 	var i PersonExtrasRow
@@ -671,7 +670,7 @@ type SetConnectorHealthParams struct {
 	ID     string  `json:"id"`
 }
 
-// What a run learned; only touches the row when the status changes.
+// 运行期间探测到的连接器健康状态；仅在状态或详情发生变化时才更新该行。
 func (q *Queries) SetConnectorHealth(ctx context.Context, arg SetConnectorHealthParams) error {
 	_, err := q.db.Exec(ctx, setConnectorHealth, arg.Status, arg.Detail, arg.ID)
 	return err
@@ -949,7 +948,7 @@ type UpdateConnectorParams struct {
 	TenantID       string          `json:"tenantId"`
 }
 
-// Every setting at once (the service merges a partial change into the current row).
+// 全量更新所有配置字段（局部修改需由 service 层先与当前记录合并）。
 func (q *Queries) UpdateConnector(ctx context.Context, arg UpdateConnectorParams) (Connector, error) {
 	row := q.db.QueryRow(ctx, updateConnector,
 		arg.Name,
@@ -1084,7 +1083,7 @@ type UpsertConnectorToolRow struct {
 	Active   bool `json:"active"`
 }
 
-// A tool as the server describes it now. The admin's settings (enabled, label, note, confirm) stay.
+// 同步服务端当前描述的工具元数据；管理员配置的 enabled、label、note、confirm 保持不变。
 func (q *Queries) UpsertConnectorTool(ctx context.Context, arg UpsertConnectorToolParams) (UpsertConnectorToolRow, error) {
 	row := q.db.QueryRow(ctx, upsertConnectorTool,
 		arg.ConnectorID,
@@ -1123,8 +1122,7 @@ type UpsertPackToolParams struct {
 	Meta        json.RawMessage `json:"meta"`
 }
 
-// New tools start on (Orvia ships them working); confirm follows the code (a pack tool that asks first always
-// does). The admin's enabled, label and note stay.
+// 新增工具默认启用（Orvia 内置即开箱可用）；confirm 始终跟随代码定义（要求二次确认的工具不可关闭）。管理员设置的 enabled、label 和 note 保持不变。
 func (q *Queries) UpsertPackTool(ctx context.Context, arg UpsertPackToolParams) error {
 	_, err := q.db.Exec(ctx, upsertPackTool,
 		arg.ConnectorID,

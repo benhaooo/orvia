@@ -1,5 +1,4 @@
--- Messages someone sends while their earlier one is still being answered are taken into that reply (status
--- 'merged'), instead of each getting a reply of its own.
+-- 用户在前一条消息仍在回复时连续发送的新消息会并入当前回复（status 记为 'merged'），不再单独触发各自回复。
 
 -- +goose Up
 ALTER TABLE runs ADD COLUMN merged_into uuid REFERENCES runs(id) ON DELETE SET NULL;

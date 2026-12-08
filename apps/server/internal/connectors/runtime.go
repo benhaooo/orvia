@@ -28,7 +28,7 @@ const cardCooldown = 10 * time.Minute
 type RunTools struct {
 	Tools  []*agent.Tool
 	Prompt string
-	// Granted are pack tools this person may use that other packages build (save_to_feishu runs on the computer).
+	// Granted 记录当前用户有权使用、但由其他包（如沙箱内的 save_to_feishu）负责构建的内置工具包工具名。
 	Granted map[string]bool
 	live    []*liveConnector
 }
@@ -66,9 +66,8 @@ func (l *liveConnector) drop(s *session) {
 	}
 }
 
-// ForRun builds the connector and pack tools among an agent's tool names that this person may use: the connector
-// and the tool are on, and the person is in the connector's range. Unattended runs (scheduled tasks) leave out tools
-// that need a confirmation.
+// ForRun 根据当前用户权限和启用状态，为本次运行筛选并构建智能体可用的连接器与内置工具包工具；
+// 无人值守运行（如定时任务）会排除需要人工确认的工具。
 func (s *Service) ForRun(ctx context.Context, tc *tools.Context, names []string, unattended bool, deps *tools.Deps) *RunTools {
 	rt := &RunTools{Granted: map[string]bool{}}
 	if len(names) == 0 || tc.UserID == "" {
@@ -227,7 +226,7 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 	}
 }
 
-// call runs a tool, connecting first if needed. A failed session is dropped so the next call reconnects.
+// call 执行工具调用，必要时懒加载建立连接；调用出错会丢弃当前会话以便下次自动重连。
 func (s *Service) call(ctx context.Context, l *liveConnector, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	c := &l.c
 	timeout := time.Duration(c.TimeoutSeconds) * time.Second

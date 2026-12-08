@@ -12,16 +12,16 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Profile is how someone gets in and which platforms they have linked, for their own page.
+// Profile 描述当前用户的登录方式与外部平台绑定状态，供个人账号页展示。
 type Profile struct {
 	Email       *string  `json:"email"`
 	HasPassword bool     `json:"hasPassword"`
 	SSO         []string `json:"sso"`
 	Feishu      struct {
-		// Available: the company uses Feishu, so linking means something.
+		// 企业已启用飞书集成时为 true，此时绑定飞书才有意义。
 		Available bool `json:"available"`
 		Linked    bool `json:"linked"`
-		// SaveToDrive: the admin turned on saving files to Feishu.
+		// 管理员已开启将文件保存至飞书云盘的能力。
 		SaveToDrive bool `json:"saveToDrive"`
 	} `json:"feishu"`
 }
@@ -46,8 +46,8 @@ func (s *Service) Profile(ctx context.Context, u *auth.User) (*Profile, error) {
 	return a, nil
 }
 
-// UnlinkFeishu forgets someone's Feishu account and its tokens. Not when it is their only way in. If they message
-// the bot afterwards, it makes them a new member again, to be merged by linking.
+// UnlinkFeishu 解除成员的飞书身份绑定并清除其 OAuth token。若飞书是唯一登录方式则禁止解绑。
+// 解绑后该用户若再次在飞书向机器人发消息，会重新生成独立成员，后续可通过网页端重新绑定并合并。
 func (s *Service) UnlinkFeishu(ctx context.Context, u *auth.User) error {
 	if linked, err := s.q.UserFeishuLinked(ctx, u.ID); err != nil || !linked {
 		return err

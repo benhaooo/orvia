@@ -24,8 +24,8 @@ export function StatusBadge({ status }: { status: PlatformStatus }) {
 }
 
 /**
- * Each platform's own logo, the way its app icon looks. Logos from the vendors' open icon libraries: Feishu from
- * ByteDance IconPark (Apache-2.0, in features/auth), DingTalk from Ant Design Icons (MIT), WeCom from Tencent TDesign Icons (MIT).
+ * 各平台对应的官方应用图标。图标均来自各厂商开源图标库：飞书来自字节跳动 IconPark（Apache-2.0，定义于 features/auth），
+ * 钉钉来自 Ant Design Icons（MIT），企业微信来自腾讯 TDesign Icons（MIT）。
  */
 const LOGOS: Record<string, { bg: string; fg: string; viewBox: string; logo: ReactNode }> = {
   feishu: {

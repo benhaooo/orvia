@@ -11,7 +11,7 @@ import (
 	"orvia/internal/platform/db"
 )
 
-// TestClaimsAreOneStep needs an empty database: ORVIA_TEST_DATABASE_URL.
+// TestClaimsAreOneStep 需要通过 ORVIA_TEST_DATABASE_URL 提供一个空数据库，未设置时跳过。
 func TestClaimsAreOneStep(t *testing.T) {
 	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
 	if url == "" {

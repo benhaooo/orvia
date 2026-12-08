@@ -12,10 +12,8 @@ import (
 	"orvia/internal/platform/db"
 )
 
-// RunArgs is queued for each recorded run. The worker answers the conversation's oldest waiting message (which may
-// be another; each message has a job, so all are reached), and waits without holding a worker while the
-// conversation is busy. A run is never retried on failure (the agent may already have sent messages or created
-// tasks); the second attempt only exists for a worker that died mid-run, and reports it as interrupted.
+// RunArgs 对应一次已落库的执行任务。worker 每次处理该会话最早的待回复消息（即使不是本 job 触发的那条，每条消息也都有对应 job 兜底），会话忙碌时让出 worker 并发槽位等待。
+// 任务本身失败不自动重试（agent 可能已发消息或建过子任务）；MaxAttempts=2 仅用于兜底中途崩溃的 worker，二次接手后会将其标记为中断。
 type RunArgs struct {
 	RunID string `json:"runId"`
 }
@@ -36,17 +34,16 @@ type Enqueuer interface {
 	EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error
 }
 
-// Background is the queue for slow work nobody waits for (writing skill profiles): one at a time, so it never
-// takes a place a reply needs.
+// Background 队列承载无需实时等待的后台慢任务（如生成技能画像），单并发执行，避免挤占对话回复资源。
 const Background = "background"
 
-// Preview is the queue for page images of files: one at a time per worker, the files someone opened first.
+// Preview 队列用于生成文件分页预览图，每个 worker 单并发串行处理，优先响应用户打开的文件。
 const Preview = "preview"
 
-// RunTimeout bounds one run, including up to 10 minutes waiting for a confirmation.
+// RunTimeout 限制单次执行的超时上限，包含最多 10 分钟的人工确认等待时间。
 const RunTimeout = 30 * time.Minute
 
-// Options configure the River client. Without Workers the client only inserts (a gateway-only process).
+// Options 配置 River 客户端；未传 Workers 时仅用于入队（适用于仅作 gateway 的进程）。
 type Options struct {
 	Workers     *river.Workers
 	Periodic    []*river.PeriodicJob
@@ -59,11 +56,11 @@ type Queue struct {
 
 func New(pool *db.Pool, o Options) (*Queue, error) {
 	cfg := &river.Config{
-		// River logs routine activity at info; keep only its warnings.
+		// River 常规运行日志为 info 级别，这里过滤掉 info，只保留 warn 及以上日志。
 		Logger:                      slog.New(warnOnly{slog.Default().Handler()}).With("component", "queue"),
 		CompletedJobRetentionPeriod: 24 * time.Hour,
 		JobTimeout:                  RunTimeout,
-		// A job still "running" after this belonged to a worker that died: hand it out again.
+		// 超过该时间仍处于 running 的任务说明原 worker 已崩溃，由 River 回收并重新派发。
 		RescueStuckJobsAfter: RunTimeout + 5*time.Minute,
 	}
 	if o.Workers != nil {

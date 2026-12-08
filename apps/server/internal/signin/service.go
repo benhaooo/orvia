@@ -1,6 +1,5 @@
-// Package signin is how people get a web session: the first-run setup that creates the first admin, email +
-// password, and OIDC identity providers, alongside Feishu OAuth (internal/feishu). It also tells the login page
-// which of these are on.
+// Package signin 负责 Web 端登录入口编排：包括首次初始化创建管理员、邮箱密码登录、OIDC 身份源，
+// 以及配合飞书 OAuth（internal/feishu）向登录页暴露当前可用的登录方式。
 package signin
 
 import (
@@ -24,7 +23,7 @@ type Service struct {
 	box       *crypto.Box
 	sessions  *auth.Sessions
 	publicURL string
-	// Feishu reports whether Feishu sign-in is available (an enabled Feishu app).
+	// 返回是否可用飞书登录（即存在已启用的飞书应用）。
 	Feishu func() bool
 
 	mu        sync.Mutex
@@ -36,9 +35,8 @@ func New(pool *db.Pool, box *crypto.Box, sessions *auth.Sessions, publicURL stri
 		discovery: map[string]cachedProvider{}}
 }
 
-// SetupCode is what the first-run form asks for, so whoever finds the page first on a public address can't make
-// themselves admin. It is derived from SECRET_KEY (no storage, the same on every gateway) and only works while
-// there is no admin.
+// SetupCode 生成首次初始化所需的安装口令，防止服务暴露在公网时被陌生访问者抢注管理员。
+// 该口令直接由 SECRET_KEY 派生（无需落库，多网关实例间保持一致），且仅在尚无管理员时有效。
 func (s *Service) SetupCode() string {
 	raw := base32.StdEncoding.EncodeToString(s.box.Derive("setup-code"))[:12]
 	return raw[:4] + "-" + raw[4:8] + "-" + raw[8:]
@@ -53,7 +51,7 @@ func normalizeCode(c string) string {
 	}, strings.ToUpper(strings.TrimSpace(c)))
 }
 
-// Announce logs where to create the first admin, while there is none.
+// Announce 在尚无管理员时于启动日志中输出初始化地址与安装口令。
 func (s *Service) Announce(ctx context.Context) {
 	t, err := s.q.SignInTenant(ctx)
 	if err != nil {
@@ -69,19 +67,19 @@ type Method struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 	Name string `json:"name"`
-	// URL starts sign-in; the page adds ?next=.
+	// 登录发起地址；前端跳转时会按需拼接 ?next= 参数。
 	URL string `json:"url"`
 }
 
 type Methods struct {
 	Company string `json:"company"`
-	// Setup: no admin yet, the page shows only the first-run form.
+	// 尚无管理员时为 true，登录页仅展示初始化表单。
 	Setup bool `json:"setup"`
-	// Password is "all" or "admins": who may sign in with a password. Admins always may.
+	// 密码登录开放范围：取值为 "all" 或 "admins"（管理员始终可用）。
 	Password string `json:"password"`
-	// Providers are SSO / IM sign-ins in the order the page shows them: OIDC, then Feishu.
+	// SSO 与 IM 登录方式列表，按前端展示顺序排列（OIDC 在前，飞书在后）。
 	Providers []Method `json:"providers"`
-	// AutoRedirect: exactly one provider and the admin turned this on; the page goes straight to it.
+	// 仅启用了唯一外部身份源且管理员开启自动跳转时为 true，登录页将直接重定向过去。
 	AutoRedirect bool `json:"autoRedirect"`
 }
 
@@ -117,8 +115,8 @@ func (s *Service) Methods(ctx context.Context) (*Methods, error) {
 	return m, nil
 }
 
-// Throttling counts failures in the database, so every gateway sees the same counts.
-const throttleWindow = 15 // minutes
+// 失败次数直接记入数据库，确保多网关实例共享一致的限流计数。
+const throttleWindow = 15 // 单位：分钟
 
 type limit struct {
 	key string
@@ -144,7 +142,7 @@ func (s *Service) failed(ctx context.Context, limits ...limit) {
 			slog.Warn("record sign-in failure", "err", err)
 		}
 	}
-	// Cheap enough to do on every failure; keeps the table from growing.
+	// 每次记录失败时顺带清理过期记录，开销极低且能防止表体积无限增长。
 	_ = s.q.PruneSignInFailures(ctx)
 }
 

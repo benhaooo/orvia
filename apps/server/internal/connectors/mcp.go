@@ -60,8 +60,8 @@ func (t *authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 var impl = &mcp.Implementation{Name: "orvia", Title: "Orvia", Version: "1.0"}
 
-// connect opens a session. "auto" tries Streamable HTTP, then the older HTTP+SSE transport. The session lives until
-// Close or until ctx ends; the timeout bounds only the handshake.
+// connect 建立 MCP 会话；"auto" 会优先尝试 Streamable HTTP，失败后再回退到旧版 HTTP+SSE。
+// 会话生命周期持续到 Close 或 ctx 结束，Timeout 仅限制握手阶段。
 func connect(ctx context.Context, e endpoint) (*session, error) {
 	modes := []string{e.Transport}
 	if e.Transport == "" || e.Transport == "auto" {
@@ -76,7 +76,7 @@ func connect(ctx context.Context, e endpoint) (*session, error) {
 		if first == nil {
 			first = err
 		}
-		// A refusal or the caller giving up isn't about the transport.
+		// 鉴权被拒或调用方取消与传输协议无关，无需继续回退其他传输方式。
 		if errors.Is(err, errUnauthorized) || ctx.Err() != nil {
 			return nil, err
 		}
@@ -173,7 +173,7 @@ func resultText(res *mcp.CallToolResult) string {
 	return text
 }
 
-// cleanError is an error as people and the model may see it: no URL query strings (keys sometimes ride there).
+// cleanError 脱敏供用户和模型查看的错误信息，剔除 URL query（部分服务会将密钥放在查询参数中）。
 func cleanError(err error, rawURL string) string {
 	msg := err.Error()
 	if u, perr := url.Parse(rawURL); perr == nil && u.RawQuery != "" {

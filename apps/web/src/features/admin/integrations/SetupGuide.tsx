@@ -5,7 +5,7 @@ import type { Edition, FeishuDetail } from "./types";
 
 export function SetupGuide({ setup, edition }: { setup: FeishuDetail["setup"]; edition: Edition }) {
   const consoleUrl = `https://open.${edition === "lark" ? "larksuite.com" : "feishu.cn"}/app`;
-  // What the Feishu tools that are on need (the server works it out).
+  // 仅包含当前已开启飞书工具所需的用户权限（由服务端汇总计算）。
   const userScopes = setup.userScopes;
   return (
     <Card className="p-6">

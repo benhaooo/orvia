@@ -48,7 +48,7 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 		}) (agent.Result, error) {
 			f := c.Feishu
 			if f == nil || c.UserID == "" {
-				// Results go to Feishu, so this needs the person's Feishu account.
+				// 定时任务结果需投递到飞书，因此创建前要求用户已关联飞书账号。
 				return agent.Result{}, noFeishu(c, d)
 			}
 			var target tasks.Target

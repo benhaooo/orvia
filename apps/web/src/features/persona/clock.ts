@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-// One 10 fps clock for every animated avatar. It runs only while some avatar is animating, and stands still while
-// the page is hidden. Pixel art moves a whole pixel at a time, so 10 frames a second is enough.
+// 所有动态头像共享同一个 10 fps 时钟：仅在存在动画订阅时启动，页面不可见时暂停推进。
+// 像素画每次至少移动整像素，10 帧/秒已足够流畅。
 
 let tick = 0;
 let timer: ReturnType<typeof setInterval> | null = null;

@@ -16,7 +16,7 @@ func TestRunContextNamesWhereTheConversationIs(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s: %q does not contain %q", kind, got, want)
 		}
-		// Who speaks in a group changes from message to message: it goes in the messages, not here.
+		// 群聊中每次发言的人都可能不同，发言人信息应放在消息里，不能写进固定的 system prompt。
 		if strings.Contains(got, "张三") == (kind == "feishu_group") {
 			t.Errorf("%s: speaker in system prompt: %q", kind, got)
 		}

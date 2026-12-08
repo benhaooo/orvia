@@ -16,8 +16,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 }
 
 func (h *Handlers) list(w http.ResponseWriter, r *http.Request, _ *auth.User) error {
-	// The library changes only with a new build, but then at once: browsers keep it and ask each time whether it is
-	// still the same (no-cache + ETag), rather than trusting a copy for some time.
+	// 形象库仅随新版本构建变化且需立即生效，因此使用 no-cache + ETag 让浏览器每次协商校验而非依赖固定缓存时长。
 	w.Header().Set("cache-control", "private, no-cache")
 	w.Header().Set("etag", etag)
 	if r.Header.Get("if-none-match") == etag {

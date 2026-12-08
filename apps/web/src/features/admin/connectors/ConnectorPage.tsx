@@ -30,7 +30,7 @@ export function ConnectorPage({ id }: { id: string }) {
     });
   }
 
-  // A connector never checked (just added) is checked right away.
+  // 刚添加且尚未测试过的 MCP 连接器打开详情时自动触发一次连通性测试。
   const autoTested = useRef(false);
   useEffect(() => {
     if (d && d.kind === "mcp" && d.status === "unknown" && !autoTested.current) {
@@ -157,7 +157,7 @@ function ToolsTab({ d, onRefresh, refreshing }: { d: ConnectorDetail; onRefresh:
   const save = useSaveConnectorTools(d.id);
   const [draft, setDraft] = useState<Draft>(() => draftOf(d.tools));
   const [open, setOpen] = useState<string | null>(null);
-  // A refresh brings new tools: take them in, keeping unsaved edits.
+  // 刷新拉取到新工具时合入草稿，同时保留当前未保存的编辑。
   useEffect(() => setDraft((cur) => ({ ...draftOf(d.tools), ...Object.fromEntries(Object.entries(cur).filter(([k]) => d.tools.some((t) => t.name === k))) })), [d.tools]);
 
   const active = d.tools.filter((t) => !t.removed);
@@ -176,7 +176,7 @@ function ToolsTab({ d, onRefresh, refreshing }: { d: ConnectorDetail; onRefresh:
     );
   }
 
-  // A pack's tools come with Orvia: no refreshing, and those that ask first always do.
+  // 内置工具包随 Orvia 版本提供，不支持手动刷新，且需确认的工具强制不可取消确认。
   const pack = d.kind !== "mcp";
 
   if (d.tools.length === 0)

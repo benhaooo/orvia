@@ -28,12 +28,11 @@ func Code(err error) int {
 	return 0
 }
 
-// UserTokenUnusable are codes meaning the user token can't be used as is: invalid or expired, or a scope the user
-// never granted.
+// 表示当前用户令牌无法直接使用的飞书错误码：令牌无效、已过期，或用户从未授予对应 scope。
 var UserTokenUnusable = map[int]bool{99991663: true, 99991668: true, 99991677: true, CodeScopeMissing: true, 20005: true, 20026: true, 20037: true}
 
-// CodeScopeMissing: the token works but lacks a scope this call needs (an admin turned on a tool after the employee
-// authorized, or the scope isn't opened on the open platform). The token stays: other tools still work with it.
+// 令牌本身有效，但缺少本次调用所需的 scope（例如员工授权后管理员才开启新工具，或飞书开放平台尚未开通该权限）。
+// 此时不清除已有令牌，其他工具仍可继续使用它。
 const CodeScopeMissing = 99991679
 
 type Hosts struct {
@@ -72,12 +71,11 @@ type Call struct {
 	UserToken string
 }
 
-// Do sends a request and decodes the whole response body into out (which usually has a Data field).
-// A non-zero code becomes an *Error.
+// 发送请求并将完整响应体解码到 out（通常包含 Data 字段）；飞书返回非零 code 时转为 *Error。
 func (c *Client) Do(ctx context.Context, call Call, out any) error {
 	err := c.do(ctx, call, out)
 	if call.UserToken == "" && (Code(err) == 99991663 || Code(err) == 99991661) {
-		// The cached app token went stale: get a fresh one and try once more.
+		// 缓存的应用令牌已失效，清空后重新获取并重试一次。
 		c.mu.Lock()
 		c.token = ""
 		c.mu.Unlock()
@@ -183,7 +181,7 @@ type Paged[T any] struct {
 	} `json:"data"`
 }
 
-// ListAll follows page tokens, stopping after limit items (0 = no limit).
+// 按 page_token 自动翻页拉取全部列表项，达到 limit 条后停止（0 表示不限制）。
 func ListAll[T any](ctx context.Context, c *Client, call Call, limit int) ([]T, error) {
 	var all []T
 	q := url.Values{}

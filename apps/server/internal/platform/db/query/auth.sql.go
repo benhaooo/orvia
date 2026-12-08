@@ -91,7 +91,7 @@ type DeleteUserSessionsParams struct {
 	KeepHash string `json:"keepHash"`
 }
 
-// keep_hash spares the session making the change; ” ends them all.
+// keep_hash 用于保留当前发起变更的会话；传入 ” 则清除该用户的全部会话。
 func (q *Queries) DeleteUserSessions(ctx context.Context, arg DeleteUserSessionsParams) error {
 	_, err := q.db.Exec(ctx, deleteUserSessions, arg.UserID, arg.KeepHash)
 	return err

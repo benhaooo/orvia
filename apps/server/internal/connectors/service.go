@@ -94,7 +94,7 @@ func parseAccess(raw json.RawMessage) Access {
 
 type View struct {
 	ID string `json:"id"`
-	// Kind is "mcp", or the native pack's name ("feishu"): no address, credentials or test, and it can't be deleted.
+	// Kind 为 "mcp" 或内置工具包名称（如 "feishu"）；内置工具包无地址和凭据，不支持测试与删除。
 	Kind           string         `json:"kind"`
 	Slug           string         `json:"slug"`
 	Name           string         `json:"name"`
@@ -116,7 +116,7 @@ type View struct {
 	Credential     CredentialView `json:"credential"`
 	OAuth          *OAuthView     `json:"oauth,omitempty"`
 	Stats          *Stats         `json:"stats,omitempty"`
-	// IconURL is a picture the admin linked; null shows the template's icon.
+	// IconURL 为管理员设置的自定义图标链接；为 null 时展示模板默认图标。
 	IconURL *string `json:"iconUrl"`
 }
 
@@ -295,7 +295,7 @@ func (s *Service) Detail(ctx context.Context, tenantID, id string) (*Detail, err
 	return d, nil
 }
 
-// Input creates a connector, or changes some of its settings (absent fields stay).
+// Input 用于创建或局部更新连接器配置，未传入的指针字段保持原值不变。
 type Input struct {
 	Name           *string `json:"name"`
 	Slug           *string `json:"slug"`
@@ -313,7 +313,7 @@ type Input struct {
 	Access         *Access `json:"access"`
 	Enabled        *bool   `json:"enabled"`
 	RegenerateKey  bool    `json:"regenerateKey"`
-	// IconURL: absent keeps it, empty goes back to the template's icon.
+	// IconURL 未传保持不变，传空字符串时清除自定义图标并恢复模板默认图标。
 	IconURL *string `json:"iconUrl"`
 }
 
@@ -338,7 +338,7 @@ func validSlug(slug string) bool {
 	return slugRe.MatchString(slug) && !strings.Contains(slug, "__") && !strings.HasSuffix(slug, "_") && !reserved[slug]
 }
 
-// validURL allows https anywhere and plain http only for internal addresses (private deployments).
+// validURL 限制公网地址必须使用 https，仅内网/私有部署地址允许明文 http。
 func validURL(raw string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
@@ -452,7 +452,7 @@ func (s *Service) apply(r *row, in Input) error {
 	}
 
 	if authChanged {
-		// Secrets of another way of authenticating don't carry over.
+		// 切换认证方式时清空原认证模式的凭据与 OAuth 配置，避免残留失效密钥。
 		r.cred, r.oauth = credential{}, oauthConfig{}
 	}
 	if urlChanged && !r.oauth.Manual {
@@ -551,11 +551,9 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 	}
 	wasOAuth := c.Auth == AuthUserOAuth
 	if IsPack(c) {
-		// A pack's address, credentials and name are Orvia's; the admin decides whether it's on, who sees it, and
-		// what the model is told.
+		// 内置工具包的地址、凭据与名称由系统托管，管理员仅可配置启停、可见范围、使用说明和图标。
 		in = Input{Enabled: in.Enabled, Access: in.Access, Instructions: in.Instructions, IconURL: in.IconURL}
-		// apply checks an MCP server's address and auth; a pack has neither, so give it ones that pass and put
-		// the real ones back after.
+		// 复用 apply 的通用校验逻辑：内置工具包本身无 MCP 地址与认证配置，校验时临时填充占位值，校验后再还原。
 		r.url, r.auth = "https://orvia.invalid", AuthNone
 	}
 	if err := s.apply(r, in); err != nil {
@@ -692,7 +690,7 @@ func (s *Service) Test(ctx context.Context, tenantID, id string, me Person) (*Te
 	return s.check(ctx, c, me, true)
 }
 
-// packReady: the platform a pack works through is connected for this tenant.
+// packReady 判断租户是否已接入内置工具包所依赖的外部平台。
 func (s *Service) packReady(tenantID string) bool {
 	for _, a := range s.feishu.Apps() {
 		if a.TenantID == tenantID {
@@ -778,8 +776,8 @@ func cutRunes(s string, n int) string {
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
-// toolKey is the name the model sees: slug__name, made safe for every model API (letters, digits, _ and -, at most
-// 64). A name that had to change gets a short hash so two tools never collide.
+// toolKey 生成暴露给模型的工具标识（slug__name），满足各模型 API 对字符集和 64 字符长度的限制；
+// 发生字符替换或截断时附加短哈希后缀，防止不同工具名冲突。
 func toolKey(slug, name string) string {
 	safe := unsafeName.ReplaceAllString(name, "_")
 	key := slug + "__" + safe
@@ -795,7 +793,7 @@ func toolKey(slug, name string) string {
 	return slug + "__" + safe + suffix
 }
 
-// sync stores the server's tools: new ones arrive disabled, missing ones are marked removed, the admin's settings stay.
+// sync 同步服务端工具列表：新增工具默认禁用，已下线工具标记为移除，保留管理员既有配置。
 func (s *Service) sync(ctx context.Context, c *query.Connector, list []*mcp.Tool) (added, removed int, err error) {
 	err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
@@ -931,7 +929,7 @@ func (s *Service) Catalog(ctx context.Context, tenantID string) ([]CatalogGroup,
 	return out, nil
 }
 
-// Labels are the names people see for connector tools (also removed ones, for history): 连接器 · 工具.
+// Labels 返回连接器工具的展示名称（格式为「连接器 · 工具」），包含已移除工具以兼容历史记录展示。
 func (s *Service) Labels(ctx context.Context, tenantID string) map[string]string {
 	out := map[string]string{}
 	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
@@ -945,7 +943,7 @@ func (s *Service) Labels(ctx context.Context, tenantID string) map[string]string
 	return out
 }
 
-// Descs are the tool descriptions (kind, summary argument) of connector and pack tools, by the name the model sees.
+// Descs 按模型可见的工具键名索引连接器与内置工具包的工具描述元数据（类别与摘要参数）。
 func (s *Service) Descs(ctx context.Context, tenantID string) map[string]tooldesc.Desc {
 	out := map[string]tooldesc.Desc{}
 	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
@@ -1014,7 +1012,7 @@ func (s *Service) allowed(ctx context.Context, c *query.Connector, p Person) boo
 		want[d.ID] = true
 	}
 	for _, d := range mine {
-		// A rule on a department covers its sub-departments.
+		// 部门权限规则向下继承，覆盖其所有下级子部门。
 		for i := 0; d != "" && d != "0" && i < 50; i++ {
 			if want[d] {
 				return true

@@ -1,7 +1,7 @@
-/** A point on the character's grid: [column, row]. */
+/** 角色像素网格上的坐标点：[列, 行]。 */
 export type Pt = [number, number];
 
-/** Pixels as rows of palette keys ('.' is see-through), the top-left one at `at`. */
+/** 由调色板 key 组成的像素行数组（'.' 表示透明），左上角锚定在 `at` 坐标。 */
 export interface Sprite {
   at: Pt;
   rows: string[];
@@ -14,11 +14,11 @@ export interface Character {
   palette: Record<string, string>;
   variants: { id: string; name: string; palette: Record<string, string> }[];
   roles: { fur: string; eye: string; mouth: string; paw: string; blush: string };
-  /** body, loaf (squashed: asleep, landing), legs, ears.normal|perk|flat|flick, tail.a|b|up|down|wrap. */
+  /** 包含 body、loaf（趴扁/团起形态，用于睡觉或落地）、legs、ears.normal|perk|flat|flick、tail.a|b|up|down|wrap。 */
   sprites: Record<string, Sprite>;
   anchors: {
     eyes: [Pt, Pt];
-    /** Where an asleep character blows a bubble from; none, no bubble. */
+    /** 入睡状态下吹鼻涕泡的起点；省略时表示不绘制气泡。 */
     nose?: Pt;
     mouth: Pt;
     blush: [Pt, Pt];
@@ -27,12 +27,12 @@ export interface Character {
     hold: Pt;
     fx: Pt;
     sweat: Pt;
-    /** First column, row and last column of the shadow. */
+    /** 脚底阴影的 [起始列, 所在行, 结束列]。 */
     shadow: [number, number, number];
     sparkles: Pt[];
   };
   loafShift: number;
-  /** Where the grid's origin sits on the canvas, and two views of it: everything, and a square around the character. */
+  /** 网格原点在画布上的位置，以及两种裁剪视图：full（包含道具与特效的完整范围）和 avatar（贴合角色的正方形区域）。 */
   frame: { origin: Pt; full: [number, number, number, number]; avatar: [number, number, number, number] };
 }
 

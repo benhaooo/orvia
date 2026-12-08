@@ -24,7 +24,7 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 	}
 	return db.Tx(ctx, pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		// One process at a time, so two gateways starting together don't both create a tenant.
+		// 使用全局锁串行化初始化，防止多个 gateway 同时启动时重复创建租户。
 		if err := q.SetupLock(ctx); err != nil {
 			return err
 		}
@@ -60,8 +60,7 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 	})
 }
 
-// importFeishuApp stores a Feishu app given in the environment once (secret encrypted); after that the admin
-// console manages it.
+// 首次启动时将环境变量中的飞书应用加密导入数据库；此后统一由管理后台维护。
 func importFeishuApp(ctx context.Context, q *query.Queries, cfg *config.Config, box *crypto.Box, tenantID, agentID string) error {
 	f := cfg.Feishu
 	if f.AppID == "" || f.AppSecret == "" {
@@ -93,8 +92,7 @@ func Finish(ctx context.Context, ts *tasks.Service) {
 	}
 }
 
-// backfillFeishuEvents: Feishu conversations from before they were mirrored to the web have messages but no UI
-// events. Rebuild them once (user line, the assistant's text, end of run), so they can be read on the web.
+// 历史飞书会话在接入网页镜像前仅有运行记录而无前端展示事件，这里按用户消息、助手文本与 run_end 补建一次以便在网页查看。
 func backfillFeishuEvents(ctx context.Context, q *query.Queries) error {
 	if err := q.BackfillDirectChatOwners(ctx); err != nil {
 		return err

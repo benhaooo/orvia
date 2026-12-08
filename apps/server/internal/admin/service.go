@@ -28,7 +28,7 @@ func New(pool *db.Pool, cs *connectors.Service, defaultModel agent.ModelConfig) 
 	return &Service{pool: pool, q: query.New(pool), connectors: cs, defaultModel: defaultModel}
 }
 
-// label is a tool's name for people: built-in tools by name, connector tools as 连接器 · 工具.
+// label 将工具标识映射为面向用户的展示名称（内置工具直接取名称，连接器工具格式为「连接器 · 工具」）。
 func (s *Service) label(ctx context.Context, tenantID string) func(string) string {
 	labels := s.connectors.Labels(ctx, tenantID)
 	return func(name string) string {
@@ -125,19 +125,19 @@ func (s *Service) Agents(ctx context.Context, tenantID string) ([]query.Agent, e
 	return s.q.Agents(ctx, tenantID)
 }
 
-// AgentInput is a create or a partial update; absent fields stay as they are.
+// AgentInput 同时用于创建与部分更新；更新时未传入的字段保持原值不变。
 type AgentInput struct {
 	Name         *string         `json:"name"`
 	Description  *string         `json:"description"`
 	SystemPrompt *string         `json:"systemPrompt"`
 	Tools        *[]string       `json:"tools"`
 	Model        json.RawMessage `json:"model"`
-	// Skills the agent may use; null = every enabled skill.
+	// 允许使用的技能列表；null 表示开放所有已启用的技能。
 	Skills json.RawMessage `json:"skills"`
-	// Computer is the agent's own sandbox spec and network; null = the defaults.
+	// 智能体专属的沙箱规格与网络配置；null 表示沿用系统默认配置。
 	Computer json.RawMessage `json:"computer"`
 	MaxTurns *int32          `json:"maxTurns"`
-	// Persona is how the agent looks; a new agent without one gets the first look no other agent wears.
+	// 智能体外观形象；新建时若未指定，则自动分配首个未被其他智能体占用的形象。
 	Persona json.RawMessage `json:"persona"`
 }
 
@@ -320,7 +320,7 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 type AuditFilter struct {
 	Before *time.Time
 	Tool   string
-	// Connector is a connector's slug: only its tools.
+	// 连接器 slug，用于仅筛选该连接器下的工具审计记录。
 	Connector string
 	Limit     int
 }

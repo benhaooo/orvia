@@ -1,5 +1,4 @@
-// Package atlas is the admin "全景" view: who comes in where, which resources the agent reaches for them, and a live
-// feed of activity (published by the run worker on notify.Activity).
+// atlas 对应管理后台的“全景”视图：统计员工入口来源、智能体触达的资源，以及由 run worker 通过 notify.Activity 推送的实时动态。
 package atlas
 
 import (
@@ -121,7 +120,7 @@ func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Pict
 	}
 	resources := make([]Resource, 0, len(Resources)+len(groups))
 	for _, res := range Resources {
-		// Once a company connects its own systems, they take the "business systems" placeholder's place.
+		// 公司接入自有系统后，用实际连接器替换掉默认的“业务系统”占位项。
 		if res.ID == "business" && len(groups) > 0 {
 			continue
 		}
@@ -136,7 +135,7 @@ func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Pict
 		}
 		res := Resource{ID: "connector:" + g.ID, Label: g.Name, Description: "公司接入的连接器（MCP）", Icon: "database", Tools: names,
 			Identity: identityText[g.Auth]}
-		// Before the not-yet-connected placeholders.
+		// 插在尚未接入的占位资源之前。
 		at := len(Resources) - 5 + i
 		if at > len(resources) || at < 0 {
 			at = len(resources)

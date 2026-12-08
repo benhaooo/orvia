@@ -15,8 +15,7 @@ export function Login() {
   const params = new URLSearchParams(location.search);
   const local = params.has("local");
   const failure = params.get("error");
-  // Going straight to single sign-on only on a plain visit: after signing out it would sign them back in, and after
-  // an error it would loop.
+  // 仅在普通访问时自动跳转 SSO：刚退出登录时跳转会立刻重新登录，出错后跳转则会陷入死循环。
   const redirect = data?.autoRedirect && !local && !failure && !params.has("signedout") ? data.providers[0] : null;
 
   useEffect(() => {
@@ -71,8 +70,8 @@ function startURL(m: SignInMethod) {
 }
 
 /**
- * Single sign-on first, then the password form. With one SSO / IM the password form folds away below it (kept for
- * admins when SSO is down); with none it is all there is.
+ * 优先展示 SSO / IM 登录，再展示密码表单；仅配置了单一外部登录方式时默认折叠密码表单
+ * （保留供管理员在 SSO 故障时应急登录），未配置外部登录时则直接展示密码表单。
  */
 function Methods({ data, expandPassword }: { data: SignInMethods; expandPassword: boolean }) {
   const sso = data.providers;

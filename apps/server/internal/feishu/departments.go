@@ -24,7 +24,7 @@ type orgCache struct {
 
 var org = &orgCache{depts: map[string]cached[[]Department]{}, users: map[string]cached[[]string]{}}
 
-// Departments is the whole org chart the app may see (needs a contacts scope covering departments).
+// 获取应用可见的完整组织架构（需要具备覆盖部门的通讯录权限）。
 func (s *Service) Departments(ctx context.Context, appID string) ([]Department, error) {
 	org.mu.Lock()
 	hit, ok := org.depts[appID]
@@ -58,7 +58,7 @@ func (s *Service) Departments(ctx context.Context, appID string) ([]Department, 
 	return out, nil
 }
 
-// UserDepartments are the departments a person belongs to directly (needs the user-department contacts scope).
+// 获取员工直属部门 ID 列表（需要具备读取用户所属部门的通讯录权限）。
 func (s *Service) UserDepartments(ctx context.Context, appID, openID string) ([]string, error) {
 	key := appID + ":" + openID
 	org.mu.Lock()

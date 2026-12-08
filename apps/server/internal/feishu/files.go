@@ -14,11 +14,11 @@ import (
 )
 
 type Attachment struct {
-	// file | image
+	// 取值：file | image
 	Kind string `json:"kind"`
 	Key  string `json:"key"`
 	Name string `json:"name,omitempty"`
-	// MessageID: the message that carries it, when it is not the one being answered (a file replied to).
+	// 当附件来自被引用的消息而非当前回复的这条消息时，记录实际携带该附件的 message_id。
 	MessageID string `json:"messageId,omitempty"`
 }
 
@@ -66,8 +66,8 @@ func (s *Service) Download(ctx context.Context, appID, messageID string, a Attac
 	if len(data) > maxDownload {
 		return "", nil, fmt.Errorf("文件超过 %d MB", maxDownload>>20)
 	}
-	// Feishu reports some errors as JSON with status 200; an attached .json file is JSON too. Only Feishu's error
-	// shape (a non-zero code with a msg, and no file name sent) is an error.
+	// 飞书部分错误会以 HTTP 200 返回 JSON，而用户上传的 .json 附件本身也是 JSON；
+	// 仅当响应无文件名且符合飞书错误结构（存在非零 code 与 msg）时才判定为错误。
 	if ct := res.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/json") && res.Header.Get("Content-Disposition") == "" {
 		var env struct {
 			Code *int   `json:"code"`
@@ -221,7 +221,7 @@ func (s *Service) RepliedAttachment(ctx context.Context, appID, parentID string)
 	return a, ok, nil
 }
 
-// maxDriveUpload is the most Feishu takes in one upload request.
+// 飞书云空间单次上传请求的体积上限。
 const maxDriveUpload = 20 << 20
 
 var DriveScopes = []string{"drive:file:upload", "drive:drive.metadata:readonly"}
@@ -267,7 +267,7 @@ func (s *Service) SaveToDrive(ctx context.Context, appID, userToken, name string
 	if err := decode(res, &up); err != nil {
 		return "", err
 	}
-	// The link comes from the file's metadata; without it the drive home is the next best place.
+	// 从文件元数据获取直达链接；若查询不到则兜底返回云空间首页。
 	var meta struct {
 		Data struct {
 			Metas []struct {

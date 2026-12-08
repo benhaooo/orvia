@@ -31,9 +31,9 @@ type oauthConfig struct {
 	Scopes                string `json:"scopes,omitempty"`
 	Resource              string `json:"resource,omitempty"`
 	ClientID              string `json:"clientId,omitempty"`
-	// TokenAuth is how we authenticate at the token endpoint: none | client_secret_post | client_secret_basic.
+	// TokenAuth 指定向 token 端点请求时的客户端认证方式：none | client_secret_post | client_secret_basic。
 	TokenAuth string `json:"tokenAuth,omitempty"`
-	// Manual: the admin entered the client; it is never re-registered.
+	// Manual 为 true 表示客户端由管理员手动填写，后续不会触发动态客户端重新注册。
 	Manual      bool   `json:"manual,omitempty"`
 	RedirectURI string `json:"redirectUri,omitempty"`
 }
@@ -59,9 +59,8 @@ func getJSON(ctx context.Context, u string, out any) error {
 	return json.NewDecoder(io.LimitReader(res.Body, maxMetadataBytes)).Decode(out)
 }
 
-// discover finds a server's authorization server the way MCP clients do: the 401 challenge's resource metadata
-// (or the well-known protected resource metadata), then the authorization server's metadata. Servers that predate
-// protected resource metadata are their own authorization server, with default endpoints when they publish none.
+// discover 按 MCP 客户端规范发现授权服务器：先从 401 响应头或 well-known 路径获取受保护资源元数据，再读取授权服务器元数据；
+// 不支持受保护资源元数据的旧服务则视为自身即授权服务器，若未发布元数据则回退到默认端点路径。
 func discover(ctx context.Context, serverURL string) (*oauthConfig, error) {
 	u, err := url.Parse(serverURL)
 	if err != nil {
@@ -142,7 +141,7 @@ func discover(ctx context.Context, serverURL string) (*oauthConfig, error) {
 	if prm != nil {
 		return nil, fmt.Errorf("找不到授权服务器 %s 的配置", issuer)
 	}
-	// Older servers: the server is its own authorization server, at the default paths.
+	// 兼容旧版服务：自身作为授权服务器，使用默认端点路径。
 	cfg.AuthorizationEndpoint, cfg.TokenEndpoint, cfg.RegistrationEndpoint = origin+"/authorize", origin+"/token", origin+"/register"
 	return cfg, nil
 }
@@ -280,8 +279,7 @@ func tokenRequest(ctx context.Context, cfg *oauthConfig, clientSecret string, fo
 	return &t, nil
 }
 
-// oauthState is signed into the authorize request's state: whose grant, for which connector, and the PKCE verifier
-// (encrypted: the state passes through the browser).
+// oauthState 签名后放入授权请求的 state 参数；因会经过浏览器中转，PKCE verifier 需额外加密。
 type oauthState struct {
 	C string `json:"c"`
 	U string `json:"u"`
@@ -292,8 +290,7 @@ const refreshMargin = 2 * time.Minute
 
 func (s *Service) RedirectURI() string { return s.publicURL + "/api/connectors/oauth/callback" }
 
-// StartLink starts authorization of a connector for one employee; valid 30 minutes. Opening it requires being
-// signed in to the web as that employee.
+// StartLink 生成单个员工的连接器授权入口链接，有效期 30 分钟；访问时需以该员工本人身份登录网页端。
 func (s *Service) StartLink(connectorID, userID string) string {
 	return s.publicURL + "/api/connectors/oauth/start?s=" + s.box.Sign(map[string]any{"c": connectorID, "u": userID}, 30*time.Minute)
 }
@@ -399,8 +396,8 @@ func (s *Service) saveToken(ctx context.Context, q *query.Queries, connectorID, 
 	return q.UpsertConnectorToken(ctx, p)
 }
 
-// accessToken is the employee's token for a connector, refreshed when about to expire. ErrNeedsAuthorization when
-// there is none or it can't be refreshed (the grant is then dropped).
+// accessToken 获取员工在指定连接器上的访问令牌，临近过期时自动刷新；
+// 若未授权或刷新失败则删除既有授权记录并返回 ErrNeedsAuthorization。
 func (s *Service) accessToken(ctx context.Context, c *query.Connector, userID string) (string, error) {
 	var token string
 	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {

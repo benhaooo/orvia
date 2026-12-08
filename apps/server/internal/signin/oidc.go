@@ -26,13 +26,12 @@ const (
 	flowCookie = "orvia_oidc"
 	flowPath   = "/api/auth/oidc"
 	flowTTL    = 10 * time.Minute
-	// Discovery is cached this long; the key set inside refreshes itself when it meets an unknown key id.
+	// OIDC discovery 文档缓存时长；遇到未知 key id 时内部的 JWKS 会自动触发刷新。
 	discoveryTTL = time.Hour
 )
 
 func (s *Service) RedirectURL() string { return s.publicURL + "/api/auth/oidc/callback" }
 
-// oidcProvider is an identity provider's discovery document and keys, as go-oidc keeps them.
 type oidcProvider = oidc.Provider
 
 func (s *Service) discover(ctx context.Context, issuer string) (*oidcProvider, error) {
@@ -66,8 +65,8 @@ func (s *Service) oauthConfig(p query.IdentityProvider, op *oidcProvider) (*oaut
 		Scopes: strings.Fields(p.Scopes)}, nil
 }
 
-// flow is what the browser carries from start to callback, encrypted in a cookie scoped to the OIDC paths. It binds
-// the callback to the browser that started it (state), and keeps the PKCE verifier and nonce out of the URL.
+// flow 保存从 OIDC 发起到回调期间的浏览器状态，加密存放在限定于 OIDC 路径的 Cookie 中：
+// 通过 state 将回调绑定到发起登录的同一浏览器，同时避免将 PKCE verifier 和 nonce 暴露在 URL 里。
 type flow struct {
 	Provider string    `json:"p"`
 	State    string    `json:"s"`
@@ -77,7 +76,6 @@ type flow struct {
 	Expires  time.Time `json:"e"`
 }
 
-// Start sends the browser to the identity provider.
 func (s *Service) Start(w http.ResponseWriter, r *http.Request, providerID, next string) (string, error) {
 	if !httpx.IsUUID(providerID) {
 		return "", apperr.Invalidf("这个登录方式没有启用。")
@@ -106,7 +104,6 @@ func (s *Service) Start(w http.ResponseWriter, r *http.Request, providerID, next
 	return cfg.AuthCodeURL(f.State, oidc.Nonce(f.Nonce), oauth2.S256ChallengeOption(f.Verifier)), nil
 }
 
-// Claims are what we take from the identity provider.
 type Claims struct {
 	Subject       string `json:"sub"`
 	Email         string `json:"email"`
@@ -116,7 +113,7 @@ type Claims struct {
 	Picture       string `json:"picture"`
 }
 
-// UnmarshalJSON reads email_verified as either a boolean or "true"/"false": some providers send a string.
+// UnmarshalJSON 兼容布尔值与 "true"/"false" 字符串形式的 email_verified（部分身份源会返回字符串）。
 func (c *Claims) UnmarshalJSON(b []byte) error {
 	type plain Claims
 	var raw struct {
@@ -136,8 +133,7 @@ func (c *Claims) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Callback finishes sign-in: checks the flow, exchanges the code, verifies the ID token, and finds or creates the
-// member. It returns where to go next.
+// Callback 完成 OIDC 回调流程：校验 flow 状态、换取 token、验证 id_token、匹配或创建成员，并返回登录后的跳转路径。
 func (s *Service) Callback(w http.ResponseWriter, r *http.Request) (*Account, string, error) {
 	f, err := s.readFlow(r)
 	http.SetCookie(w, &http.Cookie{Name: flowCookie, Value: "", Path: flowPath, MaxAge: -1})
@@ -200,8 +196,7 @@ func (s *Service) readFlow(r *http.Request) (*flow, error) {
 	return &f, nil
 }
 
-// Exchange trades the code for tokens and returns the verified ID token's claims, filled in from the userinfo
-// endpoint when the ID token leaves out email or name.
+// Exchange 用授权码换取 token 并校验 id_token，若 id_token 中缺少 email 或 name，则进一步从 userinfo 端点补全 claims。
 func Exchange(ctx context.Context, op *oidcProvider, cfg *oauth2.Config, code, verifier, nonce string) (*Claims, error) {
 	if code == "" {
 		return nil, errors.New("no code")
@@ -231,7 +226,7 @@ func Exchange(ctx context.Context, op *oidcProvider, cfg *oauth2.Config, code, v
 	if c.Email == "" || c.Name == "" {
 		if info, err := op.UserInfo(ctx, oauth2.StaticTokenSource(tok)); err == nil {
 			var more Claims
-			// The userinfo answer counts only for the same subject (OIDC Core 5.3.2).
+			// 仅当 userinfo 返回的 sub 与 id_token 一致时才采信其字段（OIDC Core 5.3.2 规范要求）。
 			if info.Claims(&more) == nil && more.Subject == c.Subject {
 				if c.Email == "" {
 					c.Email, c.EmailVerified = more.Email, more.EmailVerified
@@ -251,9 +246,8 @@ func Exchange(ctx context.Context, op *oidcProvider, cfg *oauth2.Config, code, v
 	return &c, nil
 }
 
-// memberFor finds who signed in: by the provider's subject first, then by a verified email matching a member (and
-// links them), else creates a member if the provider allows. An unverified email never links an account: anyone
-// who can set that address at the provider would get in as that member.
+// memberFor 按以下优先级定位登录成员：先按身份源 subject 匹配，其次按已验证邮箱匹配并自动绑定，最后在允许自动建号时创建新成员。
+// 绝不基于未验证邮箱关联已有账号，防止用户在身份源侧任意修改邮箱后接管他人账号。
 func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Claims) (*Account, error) {
 	disabled := apperr.Invalidf("你的账号已被停用，请联系管理员。")
 	for attempt := 0; ; attempt++ {
@@ -295,7 +289,7 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 			}
 			userID, err = s.q.CreateAccount(ctx, query.CreateAccountParams{TenantID: p.TenantID, Name: displayName(c), Role: "member", Email: emailPtr})
 			if err != nil {
-				// Someone else created this email's member at the same moment: look again.
+				// 并发请求恰好同时创建了同邮箱成员，重查一次即可。
 				if db.UniqueViolation(err) && attempt == 0 {
 					continue
 				}
@@ -304,7 +298,7 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 		}
 		err = s.q.LinkIdentity(ctx, query.LinkIdentityParams{TenantID: p.TenantID, UserID: userID, Provider: "oidc", AppID: p.ID, ExternalID: c.Subject})
 		if db.UniqueViolation(err) && attempt == 0 {
-			continue // a parallel sign-in of the same person linked first
+			continue // 同一用户并发登录时已被另一请求抢先绑定，重试以直接命中已有绑定
 		}
 		if err != nil {
 			return nil, err

@@ -3,8 +3,8 @@ import { api } from "@/lib/api";
 import type { Character, Persona } from "./types";
 
 /**
- * The character library, once per page load. It changes only with a new build; the browser keeps a copy and checks
- * it with the server each time (304 when unchanged), so a deploy shows up on the next reload.
+ * 每次页面加载拉取一次角色库。角色库仅随新版本构建变化；浏览器保留本地缓存并通过 no-cache 与服务端协商
+ * （未变更时返回 304），确保新部署后刷新页面即可生效。
  */
 export const usePersonaLibrary = () =>
   useQuery({ queryKey: ["personas"], queryFn: () => api<Character[]>("/api/personas", { cache: "no-cache" }), staleTime: Infinity, gcTime: Infinity });
@@ -18,13 +18,13 @@ export function resolve(library: Character[] | undefined, persona: Persona | und
 
 export const looks = (library: Character[]): Persona[] => library.flatMap((c) => c.variants.map((v) => ({ character: c.id, variant: v.id })));
 
-/** The order new agents get looks in: every character's first colourway, then every second…, animals before colours. */
+/** 新智能体分配形象的轮转顺序：先遍历所有角色的第 1 套配色，再取第 2 套……（优先选不同角色，再选同角色不同配色）。 */
 function rotation(library: Character[]): Persona[] {
   const most = Math.max(0, ...library.map((c) => c.variants.length));
   return Array.from({ length: most }, (_, i) => library.flatMap((c) => (c.variants[i] ? [{ character: c.id, variant: c.variants[i].id }] : []))).flat();
 }
 
-/** The look a new agent gets (the same rule as the server's): the first in rotation no agent wears yet, else the next in turn. */
+/** 为新智能体分配形象（与服务端规则一致）：优先取轮转顺序中尚无人使用的首个形象，全被占用时按已用数量取模顺延。 */
 export function nextLook(library: Character[], used: Persona[]): Persona | null {
   const all = rotation(library);
   if (!all.length) return null;

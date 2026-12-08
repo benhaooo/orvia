@@ -1,7 +1,7 @@
 export interface Provider {
   id: string;
   type: "oidc";
-  /** The login button's text. */
+  /** 登录按钮上展示的文本。 */
   name: string;
   issuer: string;
   clientId: string;
@@ -16,7 +16,7 @@ export interface ProviderInput {
   name: string;
   issuer: string;
   clientId: string;
-  /** Omit or empty to keep the stored secret. */
+  /** 留空或省略则保留已保存的密钥。 */
   clientSecret?: string;
   scopes: string;
   enabled: boolean;
@@ -28,9 +28,9 @@ export interface SignInSettings {
   company: string;
   memberPassword: boolean;
   autoRedirect: boolean;
-  /** Register this at the identity provider. */
+  /** 需在身份提供商（IdP）后台登记的回调地址。 */
   redirectUrl: string;
-  /** A Feishu app is connected, so the login page offers Feishu. */
+  /** 是否已接入飞书应用（开启后登录页会提供飞书登录入口）。 */
   feishu: boolean;
   providers: Provider[];
 }

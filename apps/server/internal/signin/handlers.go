@@ -101,7 +101,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	}))
 }
 
-// clientIP is the TCP peer. Forwarded headers are not trusted: without a known proxy in front anyone can set them.
+// clientIP 直接取 TCP 对端地址；在缺乏可信前置代理时不可信任 Forwarded 等请求头，以免被客户端伪造绕过限流。
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -181,8 +181,7 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, next, http.StatusFound)
 }
 
-// fail goes back to the login page with the reason. The error parameter also stops the page from sending the
-// browser straight back to the provider, which would loop.
+// fail 携带错误信息跳回登录页；error 查询参数同时用于阻止登录页在开启自动跳转时立即再次重定向回身份源，避免死循环。
 func (h *Handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	msg := "登录失败，请稍后重试。"
 	if ae, ok := apperr.As(err); ok {

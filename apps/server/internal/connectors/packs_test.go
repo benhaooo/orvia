@@ -15,7 +15,7 @@ import (
 	"orvia/internal/tools"
 )
 
-// TestFeishuPack needs an empty database: ORVIA_TEST_DATABASE_URL.
+// TestFeishuPack 需要通过 ORVIA_TEST_DATABASE_URL 指定一个空数据库。
 func TestFeishuPack(t *testing.T) {
 	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
 	if url == "" {
@@ -47,7 +47,7 @@ func TestFeishuPack(t *testing.T) {
 	box := crypto.New("test")
 	s := New(pool, box, feishu.NewService(pool, box, &config.Config{}), "http://orvia.test")
 	must(s.syncFeishuPack(ctx, tenant))
-	must(s.syncFeishuPack(ctx, tenant)) // twice is the same as once
+	must(s.syncFeishuPack(ctx, tenant)) // 验证重复同步的幂等性
 	q := query.New(pool)
 	c, err := q.PackConnectorRow(ctx, query.PackConnectorRowParams{TenantID: tenant, Kind: feishu.PackKind})
 	must(err)
@@ -72,7 +72,7 @@ func TestFeishuPack(t *testing.T) {
 		t.Error("only reading tools are added on their own")
 	}
 
-	// The admin turns one off and limits the pack to one person.
+	// 管理员关闭其中一个工具，并将工具包可用范围限制为单个成员。
 	_, err = s.UpdateTools(ctx, tenant, c.ID, []ToolUpdate{{Name: "read_chat", Enabled: false, Label: "读取聊天记录"}})
 	must(err)
 	on, err := q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: tenant, Kind: feishu.PackKind})

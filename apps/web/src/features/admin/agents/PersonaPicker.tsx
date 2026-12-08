@@ -19,9 +19,8 @@ const PREVIEW: { value: AvatarState; label: string }[] = [
 ];
 
 /**
- * The agent's look: every character and colourway to pick from, a big preview that acts out each state, and the PNG
- * for the Feishu bot. A new agent without a pick gets the first look no other agent wears (`taken`), as the server
- * would give it.
+ * 智能体形象选择器：展示所有角色配色、各状态大尺寸预览及飞书机器人 PNG 下载。
+ * 未指定形象的新建智能体按服务端同等规则，默认高亮首个未被其他智能体占用（`taken`）的形象。
  */
 export function PersonaPicker({ value, onChange, name, taken }: { value: Persona | null; onChange: (p: Persona) => void; name: string; taken: Persona[] }) {
   const { data: library } = usePersonaLibrary();

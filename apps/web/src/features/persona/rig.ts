@@ -1,8 +1,8 @@
 import type { AvatarState, Character, Fidget, Sprite } from "./types";
 
 /**
- * Colours of the props and effects the rig draws (paper, laptop, clock…). They are part of the pixel art, like a
- * character's palette, and read on light and dark pages alike, so they are not UI tokens.
+ * 骨骼绘制的道具与特效配色（纸张、笔记本、闹钟等）。它们与角色调色板一样属于像素画本身，
+ * 需在浅色与深色页面上都保持清晰可读，因此不复用 UI 主题 token。
  */
 const ART = {
   white: "#FFFFFF",

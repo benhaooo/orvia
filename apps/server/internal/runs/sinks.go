@@ -24,7 +24,7 @@ type End struct {
 	Files   []sandbox.File
 }
 
-// ToolInfo is how a tool shows: its name for people, and its description (kind, summary argument).
+// 工具在前端展示所需的元信息：面向用户的中文名称及分类/摘要描述规则。
 type ToolInfo struct {
 	Label string
 	Desc  tooldesc.Desc
@@ -40,7 +40,7 @@ type Sink interface {
 	Update(ctx context.Context, s feishu.ConfirmState) error
 }
 
-// coalesce: text pieces arriving within this window become one event (fewer rows, same result).
+// 文本增量合并窗口：在此时间内到达的文本片段会合并为一条事件入库，在保持展示效果的同时减少数据库写入行数。
 const coalesce = 60 * time.Millisecond
 
 type WebSink struct {
@@ -77,7 +77,7 @@ func NewWebSink(pool *db.Pool, tenantID, convID, runID string) *WebSink {
 	return s
 }
 
-// emit queues an event; call with mu held.
+// 将事件写入异步队列；调用前必须已持有 mu 锁。
 func (s *WebSink) emit(typ string, data any, wait bool) chan struct{} {
 	if s.closed {
 		return nil
@@ -196,7 +196,7 @@ func wait(ctx context.Context, ch chan struct{}) {
 	}
 }
 
-// patchInterval: Feishu limits how often one message can be updated; one patch per interval is well within it.
+// 飞书对单条消息卡片的更新频率有限制，按此间隔节流更新可确保稳妥控制在限流阈值内。
 const patchInterval = 900 * time.Millisecond
 
 type FeishuSink struct {
@@ -254,7 +254,7 @@ func (s *FeishuSink) Event(e agent.Event, describe Describe) {
 	}
 }
 
-// loop patches at most once per interval; patches are serialized so an older state never lands after a newer one.
+// 后台刷新循环每个间隔最多更新一次卡片；所有更新串行发出，避免旧状态后到覆盖新状态。
 func (s *FeishuSink) loop() {
 	defer close(s.loopDone)
 	for {
@@ -395,8 +395,7 @@ func (t TeeSink) Update(ctx context.Context, c feishu.ConfirmState) error {
 	return nil
 }
 
-// ScheduledSink is a scheduled run: progress goes to the task's web conversation (its history), and the final
-// answer is sent to the task's Feishu target. A failure is reported to the owner only, never to a group.
+// 定时任务的执行输出接收器：过程事件写入任务专属网页会话（作为运行记录），最终结果推送到飞书目标；执行失败时仅私聊通知任务创建者，绝不发往群聊。
 type ScheduledSink struct {
 	Web         *WebSink
 	Feishu      *feishu.Service
@@ -457,7 +456,7 @@ func (s *ScheduledSink) Finish(ctx context.Context, end End) {
 			}
 		}
 	}
-	// Failures go to the owner only, never to a group (and not again to the owner when delivering to them failed).
+	// 失败通知仅发给创建者本人，不发往群聊；若本来就是单聊投递给本人时失败，也不再重复通知。
 	if !ok && !end.Aborted && s.OwnerOpenID != "" && !(t.Type == "feishu_user" && t.ID == s.OwnerOpenID && deliveryFailed) {
 		if _, err := s.Feishu.Send(ctx, t.AppID, "open_id", s.OwnerOpenID, "interactive",
 			feishu.TaskResultCard(s.Name, why, "可以在网页的「定时任务」里查看运行记录", true)); err != nil {

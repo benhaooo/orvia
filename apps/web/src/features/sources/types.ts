@@ -7,7 +7,7 @@ export interface Source {
   meta: string;
   url?: string;
   excerpt: string;
-  /** Hits a connector sent with its result; otherwise search results are read from the text. */
+  /** 连接器随结果直接返回的结构化命中项；缺省时需从工具输出文本中解析。 */
   hits?: { title: string; meta: string; url: string; summary: string }[];
 }
 

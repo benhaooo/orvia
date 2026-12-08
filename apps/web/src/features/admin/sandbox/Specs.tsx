@@ -160,7 +160,7 @@ export function Specs({ settings }: { settings: SandboxSettings }) {
         onClose={() => setEditing(null)}
         onSave={(spec) => {
           const list = editing!.index < 0 ? [...specs, spec] : specs.map((s, i) => (i === editing!.index ? spec : s));
-          // The first spec becomes the default; the default spec stays the default when its template changes.
+          // 新增首个规格时自动设为默认；修改当前默认规格的模板时，保持它继续作为默认规格。
           const wasDefault = editing!.index >= 0 && specs[editing!.index].template === settings.template;
           const def = specs.length === 0 || wasDefault ? spec.template : settings.template;
           save.mutate(
@@ -256,7 +256,7 @@ function SpecDialog({
     .filter((t) => !taken.includes(nameOf(t)) && (t.status === "READY" || nameOf(t) === s.template))
     .map((t) => ({ value: nameOf(t), label: nameOf(t), hint: [...size(t), t.status === "READY" ? null : t.status, `创建于 ${fmtTime(t.createdAt)}`].filter(Boolean).join(" · ") }));
   if (s.template && !options.some((o) => o.value === s.template)) options.unshift({ value: s.template, label: s.template, hint: "" });
-  // Only "no template to pick" once the list is in; while it loads or failed, say that instead.
+  // 仅在模板列表已加载且确实无可选模板时才提示“无可用模板”；加载中或加载失败时分别展示对应状态。
   const none = !!templates && options.length === 0;
   const changesDefault = !!editing && editing.index >= 0 && editing.spec.template !== s.template;
 

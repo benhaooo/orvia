@@ -30,7 +30,7 @@ export function FeishuPage() {
     try {
       await saveFeishu.mutateAsync({ enabled });
       toast(enabled ? "已启用，正在连接飞书" : "已停用");
-      // The connection comes up within seconds; show its status then.
+      // 启用后长连接会在几秒内建立，延迟刷新以展示最新连接状态。
       if (enabled) setTimeout(() => void queryClient.invalidateQueries({ queryKey: adminKeys.feishu }), 3000);
     } catch (e) {
       toast((e as Error).message, "error");

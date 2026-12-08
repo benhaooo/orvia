@@ -1,4 +1,4 @@
-/** Feishu's logo from ByteDance IconPark (Apache-2.0), drawn in currentColor on a 48×48 viewBox. */
+/** 飞书图标，取自字节跳动 IconPark（Apache-2.0），在 48×48 viewBox 下以 currentColor 绘制。 */
 export function FeishuGlyph() {
   return (
     <g fill="none">
@@ -18,5 +18,5 @@ export function FeishuGlyph() {
   );
 }
 
-/** Feishu's brand blue: the sign-in button should look like Feishu, so it is not a theme token. */
+/** 飞书品牌蓝：登录按钮需保持飞书官方视觉识别，因此不使用主题 token。 */
 export const FEISHU_BLUE = "#3370ff";

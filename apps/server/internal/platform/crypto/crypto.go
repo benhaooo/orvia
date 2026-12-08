@@ -1,5 +1,4 @@
-// Package crypto encrypts credentials at rest and signs short-lived tokens. The formats match the earlier
-// TypeScript server, so data and links it produced keep working.
+// Package crypto 负责静态凭证加密与短时 token 签名。格式与早期 TypeScript 服务端保持兼容，确保历史密文和链接仍可正常解析。
 package crypto
 
 import (
@@ -25,7 +24,7 @@ func New(secret string) *Box {
 	return &Box{key: k[:]}
 }
 
-// Encrypt is AES-256-GCM; the output is "v1.<iv>.<tag>.<ciphertext>" in base64url.
+// Encrypt 使用 AES-256-GCM 加密，输出 base64url 编码的 "v1.<iv>.<tag>.<ciphertext>"。
 func (b *Box) Encrypt(plain string) string {
 	block, _ := aes.NewCipher(b.key)
 	gcm, _ := cipher.NewGCM(block)
@@ -91,7 +90,7 @@ func (b *Box) Verify(token string, out any) bool {
 	return json.Unmarshal(raw, out) == nil
 }
 
-// Derive is a stable secret for one purpose (label), the same on every process sharing SECRET_KEY.
+// Derive 按用途（label）派生确定性密钥；所有共享同一 SECRET_KEY 的进程都会得到相同结果。
 func (b *Box) Derive(label string) []byte {
 	h := hmac.New(sha256.New, b.key)
 	h.Write([]byte("derive:" + label))

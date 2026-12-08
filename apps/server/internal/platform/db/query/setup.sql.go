@@ -149,7 +149,7 @@ const setupLock = `-- name: SetupLock :exec
 select pg_advisory_xact_lock(hashtext('orvia:setup'))
 `
 
-// Startup: one process at a time sets up the database, and fills in data written by earlier versions.
+// 启动初始化：通过锁保证同一时刻仅一个进程执行数据库初始化及旧版本数据的回填迁移。
 func (q *Queries) SetupLock(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, setupLock)
 	return err

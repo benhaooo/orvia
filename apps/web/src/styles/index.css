@@ -44,7 +44,7 @@ body {
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-/* The styled scrollbar takes room even on macOS; main panes keep that room so content does not shift when it appears. */
+/* 自定义滚动条在 macOS 上也会占用布局空间；主内容区预留该空间，避免滚动条出现时内容抖动。 */
 .page-scroll { scrollbar-gutter: stable; }
 ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-track { background: transparent; }

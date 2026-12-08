@@ -12,7 +12,7 @@ import type { Agent, AgentComputer, ModelConfig } from "../types";
 import { PersonaPicker } from "./PersonaPicker";
 import { COMPUTER, groupsOf, type ToolGroup } from "./tools";
 
-/** A new agent's persona stays null until the admin picks one; the server then gives it the next free look. */
+/** 新建智能体在管理员未选形象前保持 null，提交后由服务端按空闲顺位分配。 */
 type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns"> & { persona: Persona | null };
 
 const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: ["current_time", "search_docs", "read_doc"], model: null, skills: null, computer: null, maxTurns: 60, persona: null };
@@ -46,8 +46,7 @@ export function AgentEditor({ id }: { id: string | null }) {
   const [d, setD] = useState<Draft | null>(null);
   const save = useSaveAgent();
 
-  // Start from the stored agent (or a new one, with the first agent's prompt to edit from) once it is there, and
-  // only once per page: a refetch must not wipe the edits.
+  // 等列表加载后初始化一次草稿（新建时沿用首个智能体的提示词作为模板），避免后续 refetch 冲掉未保存的编辑。
   const started = useRef<string | null>(null);
   useEffect(() => {
     const key = id ?? "new";
@@ -68,7 +67,7 @@ export function AgentEditor({ id }: { id: string | null }) {
     if (!d.name.trim()) return toast("请填写名称", "error");
     if (d.model && !d.model.model.trim()) return toast("「模型 → 单独指定」里还没填模型名", "error");
     if (!Number.isInteger(d.maxTurns) || d.maxTurns < 5 || d.maxTurns > 200) return toast("每次回复最多步数要在 5 到 200 之间", "error");
-    // Tools no longer offered (a connector tool the admin turned off) are dropped on save.
+    // 过滤掉已下线或被停用的连接器工具，避免保存无效工具名。
     const tools = d.tools.filter((t) => offered.has(t));
     const model = d.model ? { ...d.model, model: d.model.model.trim(), provider: d.model.provider.trim() } : null;
     save.mutate(
@@ -310,8 +309,7 @@ function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: 
           </span>
           <ChevronDown className={cx("ml-auto h-4 w-4 shrink-0 text-faint transition-transform", !open && "-rotate-90")} />
         </button>
-        {/* Turns the whole group on or off; a partly-on group reads as off, so a click opens the rest. Opening it shows
-            what was turned on. */}
+        {/* 开关控制整组能力；部分开启时开关呈关闭态，点击会全部打开并展开列表以便确认开启项。 */}
         <Switch
           checked={all}
           label={all ? `关闭${g.title}的全部能力` : `打开${g.title}的全部能力`}
@@ -375,7 +373,7 @@ function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => 
 function ModelPicker({ value, defaultModel, onChange }: { value: ModelConfig | null; defaultModel?: ModelConfig; onChange: (m: ModelConfig | null) => void }) {
   const custom = value !== null;
   const set = (patch: Partial<ModelConfig>) => onChange({ ...(value ?? { provider: defaultModel?.provider ?? "", model: "" }), ...patch });
-  // A look at the default does not lose what was typed for the agent's own model.
+  // 切回「默认」查看后再切回「单独指定」时保留先前填写的模型配置。
   const last = useRef<ModelConfig | null>(value);
   if (value) last.current = value;
   return (
@@ -482,7 +480,7 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
   const st = data?.settings;
   const specs = st?.specs ?? [];
   const [domains, setDomains] = useState((value?.allowDomains ?? []).join("\n"));
-  // Follow the draft when it changes from outside (discarding edits), not while the admin types.
+  // 仅在外部重置草稿（如放弃修改）时同步输入框文本，避免输入过程中被覆盖。
   const parsed = (t: string) => t.split(/[\s,，]+/).filter(Boolean).join(",");
   const stored = (value?.allowDomains ?? []).join(",");
   useEffect(() => {
@@ -573,7 +571,7 @@ function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v
   const usable = (skills ?? []).filter((s) => s.enabled);
   const all = value === null;
   const shown = all ? usable : usable.filter((s) => value.includes(s.name));
-  // Chosen once but now switched off or removed: listed so they can be taken off.
+  // 保留此前勾选但现已停用或删除的技能，方便管理员手动取消勾选移除。
   const stale = all || !skills ? [] : value.filter((n) => !usable.some((s) => s.name === n));
   if (!skills) return <Loading className="h-20" />;
   return (

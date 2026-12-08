@@ -1,6 +1,5 @@
-// The app's icons. Everything comes from Lucide (https://lucide.dev), renamed to what it means here and drawn with
-// one stroke width and default size; the Orvia mark and the spinner are our own. Code uses these names, never
-// lucide-react directly, so the set can be restyled or swapped in this one file.
+// 全应用图标统一出口：基于 Lucide (https://lucide.dev) 按业务语义重命名并统一描边宽度与默认尺寸，Logo 与 Spinner 为自定义 SVG。
+// 业务代码只引用本文件，不直接引入 lucide-react，以便在此集中替换风格或图标库。
 
 import * as L from "lucide-react";
 

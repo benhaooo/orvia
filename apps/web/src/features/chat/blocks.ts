@@ -43,7 +43,7 @@ export function toBlocks(t: Timeline): Block[] {
     reply.writing = it.kind === "assistant";
     reply.runId ??= "runId" in it ? it.runId : null;
   }
-  // A reply belongs to the run of the message before it, when it has none of its own (e.g. only a notice).
+  // 若回复块自身没有 runId（例如仅包含 notice），则归属于其前一条消息的 run
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (b.kind !== "reply") continue;
@@ -56,13 +56,13 @@ export function toBlocks(t: Timeline): Block[] {
     }
   }
   for (const b of blocks) if (b.kind === "reply") b.writing = b.live && b.writing;
-  // A reply split by a message taken into it.
+  // 一轮回复可能因插入了被合并的消息而被拆成多段
   const lastOfRun = new Map<string, Block>();
   for (const b of blocks) if (b.kind === "reply" && b.runId) lastOfRun.set(b.runId, b);
-  // Only its last part is still going, and that part carries the whole reply's time.
+  // 仅最后一段代表仍在进行中的部分，并承载整轮回复的起止时间
   for (const b of blocks)
     if (b.kind === "reply" && b.runId && lastOfRun.get(b.runId) !== b) Object.assign(b, { live: false, writing: false, startedAt: undefined, endedAt: undefined });
-  // A message whose run has started but produced nothing yet still gets an (empty, live) reply, for "思考中".
+  // run 已开启但尚未产生任何内容时，仍需补一个空的实时回复块以展示「思考中」
   const last = blocks.at(-1);
   if (last?.kind === "user" && last.item.runId && t.open.includes(last.item.runId)) {
     blocks.push({ kind: "reply", key: `r-${last.key}`, runId: last.item.runId, tools: [], parts: [], live: true, startedAt: t.runs[last.item.runId]?.start });

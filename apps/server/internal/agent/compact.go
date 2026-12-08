@@ -9,25 +9,20 @@ import (
 	"unicode/utf8"
 )
 
-// Long conversations are compacted: when a request would fill most of the room it may take, the model writes a
-// summary of everything but the last few rounds, and the run goes on from the summary and those rounds. The room
-// is the model's context window less its longest answer, and no more than the model's compaction limit: models
-// use a long context less well than their window suggests, and every step resends all of it. The decision rests on the provider's own token
-// counts; providers' "too long" errors have no common form, so a request is never sent hoping it fits.
-// The summary is stored as a compaction message, so later runs continue from it too. Until the next compaction
-// the start of every request stays the same, which keeps providers' prompt caches warm.
+// 长对话压缩策略：当下次请求接近可用上下文上限时，由模型对除最近几轮外的历史内容生成摘要，之后从该摘要与保留的最近几轮继续执行。
+// 可用上限取模型上下文窗口减去最大输出长度，同时不超过压缩阈值：模型在超长上下文下的表现往往不如窗口标称值，且每一步都会全量重传历史。
+// 触发判断完全依赖提供商返回的 token 计数；由于各家「过长」报错格式不一，这里不在超限后兜底重试，而是在发送前主动截断。
+// 摘要会作为 compaction 消息持久化，后续运行也会从它续接。在下次压缩之前，每次请求的前缀保持不变，从而维持提供商的 prompt cache 命中率。
 //
-// Pictures are cleaned up on their own: when the conversation holds many, the older ones are taken out (their
-// text, with the path, stays) and the stored messages are changed to match, so later runs send the same. That
-// breaks the cache once, so it only happens past a limit, and then in one go.
+// 图片单独清理：当对话中累计图片过多或体积过大时，移除较早的图片（保留附带文件路径的文本说明），并同步改写已存储的消息，确保后续请求发送一致内容。
+// 由于改写会使前序缓存失效一次，因此仅在超过阈值时一次性集中清理。
 const (
 	DefaultContextWindow = 128_000
-	// DefaultCompactLimit is the most a request may take before compacting when the model sets no limit.
+	// 模型未单独设置压缩上限时，触发压缩前的最大可用请求容量。
 	DefaultCompactLimit = 200_000
 	defaultOutput       = 8192
 	compactAt           = 0.8
-	// keepRounds rounds (a prompt, or a model turn with its tool results) are kept after the summary, as long as
-	// they take at most keepShare of the room; at least the last round is.
+	// 摘要后最多保留 keepRounds 轮（一轮指一条用户消息，或一次模型回复及其工具结果），前提是总体积不超过可用空间的 keepShare；至少保留最后一轮。
 	keepRounds = 3
 	keepShare  = 0.25
 
@@ -58,11 +53,11 @@ var errNothingToCompact = errors.New("对话太短，没有可以整理的内容
 type compactor struct {
 	model Model
 	room  int
-	// seq is the latest compaction's: usage reported before it describes a context that is gone.
+	// 最近一次压缩消息的 seq：在此之前上报的 usage 对应的是已被压缩掉的旧上下文，不能再用于估算。
 	seq int
 }
 
-// Room is what a request may take before compacting; zeros mean the defaults.
+// 触发压缩前单次请求可用的上下文预算，字段为 0 时使用默认值。
 type Room struct {
 	Window, MaxOutput, Limit int
 }
@@ -89,8 +84,7 @@ func newCompactor(model Model, room Room, history []Message) *compactor {
 	return c
 }
 
-// due reports whether the next request would pass the compaction mark, with enough before the kept rounds to be
-// worth summarizing: when the prompt and tools take most of the window, a summary would not make room.
+// 判断下次请求是否达到压缩阈值，且保留轮次之前确实有足够的历史值得摘要；若 system prompt 和工具定义本身已占满窗口，压缩也腾不出空间。
 func (c *compactor) due(system string, specs []ToolSpec, convo []Message) bool {
 	n := c.promptSize(system, specs, convo)
 	if n < 0 || float64(n) < compactAt*float64(c.room) {
@@ -100,9 +94,8 @@ func (c *compactor) due(system string, specs []ToolSpec, convo []Message) bool {
 	return j > 0 && estimate(convo[:j]) >= c.room/10
 }
 
-// promptSize is how many tokens the next request takes: the last call's prompt as the provider counted it, plus
-// what was added since. Without one it is estimated, except right after a compaction, where it is unknown (-1):
-// the next call measures it, and compacting again before that could repeat for nothing.
+// 计算下次请求预计占用的 token 数：优先采用上一次模型调用由提供商统计的输入 token 加上之后新增消息的估算值。
+// 若尚无统计记录则按字符估算；但刚完成压缩后返回 -1 表示未知，需等下次实际调用测出准确值，避免连续无效压缩。
 func (c *compactor) promptSize(system string, specs []ToolSpec, convo []Message) int {
 	for i := len(convo) - 1; i >= 0; i-- {
 		m := convo[i]
@@ -121,8 +114,7 @@ func (c *compactor) promptSize(system string, specs []ToolSpec, convo []Message)
 	return utf8.RuneCount(raw)/2 + utf8.RuneCountInString(system)/2 + estimate(convo)
 }
 
-// estimate is a rough token count: about two characters a token, more than real for English and code, which is
-// the safe side.
+// 粗略估算 token 数：按每 2 个字符约 1 个 token 计算，对英文和代码而言偏保守（略高于实际值），更安全。
 func estimate(msgs []Message) int {
 	n := 0
 	for _, m := range msgs {
@@ -154,7 +146,7 @@ func (c *compactor) compact(ctx context.Context, convo []Message, record func(Me
 	tail := append([]Message{}, convo[j:]...)
 	var earlier string
 	if tail[0].Compacted != 0 {
-		// The previous summary would otherwise be lost: it goes to the model with the rest, and off the message.
+		// 若不提取，前一次的摘要会随保留消息一起被剥离而丢失；这里把它抽出来一并交给模型重新归纳，并从第一条保留消息中移除旧摘要块。
 		earlier = summaryOf(tail[0].Content[0].Text)
 		tail[0].Content = tail[0].Content[1:]
 		tail[0].Compacted = 0
@@ -203,8 +195,7 @@ func (c *compactor) tailStart(convo []Message) int {
 	return 0
 }
 
-// withSummary puts a compaction's summary in front of the messages it kept. Two user messages in a row are not
-// accepted everywhere, so when the first kept message is the employee's, the summary goes into it.
+// 将压缩摘要拼在保留消息之前。部分模型提供商不允许两条 user 消息连续出现，因此若第一条保留消息本身是 user，则把摘要合并进该消息开头。
 func withSummary(marker Message, tail []Message) []Message {
 	block := Block{Type: "text", Text: summaryIntro + marker.Text() + "\n</summary>"}
 	out := make([]Message, 0, len(tail)+1)
@@ -222,11 +213,10 @@ func summaryOf(block string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(block, summaryIntro), "\n</summary>")
 }
 
-// transcriptWithin writes msgs as plain text for the summary, cutting long tool output until it fits in about
-// half the room. Plain text, rather than the messages themselves, needs no tool definitions and has no pairing
-// rules to break.
+// 将对话历史整理成纯文本记录以供生成摘要，并逐步收紧长工具输出的截断长度，直至总字数控制在约一半可用空间内。
+// 使用纯文本而非原始结构化消息，可以省去工具定义体积，也不会破坏 toolCall/toolResult 的配对约束。
 func transcriptWithin(msgs []Message, earlier string, room int) string {
-	budget := room // characters: about half the room in tokens
+	budget := room // 字符数上限，按约 2 字符/token 折算大约占可用空间的一半
 	var text string
 	for _, clip := range []int{2000, 500, 200} {
 		text = transcript(msgs, earlier, clip)
@@ -298,8 +288,8 @@ func clipRunes(s string, n int) string {
 	return string(rs[:half]) + fmt.Sprintf("……（省略 %d 字）……", len(rs)-n) + string(rs[len(rs)-half:])
 }
 
-// trimImages takes all but the newest pictures out of convo once there are too many, or too much of them, and
-// says which messages changed. It copies what it changes: the messages also belong to the run's record.
+// 当对话中图片数量或总字节数超限时，移除除最新几张外的所有旧图片，并返回被修改的消息索引。
+// 修改前会先拷贝切片，避免污染本次运行记录中的原始消息对象。
 func trimImages(convo []Message) ([]Message, []int) {
 	type at struct{ m, b int }
 	var all []at
@@ -315,7 +305,7 @@ func trimImages(convo []Message) ([]Message, []int) {
 	if len(all) <= imageLimit && size <= imageBytesLimit {
 		return convo, nil
 	}
-	// Keep the newest imageKeep, and no more than half the byte limit of them.
+	// 保留最新的 imageKeep 张图片，且其总字节数不超过字节上限的一半。
 	keep, kept := 0, 0
 	for i := len(all) - 1; i >= 0 && keep < imageKeep; i-- {
 		n := len(convo[all[i].m].Content[all[i].b].Data)

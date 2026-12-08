@@ -20,7 +20,7 @@ export interface Layout {
 export const insets = (vertical: boolean, statsOnStage: boolean) => ({ top: statsOnStage ? (vertical ? 104 : 128) : 64, bottom: 84 });
 
 export function layout(data: AtlasData, w: number, h: number, opts: { demoPeople: AtlasData["people"] | null; statsOnStage: boolean }): Layout {
-  // Stack only when the stage is genuinely narrow (phones); a tall but roomy stage keeps the columns.
+  // 仅在画布宽度确实较窄（如手机端）时改为纵向堆叠，其余情况保持横向分栏布局。
   const vertical = w < 640;
   const { top, bottom } = insets(vertical, opts.statsOnStage);
   const usable = Math.max(240, h - top - bottom);

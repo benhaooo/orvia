@@ -22,7 +22,7 @@ import (
 )
 
 type Source struct {
-	// feishu | web | scheduled
+	// 来源类型：feishu | web | scheduled
 	Type        string              `json:"type"`
 	AppID       string              `json:"appId,omitempty"`
 	ChatID      string              `json:"chatId,omitempty"`
@@ -63,7 +63,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	if m.ChatType == "group" {
 		kind = "feishu_group"
 	} else {
-		// A direct chat belongs to that person (who may also open it on the web); a group belongs to its members.
+		// 单聊会话归属该用户本人（也可在网页端查看），群聊则归属所有群成员共有。
 		owner = &userID
 	}
 	conv, err := e.q.UpsertFeishuConversation(ctx, query.UpsertFeishuConversationParams{TenantID: ch.TenantID, AgentID: ch.AgentID,
@@ -90,7 +90,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		id, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{TenantID: ch.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
 			UserID: &userID, Prompt: m.Text, Source: source, ExternalMessageID: &m.MessageID, Status: status, Error: errMsg})
 		if db.NoRows(err) {
-			return nil // the same event delivered again
+			return nil // 同一条飞书事件的重复投递，幂等忽略
 		}
 		if err != nil {
 			return err
@@ -122,9 +122,8 @@ var whitespace = regexp.MustCompile(`\s+`)
 
 var ErrScheduled = fmt.Errorf("这是定时任务的运行记录，不能在这里发消息")
 
-// EnqueueWeb handles a message typed in the web UI. In a web conversation it runs and replies on the web. In a
-// Feishu conversation the bot first posts it into the Feishu chat on the sender's behalf, then the run replies
-// there like any Feishu message, so the chat looks the same from both sides. "" when the conversation isn't theirs.
+// 处理网页端发送的消息：网页会话直接在网页运行并回复；若目标为飞书会话，机器人会先代发一条消息到飞书群/单聊，再按飞书消息流程回复，保证两端聊天记录一致。
+// 若会话不属于当前用户，返回空 runID。
 func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID, text string, fileIDs []string) (string, error) {
 	conv, err := e.access.Conversation(ctx, u, conversationID)
 	if err != nil || conv == nil {
@@ -225,7 +224,7 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 		return false, err
 	}
 	if run.Status == "merged" && run.MergedInto != nil {
-		// Taken into the reply going on: stopping it stops that reply.
+		// 已被合并进正在进行的回复中：中止它即转为中止对应的主运行。
 		runID = *run.MergedInto
 	}
 	if run.Status == "queued" {
@@ -249,7 +248,7 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 func (e *Enqueuer) feishuUser(ctx context.Context, tenantID, appID, openID, unionID string) (string, error) {
 	found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
 	if err == nil {
-		// Created before we could read names (permission granted later): try again.
+		// 之前建号时尚未拿到通讯录权限，后续授权后再收到消息时顺便补全姓名。
 		if found.Name == feishu.UnknownName {
 			if n := e.feishu.UserName(ctx, appID, openID); n != "" {
 				_ = e.q.SetUserName(ctx, query.SetUserNameParams{ID: found.UserID, Name: n})
@@ -266,7 +265,7 @@ func (e *Enqueuer) feishuUser(ctx context.Context, tenantID, appID, openID, unio
 	}
 	id, err := feishu.CreateLinkedUser(ctx, e.pool, tenantID, appID, openID, unionID, name)
 	if db.UniqueViolation(err) {
-		// Another message from the same person got there first.
+		// 同一用户的另一条消息并发先创建了账号，直接回查已有记录即可。
 		found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
 		return found.UserID, err
 	}

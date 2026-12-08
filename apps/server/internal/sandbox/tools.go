@@ -37,8 +37,8 @@ func object(props schema, required ...string) schema {
 
 func str(desc string) schema { return schema{"type": "string", "description": desc} }
 
-// argAliases are what other agents' file tools (Claude Code's Read, Write, Edit …) call our arguments; models
-// used to them, and skills written for them, send these names too.
+// argAliases 兼容其他智能体文件工具（如 Claude Code 的 Read/Write/Edit）的参数名，
+// 习惯这些名称的模型或外部技能经常会直接传入别名。
 var argAliases = map[string]string{"file_path": "path", "content": "file_text", "old_string": "old_str", "new_string": "new_str"}
 
 func parse[T any](args json.RawMessage) (T, error) {
@@ -64,8 +64,7 @@ func parse[T any](args json.RawMessage) (T, error) {
 	return v, nil
 }
 
-// The tools that change the sandbox run one at a time: what a command reads or writes cannot be told from its
-// text, so two in parallel could race. Looking (view) runs in parallel.
+// 会修改沙箱状态的工具必须串行执行：仅凭命令文本无法判断其读写范围，并发执行可能产生竞态；只读的 view 允许并发。
 func (r *Run) tools() []*agent.Tool {
 	list := []*agent.Tool{
 		{
@@ -443,8 +442,7 @@ func (r *Run) presentFiles(ctx context.Context, args json.RawMessage) (agent.Res
 	return agent.Result{Text: "已交付：" + strings.Join(names, "、") + "。回复结束后会发给员工，回复里不用再贴文件内容。"}, nil
 }
 
-// chineseDocs is how documents for Chinese readers are set: technique comes from the skills (written for English),
-// the Chinese conventions from here.
+// chineseDocs 补充中文文档的排版约定：具体操作技巧由技能提供（多为英文撰写），中文版式与字体规范由此处统一约束。
 const chineseDocs = "- 给员工做的文档默认用中文习惯：A4 纸，日期写成「2026年11月25日」，金额用千分位。字体由员工电脑上的 Office 显示，" +
 	"中文用 Office 自带的：一般文档、制度、报告和 PPT 用微软雅黑（Microsoft YaHei）或正文宋体（SimSun）、标题黑体（SimHei），" +
 	"正文五号到小四（10.5–12 磅）。只有员工要公文、红头文件时才按 GB/T 9704 排：标题方正小标宋简体，正文仿宋_GB2312 三号，小标题黑体、楷体_GB2312。" +

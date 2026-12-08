@@ -23,11 +23,11 @@ export type Item =
       ok?: boolean;
       output?: string;
       ms?: number;
-      /** From the tool's description (server tooldesc): search | read | send | write. */
+      /** 来自服务端工具描述（tooldesc）的类型：search | read | send | write。 */
       toolKind?: string;
-      /** The argument the description names, for the activity line. */
+      /** 工具描述中指定的摘要参数值，用于活动栏展示。 */
       summary?: string;
-      /** Documents the result points to (connectors that send them). */
+      /** 工具结果关联的引用文档（由支持该能力的连接器返回）。 */
       sources?: ToolSource[];
     }
   | { kind: "confirm"; key: string; actionId: string; title: string; body: string; status: ConfirmStatus; detail?: string }
@@ -93,13 +93,13 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
     case "run_start":
       if (ev.runId) {
         runs = { ...runs, [ev.runId]: { start: ev.at } };
-        // A message that waited while another reply went on moves to where its own reply starts.
+        // 排队等待前一轮回复期间发出的消息，在自己对应 run 开始时移至当前位置
         const i = items.findIndex((x) => x.kind === "user" && x.runId === ev.runId);
         if (i >= 0 && items.slice(i + 1).some((x) => x.kind !== "user")) items.push(...items.splice(i, 1));
       }
       break;
     case "run_merged": {
-      // Taken into the reply going on: shown where that reply picked it up, and no longer waiting.
+      // 消息已被当前进行中的回复合并吸收：移至实际被采纳的位置，并解除等待态
       open = open.filter((r) => r !== ev.runId);
       const i = items.findIndex((x) => x.kind === "user" && x.runId === ev.runId);
       if (i >= 0) items.push(...items.splice(i, 1));
@@ -111,7 +111,7 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       if (ev.runId) runs = { ...runs, [ev.runId]: { ...runs[ev.runId], end: ev.at } };
       if (d.aborted) items.push({ kind: "notice", key: `e${ev.id}`, level: "info", text: "已停止" });
       else if (d.error) items.push({ kind: "notice", key: `e${ev.id}`, level: "error", text: d.error });
-      // Tools still spinning when a run ends were cut off.
+      // run 结束时仍未完成的工具调用视为被中断
       for (let i = 0; i < items.length; i++) {
         const x = items[i];
         if (x.kind === "tool" && !x.done) items[i] = { ...x, done: true, ok: false, output: x.output ?? "已中断" };
@@ -126,7 +126,7 @@ function findLastIndex<T>(xs: T[], f: (x: T) => boolean) {
   return -1;
 }
 
-/** Runs still going that this user started (others in a group chat can't be stopped from here). */
+/** 当前用户发起且仍在进行中的 run（群聊中他人的 run 不可从此处中止）。 */
 export function myOpenRuns(t: Timeline, userId: string | undefined): string[] {
   const mine = new Set(t.items.filter((i) => i.kind === "user" && i.userId === userId && i.runId).map((i) => (i as { runId: string }).runId));
   return t.open.filter((r) => mine.has(r));

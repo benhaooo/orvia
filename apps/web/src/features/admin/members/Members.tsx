@@ -19,7 +19,7 @@ export function Members({ me }: { me: Me }) {
   const removePassword = useRemovePassword();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
-  // The Feishu column only means something where people use Feishu.
+  // 仅当存在飞书登录成员时，才需要展示「飞书授权」列。
   const feishu = rows?.some((u) => u.signIns.some((s) => s.type === "feishu")) ?? false;
 
   async function update(u: Member, body: { role?: string; status?: string }) {

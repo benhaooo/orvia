@@ -1,6 +1,5 @@
-// Canvas layer of the 全景 view: the dotted paper, links, the orbit around the core, pulses travelling along links,
-// ripples and floating labels. Nodes are DOM elements on top (crisp text, clickable); this only needs their positions.
-// Colours come from the design tokens (theme.ts), so it follows light and dark.
+// 全景视图的 Canvas 绘制层：负责点阵底纹、连线、核心轨道、光点脉冲、涟漪与浮层标签。
+// 节点本身为上层 DOM 元素（保证文字清晰且可点击），此处仅读取其坐标；配色取自 theme.ts 以自动跟随明暗主题。
 
 import { rgba, type Theme } from "./theme";
 
@@ -83,7 +82,7 @@ export class Engine {
   private raf = 0;
   private last = performance.now();
 
-  /** `overlay` sits above the DOM nodes: floating labels must never hide behind a node. */
+  /** `overlay` 位于节点 DOM 之上，确保浮层标签不会被节点遮挡。 */
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly overlay: HTMLCanvasElement,

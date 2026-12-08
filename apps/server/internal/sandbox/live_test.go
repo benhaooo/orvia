@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TestLive runs against a real sandbox service; it is skipped unless SANDBOX_LIVE_API is set, e.g.
+// TestLive 针对真实沙箱服务运行集成测试；未设置 SANDBOX_LIVE_API 时自动跳过，用法示例：
 //
 //	SANDBOX_LIVE_API=http://127.0.0.1:3000 SANDBOX_LIVE_KEY=... SANDBOX_LIVE_PROXY=http://127.0.0.1:80 \
 //	SANDBOX_LIVE_DOMAIN=cube.app SANDBOX_LIVE_TEMPLATE=orvia-sandbox go test -run TestLive ./internal/sandbox

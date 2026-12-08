@@ -1,5 +1,4 @@
-// Syntax colouring for code shown in the app. Loaded on demand (see Code.tsx), with only the languages skills and
-// agents usually write, so it stays small.
+// 按需加载的代码语法高亮（见 Code.tsx）；为控制包体积，仅注册技能与 Agent 常用语言。
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import csharp from "highlight.js/lib/languages/csharp";

@@ -246,7 +246,7 @@ func (s *Service) save(ctx context.Context, tenantID, userID, source, sourceURL,
 	if len(found) == 0 {
 		return nil, apperr.Invalidf("没有找到要安装的技能")
 	}
-	// The skills and the jobs that write their profiles are saved together: none is left without one.
+	// 技能数据与生成 profile 的后台任务在同一事务内提交，避免出现技能已入库但缺失 profile 任务的情况。
 	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		names := make([]string, len(found))
@@ -341,8 +341,7 @@ func ParseSource(raw string) (Source, error) {
 var github = &http.Client{Timeout: 2 * time.Minute}
 
 func (s *Service) fetch(ctx context.Context, src Source) ([]Found, string, error) {
-	// codeload serves the same archive as the API's tarball endpoint without the API's hourly limit for clients
-	// without a token (60 an hour per address).
+	// codeload 返回与 GitHub API tarball 接口相同的压缩包，且不受未认证 API 每小时 60 次/IP 的速率限制。
 	ref := "HEAD"
 	if src.Ref != "" {
 		parts := strings.Split(src.Ref, "/")
@@ -375,7 +374,7 @@ func (s *Service) fetch(ctx context.Context, src Source) ([]Found, string, error
 		return nil, "", apperr.Invalidf("下载的内容不是压缩包")
 	}
 	defer gz.Close()
-	// Bounded after unpacking too: files skipped below are still unpacked, and a small archive can hold a lot.
+	// 解压后的总流大小同样需要设限：下面即便跳过文件也会先解压流数据，压缩炸弹可能用很小的压缩包撑出极大体积。
 	tr := tar.NewReader(io.LimitReader(gz, maxUnpacked))
 	files := map[string][]byte{}
 	ref = ""
@@ -388,7 +387,7 @@ func (s *Service) fetch(ctx context.Context, src Source) ([]Found, string, error
 		if err != nil {
 			return nil, "", apperr.Invalidf("仓库太大或下载中断")
 		}
-		// GitHub puts the commit in a global header, then entries are <repo>-<ref>/…
+		// GitHub tarball 会在全局 PAX header 中记录 commit，随后各文件条目以 <repo>-<ref>/… 开头。
 		if h.Typeflag == tar.TypeXGlobalHeader {
 			if c := h.PAXRecords["comment"]; c != "" {
 				ref = c
@@ -403,7 +402,7 @@ func (s *Service) fetch(ctx context.Context, src Source) ([]Found, string, error
 			continue
 		}
 		name, ok := cleanPath(rest)
-		// Outside the asked folder only the repository's license file is kept (for skills without their own).
+		// 若指定了子路径，除该目录外仅额外保留仓库根目录的 license 文件（供未自带协议文件的技能兜底识别）。
 		if !ok || (src.Path != "" && name != src.Path && !strings.HasPrefix(name, src.Path+"/") && !contains(licenseFiles, name)) {
 			continue
 		}
@@ -475,8 +474,7 @@ func findSkills(files map[string][]byte, under, only string) ([]Found, error) {
 
 var licenseFiles = []string{"LICENSE", "LICENSE.txt", "LICENSE.md", "LICENCE", "LICENCE.txt", "COPYING"}
 
-// licenseOf names a skill's license. SKILL.md often says only "see LICENSE.txt", or nothing; then the license
-// file in the skill's folder decides, or, when the folder has none, the repository's.
+// licenseOf 识别技能的开源协议。SKILL.md 常只写“见 LICENSE.txt”或留空，此时依次读取技能目录和仓库根目录下的协议文件识别 SPDX 标识。
 func licenseOf(declared string, files map[string][]byte, dir string) string {
 	low := strings.ToLower(declared)
 	if declared != "" && !strings.Contains(low, "license.") && !strings.Contains(low, "licence.") &&
@@ -492,7 +490,7 @@ func licenseOf(declared string, files map[string][]byte, dir string) string {
 			if id := spdxOf(data); id != "" {
 				return id
 			}
-			// A license file we cannot name (often proprietary terms): keep what SKILL.md says.
+			// 无法识别出具体协议类型时（通常是自定义商业条款），保留 SKILL.md 原声明。
 			if declared == "" {
 				return "见 " + f
 			}
@@ -548,7 +546,7 @@ func frontMatter(md []byte) skillMeta {
 		return m
 	}
 	if yaml.Unmarshal([]byte(head), &m) != nil {
-		// Some skills write descriptions YAML cannot parse (a bare "key: value" inside); read the lines plainly.
+		// 部分技能的 description 里包含未加引号的 "key: value" 导致 YAML 解析失败，降级为按行简单解析。
 		for _, line := range strings.Split(head, "\n") {
 			k, v, _ := strings.Cut(line, ":")
 			v = strings.Trim(strings.TrimSpace(v), `"'`)

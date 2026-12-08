@@ -1,6 +1,5 @@
--- Previews are one PDF per file, shown in the browser with selectable text, instead of an image per page. A PDF is
--- its own preview and is not stored again. files.has_preview: null = not made yet, false = cannot be previewed.
--- Previews made as images are dropped; they are made again when a file is opened.
+-- 预览改为单文件一份 PDF（支持浏览器内选词复制），取代原先的逐页图片；PDF 文件自身即可预览，无需重复存储。
+-- files.has_preview：null = 尚未生成，false = 无法预览。旧版图片预览直接清理，后续打开文件时按需重建。
 
 -- +goose Up
 DROP TABLE file_previews;

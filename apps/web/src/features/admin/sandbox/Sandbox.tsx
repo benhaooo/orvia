@@ -195,7 +195,7 @@ const numsOf = (s: SandboxSettings) => Object.fromEntries(NUMS.map((k) => [k, St
 function SettingsForm({ settings }: { settings: SandboxSettings }) {
   const [f, setF] = useState<SandboxInput>(() => toInput(settings));
   const [domains, setDomains] = useState(settings.allowDomains.join("\n"));
-  // Numbers are kept as typed, so a field can be emptied while typing a new value.
+  // 数值输入保留原始字符串状态，允许用户清空输入框后再重新键入。
   const [nums, setNums] = useState(() => numsOf(settings));
   const [tested, setTested] = useState<{ ok: boolean; text: string } | null>(null);
   const save = useSaveSandbox();
@@ -212,7 +212,7 @@ function SettingsForm({ settings }: { settings: SandboxSettings }) {
     return nums[k].trim() === "" || !Number.isInteger(n) || n < RANGE[k][0] || n > RANGE[k][1];
   });
   useLeaveGuard(dirty);
-  // Settings saved elsewhere (another admin, or the specs) show here unless there are edits to keep.
+  // 仅在没有未保存的本地修改时同步外部配置变更（如其他管理员保存或规格页修改），避免覆盖正在编辑的内容。
   useEffect(() => {
     if (dirty) return;
     setF(toInput(settings));

@@ -6,8 +6,7 @@ import type { Act, AtlasData, Tick, Tone } from "./types";
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
- * Turns activity into motion on the canvas. Acts of the same run are chained: a tool call leaves the core only after
- * the question has reached it, and the answer goes back after the tools. The page keeps the fields current.
+ * 将请求事件编排为画布动画。同一 runId 的动作按串行队列执行：提问粒子抵达核心后再触发工具调用，工具返回后再送出回复。
  */
 export class Director {
   engine: Engine | null = null;

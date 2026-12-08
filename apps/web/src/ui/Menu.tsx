@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { DropdownMenu as M } from "radix-ui";
 import { cx } from "./cx";
 
-/** A menu opened from a trigger (the child, which must accept a ref). */
+/** 由触发器打开的下拉菜单（trigger 子节点必须支持透传 ref）。 */
 export function Menu({ trigger, children, align = "start", side = "bottom" }: { trigger: ReactNode; children: ReactNode; align?: "start" | "center" | "end"; side?: "top" | "right" | "bottom" | "left" }) {
   return (
     <M.Root>

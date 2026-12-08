@@ -2,30 +2,30 @@
 CREATE TABLE connectors (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES tenants(id),
-  -- slug prefixes tool names the model sees (slug__tool); fixed once created.
+  -- slug 作为模型可见工具名的前缀（slug__tool），创建后不可更改。
   slug text NOT NULL,
   name text NOT NULL,
   description text NOT NULL DEFAULT '',
   template text,
   url text NOT NULL,
-  -- auto | streamable | sse
+  -- 传输协议：auto | streamable | sse
   transport text NOT NULL DEFAULT 'auto',
-  -- none | shared | user_oauth | identity
+  -- 认证方式：none | shared | user_oauth | identity
   auth text NOT NULL DEFAULT 'none',
-  -- Encrypted JSON: the shared header, the OAuth client secret, or the identity signing key.
+  -- 加密存储的 JSON：共享请求头、OAuth 客户端密钥或身份签名密钥。
   credential text,
-  -- OAuth endpoints and client id (discovered, registered or entered).
+  -- OAuth 端点与 client_id（通过自动发现、动态注册或手动填写获取）。
   oauth jsonb,
   instructions text NOT NULL DEFAULT '',
   timeout_seconds integer NOT NULL DEFAULT 60,
-  -- Who may use it: {"all":true} or {"all":false,"users":[…],"departments":[{"id","name"}]}.
+  -- 允许使用的范围：{"all":true} 或 {"all":false,"users":[…],"departments":[{"id","name"}]}。
   access jsonb NOT NULL DEFAULT '{"all":true}',
   enabled boolean NOT NULL DEFAULT true,
-  -- unknown | ok | error
+  -- 健康状态：unknown | ok | error
   status text NOT NULL DEFAULT 'unknown',
   status_detail text,
   checked_at timestamptz,
-  -- Whose authorization the daily check uses (employee-authorized connectors).
+  -- 每日巡检借用谁的授权（用于员工个人授权的连接器）。
   checked_by uuid REFERENCES users(id),
   tools_changed boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -35,9 +35,9 @@ CREATE UNIQUE INDEX connectors_slug ON connectors (tenant_id, slug);
 
 CREATE TABLE connector_tools (
   connector_id uuid NOT NULL REFERENCES connectors(id) ON DELETE CASCADE,
-  -- The tool's name on the MCP server.
+  -- MCP 服务端上的原始工具名。
   name text NOT NULL,
-  -- The name the model sees and agents store: slug__name.
+  -- 模型可见且 Agent 实际保存的工具名：slug__name。
   key text NOT NULL,
   title text NOT NULL DEFAULT '',
   description text NOT NULL DEFAULT '',

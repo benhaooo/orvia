@@ -10,19 +10,19 @@ export interface Me {
 export interface SignInMethod {
   id: string;
   type: "oidc" | "feishu";
-  /** The button's text. */
+  /** 登录按钮文案。 */
   name: string;
-  /** Starts sign-in; add ?next=. */
+  /** 发起登录的入口地址，可拼接 ?next= 参数。 */
   url: string;
 }
 
 export interface SignInMethods {
   company: string;
-  /** No admin yet: only the first-run form. */
+  /** 尚未创建管理员：仅显示初始化表单。 */
   setup: boolean;
-  /** Who may sign in with a password; admins always may. */
+  /** 允许使用密码登录的用户范围；管理员始终可用。 */
   password: "all" | "admins";
-  /** In the order to show them: OIDC, then Feishu. */
+  /** 按展示顺序排列的登录方式：OIDC 在前，飞书在后。 */
   providers: SignInMethod[];
   autoRedirect: boolean;
 }

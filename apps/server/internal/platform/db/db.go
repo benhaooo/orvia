@@ -21,7 +21,7 @@ import (
 
 type Pool = pgxpool.Pool
 
-// Open connects with timestamps in UTC, so JSON built by Postgres and by Go agree.
+// Open 强制连接使用 UTC 时区，确保 Postgres 与 Go 各自序列化的 JSON 时间戳一致。
 func Open(ctx context.Context, url string, maxConns int32) (*Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -40,8 +40,7 @@ var baselineSQL string
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Migrate applies our migrations and River's. Version 1 is the schema the TypeScript server created; a database
-// that already has it (tenants exists) only records it as applied.
+// Migrate 执行业务库与 River 队列的数据库迁移。Version 1 对应早期 TypeScript 服务端建好的初始表结构；若库中已存在 tenants 表，则仅标记为已执行而跳过建表。
 func Migrate(ctx context.Context, pool *Pool) error {
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer sqlDB.Close()

@@ -7,9 +7,8 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
 /**
- * pdf.js loads a few files at run time: character maps for Chinese, Japanese and Korean text whose fonts are not in
- * the PDF, the standard PDF fonts, and decoders for scanned images. They are served from /pdfjs/ as they are in the
- * package, and copied into the build.
+ * pdf.js 运行时需按需加载部分静态资源：用于未内嵌字体的中日韩字符集映射（cmaps）、PDF 标准字体以及扫描图像解码器。
+ * 开发环境通过 /pdfjs/ 路由直接透传包内文件，构建时原样拷贝至输出目录。
  */
 function pdfjsAssets(): Plugin {
   const root = path.dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
@@ -37,6 +36,6 @@ function pdfjsAssets(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), pdfjsAssets()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  // Keep the Host header as-is so the API's same-origin check sees Origin == Host.
+  // 保留原始 Host 请求头，确保后端同源校验时 Origin 与 Host 一致。
   server: { port: 5173, proxy: { "/api": { target: process.env.API_TARGET ?? "http://localhost:8790" } } },
 });

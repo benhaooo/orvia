@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Source } from "./types";
 
-/** A finished tool call's output never changes; fetched once per source. Falls back to the excerpt if it can't load. */
+/** 已结束工具调用的输出不可变，按来源只拉取一次；加载失败时回退到摘要 excerpt。 */
 export function useSourceText(s: Source | undefined): string | undefined {
   const q = useQuery({
     queryKey: ["toolOutput", s?.conversationId, s?.toolCallId],

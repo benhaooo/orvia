@@ -12,7 +12,7 @@ interface Request {
 
 let show: ((r: Request) => void) | null = null;
 
-/** Asks the user to confirm, in our own dialog. Resolves true on confirm. Needs <ConfirmHost /> mounted. */
+/** 弹出自定义确认框并等待用户操作，确认后 resolve 为 true。需预先挂载 <ConfirmHost />。 */
 export function confirmDialog(opts: Omit<Request, "resolve">): Promise<boolean> {
   return new Promise((resolve) => (show ? show({ ...opts, resolve }) : resolve(window.confirm(String(opts.title)))));
 }

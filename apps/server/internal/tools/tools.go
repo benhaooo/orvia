@@ -18,7 +18,7 @@ type Context struct {
 	RunID          string
 	AgentID        string
 	ConversationID string
-	// feishu_p2p | feishu_group | web | scheduled
+	// 会话来源类型：feishu_p2p | feishu_group | web | scheduled
 	Kind         string
 	UserID       string
 	UserName     string
@@ -48,8 +48,7 @@ type Info struct {
 	SideEffect  bool   `json:"sideEffect"`
 }
 
-// Catalog is the general tools. Feishu's are a tool pack (feishu.Pack), managed with the connectors and built by
-// BuildPack.
+// Catalog 为通用内置工具目录；飞书工具属于内置工具包（feishu.Pack），由连接器统一管理并通过 BuildPack 构建。
 var Catalog = []Info{
 	{"current_time", "当前时间", "获取当前日期和时间", "—", false},
 	{"create_scheduled_task", "创建定时任务", "按计划自动运行并把结果发到飞书，创建前需要确认", "员工本人", true},
@@ -58,8 +57,7 @@ var Catalog = []Info{
 	{Computer, "电脑", "一台临时电脑（沙箱）：执行命令、读写文件，做 PPT、Word、Excel 并交付给员工", "—", false},
 }
 
-// Computer switches on the sandbox tools (bash, view, create_file, str_replace, present_files); they are built by
-// the sandbox package, not here.
+// Computer 为沙箱能力总开关（对应 bash、view、create_file、str_replace、present_files 等），实际工具由 sandbox 包构建。
 const Computer = "computer"
 
 func Label(name string) string {
@@ -74,7 +72,7 @@ func Label(name string) string {
 	return name
 }
 
-// Known: a general tool or a pack tool. Pack tools stay valid on an agent while the pack is off; runs skip them.
+// Known 判断是否为已知通用工具或工具包工具；工具包关闭时智能体上保留的对应工具名仍算合法，运行时再跳过。
 func Known(name string) bool {
 	for _, t := range Catalog {
 		if t.Name == name {
@@ -93,7 +91,7 @@ var factories = map[string]factory{
 	"manage_scheduled_task": manageScheduledTask,
 }
 
-// packFactories implement feishu.Pack (save_to_feishu runs on the computer, in internal/sandbox).
+// packFactories 实现 feishu.Pack 中的飞书工具（save_to_feishu 需操作沙箱文件，在 internal/sandbox 中实现）。
 var packFactories = map[string]factory{
 	"search_docs":   searchDocs,
 	"read_doc":      readDoc,
@@ -102,8 +100,7 @@ var packFactories = map[string]factory{
 	"send_message":  sendMessage,
 }
 
-// BuildPack makes one of the Feishu pack's tools; nil for a name it doesn't implement. The connectors package
-// decides whether this person gets it (on, visible to them) and labels it.
+// BuildPack 构建飞书工具包中的单个工具，未在此实现的工具返回 nil；工具的启用校验、权限过滤与展示标签由 connectors 包负责。
 func BuildPack(name string, c *Context, d *Deps) *agent.Tool {
 	if f := packFactories[name]; f != nil {
 		return f(c, d)
@@ -111,8 +108,7 @@ func BuildPack(name string, c *Context, d *Deps) *agent.Tool {
 	return nil
 }
 
-// Build makes the general tools an agent has enabled. Unknown names are skipped, so removing a tool never breaks an
-// agent; pack and connector tools come from the connectors package.
+// Build 构建智能体已启用的通用工具并忽略未知名称（防止工具下线导致历史配置失效）；工具包和外部连接器工具由 connectors 包提供。
 func Build(names []string, c *Context, d *Deps) []*agent.Tool {
 	var out []*agent.Tool
 	for _, n := range names {

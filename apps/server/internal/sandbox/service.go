@@ -63,7 +63,7 @@ type Settings struct {
 func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, error) {
 	row, err := s.q.SandboxSettings(ctx, tenantID)
 	if db.NoRows(err) {
-		// Never saved: on when the deployment names a sandbox service.
+		// 租户尚未保存过配置时，只要部署环境变量配置了沙箱服务地址就默认启用。
 		row = query.SandboxSetting{Enabled: s.def.APIURL != "", Network: NetworkOpen, AllowDomains: []string{}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7,
 			MaxPaused: 20, FileDays: 90}
 	} else if err != nil {
@@ -83,8 +83,7 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, erro
 			slog.Warn("sandbox api key cannot be decrypted (SECRET_KEY changed?)", "tenant", tenantID)
 		}
 	}
-	// The deployment's service is used whole or not at all: its proxy, domain or template with another service's
-	// address (or its key sent there) would not work, or would leak.
+	// 默认部署配置必须整套使用，不能拆开混用：把默认部署的 proxy、domain 或 key 配到租户自定义的服务地址上既无法工作，也会有密钥泄露风险。
 	if st.APIURL == "" {
 		st.APIURL, st.apiKey, st.ProxyURL, st.Domain = s.def.APIURL, s.def.APIKey, s.def.ProxyURL, s.def.Domain
 		if st.Template == "" {
@@ -105,14 +104,14 @@ func (st Settings) client() *Client {
 
 func (st Settings) idle() time.Duration { return time.Duration(max(st.IdleMinutes, 1)) * time.Minute }
 
-// Input is a change to the settings from the admin console. An empty APIKey keeps the stored one.
+// Input 是管理后台提交的配置更新；APIKey 留空表示沿用已保存的密钥。
 type Input struct {
 	Enabled  bool   `json:"enabled"`
 	APIURL   string `json:"apiUrl"`
 	APIKey   string `json:"apiKey"`
 	ProxyURL string `json:"proxyUrl"`
 	Domain   string `json:"domain"`
-	// Template is used only when the settings are first saved; the specs change it afterwards.
+	// Template 仅在首次保存配置时生效，之后统一由规格配置（SaveSpecs）维护。
 	Template     string   `json:"template"`
 	Network      string   `json:"network"`
 	AllowDomains []string `json:"allowDomains"`
@@ -177,12 +176,12 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 		sealed := s.box.Encrypt(k)
 		key = &sealed
 	} else if row, err := s.q.SandboxSettings(ctx, tenantID); err == nil {
-		// The stored key only ever goes to the address it was given for: a new address without a key has none.
+		// 已存储的密钥只绑定原先的服务地址；若修改了 APIURL 且未提供新密钥，则不沿用旧密钥。
 		if row.ApiUrl == in.APIURL {
 			key = row.ApiKey
 		}
 	} else if !db.NoRows(err) {
-		// Saving now would drop the stored key.
+		// 此时继续保存会意外丢掉原本存着的密钥，必须中止并返回错误。
 		return Settings{}, err
 	}
 	_, err := s.q.UpsertSandboxSettings(ctx, query.UpsertSandboxSettingsParams{TenantID: tenantID, Enabled: in.Enabled, ApiUrl: in.APIURL,
@@ -200,14 +199,14 @@ func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
 	if err != nil {
 		return err
 	}
-	// Only the connection is tested: limits being typed do not stop it.
+	// Test 仅验证服务连通性与鉴权，不让页面上正在编辑的资源配额字段拦截测试。
 	in.Network = NetworkOpen
 	in.MaxRunning, in.IdleMinutes, in.KeepDays, in.MaxPaused, in.FileDays = cur.MaxRunning, cur.IdleMinutes, cur.KeepDays, cur.MaxPaused, cur.FileDays
 	if err := in.clean(); err != nil {
 		return err
 	}
 	key := strings.TrimSpace(in.APIKey)
-	// The stored key only ever goes to the address it was stored for.
+	// 已保存的密钥只用于与原保存地址一致的测试请求。
 	if key == "" && strings.TrimRight(in.APIURL, "/") == strings.TrimRight(cur.APIURL, "/") {
 		key = cur.apiKey
 	}
@@ -218,7 +217,7 @@ func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := c.Ping(tctx); err != nil {
-		// The status only: what an arbitrary address answered is not shown back.
+		// 只返回状态码，不把任意外部地址的响应正文直接透传给前端。
 		var ae *apiError
 		if errors.As(err, &ae) {
 			if ae.status == http.StatusUnauthorized || ae.status == http.StatusForbidden {
@@ -356,7 +355,7 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		}
 		c := st.client()
 		for _, d := range doomed {
-			// A place claimed for a sandbox that never got its id has nothing on the service to destroy.
+			// 尚未拿到 sandbox_id 的占位记录在沙箱服务端没有对应实例，无需调用 Kill。
 			if st.APIURL != "" && d.SandboxID != "" {
 				kctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 				err := c.Kill(kctx, d.SandboxID)
@@ -377,8 +376,7 @@ func (s *Service) Cleanup(ctx context.Context) error {
 	return nil
 }
 
-// insertFile adds a version of a file and queues its preview. The version is the latest plus one; when two writes
-// of the same path meet, the later one tries again with the next number.
+// insertFile 新增一条文件版本记录并触发预览入队。版本号在最新值基础上加 1；若同路径并发写入发生唯一键冲突，则自动重试递增版本号。
 func (s *Service) insertFile(ctx context.Context, p query.InsertFileParams) (query.InsertFileRow, error) {
 	for try := 0; ; try++ {
 		row, err := s.q.InsertFile(ctx, p)

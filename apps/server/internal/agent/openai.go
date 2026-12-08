@@ -10,7 +10,7 @@ import (
 
 type openaiModel struct {
 	modelInfo
-	// DeepSeek: thinking is switched off explicitly, and assistant turns carry reasoning_content.
+	// DeepSeek 专属约定：请求需显式关闭思考模式，且历史 assistant 轮次需回传 reasoning_content。
 	deepseek bool
 }
 
@@ -29,7 +29,7 @@ func (m *openaiModel) Stream(ctx context.Context, req Request, onDelta func(Delt
 		}
 		body["tools"] = tools
 	} else if hasToolHistory(req.Messages) {
-		// Some gateways require the tools parameter when the conversation has tool calls.
+		// 部分网关要求当历史消息包含工具调用时，请求体必须显式带有 tools 字段。
 		body["tools"] = []any{}
 	}
 	if m.deepseek {
@@ -169,7 +169,7 @@ func (m *openaiModel) convert(req Request) []map[string]any {
 	if req.System != "" {
 		out = append(out, map[string]any{"role": "system", "content": req.System})
 	}
-	// Chat Completions takes no images in tool messages: they follow the batch of tool results as a user message.
+	// Chat Completions 协议不支持在 role=tool 消息里直接传图片，因此将一批工具结果附带的图片合并为紧随其后的一条 user 消息。
 	var images []map[string]any
 	flush := func() {
 		if len(images) == 0 {

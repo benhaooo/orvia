@@ -96,8 +96,7 @@ func Valid(p Persona) bool {
 	return false
 }
 
-// rotation is the order new agents get looks in: every character's first colourway, then every character's
-// second, and so on, so agents differ by animal before they differ by colour.
+// 生成新建智能体的默认外观轮换顺序：先遍历每个角色的首个配色，再遍历第二个配色，依此类推，优先区分角色而非配色。
 func rotation() []Persona {
 	out := []Persona{}
 	for i := 0; ; i++ {

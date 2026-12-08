@@ -1,13 +1,13 @@
 export interface Profile {
   email: string | null;
   hasPassword: boolean;
-  /** Button names of the single sign-on providers this person has signed in through. */
+  /** 该成员曾经用于登录的 SSO 提供方按钮名称列表。 */
   sso: string[];
   feishu: {
-    /** The company uses Feishu, so linking means something. */
+    /** 企业已接入飞书，此时展示关联入口才有意义。 */
     available: boolean;
     linked: boolean;
-    /** The admin turned on saving files to Feishu. */
+    /** 管理员已开启将文件保存到飞书云盘的功能。 */
     saveToDrive: boolean;
   };
 }

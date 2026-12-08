@@ -13,25 +13,23 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// The channels. Payloads stay small (ids, short JSON): NOTIFY caps them at 8 KB.
+// Postgres LISTEN/NOTIFY 频道定义。受限于 NOTIFY 单条载荷 8 KB 上限，这里只传递 ID 或精简 JSON。
 const (
-	// Conv: a UI event was written for a conversation. Payload: the conversation id; listeners read the events table.
+	// Conv：会话写入了新的 UI 事件；载荷为会话 ID，订阅方收到后需自行回查 events 表。
 	Conv = "orvia_conv"
-	// Abort: someone pressed stop. Payload: the run id; whichever worker runs it stops.
+	// Abort：用户触发了中止；载荷为 run ID，持有该运行的 worker 收到后终止执行。
 	Abort = "orvia_abort"
-	// Activity: live activity of a tenant for the admin atlas. Payload: "<tenant id>|<json>".
+	// Activity：租户实时动态，供管理后台图谱展示；载荷格式为 "<tenant id>|<json>"。
 	Activity = "orvia_activity"
-	// Channels: an entry point's configuration changed; every process reloads. Payload: the platform.
+	// Channels：接入渠道配置变更，通知所有进程重载；载荷为平台标识。
 	Channels = "orvia_channels"
-	// Action: a pending action was confirmed or cancelled. Payload: the action id; the worker waiting on it re-reads
-	// pending_actions.
+	// Action：待确认操作已被确认或取消；载荷为 action ID，等待中的 worker 收到后重读 pending_actions 表。
 	Action = "orvia_action"
 )
 
 var all = []string{Conv, Abort, Activity, Channels, Action}
 
-// Resync is delivered to every subscriber after the listening connection was re-established: anything sent while it
-// was down is lost, so subscribers should re-read whatever they follow.
+// Resync 在监听连接断线重连后派发给所有订阅方：断线期间的通知会丢失，订阅方应据此主动回源同步最新状态。
 const Resync = ""
 
 type Notifier interface {
@@ -42,7 +40,7 @@ type Hub struct {
 	cfg *pgx.ConnConfig
 
 	mu sync.Mutex
-	// channel → key → subscriber id → fn; key "" takes every payload.
+	// channel → key → subscriber id → fn；key 为 "" 时接收该 channel 的全部载荷。
 	subs  map[string]map[string]map[int]func(string)
 	next  int
 	ready chan struct{}
@@ -53,19 +51,17 @@ func New(pool *db.Pool) *Hub {
 	return &Hub{cfg: pool.Config().ConnConfig.Copy(), subs: map[string]map[string]map[int]func(string){}, ready: make(chan struct{})}
 }
 
-// Publish sends a notification. Pass a transaction to deliver it only if the transaction commits.
+// Publish 发送通知；若传入事务 tx，则仅在事务提交后才会实际投递给监听方。
 func (h *Hub) Publish(ctx context.Context, q query.DBTX, channel, payload string) error {
 	return query.New(q).Notify(ctx, query.NotifyParams{Channel: channel, Payload: payload})
 }
 
-// Subscribe calls fn with every payload on the channel (and Resync after a reconnect) until the returned function is called.
-// fn runs on the listener goroutine and must not block.
+// Subscribe 订阅指定 channel 的全部载荷（重连时会收到 Resync），直至调用返回的取消函数。fn 在监听 goroutine 中同步执行，不可阻塞。
 func (h *Hub) Subscribe(channel string, fn func(payload string)) (unsubscribe func()) {
 	return h.subscribe(channel, "", fn)
 }
 
-// SubscribeKey is Subscribe for channels whose payload is an id: fn gets only that payload (and Resync), and a
-// notification costs one lookup instead of a call to every subscriber of the channel.
+// SubscribeKey 针对载荷为 ID 的 channel 做精确订阅：fn 仅收到匹配该 key 的通知（及 Resync），派发时只需单次查表而无需广播给同 channel 的所有订阅者。
 func (h *Hub) SubscribeKey(channel, key string, fn func(payload string)) (unsubscribe func()) {
 	return h.subscribe(channel, key, fn)
 }
@@ -86,7 +82,7 @@ func (h *Hub) subscribe(channel, key string, fn func(string)) func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		delete(h.subs[channel][key], id)
-		// Keys are ids that come and go: an emptied one is dropped, or the map would keep every id ever followed.
+		// key 多为临时会话或任务 ID，清空后立即删掉映射，避免长期运行导致内存无限增长。
 		if len(h.subs[channel][key]) == 0 {
 			delete(h.subs[channel], key)
 		}

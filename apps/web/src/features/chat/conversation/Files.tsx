@@ -11,7 +11,7 @@ import type { ConversationFile, DeliveredFile } from "../types";
 
 export const fileUrl = (id: string, inline = false) => `/api/files/${id}${inline ? "?inline=1" : ""}`;
 
-// pdf.js is large: loaded the first time a PDF preview opens.
+// pdf.js 体积较大，仅在首次打开 PDF 预览时按需加载
 const PdfView = lazy(() => import("./PdfView"));
 
 export function fileSize(n: number) {
@@ -54,7 +54,7 @@ function useSaveToFeishu() {
 function FileActions({ id, name, onPreview }: { id: string; name: string; onPreview: () => void }) {
   const save = useSaveToFeishu();
   const { data: profile } = useProfile();
-  // Only when the admin turned saving to Feishu on and this person linked Feishu.
+  // 仅当管理员开启了存至飞书云盘且当前用户已绑定飞书时展示
   const canSave = !!profile?.feishu.saveToDrive && profile.feishu.linked;
   return (
     <span className="flex shrink-0 items-center">
@@ -157,8 +157,7 @@ function TextPreview({ id, markdown }: { id: string; markdown?: boolean }) {
   );
 }
 
-/** Office files are converted to a PDF by a background job; while it runs, ask again every two seconds, for up to
- * five minutes. A PDF is shown as it is. */
+/** Office 文件由后台任务转为 PDF；转换期间每 2 秒轮询一次（最多 5 分钟），PDF 原文件直接展示。 */
 function PdfPreview({ id }: { id: string }) {
   const [late, setLate] = useState(false);
   useEffect(() => {

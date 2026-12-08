@@ -1,10 +1,10 @@
 /*
- * Design tokens. Warm neutrals; the accent is kept for links, selection and the one primary action on a screen.
- *   canvas  – behind everything (the rail sits on it)
- *   bg      – secondary surfaces: sidebars
- *   panel   – primary surfaces: the main pane, cards
- *   sunken  – inset areas: own message bubbles, code, chips
- *   hover   – hover / selected rows
+ * 设计令牌：以暖中性色为主，accent 仅用于链接、选中态与页面上的唯一主操作。
+ *   canvas  – 最底层画布（导航栏所在层）
+ *   bg      – 次级表面：侧边栏
+ *   panel   – 主表面：主内容区、卡片
+ *   sunken  – 内嵌区域：己方消息气泡、代码块、标签（chips）
+ *   hover   – 悬停与选中行背景
  */
 :root {
   --canvas: #efeeea;

@@ -1,5 +1,4 @@
-// Package httpx holds the small pieces every HTTP handler uses: JSON in and out, errors in the shape the web app
-// reads ({ statusCode, message, error }), server-sent events, and request ids.
+// Package httpx 提供各 HTTP handler 共用的基础能力：JSON 读写、前端约定的错误格式（{ statusCode, message, error }）以及 SSE 事件流。
 package httpx
 
 import (
@@ -67,7 +66,7 @@ func RawJSON(w http.ResponseWriter, raw []byte) error {
 	return err
 }
 
-// Decode reads a JSON body (at most 1 MB). An empty body leaves v as is.
+// Decode 读取并解析 JSON 请求体（上限 1 MB）；若请求体为空则保持 v 不变。
 func Decode(r *http.Request, v any) error {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
@@ -101,8 +100,7 @@ type SSE struct {
 
 const heartbeat = 25 * time.Second
 
-// OpenSSE starts an event stream: no buffering by proxies, and a comment every 25 s (see Heartbeat) so idle
-// connections stay open.
+// OpenSSE 开启 SSE 事件流：禁用反向代理缓冲，并配合 Heartbeat 每 25 秒发送一次心跳注释以保持空闲连接不断开。
 func OpenSSE(w http.ResponseWriter) *SSE {
 	h := w.Header()
 	h.Set("content-type", "text/event-stream; charset=utf-8")
@@ -176,7 +174,7 @@ func (s *statusRecorder) Flush() {
 
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
-// Time formats like JavaScript's Date.toISOString (UTC, milliseconds), as the earlier server did.
+// Time 按 JavaScript Date.toISOString 格式序列化（UTC、毫秒精度），与早期服务端保持一致。
 type Time struct{ time.Time }
 
 func (t Time) MarshalJSON() ([]byte, error) {

@@ -17,8 +17,8 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Reading the employee's own chats, with their own token: only chats they are in, nothing copied into our database.
-// In a group conversation the agent may only read that group, so other chats never leak into a shared room.
+// 使用员工本人令牌实时读取其所在群聊记录，不在本地数据库落盘；
+// 在群聊场景下限制只能读取当前所在群，防止其他会话内容泄露到多人共享群里。
 
 const (
 	maxMessages  = 200
@@ -167,7 +167,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 					}
 					chatID, chatName = hits[0].ChatID, "群「"+hits[0].Name+"」"
 				}
-				// In a shared room, reading another of the user's chats would show it to everyone there.
+				// 群聊属于多人共享上下文，禁止读取其他会话内容以免造成隐私泄露。
 				if c.Kind == "feishu_group" && chatID != c.FeishuChatID {
 					return agent.Result{}, fail("在群里只能读当前这个群的聊天记录。要看其他会话，请让用户私聊机器人或在网页里问。")
 				}
@@ -199,7 +199,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 					return agent.Result{}, err
 				}
 
-				// System notices (someone joined, the group was renamed) are noise for a summary.
+				// 过滤系统通知类消息（如入群、改群名），避免干扰对话摘要。
 				var shown []chatMessage
 				for _, m := range msgs {
 					if !m.Deleted && m.MsgType != "system" {
@@ -279,7 +279,7 @@ func senderNames(ctx context.Context, c *Context, d *Deps, cl *feishu.Client, to
 		}
 		if err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/contact/v3/users/batch", UserToken: token,
 			Query: url.Values{"user_ids": batch, "user_id_type": {"open_id"}}}, &res); err != nil {
-			break // no contact scope: fall back to short ids
+			break // 缺少通讯录权限时跳过查询，后续退化为显示成员 ID 尾号
 		}
 		for _, u := range res.Data.Items {
 			if u.Name != "" {
@@ -323,7 +323,7 @@ func render(m chatMessage) string {
 	case "sticker":
 		return "[表情]"
 	case "interactive":
-		// Cards (including the bot's own replies) come back as title + nested elements; keep their text.
+		// 互动卡片（含机器人自身回复）结构为标题加嵌套元素，递归提取其中的纯文本。
 		var parts []string
 		if t, _ := body["title"].(string); strings.TrimSpace(t) != "" {
 			parts = append(parts, t)

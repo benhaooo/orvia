@@ -7,7 +7,7 @@ import "./pdf.css";
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
-// Browsers refuse much larger canvases (iOS Safari: about 16.7 million pixels); a huge page is drawn less sharply.
+// 浏览器会拒绝过大的 canvas（如 iOS Safari 上限约 1670 万像素），超大页面需降低像素比以保证可渲染
 const MAX_PIXELS = 16_000_000;
 
 type Size = { w: number; h: number };
@@ -57,7 +57,7 @@ export default function PdfView({ url }: { url: string }) {
     return () => ro.disconnect();
   }, []);
 
-  // Fitted to the width, but not blown up past 2.5× or shrunk below half (a wide sheet scrolls sideways instead).
+  // 默认按容器宽度自适应，但基础缩放限制在 0.5x~2.5x 之间（过宽页面改用横向滚动）
   const scaleOf = (s: Size) => Math.min(Math.max(width / s.w, 0.5), 2.5) * zoom;
   const step = (d: number) => setZoom((z) => ZOOMS[Math.min(Math.max(ZOOMS.indexOf(z) + d, 0), ZOOMS.length - 1)]);
 

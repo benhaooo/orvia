@@ -6,7 +6,7 @@ const here = () => location.pathname + location.search;
 let shown = here();
 
 let guard: (() => Promise<boolean>) | null = null;
-/** A leave question is on screen: further navigation waits for its answer instead of asking again. */
+/** 离开确认弹窗已展示：后续导航等待其结果，避免重复弹窗。 */
 let asking = false;
 
 export function setLeaveGuard(g: (() => Promise<boolean>) | null) {
@@ -30,8 +30,7 @@ window.addEventListener("popstate", () => {
     notify();
     return;
   }
-  // Back/forward already changed the address: put the page back, and on leaving go back again, so the history
-  // ends up as if the guard had not been asked.
+  // 前进/后退已改写地址栏：先推回原地址，确认离开后再执行 back，使历史栈状态与未拦截时一致。
   history.pushState(null, "", shown);
   ask(() => history.back());
 });
@@ -59,7 +58,7 @@ export function usePath(): string {
   );
 }
 
-/** onClick for <a href> that navigates in-app (keeps cmd/ctrl-click opening a new tab). */
+/** 用于 <a href> 的应用内导航点击处理（保留 Cmd/Ctrl 点击新标签页打开的默认行为）。 */
 export function linkClick(to: string) {
   return (e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

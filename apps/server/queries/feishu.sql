@@ -65,7 +65,7 @@ on conflict (platform, app_id) do update set state = excluded.state, error = exc
 update integration_status set state = $2, updated_at = now() where platform = 'feishu' and app_id = $1;
 
 -- name: MarkConnectionEvent :exec
--- A new row stays stale (updated an hour ago) until the connection itself reports.
+-- 新建记录的 updated_at 设为 1 小时前，保持过期状态，直到连接自身主动上报状态为止。
 insert into integration_status (platform, app_id, state, updated_at, last_event_at) values ('feishu', $1, 'connected', now() - interval '1 hour', now())
 on conflict (platform, app_id) do update set last_event_at = now();
 

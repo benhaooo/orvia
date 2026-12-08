@@ -10,7 +10,7 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// testService needs an empty database (the app assumes one tenant): ORVIA_TEST_DATABASE_URL.
+// testService 依赖空测试库（应用按单租户前提运行），需设置环境变量 ORVIA_TEST_DATABASE_URL。
 func testService(t *testing.T) (*Service, *db.Pool, string) {
 	t.Helper()
 	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
@@ -66,7 +66,7 @@ func TestSetupAndPasswordLogin(t *testing.T) {
 		t.Fatal("wrong password accepted")
 	}
 
-	// Members need the admin's permission; admins never do.
+	// 普通成员受管理员开关限制，但管理员始终允许使用密码登录。
 	hash := crypto.HashPassword("member-pass")
 	email := "m@example.com"
 	if _, err := query.New(pool).CreateAccount(ctx, query.CreateAccountParams{TenantID: tenant, Name: "成员", Role: "member", Email: &email, PasswordHash: &hash}); err != nil {
@@ -108,7 +108,7 @@ func TestOIDCMemberLinking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// An unverified email must not take over the member who owns it.
+	// 未经身份源验证的邮箱绝不能自动关联并接管已有成员账号。
 	if _, err := s.memberFor(ctx, p, &Claims{Subject: "s-1", Email: email, Name: "x"}); err == nil {
 		t.Fatal("unverified email linked or created an account")
 	}
@@ -116,7 +116,7 @@ func TestOIDCMemberLinking(t *testing.T) {
 	if err != nil || acc.UserID != existing {
 		t.Fatalf("verified email should link: %+v %v", acc, err)
 	}
-	// From now on the subject decides, whatever the email says.
+	// 一旦完成绑定，后续均以身份源的 subject 为准，不再受邮箱变更影响。
 	acc, err = s.memberFor(ctx, p, &Claims{Subject: "s-1", Email: "changed@example.com", EmailVerified: true})
 	if err != nil || acc.UserID != existing {
 		t.Fatalf("subject should find the member: %+v %v", acc, err)

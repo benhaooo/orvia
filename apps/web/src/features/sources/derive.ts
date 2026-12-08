@@ -16,7 +16,7 @@ export function sourceOf(t: ToolCall, conversationId: string): Source | null {
       return { ...base, kind: "doc", title, meta: "飞书文档", url: a.url };
     }
     case "read_chat": {
-      // "群「test」，11月16日共 11 条消息：…" / "群「test」11月17日（今天）没有消息。"
+      // 示例："群「test」，11月16日共 11 条消息：…" / "群「test」11月17日（今天）没有消息。"
       const head = t.output.split("\n")[0];
       const m = head.match(/^(.+?」|和机器人的单聊|当前群聊)[，,]?\s*(.*?)[：:。]?$/);
       return { ...base, kind: "chat", title: m?.[1] ?? "聊天记录", meta: m?.[2] || "聊天记录" };
@@ -37,7 +37,7 @@ export interface ChatLine {
   text: string;
 }
 
-/** Lines of read_chat output: "[11/16 17:25] 名字：内容". */
+/** 解析 read_chat 输出行，格式为 "[11/16 17:25] 名字：内容"。 */
 export function parseChat(text: string): { head: string; lines: ChatLine[] } {
   const [head, ...rest] = text.split("\n");
   const lines: ChatLine[] = [];
@@ -56,7 +56,7 @@ export interface SearchHit {
   summary: string;
 }
 
-/** Results of search_docs: "1. 标题（类型，所有者 X，更新于 …）\n   url\n   摘要". */
+/** 解析 search_docs 输出条目，格式为 "1. 标题（类型，所有者 X，更新于 …）\n   url\n   摘要"。 */
 export function parseSearch(text: string): SearchHit[] {
   const hits: SearchHit[] = [];
   for (const block of text.split(/\n(?=\d+\. )/)) {

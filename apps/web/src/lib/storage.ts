@@ -14,7 +14,7 @@ export function useStoredState<T>(key: string, initial: T): [T, (v: T) => void] 
     try {
       localStorage.setItem(key, JSON.stringify(v));
     } catch {
-      /* not persisted */
+      /* 忽略存储受限异常，退化为仅内存状态 */
     }
   };
   return [value, set];

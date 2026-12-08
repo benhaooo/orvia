@@ -33,7 +33,7 @@ export function App() {
 function SignedIn({ me, path }: { me: Me; path: string }) {
   useLinkFirst(me.id, path);
   if (path === "/login") {
-    // next can be a server route (a connector's authorization link), which only a page load reaches.
+    // next 可能是服务端路由（如连接器的授权链接），必须通过整页跳转才能触发。
     const to = nextPath();
     if (to.startsWith("/api/")) location.replace(to);
     else navigate(to, { replace: true });

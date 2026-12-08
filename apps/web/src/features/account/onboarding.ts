@@ -8,7 +8,7 @@ export function linkLater(userId: string) {
   try {
     localStorage.setItem(key(userId), "1");
   } catch {
-    /* asked again next time */
+    /* 写入失败时忽略，下次再提示 */
   }
 }
 
@@ -23,8 +23,8 @@ export function skippedLink(userId: string) {
 let sent = false;
 
 /**
- * Sends someone who hasn't linked their Feishu account to their page first, once per page load and until they
- * choose "later": messaging the bot before linking makes them a second member, merged only when they link.
+ * 引导未关联飞书的成员先进入个人页完成关联（每次页面加载仅跳转一次，直到用户选择“以后再说”）：
+ * 若未关联就先在飞书里给机器人发消息，系统会将其视为另一个新成员，直到关联后才会合并账号。
  */
 export function useLinkFirst(userId: string, path: string) {
   const { data } = useProfile();

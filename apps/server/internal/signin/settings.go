@@ -83,7 +83,7 @@ type ProviderInput struct {
 	Name     string `json:"name"`
 	Issuer   string `json:"issuer"`
 	ClientID string `json:"clientId"`
-	// ClientSecret: nil or "" keeps the stored one; the console never gets it back.
+	// 传入 nil 或空字符串时保留已存储的密钥；管理后台永远不会回显密钥原文。
 	ClientSecret   *string  `json:"clientSecret"`
 	Scopes         string   `json:"scopes"`
 	Enabled        bool     `json:"enabled"`
@@ -134,12 +134,11 @@ func isLocal(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
-// checkIssuer fetches discovery when saving an enabled provider, so a typo shows up in the console rather than on
-// the login page.
+// checkIssuer 在保存已启用的身份源时预先拉取 discovery 配置，使配置拼写错误在后台保存阶段即暴露，而不是拖到登录页才报错。
 func (s *Service) checkIssuer(ctx context.Context, issuer string) error {
 	if _, err := s.discover(ctx, issuer); err != nil {
 		slog.Info("oidc discovery while saving", "issuer", issuer, "err", err)
-		// go-oidc puts the whole response body in the error ("404 Not Found: <html>…"); the status is enough here.
+		// go-oidc 会把完整响应体拼进错误消息（如 "404 Not Found: <html>…"），这里截断只保留状态信息。
 		msg := err.Error()
 		if i := strings.Index(msg, ": <"); i > 0 {
 			msg = msg[:i]
@@ -201,7 +200,7 @@ func (s *Service) UpdateProvider(ctx context.Context, tenantID, id string, in Pr
 	return &v, nil
 }
 
-// DeleteProvider also forgets who signed in through it: a provider added later with the same subjects starts fresh.
+// DeleteProvider 同时清理通过该身份源绑定的外部身份记录，避免后续新建同 subject 身份源时误关联旧用户。
 func (s *Service) DeleteProvider(ctx context.Context, tenantID, id string) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)

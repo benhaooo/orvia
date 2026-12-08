@@ -26,8 +26,7 @@ type App struct {
 	Enabled   bool
 }
 
-// ChannelSettings is channels.settings for a Feishu app. The scopes employees authorize are not here: they follow the
-// Feishu tools that are on (ScopesFor).
+// 对应 channels.settings 中的飞书应用配置；员工授权 scope 不存此处，而是由已启用的飞书工具动态决定（见 ScopesFor）。
 type ChannelSettings struct {
 	Edition string `json:"edition,omitempty"`
 }
@@ -39,8 +38,7 @@ type Chat struct {
 	Name   string
 }
 
-// Service holds API clients for the tenant's Feishu apps. Apps live in the channels table and are cached here;
-// when an admin changes one, every process reloads (notify.Channels).
+// 维护租户飞书应用的配置与 API 客户端缓存；应用配置持久化在 channels 表中，管理员修改后通过 notify.Channels 通知各进程重载。
 type Service struct {
 	q   *query.Queries
 	box *crypto.Box
@@ -71,8 +69,7 @@ func NewService(pool *db.Pool, box *crypto.Box, cfg *config.Config) *Service {
 	}
 }
 
-// Start follows configuration changes and loads the apps. A worker can start before any gateway has migrated the
-// database, so loading is retried until it works.
+// 订阅配置变更并加载飞书应用；worker 可能先于已完成数据库迁移的 gateway 启动，因此初始加载失败时会持续重试直至成功。
 func (s *Service) Start(ctx context.Context, hub *notify.Hub) {
 	hub.Subscribe(notify.Channels, func(string) {
 		go func() {
@@ -300,7 +297,7 @@ func (s *Service) PatchCard(ctx context.Context, appID, messageID, card string) 
 	return c.Do(ctx, Call{Method: http.MethodPatch, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID), Body: map[string]string{"content": card}}, nil)
 }
 
-// React puts an emoji reply (e.g. "OK") on a message. Needs im:message.reactions:write_only.
+// 为指定消息添加表情回复（如 "OK"），需要 im:message.reactions:write_only 权限。
 func (s *Service) React(ctx context.Context, appID, messageID, emoji string) error {
 	c, err := s.Client(appID)
 	if err != nil {
@@ -361,9 +358,8 @@ func (s *Service) ChatName(ctx context.Context, appID, chatID string) string {
 	return out.Data.Name
 }
 
-// ChatMembers are the open_ids of a group's members, cached briefly. They decide who may read and post to the group
-// from the web, so a person who leaves the group loses access within the cache window. ok is false when the list
-// can't be read.
+// 短暂缓存群成员 open_id 集合，用于校验谁能从网页端读取或在该群发言；退群成员会在缓存过期后失去访问权限。
+// 无法读取成员列表时 ok 返回 false。
 func (s *Service) ChatMembers(ctx context.Context, appID, chatID string) (members map[string]bool, ok bool) {
 	key := appID + ":" + chatID
 	s.cacheMu.Lock()
@@ -398,9 +394,9 @@ func (s *Service) ChatMembers(ctx context.Context, appID, chatID string) (member
 	return members, true
 }
 
-// UserName is the display name of a user (needs the contact permission; "" without it).
+// 查询用户展示名称；需要通讯录权限，无权限时返回空字符串。
 func (s *Service) UserName(ctx context.Context, appID, openID string) string {
-	// Without the permission every call fails; don't retry (and log) on every message.
+	// 若缺少通讯录权限，每次调用都会失败；临时记录拒绝状态，避免每条消息都重复请求和刷警告日志。
 	s.cacheMu.Lock()
 	denied := time.Now().Before(s.contactDenied[appID])
 	s.cacheMu.Unlock()

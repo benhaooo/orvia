@@ -13,16 +13,15 @@ import (
 
 const PreviewQueue = queue.Preview
 
-// Priorities in the preview queue (1 goes first): a file someone is waiting to see, then what the agent made, then
-// attachments.
+// 预览队列优先级（数字越小越优先）：用户正在打开等待查看的文件 > 智能体生成的文件 > 用户上传的附件。
 const (
 	previewOpened = 1
 	previewOutput = 2
 	previewInput  = 3
 )
 
-// PreviewArgs makes a file's page images. Every file that can be previewed is queued when it is kept; opening one
-// that is not ready queues it again as Opened, ahead of the rest, and whichever of the two runs first does the work.
+// PreviewArgs 用于为文件生成预览 PDF。支持预览的文件在入库时就会入队；若用户打开时尚未就绪，
+// 会以 Opened 标记高优先级再次入队，两个任务中先执行到的那个完成实际转换。
 type PreviewArgs struct {
 	FileID string `json:"fileId"`
 	Opened bool   `json:"opened,omitempty"`
@@ -44,7 +43,7 @@ func (w *PreviewWorker) Work(ctx context.Context, job *river.Job[PreviewArgs]) e
 	err := w.Sandbox.makePreview(ctx, job.Args.FileID)
 	switch {
 	case errors.Is(err, ErrNoCapacity):
-		// Replies come first: wait for a place without using up a try.
+		// 对话响应优先：沙箱名额已满时延后重试，不消耗任务的 MaxAttempts 次数。
 		return river.JobSnooze(20 * time.Second)
 	case errors.Is(err, errNoPreview):
 		return river.JobCancel(err)

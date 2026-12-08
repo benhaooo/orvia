@@ -153,8 +153,7 @@ func (h *Handlers) revoke(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	return httpx.OK(w, map[string]bool{"ok": true})
 }
 
-// start begins an employee's authorization (the link in the card). Only the employee it was made for may use it:
-// someone not signed in signs in with Feishu first, then comes back here.
+// start 处理授权卡片里的授权链接，仅限链接对应的员工本人使用；未登录时先引导飞书登录再跳回继续。
 func (h *Handlers) start(w http.ResponseWriter, r *http.Request) {
 	s := r.URL.Query().Get("s")
 	connectorID, userID, ok := h.Connectors.VerifyStart(s)

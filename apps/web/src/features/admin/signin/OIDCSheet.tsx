@@ -3,7 +3,7 @@ import { Button, CopyButton, Field, Input, Sheet, Switch, confirmDialog, toast }
 import { useDeleteProvider, useSaveProvider } from "../api";
 import type { Provider } from "./types";
 
-/** Sets up the OIDC provider. A new one is saved enabled; editing keeps it as it is (the list row turns it on and off). */
+/** 配置 OIDC 身份源。新建时默认保存为启用状态；编辑时保持原有开关状态不变（启停由列表页控制）。 */
 export function OIDCSheet({ provider: p, redirectUrl, open, onOpenChange }: { provider?: Provider; redirectUrl: string; open: boolean; onOpenChange: (o: boolean) => void }) {
   const [name, setName] = useState(p?.name ?? "使用企业账号登录");
   const [issuer, setIssuer] = useState(p?.issuer ?? "");

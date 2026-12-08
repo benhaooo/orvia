@@ -1,5 +1,4 @@
--- Skills are only what admins install (recommended ones are one click away); the built-in skills and their
--- switch-off list are gone.
+-- 技能改为完全由管理员安装（推荐技能支持一键安装），不再内置默认技能，因此移除禁用列表字段。
 
 -- +goose Up
 ALTER TABLE sandbox_settings DROP COLUMN disabled_builtin;

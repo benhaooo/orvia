@@ -35,7 +35,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/admin/users/{id}/password", a(h.removePassword))
 }
 
-// Clamp reads an integer query parameter within [lo, hi]; missing or 0 means def.
+// Clamp 从查询参数读取整数并限制在 [lo, hi] 范围内；缺失或为 0 时回退为 def。
 func Clamp(r *http.Request, name string, def, lo, hi int) int {
 	n, err := strconv.Atoi(r.URL.Query().Get(name))
 	if err != nil || n == 0 {
@@ -125,7 +125,7 @@ func (h *Handlers) updateMember(w http.ResponseWriter, r *http.Request, me *auth
 	if err := h.Admin.UpdateMember(r.Context(), me.TenantID, me.ID, id, b.Role, b.Status); err != nil {
 		return err
 	}
-	// Signing in already refuses disabled people; ending their sessions keeps re-enabling from reviving them.
+	// 登录接口本身会拒绝已停用成员，这里主动清除其既有会话，防止重新启用后旧会话直接复活。
 	if b.Status != nil && *b.Status == "disabled" {
 		if err := h.Sessions.EndOthers(r.Context(), id, nil); err != nil {
 			return err

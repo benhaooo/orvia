@@ -103,7 +103,7 @@ func checkLoop(t *testing.T, res RunResult, rec *recorder, calls []string) {
 	if res.Usage.TotalTokens == 0 {
 		t.Fatalf("no usage: %+v", res.Usage)
 	}
-	// What we store must read back the same (messages.data).
+	// 持久化后的消息（messages.data）反序列化回来必须保持一致。
 	for _, m := range rec.messages {
 		raw, _ := json.Marshal(m)
 		var back Message
@@ -284,7 +284,7 @@ func TestPrepareHistory(t *testing.T) {
 	msgs := []Message{
 		{Role: RoleAssistant, Content: Content{{Type: "text", Text: "orphan"}}},
 		UserMessage("a"), call("1"), result("1"), {Role: RoleAssistant, Content: Content{{Type: "text", Text: "ok"}}, StopReason: StopDone},
-		UserMessage("b"), call("2"), // crashed mid-tool: no result
+		UserMessage("b"), call("2"), // 工具执行中途崩溃：缺少 toolResult
 		UserMessage("c"), {Role: RoleAssistant, StopReason: StopError},
 		UserMessage("d"),
 	}
@@ -300,7 +300,7 @@ func TestPrepareHistory(t *testing.T) {
 }
 
 func TestReadsStoredPiMessages(t *testing.T) {
-	// Shapes written by the TypeScript runtime.
+	// 兼容旧版 TypeScript 运行时写入的消息格式。
 	raw := []string{
 		`{"role":"user","content":[{"type":"text","text":"你好"}],"timestamp":1}`,
 		`{"role":"user","content":"plain","timestamp":1}`,

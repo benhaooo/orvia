@@ -31,7 +31,7 @@ func ask(ctx context.Context, cfg *config.Config, prompt string) error {
 	res := agent.Run(ctx, agent.RunOptions{
 		Model:  model,
 		System: runs.DefaultSystemPrompt + runs.RunContext("feishu_p2p", "命令行用户", nil),
-		// Only tools that need no Feishu identity or services.
+		// 仅挂载不依赖飞书身份或外部服务的工具。
 		Tools:  []*agent.Tool{tools.CurrentTime()},
 		Prompt: runs.Stamp(time.Now()) + prompt,
 		OnEvent: func(e agent.Event) {
@@ -59,7 +59,7 @@ func ask(ctx context.Context, cfg *config.Config, prompt string) error {
 	return nil
 }
 
-// describer asks the deployment's default model one question and returns its answer; nil without a model.
+// describer 返回一个调用默认模型完成单次问答的函数；未配置模型密钥时返回 nil。
 func describer(cfg *config.Config) func(ctx context.Context, system, prompt string) (string, error) {
 	if cfg.LLM.APIKey == "" {
 		return nil

@@ -34,5 +34,5 @@ update users set name = $2, avatar_url = $3 where id = $1;
 delete from users where id = $1;
 
 -- name: DeleteUserSessions :exec
--- keep_hash spares the session making the change; '' ends them all.
+-- keep_hash 用于保留当前发起变更的会话；传入 '' 则清除该用户的全部会话。
 delete from web_sessions where user_id = @user_id and token_hash <> @keep_hash::text;

@@ -10,15 +10,14 @@ import (
 	"orvia/internal/agent"
 )
 
-// Pictures are shrunk in the sandbox before the model sees them: providers scale anything larger down anyway, so
-// the extra pixels only make requests bigger. The long side stays within 1568 px and the area within about
-// 1.15 megapixels; pictures without transparency become JPEG. The file itself is left as it is.
+// 发送给模型看图前先在沙箱内缩图：模型厂商本身也会缩放超大图，额外像素只会徒增请求体积。
+// 长边限制在 1568 px、总像素约 115 万以内；不带透明通道的图片转为 JPEG。沙箱内的原文件保持不变。
 const (
 	imageLongSide = 1568
 	imagePixels   = 1_150_000
 )
 
-// shrinkImage prints "<path> <bytes> <width> <height> <new width> <new height>" for the shrunk copy.
+// shrinkImage 对图片缩放后输出一行结果："<path> <bytes> <width> <height> <new width> <new height>"。
 const shrinkImage = `
 import os, sys
 from PIL import Image
@@ -55,12 +54,12 @@ func viewImage(ctx context.Context, sbx *Sandbox, full, mimeType string, size in
 	}
 	switch {
 	case err != nil || out.ExitCode != 0 || path == "":
-		// Not a picture Pillow reads: hand over the file as it is when it is small enough.
+		// Pillow 无法处理的图片格式（如部分特殊格式），只要原文件够小就直接传回原图。
 		if size > maxImage {
 			return agent.Result{}, fmt.Errorf("图片太大（%s），而且没法自动缩小，先转成 PNG 或 JPEG 再看", sizeText(size))
 		}
 	case nw == w && nh == h && size <= bytes && (mimeType == "image/png" || mimeType == "image/jpeg"):
-		// Already small: the original is the better copy.
+		// 尺寸未超限且重编码后并未更小，直接保留清晰度更高的原图。
 	default:
 		read, readType = path, "image/jpeg"
 		if strings.HasSuffix(path, ".png") {

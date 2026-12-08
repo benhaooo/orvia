@@ -23,7 +23,7 @@ const BY_TOOL: Record<string, AvatarState> = {
 
 const BY_KIND: Record<string, AvatarState> = { search: "search", read: "read", send: "send", write: "compute" };
 
-/** By the tool's own name, then the kind its description gives, then a verb in a connector tool's name. */
+/** 依次按内置工具名、描述声明的 kind、连接器工具名中的动作词推断头像状态。 */
 export function toolState(name: string, kind?: string): AvatarState {
   if (BY_TOOL[name]) return BY_TOOL[name];
   if (kind && BY_KIND[kind]) return BY_KIND[kind];
@@ -41,7 +41,7 @@ export function liveState(b: ReplyBlock): AvatarState {
   return b.writing ? "write" : "think";
 }
 
-/** How a reply ended: done, or an error. A stopped reply (the only "info" notice) gets nothing. */
+/** 回复结束时的头像状态：正常完成或出错；手动中止（唯一的 info 级别 notice）不展示结束态。 */
 export function endState(b: ReplyBlock): AvatarState | null {
   const notice = b.parts.findLast((p) => p.kind === "notice");
   if (notice?.level === "error") return "error";
@@ -62,7 +62,7 @@ export function useReplyAvatar(b: ReplyBlock): { state: AvatarState; animate: bo
     setEnded(s);
     const timer = setTimeout(() => setEnded(null), s === "error" ? 2400 : 1600);
     return () => clearTimeout(timer);
-    // Only the change from live to ended matters; the block's other fields are read at that moment.
+    // 仅关心 live 从 true 变为 false 的瞬间，块内其余字段在触发时即时读取
   }, [b.live]);
   if (b.live) return { state: liveState(b), animate: true };
   if (ended) return { state: ended, animate: true };

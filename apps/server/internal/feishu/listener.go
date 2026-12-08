@@ -23,8 +23,8 @@ import (
 type Inbound struct {
 	AppID    string
 	ChatID   string
-	ChatType string // p2p | group
-	// MessageID is the platform message id; redelivered events carry the same one.
+	ChatType string // 取值：p2p | group
+	// 飞书平台消息 ID；重复投递的事件会携带相同的 MessageID。
 	MessageID   string
 	OpenID      string
 	UnionID     string
@@ -47,9 +47,8 @@ type ActionHandler interface {
 	DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID, decision string) CardResponse
 }
 
-// Listener receives Feishu events over the long connection (no public callback URL needed, so it works inside a
-// customer's intranet) and turns bot messages into queued runs. Handlers return fast: the work happens in a worker.
-// It follows the configured apps: connects ones switched on, drops ones switched off, reconnects when credentials change.
+// 通过飞书长连接接收事件（无需公网回调地址，可在客户内网运行），并将机器人消息入队执行。
+// 事件处理器必须快速返回，实际处理交由后台 worker 完成；同时会跟随应用配置变化动态建连、断开或重连。
 type Listener struct {
 	Feishu   *Service
 	Pool     *db.Pool
@@ -69,7 +68,7 @@ type socket struct {
 	cancel  context.CancelFunc
 }
 
-// Run holds the connections until ctx ends, reporting their status every 30 s.
+// 维持长连接直至 ctx 结束，并每 30 秒上报一次连接状态。
 func (l *Listener) Run(ctx context.Context) {
 	l.sockets = map[string]*socket{}
 	l.Feishu.OnChange(func() { go l.sync(ctx) })
@@ -92,7 +91,7 @@ func (l *Listener) Run(ctx context.Context) {
 	}
 }
 
-// sync brings the connections in line with the configured apps. Serialized: changes can arrive back to back.
+// 根据当前启用的应用配置同步长连接状态；加锁串行化以防配置变更连续到达时发生竞态。
 func (l *Listener) sync(ctx context.Context) {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
@@ -138,7 +137,7 @@ func (l *Listener) connect(parent context.Context, app *App) {
 	d := dispatcher.NewEventDispatcher("", "").
 		OnP2MessageReceiveV1(func(_ context.Context, e *larkim.P2MessageReceiveV1) error {
 			go l.mark(parent, appID)
-			// Never let one bad event take down the connection; the work itself is queued.
+			// 异步处理消息并捕获 panic，避免单条异常事件拖垮整个长连接。
 			go func() {
 				defer func() {
 					if p := recover(); p != nil {
@@ -151,7 +150,7 @@ func (l *Listener) connect(parent context.Context, app *App) {
 			}()
 			return nil
 		}).
-		// A button on one of our cards. Must answer within 3 s; the answer can show a toast and replace the card.
+		// 卡片按钮回调必须在 3 秒内响应，返回结果可附带 toast 提示并原地替换卡片。
 		OnP2CardActionTrigger(func(cctx context.Context, e *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
 			go l.mark(parent, appID)
 			return l.onCardAction(cctx, appID, e), nil
@@ -272,7 +271,7 @@ func (l *Listener) onMessage(ctx context.Context, appID string, e *larkim.P2Mess
 			mentioned = true
 		}
 	}
-	// In groups the bot only answers when @-mentioned (it may also see other messages if it has that permission).
+	// 即使应用有权限读取群内所有消息，机器人在群聊中也仅在被 @ 时才响应。
 	if str(m.ChatType) == "group" && !mentioned {
 		return nil
 	}
@@ -289,7 +288,7 @@ func (l *Listener) onMessage(ctx context.Context, appID string, e *larkim.P2Mess
 			text = "（发来了一张图片）"
 		}
 	} else if ok && str(m.ParentId) != "" {
-		// A reply to a file or picture (how a group member hands the bot a file: reply to it and @ the bot).
+		// 群成员常通过「引用文件/图片消息并 @ 机器人」来投喂附件，这里回溯读取被回复消息中的附件。
 		a, isFile, err := l.Feishu.RepliedAttachment(ctx, appID, str(m.ParentId))
 		if err != nil {
 			slog.Warn("replied message", "parent", str(m.ParentId), "err", err)
@@ -320,7 +319,7 @@ func MessageText(msgType, content string, mentions []mention, botID string) (tex
 	case "post":
 		text = postText(body, "\n", func(n map[string]any) string {
 			if n["tag"] == "at" {
-				s, _ := n["user_id"].(string) // the mention key, e.g. "@_user_1", resolved below
+				s, _ := n["user_id"].(string) // 富文本里此处存的是占位 key（如 "@_user_1"），下文会统一替换
 				return s
 			}
 			return ""
@@ -328,7 +327,7 @@ func MessageText(msgType, content string, mentions []mention, botID string) (tex
 	default:
 		return "", false
 	}
-	// Longer keys first, so "@_user_10" isn't eaten by "@_user_1".
+	// 按 key 长度降序替换，防止 "@_user_10" 被 "@_user_1" 截断误替换。
 	sort.Slice(mentions, func(i, j int) bool { return len(mentions[i].key) > len(mentions[j].key) })
 	for _, m := range mentions {
 		if m.key == "" {
@@ -343,7 +342,7 @@ func MessageText(msgType, content string, mentions []mention, botID string) (tex
 	return strings.TrimSpace(text), true
 }
 
-// postText flattens rich text: { title, content: [[{tag, text|user_id|href}]] }, sometimes nested under a locale key.
+// 将飞书富文本（post）扁平化为纯文本；结构通常为 { title, content: [[{tag, text|user_id|href}]] }，部分消息会多嵌套一层语言 key。
 func postText(body map[string]any, sep string, at func(map[string]any) string) string {
 	post := body
 	if _, ok := body["content"]; !ok {

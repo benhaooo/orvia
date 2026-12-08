@@ -202,9 +202,8 @@ func (h *Handlers) decide(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	return httpx.JSON(w, http.StatusCreated, map[string]bool{"ok": ok})
 }
 
-// stream is server-sent events: the conversation's events after Last-Event-ID (or ?after=), then live ones.
-// It listens before reading, and every notification makes it read on from the last id it sent, so nothing falls in
-// the gap between replay and live.
+// stream 以 SSE 推送对话事件：先回放 Last-Event-ID（或 ?after=）之后的历史事件，再持续推送实时事件。
+// 先建立监听再读取历史，且每次收到通知都从最后发送的事件 ID 往后读，避免回放与实时推送之间漏掉事件。
 func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	id, err := httpx.UUID(r, "id")
 	if err != nil {

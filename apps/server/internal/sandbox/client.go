@@ -1,9 +1,7 @@
-// Package sandbox gives agents a computer: one isolated Linux sandbox per conversation, where the model runs
-// commands and makes files.
+// sandbox 包为智能体提供隔离的运行环境：每个会话对应一个独立的 Linux 沙箱，供模型执行命令和读写文件。
 //
-// Sandboxes come from an E2B-compatible service (CubeSandbox in our deployments). Its control API creates,
-// resumes, pauses and kills sandboxes; envd, the agent inside each sandbox, runs commands and moves files. envd is
-// reached through the service's proxy, which routes by host name: <port>-<sandbox id>.<domain>.
+// 沙箱由兼容 E2B 协议的服务（实际部署使用 CubeSandbox）提供。控制面 API 负责创建、恢复、暂停和销毁沙箱；
+// 沙箱内部的代理进程 envd 负责执行命令和传输文件，请求通过服务代理按 <port>-<sandbox id>.<domain> 的 Host 路由转发到 envd。
 package sandbox
 
 import (
@@ -46,9 +44,8 @@ func NewClient(ep Endpoint) *Client {
 	return &Client{ep: ep, hc: sandboxHTTP}
 }
 
-// sandboxHTTP is shared by every client: a stuck sandbox service must not hold a run (and the conversation's lock)
-// forever, so connecting and waiting for an answer to start are bounded. Commands stream for as long as they run;
-// their own deadline comes from the caller's context.
+// sandboxHTTP 由所有客户端共享：建连与等待响应头必须设超时上限，防止沙箱服务卡死时无限期占住一次 run（以及会话锁）。
+// 命令输出按流式持续返回，执行总超时由调用方的 context 控制。
 var sandboxHTTP = &http.Client{Transport: &http.Transport{
 	Proxy:                 nil,
 	DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -83,12 +80,12 @@ type CreateOptions struct {
 	Template string
 	Idle     time.Duration
 	Metadata map[string]string
-	// Network is open, allowlist (only AllowDomains) or closed. Private addresses are never reachable.
+	// Network 取值为 open、allowlist（仅允许 AllowDomains）或 closed；无论哪种模式均禁止访问内网地址。
 	Network      string
 	AllowDomains []string
 }
 
-// privateNets are addresses a sandbox never reaches: the host, its neighbours, cloud metadata.
+// privateNets 禁止沙箱访问的地址段：宿主机、同网段邻居及云元数据服务。
 var privateNets = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "127.0.0.0/8"}
 
 func (c *Client) Create(ctx context.Context, o CreateOptions) (*Sandbox, error) {
@@ -113,8 +110,7 @@ func (c *Client) Create(ctx context.Context, o CreateOptions) (*Sandbox, error) 
 	return sbx, sbx.ready(ctx)
 }
 
-// ready waits until envd inside the sandbox answers: for about a second after the service says a sandbox was
-// created or resumed, the proxy cannot reach it yet and answers as if it were gone.
+// ready 轮询等待沙箱内的 envd 就绪：沙箱创建或恢复刚返回后的约 1 秒内，代理尚未建立路由，会直接返回类似沙箱不存在的错误。
 func (s *Sandbox) ready(ctx context.Context) error {
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -129,7 +125,7 @@ func (s *Sandbox) ready(ctx context.Context) error {
 		}
 		var ee *envdError
 		if errors.As(err, &ee) {
-			return nil // envd answered, if not with a health page
+			return nil // 只要 envd 本身给出了 HTTP 响应，即说明路由已通
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("sandbox did not come up: %w", err)
@@ -173,13 +169,12 @@ type Template struct {
 	Aliases   []string  `json:"aliases"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
-	// CPU (millicores) and MemoryMB, from the template's replicas when the service reports them.
+	// CPU（毫核）和 MemoryMB，仅当服务端返回了模板副本规格时才有值。
 	CPU      int `json:"cpu"`
 	MemoryMB int `json:"memoryMB"`
 }
 
-// Templates lists the templates, with their size when the service gives it (CubeSandbox: "cpu=1000m,mem=512Mi"
-// on each replica of GET /templates/{id}).
+// Templates 列出可用模板；若服务端在 GET /templates/{id} 的副本信息中返回了规格（CubeSandbox 格式为 "cpu=1000m,mem=512Mi"），则一并解析填充。
 func (c *Client) Templates(ctx context.Context) ([]Template, error) {
 	var out []Template
 	if err := c.api(ctx, http.MethodGet, "/templates", nil, &out); err != nil {

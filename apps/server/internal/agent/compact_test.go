@@ -75,7 +75,7 @@ func TestCompactsAtTheMark(t *testing.T) {
 	if !strings.Contains(strings.Join(events, ","), "compact_start,compact_end") {
 		t.Fatalf("events = %v", events)
 	}
-	// prompt 11, c1 12, result 13, c2 14, result 15, compaction 16, reply 17
+	// 序号分配：用户消息 11，c1 12，result 13，c2 14，result 15，compaction 16，最终回复 17
 	marker := stored[5]
 	if marker.Role != RoleCompaction || marker.Seq != 16 || marker.KeepFrom != 12 || !strings.Contains(marker.Text(), "摘要") {
 		t.Fatalf("compaction = %+v", marker)
@@ -102,7 +102,7 @@ func TestCompactsAtTheMark(t *testing.T) {
 	if again[0].Text() != last.Messages[0].Text() || again[0].Compacted != 16 {
 		t.Fatalf("reloaded summary differs: %+v", again[0])
 	}
-	// Usage from before the compaction no longer counts; the reply after it does.
+	// 压缩之前的 usage 不再计入上下文估算，压缩之后的回复才算。
 	c := newCompactor(m, testRoom, again)
 	if c.seq != 16 || c.promptSize("", nil, again) != 100+5 {
 		t.Fatalf("seq %d, prompt size %d", c.seq, c.promptSize("", nil, again))
@@ -186,7 +186,7 @@ func TestTrimImages(t *testing.T) {
 }
 
 func TestNoCompactionWhenLittleToSummarize(t *testing.T) {
-	// The prompt and tools fill the window; the conversation itself is short.
+	// prompt 和工具本身已占满大部分窗口，对话内容很短时不触发压缩。
 	convo := []Message{UserMessage("做个表"), toolTurn("c1", 950), {Role: RoleToolResult, ToolCallID: "c1", ToolName: "noop", Content: Content{{Type: "text", Text: "ok"}}}}
 	convo[1].Seq = 2
 	c := newCompactor(&scripted{}, testRoom, nil)

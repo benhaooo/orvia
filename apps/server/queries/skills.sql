@@ -24,7 +24,7 @@ returning id;
 update skills set profile = @profile where tenant_id = @tenant_id and name = @name;
 
 -- name: SetSkillProfileIfEmpty :execrows
--- A written profile is stored only while there is none: an admin's edit made meanwhile stays.
+-- 仅当 profile 为空时写入，避免覆盖管理员在此期间手动修改的内容。
 update skills set profile = @profile where tenant_id = @tenant_id and name = @name and profile is null;
 
 -- name: SkillsWithoutProfile :many
@@ -43,13 +43,11 @@ select skills from agents where id = $1;
 select id, archive from skills where tenant_id = $1 and name = $2;
 
 -- name: ComputerAgents :many
--- Agents with the computer switched on, and the skills each may use (null = every enabled skill).
+-- 查询启用了 computer 工具的 Agent 及其可用技能列表（skills 为 null 表示可使用全部已启用技能）。
 select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at;
 
 -- name: LockComputerAgents :many
--- The same, locked for changing their skill lists together. Only skills changes, so the weaker no-key lock: it
--- still keeps two admins from undoing each other, and lets new conversations and runs that point at these agents
--- go in meanwhile.
+-- 同上，用于批量更新技能列表时加锁。由于只修改 skills 字段，采用较轻量的 for no key update 锁：既能防止管理员并发覆盖，又不阻塞指向这些 Agent 的新对话与 run 插入。
 select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at for no key update;
 
 -- name: SetAgentSkills :exec

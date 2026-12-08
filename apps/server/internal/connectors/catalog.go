@@ -4,7 +4,7 @@ const (
 	AuthNone      = "none"
 	AuthShared    = "shared"
 	AuthUserOAuth = "user_oauth"
-	// AuthIdentity: Orvia signs who the employee is; the company's own server checks the signature.
+	// AuthIdentity：Orvia 对员工身份进行签名，企业自建服务端校验签名后识别身份。
 	AuthIdentity = "identity"
 )
 

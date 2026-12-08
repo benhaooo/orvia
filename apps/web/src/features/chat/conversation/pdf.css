@@ -1,5 +1,4 @@
-/* The part of pdf.js's viewer styles the text layer needs: invisible text placed over each page so it can be
-   selected, copied and found with the browser's search. */
+/* pdf.js 文本层所需样式：在每页 canvas 上叠加透明文本层，以支持选中、复制与浏览器页面内搜索。 */
 .pdf-page {
   --scale-round-x: 1px;
   --scale-round-y: 1px;

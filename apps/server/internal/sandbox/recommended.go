@@ -2,9 +2,8 @@ package sandbox
 
 import "context"
 
-// Recommended is a skill the admin console offers to install with one click. The sandbox image carries what these
-// need (apps/sandbox/Dockerfile); installing goes through Install like any other source, and the skill gets the
-// profile written here instead of one from the model.
+// Recommended 表示管理后台提供的一键安装推荐技能。沙箱镜像（apps/sandbox/Dockerfile）已预装这些技能所需的依赖；
+// 安装过程与普通来源一致，只是会直接使用此处预设的 profile，而不再调用模型生成。
 type Recommended struct {
 	Source    string  `json:"source"`
 	Name      string  `json:"name"`

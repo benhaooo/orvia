@@ -56,7 +56,7 @@ type File struct {
 	Data     []byte `json:"-"`
 }
 
-// Run is one run's use of its conversation's sandbox. The sandbox is opened on the first tool call, not before.
+// Run 管理单次对话运行对会话沙箱的使用；沙箱延迟到首次工具调用时才真正打开。
 type Run struct {
 	Tools  []*agent.Tool
 	Prompt string
@@ -74,8 +74,8 @@ type Run struct {
 	outputsSig  string
 }
 
-// ForRun prepares the sandbox tools for a run, if the agent has the computer switched on and sandboxes are set up.
-// allowed are the skills the agent may use (nil = every enabled skill); comp is the agent's own spec and network.
+// ForRun 在智能体开启了电脑能力且租户沙箱配置就绪时，准备本次运行的工具集与提示词。
+// allowed 为智能体可用的技能名列表（nil 表示可用全部已启用技能）；comp 为智能体自身的规格与网络覆盖配置。
 func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, allowed []string, comp Computer) *Run {
 	r := &Run{s: s, info: info}
 	if !enabled {
@@ -148,19 +148,19 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.sbx != nil {
-		// Each connect restarts the idle timer; refresh it well before it runs out during a long run.
+		// 每次 Connect 都会重置沙箱空闲倒计时，因此在长任务期间提前续约，防止运行中途被自动暂停。
 		if time.Since(r.lastConnect) < min(2*time.Minute, r.st.idle()/2) {
 			return r.sbx, nil
 		}
 		sbx, err := r.st.client().Connect(ctx, r.sbx.ID, r.st.idle())
 		switch {
 		case err == nil:
-			// The row says it is in use too: the running count and the cleanup go by it.
+			// 同步刷新数据库里的 last_used_at，运行中计数和后台清理都以此为准。
 			_ = r.s.q.TouchSandbox(ctx, r.info.ConversationID)
 			r.sbx, r.lastConnect = sbx, time.Now()
 			return r.sbx, nil
 		case errors.Is(err, ErrGone):
-			// Destroyed meanwhile (by an admin, or the service): open a new one below.
+			// 沙箱在此期间已被销毁（管理员手动操作或服务端回收），下面重新创建一个。
 			r.sbx = nil
 		default:
 			slog.Warn("refresh sandbox", "sandbox", r.sbx.ID, "err", err)
@@ -175,11 +175,11 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		return nil, err
 	}
 	want := machine{Template: r.st.Template, Network: r.st.Network, AllowDomains: r.st.AllowDomains}
-	// A row without a sandbox id is a place claimed by a run that died while creating one: nothing to resume.
+	// sandbox_id 为空的记录只是之前某次创建中途崩溃留下的占位行，没有实际沙箱可恢复。
 	live := err == nil && row.KilledAt == nil && row.SandboxID != ""
 	if live && (row.Template != want.Template || row.Network != want.key()) {
-		// Made for another spec or network (the agent's setup changed, another agent in a group chat, or from before
-		// sandboxes recorded theirs): start a new one; the conversation's files are restored into it.
+		// 现有沙箱的规格或网络策略与当前要求不一致（例如配置被修改、群聊切换了智能体，或历史记录尚未记录该字段）：
+		// 销毁旧沙箱并重建，原会话文件会在 prepare 阶段恢复进去。
 		if kerr := c.Kill(ctx, row.SandboxID); kerr != nil && !errors.Is(kerr, ErrGone) {
 			slog.Warn("replace sandbox", "sandbox", row.SandboxID, "err", kerr)
 		}
@@ -211,7 +211,7 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		}
 	}
 	if err := r.prepare(ctx, sbx, fresh); err != nil {
-		// A new sandbox that could not be set up is not kept: the next try starts over and restores the files.
+		// 新建沙箱若初始化失败则直接丢弃，确保下次重试时从头创建并完整恢复文件。
 		if fresh {
 			r.discard(ctx, c, sbx.ID, true)
 		}
@@ -232,9 +232,8 @@ func (r *Run) discard(ctx context.Context, c *Client, id string, saved bool) {
 	}
 }
 
-// seat is a place under a tenant's running limit. A conversation's sandbox claims it with its row: a placeholder
-// without an id while it is created (create is set), or a fresh last_used_at when a paused one is resumed. A
-// preview, belonging to no conversation, claims a row in sandbox_ephemeral for ephemeral.
+// seat 代表租户并发运行上限中的一个名额占位。会话沙箱通过 sandboxes 表行占位：新建时先写入无 sandbox_id 的占位行（create != nil），
+// 恢复暂停沙箱时刷新 last_used_at；不属于任何会话的预览任务则写入 sandbox_ephemeral 表，有效期为 ephemeral。
 type seat struct {
 	tenantID       string
 	conversationID string
@@ -245,8 +244,8 @@ type seat struct {
 	ephemeralID string
 }
 
-// withRoom claims a seat (waiting, and retrying when the service is full, for up to waitForRoom), then runs start
-// outside the lock. When start fails the seat is given back; a preview gives its own back with release.
+// withRoom 先抢占名额（名额满或服务端资源不足时最多等待重试 waitForRoom），随后在锁外执行 start。
+// 若 start 失败会归还名额；预览任务的名额在结束后通过 release 主动释放。
 func (s *Service) withRoom(ctx context.Context, st Settings, seat *seat, start func() (*Sandbox, error)) (*Sandbox, error) {
 	deadline := time.Now().Add(waitForRoom)
 	for {
@@ -275,9 +274,8 @@ func (s *Service) withRoom(ctx context.Context, st Settings, seat *seat, start f
 	}
 }
 
-// claim counts the tenant's places and takes one when there is room, in one transaction holding the tenant's
-// advisory lock: runs and previews starting together, in any process, cannot all see room for one more. The lock
-// is held for two statements; creating the sandbox happens after it.
+// claim 在持有租户级 advisory lock 的单个事务内统计占用并抢占名额，确保跨进程并发启动的对话和预览不会超卖名额。
+// 锁仅覆盖这两条数据库语句，实际创建沙箱在释放锁后进行。
 func (s *Service) claim(ctx context.Context, st Settings, seat *seat) (bool, error) {
 	claimed := false
 	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -331,8 +329,8 @@ func (s *Service) release(ctx context.Context, seat *seat) error {
 	return s.q.ReleaseEphemeral(context.WithoutCancel(ctx), seat.ephemeralID)
 }
 
-// prepare writes the skills (every time, so they follow deploys) and, into a new sandbox, the conversation's
-// attachments and latest delivered files; into a resumed one, only this run's new attachments.
+// prepare 每次都会重新写入技能目录（确保跟随服务发布更新）；对于新建沙箱，还会恢复会话历史附件与最新产出文件，
+// 对于恢复的沙箱则只同步本轮新传入的附件。
 func (r *Run) prepare(ctx context.Context, sbx *Sandbox, fresh bool) error {
 	if err := writeSkills(ctx, sbx, r.skills); err != nil {
 		return err
@@ -368,8 +366,8 @@ func (r *Run) prepare(ctx context.Context, sbx *Sandbox, fresh bool) error {
 	return nil
 }
 
-// Finish ends the run's use of the sandbox. On success it keeps every new or changed file in outputs/ and returns
-// the files to deliver: those presented, or, when the model presented none, everything new or changed.
+// Finish 在本次运行结束时收尾：成功时把 outputs/ 中新增或修改的文件落库保存，并返回待交付的文件列表
+// （优先返回模型显式调用 present_files 交付的文件；若模型未交付任何文件，则自动交付所有新增或修改的文件）。
 func (r *Run) Finish(ctx context.Context, ok bool) []File {
 	r.mu.Lock()
 	sbx, presented := r.sbx, r.presented
@@ -402,7 +400,7 @@ func (r *Run) Finish(ctx context.Context, ok bool) []File {
 			slog.Warn("keep output", "path", e.Path, "err", err)
 			continue
 		}
-		// Only files that may still be delivered are held with their content.
+		// 只为仍有可能自动交付的文件保留内存中的文件内容，避免无谓占用内存。
 		if isNew && !done[f.ID] && len(presented) == 0 && len(changed) < maxDelivered {
 			changed = append(changed, f)
 		}
@@ -410,7 +408,7 @@ func (r *Run) Finish(ctx context.Context, ok bool) []File {
 	if len(presented) > 0 || len(changed) == 0 {
 		return presented
 	}
-	// The model made files but presented none: deliver them anyway, so a Feishu user gets them.
+	// 模型生成了文件但忘记调用 present_files 时仍自动标记交付，保证飞书等渠道的用户能收到文件。
 	changed = changed[:min(len(changed), maxDelivered)]
 	for _, f := range changed {
 		_ = r.s.q.MarkFileDelivered(ctx, f.ID)

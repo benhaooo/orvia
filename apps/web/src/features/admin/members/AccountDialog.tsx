@@ -3,7 +3,7 @@ import { Button, Dialog, Field, Input, Segmented, toast } from "@/ui";
 import { useCreateAccount, useSetAccount } from "../api";
 import type { Member } from "../types";
 
-/** Adds a member who signs in with a password, or (given member) sets someone's sign-in email and password. */
+/** 传入 member 时用于修改该成员的登录邮箱与密码；未传时用于新增密码登录成员。 */
 export function AccountDialog({ member, open, onOpenChange }: { member?: Member; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState(member?.email ?? "");
@@ -13,7 +13,7 @@ export function AccountDialog({ member, open, onOpenChange }: { member?: Member;
   const set = useSetAccount();
   const busy = create.isPending || set.isPending;
   const error = create.error ?? set.error;
-  // Someone without a password needs one to sign in this way; someone with one may keep it.
+  // 未设置过密码的成员必须填写新密码；已有密码的成员留空则保持原密码不变。
   const needsPassword = !member?.hasPassword;
 
   function close(o: boolean) {

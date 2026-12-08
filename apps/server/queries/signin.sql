@@ -1,4 +1,4 @@
--- Sign-in: first-run setup, email + password, OIDC providers, and the tenant's sign-in settings.
+-- 登录与认证：首次初始化设置、邮箱密码登录、OIDC 提供方及租户登录配置。
 
 -- name: SignInTenant :one
 select id, name, member_password_login, sso_auto_redirect from tenants order by created_at limit 1;
@@ -7,14 +7,14 @@ select id, name, member_password_login, sso_auto_redirect from tenants order by 
 select name, member_password_login, sso_auto_redirect from tenants where id = $1;
 
 -- name: AdminLock :exec
--- Held while creating the first admin or taking away an admin's way in, so two requests can't both pass the check.
+-- 在创建首个管理员或移除管理员登录方式时加锁，防止并发请求同时绕过校验。
 select pg_advisory_xact_lock(hashtext('orvia:admins:' || @tenant_id::text));
 
 -- name: HasAdmin :one
 select exists (select 1 from users where tenant_id = $1 and role = 'admin')::bool;
 
 -- name: PasswordAdmins :one
--- Admins who can always sign in: the way in that stays when SSO breaks.
+-- 统计可始终通过密码登录的活跃管理员数：保证 SSO 故障时仍保留管理员兜底入口。
 select count(*)::int from users where tenant_id = $1 and role = 'admin' and status = 'active' and password_hash is not null;
 
 -- name: SetTenantName :exec
@@ -63,7 +63,7 @@ values (@tenant_id, 'oidc', @name, @issuer, @client_id, sqlc.narg('client_secret
 returning *;
 
 -- name: UpdateIdentityProvider :one
--- A null client_secret keeps the stored one: the console never sees it.
+-- client_secret 为 null 时保留库中原有密钥：管理后台前端不会回显或回传该密钥。
 update identity_providers set name = @name, issuer = @issuer, client_id = @client_id,
   client_secret = coalesce(sqlc.narg('client_secret'), client_secret), scopes = @scopes, enabled = @enabled,
   auto_create = @auto_create, allowed_domains = @allowed_domains::text[], updated_at = now()
@@ -84,18 +84,16 @@ where e.provider = $1 and e.app_id = $2 and e.external_id = $3;
 insert into external_identities (tenant_id, user_id, provider, app_id, external_id) values ($1, $2, $3, $4, $5);
 
 -- name: RefreshProfile :exec
--- A provider that sends no picture leaves the avatar as it was.
+-- 若认证提供方未返回头像，则保留用户原有头像不变。
 update users set name = @name, avatar_url = coalesce(sqlc.narg('avatar_url'), avatar_url) where id = @id;
 
 -- name: IsBotMadeMember :one
--- A member the Feishu bot created on its own when someone messaged it before signing in to the web: nothing but a
--- Feishu identity, no other way in, nothing an admin set. Linking that Feishu account from the web merges it away.
+-- 判断是否是由飞书机器人自动创建的成员（用户在登录 Web 端前先私聊机器人触发）：仅有飞书身份、无其他登录方式且未经管理员配置。从 Web 端绑定该飞书账号时会将其合并并删除。
 select (u.role = 'member' and u.password_hash is null and u.email is null
   and not exists (select 1 from external_identities e where e.user_id = u.id and e.provider <> 'feishu'))::bool
 from users u where u.id = $1;
 
--- Moving everything of one member onto another (MergeMember, in this order, in one transaction). Rows that would
--- clash with the target's own (one token per provider/app or connector) keep the target's.
+-- 将一个成员名下的所有资产迁移至另一个成员（MergeMember 在同一事务中按此顺序执行）。与目标成员冲突的令牌记录（每个 provider/app 或 connector 仅保留一份）保留目标成员原有的。
 
 -- name: MergeUserTokens :exec
 delete from user_tokens t where t.user_id = @from_id
@@ -142,7 +140,7 @@ update connectors set checked_by = @to_id where checked_by = @from_id;
 update skills set created_by = @to_id where created_by = @from_id;
 
 -- name: MoveConnectorAccess :exec
--- access.users lists member ids who may use a connector.
+-- access.users 保存允许使用该连接器的成员 ID 列表。
 update connectors set access = jsonb_set(access, '{users}', (
   select coalesce(jsonb_agg(distinct case when v = @from_id::text then @to_id::text else v end), '[]'::jsonb)
   from jsonb_array_elements_text(access->'users') v))

@@ -7,9 +7,9 @@ export interface Agent {
   systemPrompt: string;
   tools: string[];
   model: ModelConfig | null;
-  /** Skills the agent may use on its computer; null = every enabled skill. */
+  /** 智能体在电脑中可使用的技能列表；null 表示可使用全部已启用技能。 */
   skills: string[] | null;
-  /** The agent's own sandbox spec and network; null = the defaults. */
+  /** 智能体独立的沙箱规格与网络配置；null 表示沿用全局默认设置。 */
   computer: AgentComputer | null;
   maxTurns: number;
   persona: Persona;
@@ -17,24 +17,24 @@ export interface Agent {
   updatedAt: string;
 }
 
-/** An agent's computer: empty fields follow the defaults set on the sandbox page. */
+/** 智能体的电脑配置；缺省字段沿用沙箱设置页的全局默认值。 */
 export interface AgentComputer {
   spec?: string;
   network?: "open" | "allowlist" | "closed";
   allowDomains?: string[];
 }
 
-/** An agent's model; null means the deployment's default. The API key is always the deployment's. */
+/** 智能体使用的模型配置；null 表示使用部署默认模型，API Key 始终沿用部署配置。 */
 export interface ModelConfig {
-  /** Wire protocol: openai | anthropic | google; empty = guess from the provider. */
+  /** 接口协议：openai | anthropic | google；留空则按 provider 自动推断。 */
   api?: string;
   provider: string;
   model: string;
   baseUrl?: string;
   vision?: boolean;
-  /** Tokens the model takes in one request; empty = known for the model, else 128K. */
+  /** 单次请求的上下文窗口大小（token）；留空时已知模型取实测值，其余默认 128K。 */
   contextWindow?: number;
-  /** How long a conversation may grow before it is summarized; empty = 200K. */
+  /** 对话触发摘要整理的 token 上限；留空默认 200K。 */
   compactLimit?: number;
 }
 
@@ -48,7 +48,7 @@ export interface ToolInfo {
 
 export interface ConnectorToolGroup {
   id: string;
-  /** "mcp", or a native tool pack ("feishu"). */
+  /** `"mcp"` 或原生工具包（如 `"feishu"`）。 */
   kind: string;
   slug: string;
   name: string;
@@ -100,10 +100,10 @@ export interface Member {
   createdAt: string;
   lastActiveAt: string | null;
   runs: number;
-  /** Has authorized Feishu tools as themself. */
+  /** 是否已完成本人身份的飞书工具授权。 */
   authorized: boolean;
   email: string | null;
   hasPassword: boolean;
-  /** Linked SSO / IM accounts; name is the OIDC provider's button text. */
+  /** 已绑定的 SSO / IM 账号；OIDC 类型下 name 为对应登录按钮文案。 */
   signIns: { type: "feishu" | "oidc"; name: string | null }[];
 }

@@ -2,7 +2,7 @@
 select * from sandbox_settings where tenant_id = $1;
 
 -- name: UpsertSandboxSettings :one
--- The template (the default spec) is set here only on the first save; SetSandboxSpecs changes it.
+-- template（默认规格）仅在首次保存时写入；后续变更由 SetSandboxSpecs 负责更新。
 insert into sandbox_settings (tenant_id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains,
   max_running, idle_minutes, keep_days, max_paused, file_days, updated_at)
 values (@tenant_id, @enabled, @api_url, sqlc.narg('api_key'), @proxy_url, @domain, @template, @network, @allow_domains,
@@ -14,12 +14,11 @@ on conflict (tenant_id) do update set enabled = excluded.enabled, api_url = excl
 returning *;
 
 -- name: SetSandboxSpecs :execrows
--- The settings row must exist (the service saves the current settings first).
+-- 要求配置行已存在（调用前 service 会先保存当前配置）。
 update sandbox_settings set specs = @specs, template = @template, updated_at = now() where tenant_id = @tenant_id;
 
 -- name: SandboxTenants :many
--- Tenants with sandboxes not yet destroyed or files kept: what the cleanup goes through, whether or not they ever
--- saved sandbox settings (and also after they switched the sandbox off).
+-- 返回仍有未销毁沙箱或保留文件的租户：供清理任务遍历，无论该租户是否保存过沙箱配置（也包含关闭沙箱功能后的租户）。
 select tenant_id from sandboxes where killed_at is null
 union
 select distinct tenant_id from files;
@@ -28,12 +27,11 @@ select distinct tenant_id from files;
 select * from sandboxes where conversation_id = $1;
 
 -- name: LockSandboxRoom :exec
--- Held until the transaction ends, so counting a tenant's running sandboxes and claiming a place is one step for
--- every process.
+-- 事务级锁，持续至事务结束，确保跨进程统计运行中沙箱数与占用名额为原子操作。
 select pg_advisory_xact_lock(hashtextextended('sandbox-room:' || @tenant_id::text, 0));
 
 -- name: ClaimNewSandbox :exec
--- A conversation's place for a sandbox being created: the row without its id until the service answers.
+-- 为正在创建的沙箱占位：在沙箱服务返回真实 ID 前，先写入 sandbox_id 为空的记录。
 insert into sandboxes (conversation_id, tenant_id, sandbox_id, template, network) values ($1, $2, '', $3, $4)
 on conflict (conversation_id) do update set sandbox_id = '', template = excluded.template, network = excluded.network,
   created_at = now(), last_used_at = now(), killed_at = null;
@@ -42,7 +40,7 @@ on conflict (conversation_id) do update set sandbox_id = '', template = excluded
 update sandboxes set sandbox_id = @sandbox_id, last_used_at = now() where conversation_id = @conversation_id;
 
 -- name: RestoreSandboxUse :exec
--- Gives back the place a resume claimed when the resume failed.
+-- 恢复沙箱失败时，回退 last_used_at 以释放之前预占的名额。
 update sandboxes set last_used_at = @last_used_at where conversation_id = @conversation_id;
 
 -- name: ClaimEphemeral :one
@@ -62,9 +60,7 @@ update sandboxes set last_used_at = now() where conversation_id = $1;
 update sandboxes set killed_at = now() where conversation_id = $1;
 
 -- name: ActiveSandboxes :one
--- Places taken under the running limit: conversation sandboxes likely running (used within the idle window), other
--- than this conversation's, and previews. A place claimed for a sandbox that never got its id (the process died
--- while creating it) stops counting after 3 minutes.
+-- 统计并发上限内已占用的名额：空闲窗口期内仍在运行的对话沙箱（排除当前对话）加上临时预览实例。若创建时占位但进程异常退出导致超过 3 分钟仍未拿到 sandbox_id，则不再计入。
 select ((select count(*) from sandboxes s
   where s.tenant_id = @tenant_id and s.killed_at is null and s.conversation_id <> @conversation_id
     and s.last_used_at > now() - make_interval(mins => @idle_minutes::int)
@@ -79,8 +75,7 @@ from sandboxes s join conversations c on c.id = s.conversation_id
 where s.tenant_id = $1 and s.killed_at is null and s.sandbox_id <> '' order by s.last_used_at desc;
 
 -- name: SandboxesToKill :many
--- Unused past keep_days, beyond the paused limit (oldest first), whose conversation was deleted, or claimed for a
--- sandbox that never got its id.
+-- 筛选待清理的沙箱：所属对话已删除、超过 3 分钟未拿到 sandbox_id 的异常占位、超过 keep_days 未使用，或超出 max_paused 暂停上限（按最久未使用淘汰）。
 select s.conversation_id, s.sandbox_id from sandboxes s join conversations c on c.id = s.conversation_id
 where s.tenant_id = @tenant_id and s.killed_at is null and (
   c.deleted_at is not null

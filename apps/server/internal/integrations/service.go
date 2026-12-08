@@ -110,7 +110,7 @@ type Detail struct {
 	Skills     []map[string]any `json:"skills"`
 	Setup      map[string]any   `json:"setup"`
 	Agents     []map[string]any `json:"agents"`
-	// Pack is the Feishu tool pack's connector ({id, enabled}; id is null before Feishu is connected).
+	// Pack 为飞书内置工具包对应的连接器摘要（{id, enabled}；接入飞书前 id 为 null）。
 	Pack map[string]any `json:"pack"`
 }
 
@@ -146,7 +146,7 @@ func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) 
 	if pc, err := h.q.PackConnector(ctx, query.PackConnectorParams{TenantID: tenantID, Kind: feishu.PackKind}); err == nil {
 		pack = map[string]any{"id": pc.ID, "enabled": pc.Enabled}
 	} else {
-		// Before the pack exists every tool counts as on: that is how it starts.
+		// 工具包尚未创建时默认视为全部工具开启，与首次同步后的初始状态保持一致。
 		for _, t := range feishu.Pack {
 			enabled = append(enabled, t.Name)
 		}
@@ -340,7 +340,7 @@ type TestResult struct {
 	Error string      `json:"error,omitempty"`
 }
 
-// Test checks credentials without saving them. A missing secret means "the stored one" for the configured app.
+// Test 仅校验飞书应用凭证而不落库；同一 AppID 未传 AppSecret 时回退使用已保存的密钥。
 func (h *Service) Test(ctx context.Context, tenantID string, in ConfigInput) (*TestResult, error) {
 	ch, err := h.channel(ctx, tenantID)
 	if err != nil {
@@ -375,7 +375,7 @@ func (h *Service) Test(ctx context.Context, tenantID string, in ConfigInput) (*T
 
 var appIDPattern = regexp.MustCompile(`(?i)^cli_[a-z0-9]+$`)
 
-// Save creates or updates the tenant's Feishu app. Credentials are checked before saving; every process reloads.
+// Save 创建或更新租户的飞书应用配置；保存前先校验凭证有效性，保存后广播通知各进程重载。
 func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*Detail, error) {
 	ch, err := h.channel(ctx, tenantID)
 	if err != nil {

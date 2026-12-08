@@ -8,9 +8,8 @@ import (
 	"orvia/internal/platform/tooldesc"
 )
 
-// The Feishu tool pack: Feishu's tools, managed like a connector's (one row in connectors with kind "feishu" and
-// slug PackSlug, its tools in connector_tools), implemented in internal/tools. What each tool needs from the
-// employee's Feishu authorization lives here, so the scopes asked for follow the tools the admin turned on.
+// 飞书工具包按连接器方式统一管理（connectors 表中 kind="feishu"、slug=PackSlug，工具项存在 connector_tools），
+// 具体执行逻辑位于 internal/tools。各工具所需的员工飞书授权 scope 在此声明，授权范围会随管理员开启的工具动态变化。
 const (
 	PackKind = "feishu"
 	PackSlug = "feishu"
@@ -23,9 +22,9 @@ type PackTool struct {
 	Description string
 	Scopes      []string
 	ReadOnly    bool
-	// Confirms: the tool asks the employee itself before acting (with its own card); the admin can't turn it off.
+	// 执行前会通过独立卡片向员工请求确认，管理员不可关闭该确认步骤。
 	Confirms bool
-	// Computer: only runs on the agent's computer (it reads the files made there).
+	// 依赖智能体电脑沙箱（需读取沙箱内生成的文件）。
 	Computer bool
 	Desc     tooldesc.Desc
 }
@@ -45,10 +44,10 @@ var Pack = []PackTool{
 		Scopes: []string{"drive:file:upload", "drive:drive.metadata:readonly"}, Computer: true, Desc: tooldesc.Desc{Kind: tooldesc.KindWrite, Summary: "paths"}},
 }
 
-// BaseScopes are asked for whatever tools are on: refreshing tokens, and knowing who authorized.
+// 无论启用哪些工具都会请求的基础 scope，用于刷新令牌与识别授权员工身份。
 var BaseScopes = []string{"offline_access", "auth:user.id:read"}
 
-// ScopeLabels say what each scope is for, for the admin who opens them on the Feishu open platform.
+// 各 scope 的用途说明，供管理员在飞书开放平台开通权限时对照查看。
 var ScopeLabels = map[string]string{
 	"offline_access":                "保持授权（刷新令牌），员工不用反复授权",
 	"auth:user.id:read":             "识别授权的是哪位员工",
@@ -63,8 +62,7 @@ var ScopeLabels = map[string]string{
 	"drive:drive.metadata:readonly": "找到员工云空间的根目录（存文件时用）",
 }
 
-// PackInstructions go into the prompt of agents that have Feishu tools (the pack connector's instructions, which the
-// admin may edit).
+// 注入给启用飞书工具的智能体的默认使用指引（管理员可在连接器设置中编辑）。
 const PackInstructions = `- 遇到你不确定的名词、项目、人和事，或者问到公司内部的资料、流程、文档，**先调用 search_docs 搜索**，再回答；需要细节时用 read_doc 读原文，回答里附上文档链接。
 - 没有调用过 search_docs，就不能说「没搜到」「没有相关资料」。搜过确实没有，再如实说。
 - 用户问「我的文档」「我创建的」「最近的文档」，用 search_docs 的 mine / sort 参数列出来，可以不带关键词。
@@ -80,7 +78,7 @@ func PackToolByName(name string) *PackTool {
 	return nil
 }
 
-// ScopesFor are what an employee's authorization asks for: the base ones plus those of the pack's tools that are on.
+// 计算员工授权时需要申请的 scope 列表：基础 scope 加上当前已启用工具所需的全部 scope。
 func ScopesFor(enabled []string) []string {
 	out := slices.Clone(BaseScopes)
 	for _, t := range Pack {
@@ -96,7 +94,7 @@ func ScopesFor(enabled []string) []string {
 	return out
 }
 
-// userScopes are the scopes to ask a tenant's employees for now.
+// 查询指定租户当前已启用的飞书工具对应的员工授权 scope 列表。
 func (s *Service) userScopes(ctx context.Context, tenantID string) []string {
 	on, err := s.q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: tenantID, Kind: PackKind})
 	if err != nil {

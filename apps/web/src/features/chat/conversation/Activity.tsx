@@ -84,7 +84,7 @@ const ICON: Record<string, ReactNode> = {
   present_files: <Paperclip className="h-3.5 w-3.5" />,
 };
 
-/** Icons for connector tools, by the kind their description gives. */
+/** 连接器工具图标映射，按工具描述声明的 kind 取值。 */
 const BY_KIND: Record<string, ReactNode> = {
   search: <Search className="h-3.5 w-3.5" />,
   read: <Doc className="h-3.5 w-3.5" />,

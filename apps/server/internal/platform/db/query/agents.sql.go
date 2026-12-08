@@ -229,8 +229,7 @@ type UpdateAgentParams struct {
 	TenantID     string          `json:"tenantId"`
 }
 
-// Fields left null keep their value; the model, the skills and the computer are replaced (also by null) only when
-// set_model / set_skills / set_computer is true.
+// 为 null 的字段保留原值；仅当 set_model / set_skills / set_computer 为 true 时，才替换 model、skills、computer（允许置为 null）。
 func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent, error) {
 	row := q.db.QueryRow(ctx, updateAgent,
 		arg.Name,

@@ -4,8 +4,7 @@ import { FEISHU_BLUE, FeishuGlyph } from "@/features/auth";
 import { cx } from "@/ui";
 
 /**
- * Connector tiles. Well-known services show their own logo (Simple Icons, CC0) the way their app icon looks; our own
- * systems get a line drawing in the app's style. The admin can link a picture instead.
+ * 连接器图标块：常见服务使用 Simple Icons（CC0）品牌标志，自研/通用连接器使用应用风格的线性图标；管理员也可自定义图标链接。
  */
 
 const tint = (hue: number, sat = 70, light = 60) =>
@@ -16,7 +15,7 @@ interface Mark {
   fg?: string;
   logo?: string;
   glyph?: ReactNode;
-  /** A logo drawn on its own viewBox, as is. */
+  /** 自带独立 viewBox 的矢量图标，按原样渲染。 */
   art?: { viewBox: string; node: ReactNode };
 }
 
@@ -26,9 +25,9 @@ const BRANDS: Record<string, Mark> = {
   atlassian: { bg: `#${siAtlassian.hex}`, logo: siAtlassian.path },
   sentry: { bg: `#${siSentry.hex}`, logo: siSentry.path },
   github: { bg: `#${siGithub.hex}`, logo: siGithub.path },
-  // Not in Simple Icons: AMap's white navigation arrow on its blue.
+  // Simple Icons 未收录高德地图，手绘蓝底白色导航箭头。
   amap: { bg: "linear-gradient(145deg, #3aa0ff, #1a6dff)", logo: "M3.5 10.6 20.5 3.5 13.4 20.5l-2.3-7.6z" },
-  // The Feishu tool pack.
+  // 飞书内置工具包图标。
   feishu: { bg: "#ffffff", fg: FEISHU_BLUE, art: { viewBox: "0 0 48 48", node: <FeishuGlyph /> } },
 };
 

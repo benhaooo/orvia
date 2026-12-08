@@ -10,8 +10,7 @@ import (
 	"orvia/internal/auth"
 )
 
-// OAuthHandlers serve Feishu OAuth, used two ways with one callback: employees granting tools access (the link in
-// a card) and signing in to the web.
+// 共用同一回调地址处理飞书 OAuth 流程，同时支持员工通过卡片链接授权工具权限以及网页端登录/绑定。
 type OAuthHandlers struct {
 	Auth     *UserAuth
 	Sessions *auth.Sessions

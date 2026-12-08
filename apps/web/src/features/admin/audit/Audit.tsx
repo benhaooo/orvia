@@ -9,7 +9,7 @@ import { fmtTime } from "@/lib/format";
 const SOURCE: Record<string, string> = { feishu: "飞书", web: "网页", scheduled: "定时任务" };
 
 export function Audit() {
-  // A tool's name, or "c:<slug>" for every tool of a connector.
+  // 取值为具体工具名，或用 "c:<slug>" 筛选指定连接器下的全部工具。
   const [filter, setFilter] = useState(() => {
     const c = new URLSearchParams(location.search).get("connector");
     return c ? `c:${c}` : "";

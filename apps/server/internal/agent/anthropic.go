@@ -46,7 +46,7 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 	}
 	defer res.Body.Close()
 
-	// Blocks by the index the stream gives them; tool arguments arrive as JSON fragments.
+	// 按流式事件里的 index 追踪内容块；工具参数会以 JSON 片段流式到达。
 	type acc struct {
 		block int
 		args  strings.Builder
@@ -181,7 +181,7 @@ func (a anthropicUsage) apply(u *Usage) {
 
 var badToolID = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 
-// toolID makes an id from another provider acceptable here.
+// 把其他提供商生成的 tool ID 清洗成符合 Anthropic 规范的格式（仅字母数字及 _-，最长 64 字符）。
 func toolID(id string) string {
 	id = badToolID.ReplaceAllString(id, "_")
 	if len(id) > 64 {
@@ -190,8 +190,7 @@ func toolID(id string) string {
 	return id
 }
 
-// convert writes the conversation as Messages API turns: tool results go in user turns, and consecutive turns of
-// the same role are merged (the API requires alternation).
+// 将对话转换为 Anthropic Messages API 轮次格式：tool_result 放入 user 轮次，且连续同角色轮次会合并（API 要求角色严格交替）。
 func (m *anthropicModel) convert(msgs []Message) []map[string]any {
 	var out []map[string]any
 	add := func(role string, blocks []map[string]any) {
@@ -220,7 +219,7 @@ func (m *anthropicModel) convert(msgs []Message) []map[string]any {
 						blocks = append(blocks, map[string]any{"type": "text", "text": b.Text})
 					}
 				case "thinking":
-					// Thinking can only be sent back with its signature, and only to the API that signed it.
+					// 思考块必须附带签名，且只能回传给签发它的同一 API。
 					if !sameAPI || b.ThinkingSignature == "" {
 						continue
 					}

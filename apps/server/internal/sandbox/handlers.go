@@ -244,7 +244,7 @@ func (h *Handlers) download(w http.ResponseWriter, r *http.Request, u *auth.User
 	return err
 }
 
-// inlineSafe are types the browser may show in place (never HTML or SVG, which could run script).
+// inlineSafe 允许浏览器内联展示的 MIME 类型（绝不放行 HTML 或 SVG，防止执行内嵌脚本）。
 var inlineSafe = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true, "application/pdf": true}
 
 func queryFileContent(id, tenantID string) query.FileContentParams {

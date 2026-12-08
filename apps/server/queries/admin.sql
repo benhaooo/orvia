@@ -1,6 +1,5 @@
--- The admin console: usage overview, audit log, members. Lists come back as JSON built by Postgres, in the shape
--- the web app reads.
--- Messages taken into another reply (status merged) are not counted: they got no reply of their own.
+-- 管理后台：用量概览、审计日志与成员列表。列表直接由 Postgres 组装为前端所需结构的 JSON 返回。
+-- 已合并到其他回复中的消息（status = 'merged'）不计入统计，因为它们没有单独的回复。
 
 -- name: OverviewTotals :one
 select count(*)::int as runs,
@@ -71,7 +70,7 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
 select coalesce(json_agg(d order by d."lastActiveAt" desc nulls last, d."createdAt"), '[]')::json from (
   select u.id, u.name, u.avatar_url as "avatarUrl", u.role, u.status, u.created_at as "createdAt", u.email,
          u.password_hash is not null as "hasPassword",
-         -- [{ type: feishu | oidc, name: the OIDC provider's button name or null }]
+         -- [{ type: feishu | oidc, name: OIDC 提供方的按钮名称，或为 null }]
          coalesce((select json_agg(distinct jsonb_build_object('type', e.provider, 'name', p.name)) from external_identities e
                    left join identity_providers p on e.provider = 'oidc' and p.id::text = e.app_id
                    where e.user_id = u.id), '[]') as "signIns",

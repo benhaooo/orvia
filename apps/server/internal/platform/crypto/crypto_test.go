@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Samples produced by the earlier TypeScript server with the development key.
+// 早期 TypeScript 服务端使用开发密钥生成的样本，用于验证跨版本兼容。
 const (
 	tsSealed = "v1.JHmlMa_GZ58N60nW.wjj2hO51pAQl9EJ8P3gZ3A.6Z5Pph0n4I7tArP7Np4Txk4OzXM"
 	tsSigned = "eyJ1IjoiYWJjIiwiYSI6ImNsaV94IiwiZXhwIjoyMTEwNTIzMzQ4fQ.P4s0lFitKA_rk7gdhO3cGGgS5rjo3XT1ELuztvK8ldM"

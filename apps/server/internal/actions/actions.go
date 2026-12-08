@@ -1,6 +1,5 @@
-// Package actions makes side effects wait for the requester's confirmation. The worker shows the request (a Feishu
-// card or a web event) and waits; the decision arrives at a gateway (card button or web API), is recorded in
-// pending_actions and announced on notify.Action, which wakes the waiting worker.
+// actions 让带副作用的操作暂停并等待发起人确认。worker 展示确认请求（飞书卡片或 Web 事件）并阻塞等待；
+// 用户通过 gateway（卡片按钮或 Web API）提交决定后写入 pending_actions，并通过 notify.Action 唤醒等待中的 worker。
 package actions
 
 import (
@@ -49,8 +48,7 @@ func New(pool *db.Pool, hub *notify.Hub) *Service {
 	return &Service{pool: pool, q: query.New(pool), hub: hub}
 }
 
-// Action is what Request hands back, so the presenter lives only as long as the caller holds it: a caller that never
-// gets to Finish (cancelled, timed out, failed) leaves nothing behind in the Service.
+// Action 由 Request 返回给调用方持有，使 presenter 的生命周期与本次调用绑定：若调用方因取消、超时或失败未能走到 Finish，Service 中不会残留状态。
 type Action struct {
 	ID      string
 	s       *Service
@@ -58,8 +56,7 @@ type Action struct {
 	shown   Shown
 }
 
-// Request shows a confirmation and waits for the decision (or the timeout, or ctx ending): confirmed, cancelled
-// or expired. Only after "confirmed" is the caller expected to call Finish.
+// Request 展示确认请求并等待决定、超时或 ctx 结束，最终状态为 confirmed、cancelled 或 expired。仅当返回 "confirmed" 时，调用方才应继续调用 Finish。
 func (s *Service) Request(ctx context.Context, r Request) (*Action, string, error) {
 	payload := map[string]any{}
 	for k, v := range r.Payload {
@@ -73,8 +70,7 @@ func (s *Service) Request(ctx context.Context, r Request) (*Action, string, erro
 	}
 	a := &Action{ID: id, s: s, present: r.Present, shown: r.Shown}
 
-	// Subscribed before Show and before the first read: a decision committed earlier is seen by the read, a later
-	// one wakes us (or Resync does, if the listener was down when it was sent).
+	// 在 Show 和首次查询之前先完成订阅：此前已提交的决定会在首次查询时读到，之后的决定会通过通知唤醒（若当时监听断开，则由 Resync 补齐）。
 	wake := make(chan struct{}, 1)
 	off := s.hub.SubscribeKey(notify.Action, id, func(string) {
 		select {
@@ -91,7 +87,7 @@ func (s *Service) Request(ctx context.Context, r Request) (*Action, string, erro
 	bg := context.WithoutCancel(ctx)
 	deadline, cancel := context.WithTimeout(ctx, confirmTimeout)
 	defer cancel()
-	// Before the hub's first LISTEN nothing is delivered, not even Resync: a decision made then would go unnoticed.
+	// 在 hub 首次 LISTEN 就绪前不会收到任何通知（包括 Resync），否则期间提交的决定会被漏掉。
 	_ = s.hub.Ready(deadline)
 	end := ""
 	for end == "" {
@@ -139,7 +135,7 @@ func (a *Action) state(status, detail string) feishu.ConfirmState {
 	return feishu.ConfirmState{ActionID: a.ID, Title: a.shown.Title, Body: a.shown.Body, Status: status, Detail: detail}
 }
 
-// DecideFromFeishu handles a card button (must answer within 3 s).
+// DecideFromFeishu 处理飞书卡片按钮回调（飞书要求在 3 秒内返回响应）。
 func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID, decision string) feishu.CardResponse {
 	row, err := s.q.PendingAction(ctx, actionID)
 	if err != nil {
@@ -168,7 +164,7 @@ func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operato
 		Card: feishu.ConfirmCardObject(feishu.ConfirmState{ActionID: actionID, Title: payload.Shown.Title, Body: payload.Shown.Body, Status: decision})}
 }
 
-// DecideFromWeb handles the web button. False if the action isn't this user's or was already decided.
+// DecideFromWeb 处理 Web 端确认按钮；若操作不属于该用户或已被处理，则返回 false。
 func (s *Service) DecideFromWeb(ctx context.Context, userID, actionID, decision string) (bool, error) {
 	row, err := s.q.PendingAction(ctx, actionID)
 	if db.NoRows(err) || (err == nil && row.UserID != userID) {
@@ -180,7 +176,7 @@ func (s *Service) DecideFromWeb(ctx context.Context, userID, actionID, decision 
 	return s.record(ctx, actionID, decision)
 }
 
-// record notifies in the same transaction, so the waiting worker is woken exactly when the decision is visible.
+// record 在同一事务内发送通知，确保决定对其他连接可见的瞬间再唤醒等待中的 worker。
 func (s *Service) record(ctx context.Context, actionID, decision string) (bool, error) {
 	var n int64
 	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {

@@ -31,7 +31,7 @@ export function groupsOf(catalog: ToolCatalog | undefined): ToolGroup[] {
   });
   return [
     { id: "general", title: "通用", tools: catalog.builtin.map(row) },
-    // Connectors and native tool packs (Feishu) alike.
+    // 统一汇总 MCP 连接器与平台内置工具包（如飞书）。
     ...catalog.connectors.map((g) => ({
       id: g.id,
       title: g.name,

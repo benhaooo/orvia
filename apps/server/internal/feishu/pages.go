@@ -14,7 +14,7 @@ var pageIcons = map[string]string{
 	"error":   `<path d="M8 8l8 8M16 8l-8 8" />`,
 }
 
-// RenderPage writes a status page. status is success, info or error; bot (may be nil) adds "back to the chat".
+// 渲染状态结果页；status 可选 success / info / error，传入非 nil 的 bot 时会附加「回到飞书对话」按钮。
 func RenderPage(w http.ResponseWriter, httpStatus int, status, title, text string, bot *App) {
 	back := `<button class="btn ghost" type="button" onclick="window.close()">关闭页面</button>`
 	if bot != nil {

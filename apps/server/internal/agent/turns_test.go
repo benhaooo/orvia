@@ -92,7 +92,7 @@ func TestInboxJoinsBetweenSteps(t *testing.T) {
 			}
 			return nil
 		}})
-	// Asked after each of the two tool rounds; not after the answer, nor after the last turn.
+	// 仅在前两轮工具执行后检查收件箱；最终回复后及最后一轮不再检查。
 	if asked != 2 {
 		t.Fatalf("inbox asked %d times", asked)
 	}

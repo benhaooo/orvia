@@ -27,11 +27,10 @@ import (
 	"orvia/internal/tools"
 )
 
-// unattended runs (scheduled tasks) can't answer confirmations or manage schedules; delivery is done by the system.
+// 无人值守运行（定时任务）无法响应交互确认，也不允许自我管理定时任务，结果投递由系统统一完成。
 var unattendedExcluded = map[string]bool{"send_message": true, "create_scheduled_task": true, "manage_scheduled_task": true}
 
-// Worker executes queued runs. Runs of the same conversation go one at a time (advisory lock), and a message
-// waiting for its turn holds no worker; different conversations run in parallel.
+// Worker 负责执行排队中的运行任务。同一对话通过数据库 advisory lock 保证串行执行，等待轮次的作业会主动 snooze 让出 worker；不同对话之间完全并发。
 type Worker struct {
 	river.WorkerDefaults[queue.RunArgs]
 
@@ -80,7 +79,7 @@ func (w *Worker) load(ctx context.Context, id string) (*run, error) {
 	return r, nil
 }
 
-// waitForTurn is how soon a message whose conversation is busy looks again. It holds no worker meanwhile.
+// 对话正忙时，排队任务让出 worker 后重新检查的等待间隔。
 const waitForTurn = 3 * time.Second
 
 func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error {
@@ -106,8 +105,7 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error 
 	}
 	defer lock.UnlockConversation(context.WithoutCancel(ctx), pending.ConversationID)
 
-	// Not necessarily this job's run: a conversation's messages are answered oldest first, and an earlier job may
-	// already have taken this one into its reply. Every message has a job, so every queued one is reached.
+	// 实际执行的未必是当前 job 对应的 run：同一对话按创建时间从早到晚依次处理，当前 job 对应的消息可能已被更早的 run 合并处理；每条消息都有独立 job，因此不会漏掉任何排队消息。
 	for range 10 {
 		id, err := w.q.NextConversationRun(ctx, pending.ConversationID)
 		if db.NoRows(err) {
@@ -130,9 +128,8 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error 
 	return nil
 }
 
-// merge takes the same person's queued messages in the conversation into lead, the run going on: they are
-// answered by it instead of one by one. The web moves them to where the run picked them up; in Feishu they get an
-// emoji reply. Scheduled runs take nothing in.
+// 将同一对话中同一用户后续排队的消息合并进当前正在执行的 lead run 中一并回答，避免逐条机械回复。
+// 网页端通过 run_merged 事件将消息归并到吸纳位置，飞书端则回以表情确认；定时任务不吸纳任何排队消息。
 func (w *Worker) merge(ctx context.Context, lead *run) []*run {
 	if lead.UserID == nil || lead.Source.Type == "scheduled" {
 		return nil
@@ -281,7 +278,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	toolset = append(toolset, conn.Tools...)
 	info := sandbox.RunInfo{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
 		OnOutputs: func(list []sandbox.LiveOutput) { w.webEvent(bg, r, "outputs", map[string]any{"files": list}) }}
-	// save_to_feishu is a Feishu pack tool built by the sandbox package: only when the pack grants it to this person.
+	// save_to_feishu 虽由 sandbox 包实现，但属于飞书工具包权限管控范围，仅当连接器向当前用户授予该工具时才挂载保存回调。
 	if tc.Feishu != nil && conn.Granted["save_to_feishu"] {
 		info.SaveToDrive = func(ctx context.Context, name string, data []byte) (string, error) {
 			return tools.AsUser(ctx, tc, deps, func(token string) (string, error) {
@@ -376,7 +373,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		status = "failed"
 		slog.Error("run model error", "run", r.ID, "err", res.Error)
 	}
-	// Collecting the files is bounded: a stuck sandbox must not keep the conversation locked.
+	// 回收沙箱产物设置超时上限，防止沙箱卡死导致整条对话一直持有锁。
 	fctx, fcancel := context.WithTimeout(bg, 2*time.Minute)
 	files := box.Finish(fctx, status == "succeeded")
 	fcancel()
@@ -432,7 +429,7 @@ func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) stri
 }
 
 func (w *Worker) history(ctx context.Context, convID string) ([]agent.Message, int, error) {
-	// Only what a run continues from: the latest compaction, the messages it kept, and everything since.
+	// 只加载续接运行所需的最小历史：最新一条压缩记录、它保留的消息及之后的新消息。
 	from := 0
 	if row, err := w.q.LatestCompaction(ctx, convID); err == nil {
 		var m agent.Message
@@ -464,8 +461,7 @@ func (w *Worker) history(ctx context.Context, convID string) ([]agent.Message, i
 	return agent.LoadHistory(out), seq, nil
 }
 
-// interrupted: the worker died mid-run and the queue handed the job out again. Its messages are saved; tell the
-// user rather than run it twice.
+// worker 在运行中途异常退出，队列重新派发了同一个 running 状态的作业；已产生的消息已落库，此时应告知用户中断而不能重跑一遍。
 func (w *Worker) interrupted(ctx context.Context, r *run) {
 	msg := "interrupted"
 	_ = w.q.FailRun(ctx, query.FailRunParams{ID: r.ID, Error: &msg})
@@ -512,7 +508,7 @@ func (w *Worker) sinkFor(r *run, task *taskInfo) Sink {
 }
 
 func (w *Worker) taskInfo(ctx context.Context, taskID string) *taskInfo {
-	// Also a task deleted meanwhile: the run still reports to its conversation.
+	// 若定时任务在执行前已被删除，仍可回退为普通运行并将结果记录到其对话中。
 	t, err := w.Tasks.ByID(ctx, taskID)
 	if err != nil {
 		return nil
@@ -557,7 +553,7 @@ func EntryOf(sourceType, conversationKind string) string {
 	return "feishu_p2p"
 }
 
-// agentSkills reads agents.skills: the skills the agent may use, or nil for every enabled skill.
+// 解析 agents.skills：返回该智能体允许使用的技能列表，为 null 或空时返回 nil 表示开放全部已启用技能。
 func agentSkills(raw json.RawMessage) []string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil

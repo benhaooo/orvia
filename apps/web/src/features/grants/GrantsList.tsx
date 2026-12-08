@@ -3,7 +3,7 @@ import { Button, Empty, confirmDialog, toast } from "@/ui";
 import { Spinner } from "@/ui/icons";
 import { useGrants, useRevokeGrant } from "./api";
 
-/** The connectors someone has let the agent use as them, each revocable. */
+/** 当前用户已授权智能体代为访问的连接器列表，支持逐项撤销。 */
 export function GrantsList() {
   const { data } = useGrants(true);
   const revoke = useRevokeGrant();

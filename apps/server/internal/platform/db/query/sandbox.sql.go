@@ -25,9 +25,7 @@ type ActiveSandboxesParams struct {
 	IdleMinutes    int32  `json:"idleMinutes"`
 }
 
-// Places taken under the running limit: conversation sandboxes likely running (used within the idle window), other
-// than this conversation's, and previews. A place claimed for a sandbox that never got its id (the process died
-// while creating it) stops counting after 3 minutes.
+// 统计并发上限内已占用的名额：空闲窗口期内仍在运行的对话沙箱（排除当前对话）加上临时预览实例。若创建时占位但进程异常退出导致超过 3 分钟仍未拿到 sandbox_id，则不再计入。
 func (q *Queries) ActiveSandboxes(ctx context.Context, arg ActiveSandboxesParams) (int32, error) {
 	row := q.db.QueryRow(ctx, activeSandboxes, arg.TenantID, arg.ConversationID, arg.IdleMinutes)
 	var column_1 int32
@@ -65,7 +63,7 @@ type ClaimNewSandboxParams struct {
 	Network        string `json:"network"`
 }
 
-// A conversation's place for a sandbox being created: the row without its id until the service answers.
+// 为正在创建的沙箱占位：在沙箱服务返回真实 ID 前，先写入 sandbox_id 为空的记录。
 func (q *Queries) ClaimNewSandbox(ctx context.Context, arg ClaimNewSandboxParams) error {
 	_, err := q.db.Exec(ctx, claimNewSandbox,
 		arg.ConversationID,
@@ -519,8 +517,7 @@ const lockSandboxRoom = `-- name: LockSandboxRoom :exec
 select pg_advisory_xact_lock(hashtextextended('sandbox-room:' || $1::text, 0))
 `
 
-// Held until the transaction ends, so counting a tenant's running sandboxes and claiming a place is one step for
-// every process.
+// 事务级锁，持续至事务结束，确保跨进程统计运行中沙箱数与占用名额为原子操作。
 func (q *Queries) LockSandboxRoom(ctx context.Context, tenantID string) error {
 	_, err := q.db.Exec(ctx, lockSandboxRoom, tenantID)
 	return err
@@ -553,7 +550,7 @@ type RestoreSandboxUseParams struct {
 	ConversationID string    `json:"conversationId"`
 }
 
-// Gives back the place a resume claimed when the resume failed.
+// 恢复沙箱失败时，回退 last_used_at 以释放之前预占的名额。
 func (q *Queries) RestoreSandboxUse(ctx context.Context, arg RestoreSandboxUseParams) error {
 	_, err := q.db.Exec(ctx, restoreSandboxUse, arg.LastUsedAt, arg.ConversationID)
 	return err
@@ -593,8 +590,7 @@ union
 select distinct tenant_id from files
 `
 
-// Tenants with sandboxes not yet destroyed or files kept: what the cleanup goes through, whether or not they ever
-// saved sandbox settings (and also after they switched the sandbox off).
+// 返回仍有未销毁沙箱或保留文件的租户：供清理任务遍历，无论该租户是否保存过沙箱配置（也包含关闭沙箱功能后的租户）。
 func (q *Queries) SandboxTenants(ctx context.Context) ([]string, error) {
 	rows, err := q.db.Query(ctx, sandboxTenants)
 	if err != nil {
@@ -639,8 +635,7 @@ type SandboxesToKillRow struct {
 	SandboxID      string `json:"sandboxId"`
 }
 
-// Unused past keep_days, beyond the paused limit (oldest first), whose conversation was deleted, or claimed for a
-// sandbox that never got its id.
+// 筛选待清理的沙箱：所属对话已删除、超过 3 分钟未拿到 sandbox_id 的异常占位、超过 keep_days 未使用，或超出 max_paused 暂停上限（按最久未使用淘汰）。
 func (q *Queries) SandboxesToKill(ctx context.Context, arg SandboxesToKillParams) ([]SandboxesToKillRow, error) {
 	rows, err := q.db.Query(ctx, sandboxesToKill,
 		arg.TenantID,
@@ -716,7 +711,7 @@ type SetSandboxSpecsParams struct {
 	TenantID string          `json:"tenantId"`
 }
 
-// The settings row must exist (the service saves the current settings first).
+// 要求配置行已存在（调用前 service 会先保存当前配置）。
 func (q *Queries) SetSandboxSpecs(ctx context.Context, arg SetSandboxSpecsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setSandboxSpecs, arg.Specs, arg.Template, arg.TenantID)
 	if err != nil {
@@ -788,7 +783,7 @@ type UpsertSandboxSettingsParams struct {
 	FileDays     int32    `json:"fileDays"`
 }
 
-// The template (the default spec) is set here only on the first save; SetSandboxSpecs changes it.
+// template（默认规格）仅在首次保存时写入；后续变更由 SetSandboxSpecs 负责更新。
 func (q *Queries) UpsertSandboxSettings(ctx context.Context, arg UpsertSandboxSettingsParams) (SandboxSetting, error) {
 	row := q.db.QueryRow(ctx, upsertSandboxSettings,
 		arg.TenantID,

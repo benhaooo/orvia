@@ -76,7 +76,7 @@ type AtlasNamesRow struct {
 	Name string `json:"name"`
 }
 
-// Names for everyone in the replay, not only the top people.
+// 回放中出现的所有成员名称（不限于排行靠前的成员）。
 func (q *Queries) AtlasNames(ctx context.Context, arg AtlasNamesParams) ([]AtlasNamesRow, error) {
 	rows, err := q.db.Query(ctx, atlasNames, arg.TenantID, arg.Days)
 	if err != nil {
@@ -181,9 +181,9 @@ type AtlasTotalsRow struct {
 	Tokens int64 `json:"tokens"`
 }
 
-// The admin atlas: who comes in where, and which resources the agent reaches, over a period.
-// A run's entry point is kept in step with runs.EntryOf.
-// Messages taken into another reply (status merged) are not counted: they got no reply of their own.
+// 管理后台全景图（Atlas）：统计一段时间内各入口的成员活跃情况及 Agent 访问的资源。
+// 入口类型（entry）的判定逻辑需与 runs.EntryOf 保持一致。
+// 已合并到其他回复中的消息（status = 'merged'）不计入统计，因为它们没有单独的回复。
 func (q *Queries) AtlasTotals(ctx context.Context, arg AtlasTotalsParams) (AtlasTotalsRow, error) {
 	row := q.db.QueryRow(ctx, atlasTotals, arg.TenantID, arg.Days)
 	var i AtlasTotalsRow

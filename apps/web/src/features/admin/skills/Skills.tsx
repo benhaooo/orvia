@@ -121,8 +121,8 @@ function SkillCard({ s }: { s: Skill }) {
   const l = look(s);
   const href = skillHref(s.name);
   return (
-    // The title link covers the card (after:inset-0), so the card opens like a link (also in a new tab) and the
-    // switch, above it, works on its own by mouse and keyboard.
+    // 标题链接通过 after:inset-0 铺满整张卡片，使整卡具备原生链接行为（支持新标签页打开）；
+    // 右侧开关通过 z-10 置于其上，可独立响应鼠标与键盘操作。
     <div
       className={cx(
         "relative flex gap-3 rounded-2xl border border-line bg-panel px-4 py-3.5 shadow-soft transition focus-within:border-accent/50 hover:border-line-strong",
@@ -145,7 +145,7 @@ function SkillCard({ s }: { s: Skill }) {
             </span>
           )}
         </div>
-        {/* Always two lines tall, so every card in the grid is the same height. */}
+        {/* 固定为两行高度，保证网格中每张卡片等高对齐。 */}
         <p className="mt-0.5 line-clamp-2 h-[2lh] text-[12.5px] leading-relaxed text-muted">
           {l.pending ? "正在生成中文介绍…" : l.summary || "（没有说明）"}
         </p>

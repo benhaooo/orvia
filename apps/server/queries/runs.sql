@@ -3,7 +3,7 @@ insert into runs (tenant_id, conversation_id, agent_id, user_id, prompt, source,
 values ($1, $2, $3, $4, $5, $6, $7) returning id;
 
 -- name: InsertFeishuRun :one
--- A redelivered Feishu event carries the same message id and inserts nothing.
+-- 飞书事件重投会携带相同的 message_id，此时忽略冲突不重复插入。
 insert into runs (tenant_id, conversation_id, agent_id, user_id, prompt, source, external_message_id, status, error)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 on conflict (external_message_id) do nothing
@@ -28,22 +28,20 @@ update runs set status = 'failed', error = $2, finished_at = now() where id = $1
 update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1;
 
 -- name: TryLockConversation :one
--- Session-level lock: runs of one conversation go one at a time. False when another worker holds it. Release with
--- UnlockConversation on the same connection.
+-- 会话级咨询锁：确保同一对话的 run 串行执行。若已被其他 worker 持有则返回 false，需在同一数据库连接上调用 UnlockConversation 释放。
 select pg_try_advisory_lock(hashtextextended(@conversation_id::text, 0));
 
 -- name: UnlockConversation :exec
 select pg_advisory_unlock(hashtextextended(@conversation_id::text, 0));
 
 -- name: NextConversationRun :one
--- What a worker holding the conversation's lock does next: first a run left "running" by a worker that died (no
--- live worker can be running it without the lock), then the oldest queued one.
+-- 持有对话锁的 worker 下一步要处理的 run：优先接管异常退出 worker 遗留的 running 状态记录（无锁状态下不可能有存活 worker 在跑它），其次取最早入队的记录。
 select id from runs where conversation_id = $1 and status in ('queued', 'running')
 order by status = 'running' desc, created_at
 limit 1;
 
 -- name: MergeQueuedRuns :many
--- Takes the same person's queued messages in the conversation into the run going on (never a scheduled run's).
+-- 将同一用户在当前对话中排队的消息合并进正在执行的 run（定时任务触发的 run 不参与合并）。
 update runs set status = 'merged', merged_into = @lead_id, started_at = now(), finished_at = now()
 where conversation_id = @conversation_id and status = 'queued' and user_id = @user_id and id <> @lead_id
   and source ->> 'type' <> 'scheduled'

@@ -1,6 +1,6 @@
--- The admin atlas: who comes in where, and which resources the agent reaches, over a period.
--- A run's entry point is kept in step with runs.EntryOf.
--- Messages taken into another reply (status merged) are not counted: they got no reply of their own.
+-- 管理后台全景图（Atlas）：统计一段时间内各入口的成员活跃情况及 Agent 访问的资源。
+-- 入口类型（entry）的判定逻辑需与 runs.EntryOf 保持一致。
+-- 已合并到其他回复中的消息（status = 'merged'）不计入统计，因为它们没有单独的回复。
 
 -- name: AtlasTotals :one
 select count(*)::int as runs, count(distinct r.user_id)::int as users,
@@ -46,6 +46,6 @@ select coalesce(json_agg(d order by d.at), '[]')::json from (
 ) d;
 
 -- name: AtlasNames :many
--- Names for everyone in the replay, not only the top people.
+-- 回放中出现的所有成员名称（不限于排行靠前的成员）。
 select distinct u.id, u.name from runs r join users u on u.id = r.user_id
 where r.tenant_id = @tenant_id and r.created_at > now() - make_interval(days => @days::int) and r.status <> 'merged';

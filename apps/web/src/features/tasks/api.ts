@@ -4,7 +4,7 @@ import type { ScheduledTask } from "./types";
 
 export const taskKeys = {
   mine: ["tasks"] as const,
-  /** Admins see every task; changes here show there too. */
+  /** 管理员视图会展示全部任务，此处的变更需同步失效该缓存。 */
   admin: ["admin", "tasks"] as const,
 };
 

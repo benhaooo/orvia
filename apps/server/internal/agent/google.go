@@ -155,7 +155,7 @@ func (m *googleModel) Stream(ctx context.Context, req Request, onDelta func(Delt
 	return msg
 }
 
-// convert writes the conversation as Gemini contents; consecutive turns of the same role are merged.
+// 将对话转换为 Gemini contents 格式；连续同角色的轮次会合并。
 func (m *googleModel) convert(msgs []Message) []geminiContent {
 	var out []geminiContent
 	add := func(role string, parts []geminiPart) {

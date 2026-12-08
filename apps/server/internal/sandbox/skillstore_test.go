@@ -59,7 +59,7 @@ func TestFindSkills(t *testing.T) {
 	}
 }
 
-// TestFetchLive downloads real repositories; skipped unless SKILLS_LIVE is set.
+// TestFetchLive 会拉取真实 GitHub 仓库；未设置 SKILLS_LIVE 时跳过。
 func TestFetchLive(t *testing.T) {
 	if os.Getenv("SKILLS_LIVE") == "" {
 		t.Skip("SKILLS_LIVE not set")
@@ -126,7 +126,7 @@ func TestProfileClean(t *testing.T) {
 	}
 }
 
-// TestRecommendedLive checks every recommended skill is still where the list says; skipped unless SKILLS_LIVE is set.
+// TestRecommendedLive 校验推荐列表中的每个技能在对应源仓库中依然存在；未设置 SKILLS_LIVE 时跳过。
 func TestRecommendedLive(t *testing.T) {
 	if os.Getenv("SKILLS_LIVE") == "" {
 		t.Skip("SKILLS_LIVE not set")

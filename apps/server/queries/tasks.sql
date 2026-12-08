@@ -19,7 +19,7 @@ order by t.created_at desc;
 select * from scheduled_tasks where id = $1 and tenant_id = $2 and deleted_at is null;
 
 -- name: TaskByID :one
--- Deleted tasks too: a run already started still reports.
+-- 包含已软删除的任务：已触发运行的定时任务仍需上报执行结果。
 select * from scheduled_tasks where id = $1;
 
 -- name: SetTaskEnabled :exec

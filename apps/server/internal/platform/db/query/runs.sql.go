@@ -185,7 +185,7 @@ type InsertFeishuRunParams struct {
 	Error             *string         `json:"error"`
 }
 
-// A redelivered Feishu event carries the same message id and inserts nothing.
+// 飞书事件重投会携带相同的 message_id，此时忽略冲突不重复插入。
 func (q *Queries) InsertFeishuRun(ctx context.Context, arg InsertFeishuRunParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertFeishuRun,
 		arg.TenantID,
@@ -296,7 +296,7 @@ type MergeQueuedRunsRow struct {
 	CreatedAt time.Time       `json:"createdAt"`
 }
 
-// Takes the same person's queued messages in the conversation into the run going on (never a scheduled run's).
+// 将同一用户在当前对话中排队的消息合并进正在执行的 run（定时任务触发的 run 不参与合并）。
 func (q *Queries) MergeQueuedRuns(ctx context.Context, arg MergeQueuedRunsParams) ([]MergeQueuedRunsRow, error) {
 	rows, err := q.db.Query(ctx, mergeQueuedRuns, arg.LeadID, arg.ConversationID, arg.UserID)
 	if err != nil {
@@ -328,8 +328,7 @@ order by status = 'running' desc, created_at
 limit 1
 `
 
-// What a worker holding the conversation's lock does next: first a run left "running" by a worker that died (no
-// live worker can be running it without the lock), then the oldest queued one.
+// 持有对话锁的 worker 下一步要处理的 run：优先接管异常退出 worker 遗留的 running 状态记录（无锁状态下不可能有存活 worker 在跑它），其次取最早入队的记录。
 func (q *Queries) NextConversationRun(ctx context.Context, conversationID string) (string, error) {
 	row := q.db.QueryRow(ctx, nextConversationRun, conversationID)
 	var id string
@@ -412,8 +411,7 @@ const tryLockConversation = `-- name: TryLockConversation :one
 select pg_try_advisory_lock(hashtextextended($1::text, 0))
 `
 
-// Session-level lock: runs of one conversation go one at a time. False when another worker holds it. Release with
-// UnlockConversation on the same connection.
+// 会话级咨询锁：确保同一对话的 run 串行执行。若已被其他 worker 持有则返回 false，需在同一数据库连接上调用 UnlockConversation 释放。
 func (q *Queries) TryLockConversation(ctx context.Context, conversationID string) (bool, error) {
 	row := q.db.QueryRow(ctx, tryLockConversation, conversationID)
 	var pg_try_advisory_lock bool
