@@ -73,7 +73,8 @@ func (s *Sessions) Destroy(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: Cookie, Value: "", Path: "/", Expires: time.Unix(0, 0), MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: Cookie, Value: "", Path: "/", Expires: time.Unix(0, 0), MaxAge: -1, HttpOnly: true,
+		SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.publicURL, "https://")})
 	return nil
 }
 
@@ -100,7 +101,8 @@ func (s *Sessions) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/auth/me", s.Required(func(w http.ResponseWriter, r *http.Request, u *User) error {
 		return httpx.OK(w, u)
 	}))
-	mux.Handle("POST /api/auth/logout", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+	// 登出不要求已登录，但同样要同源检查：否则别的网站能让访问者退出登录。
+	mux.Handle("POST /api/auth/logout", s.Public(func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.Destroy(w, r); err != nil {
 			return err
 		}

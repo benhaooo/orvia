@@ -18,14 +18,15 @@ select tenant_id, conversation_id, status, merged_into from runs where id = $1 a
 -- name: AbortQueuedRun :execrows
 update runs set status = 'aborted', finished_at = now() where id = $1 and status = 'queued';
 
--- name: StartRun :exec
-update runs set status = 'running', started_at = now() where id = $1;
+-- name: StartRun :execrows
+-- 只启动仍在排队的 run：取到它之后、启动之前，用户可能已经停止了它。
+update runs set status = 'running', started_at = now() where id = $1 and status = 'queued';
 
 -- name: FailRun :exec
-update runs set status = 'failed', error = $2, finished_at = now() where id = $1;
+update runs set status = 'failed', error = $2, finished_at = now() where id = $1 and status in ('queued', 'running');
 
 -- name: FinishRun :exec
-update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1;
+update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1 and status = 'running';
 
 -- name: TryLockConversation :one
 -- 会话级咨询锁：确保同一对话的 run 串行执行。若已被其他 worker 持有则返回 false，需在同一数据库连接上调用 UnlockConversation 释放。

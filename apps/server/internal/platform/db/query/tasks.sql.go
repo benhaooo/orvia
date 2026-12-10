@@ -86,13 +86,24 @@ func (q *Queries) DeleteTask(ctx context.Context, id string) error {
 	return err
 }
 
-const nextDueTask = `-- name: NextDueTask :one
-select id, tenant_id, user_id, agent_id, name, prompt, cron, timezone, target, enabled, conversation_id, last_run_at, last_status, created_at, updated_at, deleted_at, next_run_at from scheduled_tasks
-where enabled and deleted_at is null and next_run_at <= now()
-order by next_run_at limit 1
-for update skip locked
+const disableUserTasks = `-- name: DisableUserTasks :exec
+update scheduled_tasks set enabled = false, updated_at = now() where user_id = $1 and enabled and deleted_at is null
 `
 
+func (q *Queries) DisableUserTasks(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, disableUserTasks, userID)
+	return err
+}
+
+const nextDueTask = `-- name: NextDueTask :one
+select t.id, t.tenant_id, t.user_id, t.agent_id, t.name, t.prompt, t.cron, t.timezone, t.target, t.enabled, t.conversation_id, t.last_run_at, t.last_status, t.created_at, t.updated_at, t.deleted_at, t.next_run_at from scheduled_tasks t
+where t.enabled and t.deleted_at is null and t.next_run_at <= now()
+  and exists (select 1 from users u where u.id = t.user_id and u.status = 'active')
+order by t.next_run_at limit 1
+for update of t skip locked
+`
+
+// 定时任务以创建人的权限运行：创建人被停用后不再触发。
 func (q *Queries) NextDueTask(ctx context.Context) (ScheduledTask, error) {
 	row := q.db.QueryRow(ctx, nextDueTask)
 	var i ScheduledTask

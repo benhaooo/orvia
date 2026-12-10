@@ -3,6 +3,7 @@ package runs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"orvia/internal/platform/apperr"
@@ -55,6 +56,10 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		return err
 	}
 	userID, err := e.feishuUser(ctx, ch.TenantID, m.AppID, m.OpenID, m.UnionID)
+	if errors.Is(err, errDisabled) {
+		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}))
+		return err
+	}
 	if err != nil {
 		return err
 	}
@@ -119,6 +124,11 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 }
 
 var whitespace = regexp.MustCompile(`\s+`)
+
+// errDisabled 表示发消息的人对应的成员已停用：不记 run，回复一句说明。
+var errDisabled = errors.New("member is disabled")
+
+const disabledText = "你的账号已停用，暂时不能使用。有问题请联系管理员。"
 
 var ErrScheduled = fmt.Errorf("这是定时任务的运行记录，不能在这里发消息")
 
@@ -247,6 +257,9 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 
 func (e *Enqueuer) feishuUser(ctx context.Context, tenantID, appID, openID, unionID string) (string, error) {
 	found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
+	if err == nil && found.Status != "active" {
+		return "", errDisabled
+	}
 	if err == nil {
 		// 之前建号时尚未拿到通讯录权限，后续授权后再收到消息时顺便补全姓名。
 		if found.Name == feishu.UnknownName {
@@ -267,6 +280,9 @@ func (e *Enqueuer) feishuUser(ctx context.Context, tenantID, appID, openID, unio
 	if db.UniqueViolation(err) {
 		// 同一用户的另一条消息并发先创建了账号，直接回查已有记录即可。
 		found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
+		if err == nil && found.Status != "active" {
+			return "", errDisabled
+		}
 		return found.UserID, err
 	}
 	return id, err

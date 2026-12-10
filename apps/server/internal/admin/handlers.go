@@ -125,12 +125,6 @@ func (h *Handlers) updateMember(w http.ResponseWriter, r *http.Request, me *auth
 	if err := h.Admin.UpdateMember(r.Context(), me.TenantID, me.ID, id, b.Role, b.Status); err != nil {
 		return err
 	}
-	// 登录接口本身会拒绝已停用成员，这里主动清除其既有会话，防止重新启用后旧会话直接复活。
-	if b.Status != nil && *b.Status == "disabled" {
-		if err := h.Sessions.EndOthers(r.Context(), id, nil); err != nil {
-			return err
-		}
-	}
 	return httpx.OK(w, map[string]bool{"ok": true})
 }
 

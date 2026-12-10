@@ -149,6 +149,9 @@ func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operato
 	if err != nil || ident.ExternalID != operatorOpenID {
 		return feishu.CardResponse{ToastType: "warning", ToastContent: "只有发起请求的人可以确认"}
 	}
+	if active, err := s.q.UserActive(ctx, row.UserID); err != nil || !active {
+		return feishu.CardResponse{ToastType: "warning", ToastContent: "你的账号已停用，不能确认"}
+	}
 	ok, err := s.record(ctx, actionID, decision)
 	if err != nil {
 		return feishu.CardResponse{ToastType: "error", ToastContent: "处理失败，请稍后重试"}
