@@ -36,3 +36,6 @@ delete from users where id = $1;
 -- name: DeleteUserSessions :exec
 -- keep_hash 用于保留当前发起变更的会话；传入 '' 则清除该用户的全部会话。
 delete from web_sessions where user_id = @user_id and token_hash <> @keep_hash::text;
+
+-- name: UserActive :one
+select (status = 'active')::bool from users where id = $1;

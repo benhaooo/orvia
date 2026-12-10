@@ -45,7 +45,7 @@ func (s *Service) keepAdminWayIn(ctx context.Context, tenantID string, change fu
 	})
 }
 
-// UpdateMember 修改其他成员的角色或状态（不允许修改自己）。
+// UpdateMember 修改其他成员的角色或状态（不允许修改自己）。停用时同时退出他的全部登录、停用他的定时任务。
 func (s *Service) UpdateMember(ctx context.Context, tenantID, meID, id string, role, status *string) error {
 	if id == meID {
 		return apperr.Invalidf("不能修改自己的角色和状态")
@@ -61,7 +61,14 @@ func (s *Service) UpdateMember(ctx context.Context, tenantID, meID, id string, r
 		if err == nil && n == 0 {
 			return apperr.ErrNotFound
 		}
-		return err
+		if err != nil || status == nil || *status != "disabled" {
+			return err
+		}
+		// 停用即刻生效：退出全部登录；定时任务以他的权限运行，一并停用（重新启用成员时不会自动恢复）。
+		if err := q.DeleteAllSessions(ctx, id); err != nil {
+			return err
+		}
+		return q.DisableUserTasks(ctx, id)
 	})
 }
 

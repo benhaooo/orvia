@@ -32,10 +32,15 @@ update scheduled_tasks set deleted_at = now(), enabled = false where id = $1;
 update scheduled_tasks set last_run_at = now(), last_status = $2 where id = $1;
 
 -- name: NextDueTask :one
-select * from scheduled_tasks
-where enabled and deleted_at is null and next_run_at <= now()
-order by next_run_at limit 1
-for update skip locked;
+-- 定时任务以创建人的权限运行：创建人被停用后不再触发。
+select t.* from scheduled_tasks t
+where t.enabled and t.deleted_at is null and t.next_run_at <= now()
+  and exists (select 1 from users u where u.id = t.user_id and u.status = 'active')
+order by t.next_run_at limit 1
+for update of t skip locked;
+
+-- name: DisableUserTasks :exec
+update scheduled_tasks set enabled = false, updated_at = now() where user_id = $1 and enabled and deleted_at is null;
 
 -- name: SetTaskNextRun :exec
 update scheduled_tasks set next_run_at = $2 where id = $1;

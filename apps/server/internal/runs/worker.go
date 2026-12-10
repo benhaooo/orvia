@@ -3,6 +3,7 @@ package runs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -122,11 +123,17 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error 
 			w.interrupted(ctx, r)
 			continue
 		}
-		w.execute(ctx, r)
-		return nil
+		if w.execute(ctx, r) {
+			return nil
+		}
 	}
 	return nil
 }
+
+// userError 的 msg 可以直接给员工看。
+type userError struct{ msg string }
+
+func (e *userError) Error() string { return e.msg }
 
 // 将同一对话中同一用户后续排队的消息合并进当前正在执行的 lead run 中一并回答，避免逐条机械回复。
 // 网页端通过 run_merged 事件将消息归并到吸纳位置，飞书端则回以表情确认；定时任务不吸纳任何排队消息。
@@ -167,7 +174,8 @@ type taskInfo struct {
 	target      string
 }
 
-func (w *Worker) execute(jobCtx context.Context, r *run) {
+// execute 返回 false 表示这个 run 在启动前已不再排队（例如被停止），调用方接着取下一个。
+func (w *Worker) execute(jobCtx context.Context, r *run) bool {
 	started := time.Now()
 	bg := context.WithoutCancel(jobCtx)
 	ctx, cancel := context.WithCancel(jobCtx)
@@ -191,20 +199,22 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	conv, err := w.q.Conversation(ctx, r.ConversationID)
 	if err != nil {
 		failed(err)
-		return
+		return true
 	}
 	kind, externalID := conv.Kind, conv.ExternalID
 	ag, err := w.q.AgentByID(ctx, r.AgentID)
 	if err != nil {
 		failed(err)
-		return
+		return true
 	}
 	systemPrompt := ag.SystemPrompt
 	var toolNames []string
 	_ = json.Unmarshal(ag.Tools, &toolNames)
-	if err := w.q.StartRun(ctx, r.ID); err != nil {
+	if n, err := w.q.StartRun(ctx, r.ID); err != nil {
 		failed(err)
-		return
+		return true
+	} else if n == 0 {
+		return false
 	}
 
 	var task *taskInfo
@@ -220,8 +230,11 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	finishFailed := func(err error) {
 		failed(err)
 		msg := "服务出了点问题，请稍后再试。"
+		var ue *userError
 		if u, ok := models.IsUnavailable(err); ok {
 			msg = u.Msg
+		} else if errors.As(err, &ue) {
+			msg = ue.msg
 		}
 		sink.Finish(bg, End{Error: msg})
 	}
@@ -231,21 +244,33 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		}
 	}()
 
+	// 入队时已经拦过一次；这里兜住排队期间被停用的成员，以及定时任务、立即运行等其他入口。
+	if r.UserID != nil {
+		active, err := w.q.UserActive(ctx, *r.UserID)
+		if err == nil && !active {
+			err = &userError{msg: disabledText}
+		}
+		if err != nil {
+			finishFailed(err)
+			return true
+		}
+	}
+
 	cfg, err := w.Models.Resolve(ctx, r.TenantID, ag.ModelID)
 	if err != nil {
 		finishFailed(err)
-		return
+		return true
 	}
 	llm, err := agent.NewModel(cfg)
 	if err != nil {
 		finishFailed(err)
-		return
+		return true
 	}
 
 	history, seq, err := w.history(ctx, r.ConversationID)
 	if err != nil {
 		finishFailed(err)
-		return
+		return true
 	}
 	userName, identity := w.requester(ctx, r)
 	w.activity(bg, r, map[string]any{"type": "run", "userName": userName, "entry": EntryOf(r.Source.Type, kind)})
@@ -389,6 +414,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	_ = w.q.TouchConversation(bg, r.ConversationID)
 	w.activity(bg, r, map[string]any{"type": "done", "status": status})
 	slog.Info("run finished", "run", r.ID, "status", status, "ms", time.Since(started).Milliseconds(), "tokens", res.Usage.TotalTokens)
+	return true
 }
 
 func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) string {

@@ -168,6 +168,17 @@ func (q *Queries) SetUserProfile(ctx context.Context, arg SetUserProfileParams) 
 	return err
 }
 
+const userActive = `-- name: UserActive :one
+select (status = 'active')::bool from users where id = $1
+`
+
+func (q *Queries) UserActive(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, userActive, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const userByName = `-- name: UserByName :one
 select id from users where tenant_id = $1 and name = $2
 `

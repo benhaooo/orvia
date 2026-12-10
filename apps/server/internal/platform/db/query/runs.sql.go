@@ -100,7 +100,7 @@ func (q *Queries) DecidePendingAction(ctx context.Context, arg DecidePendingActi
 }
 
 const failRun = `-- name: FailRun :exec
-update runs set status = 'failed', error = $2, finished_at = now() where id = $1
+update runs set status = 'failed', error = $2, finished_at = now() where id = $1 and status in ('queued', 'running')
 `
 
 type FailRunParams struct {
@@ -114,7 +114,7 @@ func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) error {
 }
 
 const finishRun = `-- name: FinishRun :exec
-update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1
+update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1 and status = 'running'
 `
 
 type FinishRunParams struct {
@@ -398,13 +398,17 @@ func (q *Queries) SetPendingActionStatus(ctx context.Context, arg SetPendingActi
 	return err
 }
 
-const startRun = `-- name: StartRun :exec
-update runs set status = 'running', started_at = now() where id = $1
+const startRun = `-- name: StartRun :execrows
+update runs set status = 'running', started_at = now() where id = $1 and status = 'queued'
 `
 
-func (q *Queries) StartRun(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, startRun, id)
-	return err
+// 只启动仍在排队的 run：取到它之后、启动之前，用户可能已经停止了它。
+func (q *Queries) StartRun(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, startRun, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const tryLockConversation = `-- name: TryLockConversation :one

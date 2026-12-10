@@ -166,7 +166,7 @@
 ## 验证
 
 - 后端：`cd apps/server && go vet ./... && go test ./... && go tool sqlc compile`
-- 数据库测试：每个包一个新的空库，例如 `cd apps/server && ORVIA_TEST_DATABASE_URL=<空库地址> go test ./internal/signin/`。用到数据库的包：`models`、`signin`、`admin`、`connectors`、`sandbox`。
+- 数据库测试：每个包一个新的空库，例如 `cd apps/server && ORVIA_TEST_DATABASE_URL=<空库地址> go test ./internal/signin/`。用到数据库的包：`models`、`signin`、`admin`、`connectors`、`sandbox`、`runs`、`tasks`。
 - 静态检查：`cd apps/server && golangci-lint run ./...`
   - 现有代码中已有告警。不新增告警。
 - 重新生成 sqlc 代码：`make -C apps/server generate`

@@ -72,7 +72,27 @@ func TestKeepsAnAdminWithAPassword(t *testing.T) {
 	if err := pool.QueryRow(ctx, `insert into users (tenant_id, name, role) values ($1, 'b', 'member') returning id`, other).Scan(&someone); err != nil {
 		t.Fatal(err)
 	}
+	var agent string
+	if err := pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt, persona) values ($1, 'a', 'p', '{}') returning id`, other).Scan(&agent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into scheduled_tasks (tenant_id, user_id, agent_id, name, prompt, cron, target) values ($1, $2, $3, 'n', 'p', '0 9 * * *', '{}')`,
+		other, someone, agent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into web_sessions (tenant_id, user_id, token_hash, expires_at) values ($1, $2, 'h-' || gen_random_uuid(), now() + interval '1 day')`,
+		other, someone); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.UpdateMember(ctx, other, admin, someone, nil, &disabled); err != nil {
 		t.Fatal("no password admins to protect, so this must go through:", err)
+	}
+	var sessions, tasks int
+	if err := pool.QueryRow(ctx, `select (select count(*) from web_sessions where user_id = $1), (select count(*) from scheduled_tasks where user_id = $1 and enabled)`,
+		someone).Scan(&sessions, &tasks); err != nil {
+		t.Fatal(err)
+	}
+	if sessions != 0 || tasks != 0 {
+		t.Fatalf("after disabling: %d sessions, %d enabled tasks", sessions, tasks)
 	}
 }
