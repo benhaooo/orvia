@@ -17,7 +17,7 @@ import (
 	"orvia/internal/connectors"
 	"orvia/internal/events"
 	"orvia/internal/feishu"
-	"orvia/internal/platform/config"
+	"orvia/internal/models"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
@@ -35,7 +35,7 @@ type Worker struct {
 	river.WorkerDefaults[queue.RunArgs]
 
 	Pool       *db.Pool
-	LLM        config.LLM
+	Models     *models.Service
 	Notify     *notify.Hub
 	Feishu     *feishu.Service
 	Auth       *feishu.UserAuth
@@ -202,10 +202,6 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 	systemPrompt := ag.SystemPrompt
 	var toolNames []string
 	_ = json.Unmarshal(ag.Tools, &toolNames)
-	var model *agent.ModelConfig
-	if len(ag.Model) > 0 && string(ag.Model) != "null" {
-		_ = json.Unmarshal(ag.Model, &model)
-	}
 	if err := w.q.StartRun(ctx, r.ID); err != nil {
 		failed(err)
 		return
@@ -223,7 +219,11 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 
 	finishFailed := func(err error) {
 		failed(err)
-		sink.Finish(bg, End{Error: "服务出了点问题，请稍后再试。"})
+		msg := "服务出了点问题，请稍后再试。"
+		if u, ok := models.IsUnavailable(err); ok {
+			msg = u.Msg
+		}
+		sink.Finish(bg, End{Error: msg})
 	}
 	defer func() {
 		if p := recover(); p != nil {
@@ -231,16 +231,12 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		}
 	}()
 
-	if w.LLM.APIKey == "" {
-		finishFailed(fmt.Errorf("LLM_API_KEY is not set"))
+	cfg, err := w.Models.Resolve(ctx, r.TenantID, ag.ModelID)
+	if err != nil {
+		finishFailed(err)
 		return
 	}
-	cfg := agent.ModelConfig{API: w.LLM.API, Provider: w.LLM.Provider, Model: w.LLM.Model, BaseURL: w.LLM.BaseURL, Vision: w.LLM.Vision,
-		ContextWindow: w.LLM.ContextWindow, CompactLimit: w.LLM.CompactLimit}
-	if model != nil && model.Model != "" {
-		cfg = *model
-	}
-	llm, err := agent.NewModel(cfg, w.LLM.APIKey, w.LLM.MaxTokens)
+	llm, err := agent.NewModel(cfg)
 	if err != nil {
 		finishFailed(err)
 		return
@@ -323,7 +319,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) {
 		Tools:    toolset,
 		History:  modelHistory(history, cfg.Vision),
 		Seq:      seq,
-		Room:     agent.Room{Window: cfg.Window(), MaxOutput: w.LLM.MaxTokens, Limit: cfg.CompactLimit},
+		Room:     cfg.Room(),
 		Prompt:   prompt,
 		Inbox: func() []string {
 			var more []string

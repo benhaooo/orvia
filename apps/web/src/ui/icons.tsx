@@ -73,6 +73,7 @@ export const Code = icon(L.Code);
 export const Calendar = icon(L.Calendar);
 export const Translate = icon(L.Languages);
 export const Sparkles = icon(L.Sparkles);
+export const Star = icon(L.Star);
 
 export const Chart = icon(L.ChartColumn);
 export const Orbit = icon(L.Orbit);

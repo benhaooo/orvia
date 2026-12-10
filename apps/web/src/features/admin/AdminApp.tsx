@@ -3,7 +3,7 @@ import { linkClick } from "@/app/router";
 import type { Me } from "@/features/auth";
 import { AppFrame, useFrame } from "@/layout/AppFrame";
 import { cx } from "@/ui";
-import { Blocks, Book, Bot, Chart, Clock, Lock, Monitor, Orbit, Plug, Shield, Users } from "@/ui/icons";
+import { Blocks, Book, Bot, Chart, Clock, Cpu, Lock, Monitor, Orbit, Plug, Shield, Users } from "@/ui/icons";
 import { Agents } from "./agents/Agents";
 import { Atlas } from "./atlas/Atlas";
 import { Audit } from "./audit/Audit";
@@ -12,6 +12,7 @@ import { Sandbox } from "./sandbox/Sandbox";
 import { Skills } from "./skills/Skills";
 import { Integrations } from "./integrations/Integrations";
 import { Members } from "./members/Members";
+import { Models } from "./models/Models";
 import { Overview } from "./overview/Overview";
 import { SignIn } from "./signin/SignIn";
 import { AdminTasks } from "./tasks/AdminTasks";
@@ -20,6 +21,7 @@ const NAV = [
   { to: "/admin", label: "概览", icon: Chart, page: () => <Overview /> },
   { to: "/admin/atlas", label: "全景", icon: Orbit, page: () => <Atlas /> },
   { to: "/admin/agents", label: "智能体", icon: Bot, page: (_me: Me, path: string) => <Agents path={path} /> },
+  { to: "/admin/models", label: "模型", icon: Cpu, page: () => <Models /> },
   { to: "/admin/tasks", label: "定时任务", icon: Clock, page: () => <AdminTasks /> },
   { to: "/admin/audit", label: "审计日志", icon: Shield, page: () => <Audit /> },
   { to: "/admin/members", label: "成员", icon: Users, page: (me: Me, _path: string) => <Members me={me} /> },

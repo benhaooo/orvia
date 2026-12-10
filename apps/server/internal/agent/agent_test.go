@@ -126,7 +126,7 @@ func TestOpenAILoop(t *testing.T) {
 	}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	m, err := NewModel(ModelConfig{Provider: "deepseek", Model: "deepseek-v4-flash", BaseURL: srv.URL}, "key", 0)
+	m, err := NewModel(ModelConfig{Provider: "deepseek", Model: "deepseek-v4-flash", BaseURL: srv.URL, APIKey: "key", Price: Price{Input: 0.14, Output: 0.28, CacheRead: 0.0028}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestAnthropicLoop(t *testing.T) {
 	}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "anthropic", Model: "claude-x", BaseURL: srv.URL}, "key", 0)
+	m, _ := NewModel(ModelConfig{Provider: "anthropic", Model: "claude-x", BaseURL: srv.URL, APIKey: "key"})
 	var calls []string
 	rec := &recorder{}
 	res := Run(context.Background(), rec.opts(m, echoTool(&calls)))
@@ -213,7 +213,7 @@ func TestGoogleLoop(t *testing.T) {
 	}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "google", Model: "gemini-x", BaseURL: srv.URL}, "key", 0)
+	m, _ := NewModel(ModelConfig{Provider: "google", Model: "gemini-x", BaseURL: srv.URL, APIKey: "key"})
 	var calls []string
 	rec := &recorder{}
 	res := Run(context.Background(), rec.opts(m, echoTool(&calls)))
@@ -239,7 +239,7 @@ func TestProviderError(t *testing.T) {
 		_, _ = io.WriteString(w, `{"error":{"message":"bad key"}}`)
 	}))
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "openai", Model: "x", BaseURL: srv.URL}, "key", 0)
+	m, _ := NewModel(ModelConfig{Provider: "openai", Model: "x", BaseURL: srv.URL, APIKey: "key"})
 	rec := &recorder{}
 	res := Run(context.Background(), rec.opts(m))
 	if !strings.Contains(res.Error, "bad key") || len(rec.messages) != 2 || rec.messages[1].StopReason != StopError {
@@ -255,7 +255,7 @@ func TestAbort(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "openai", Model: "x", BaseURL: srv.URL}, "key", 0)
+	m, _ := NewModel(ModelConfig{Provider: "openai", Model: "x", BaseURL: srv.URL, APIKey: "key"})
 	ctx, cancel := context.WithCancel(context.Background())
 	rec := &recorder{}
 	opts := rec.opts(m)

@@ -15,7 +15,6 @@ type Agent struct {
 	Name         string          `json:"name"`
 	Description  string          `json:"description"`
 	SystemPrompt string          `json:"systemPrompt"`
-	Model        json.RawMessage `json:"model"`
 	Tools        json.RawMessage `json:"tools"`
 	CreatedAt    time.Time       `json:"createdAt"`
 	UpdatedAt    time.Time       `json:"updatedAt"`
@@ -23,6 +22,7 @@ type Agent struct {
 	Computer     json.RawMessage `json:"computer"`
 	MaxTurns     int32           `json:"maxTurns"`
 	Persona      json.RawMessage `json:"persona"`
+	ModelID      *string         `json:"modelId"`
 }
 
 type AuditLog struct {
@@ -207,6 +207,36 @@ type Message struct {
 	UserID         *string         `json:"userId"`
 	Data           json.RawMessage `json:"data"`
 	CreatedAt      time.Time       `json:"createdAt"`
+}
+
+type Model struct {
+	ID            string          `json:"id"`
+	TenantID      string          `json:"tenantId"`
+	ServiceID     string          `json:"serviceId"`
+	Name          string          `json:"name"`
+	Model         string          `json:"model"`
+	Vision        bool            `json:"vision"`
+	ContextWindow *int32          `json:"contextWindow"`
+	CompactLimit  *int32          `json:"compactLimit"`
+	MaxOutput     *int32          `json:"maxOutput"`
+	Price         json.RawMessage `json:"price"`
+	IsDefault     bool            `json:"isDefault"`
+	Enabled       bool            `json:"enabled"`
+	CreatedAt     time.Time       `json:"createdAt"`
+	UpdatedAt     time.Time       `json:"updatedAt"`
+}
+
+type ModelService struct {
+	ID         string    `json:"id"`
+	TenantID   string    `json:"tenantId"`
+	Name       string    `json:"name"`
+	Provider   string    `json:"provider"`
+	Api        string    `json:"api"`
+	BaseUrl    string    `json:"baseUrl"`
+	Credential *string   `json:"credential"`
+	Enabled    bool      `json:"enabled"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 type PendingAction struct {

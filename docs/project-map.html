@@ -234,6 +234,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
     <h2>先认识这几个词</h2>
     <div class="terms">
       <div class="term"><b>智能体</b><span class="mono">agents</span><p>一份配置：提示词决定它怎么说话，工具决定它能做什么，还可以指定用哪个模型。</p></div>
+      <div class="term"><b>模型</b><span class="mono">models · model_services</span><p>管理员在后台配置的模型服务（地址和密钥）和其下的模型。智能体从中选一个，不选时用默认模型。</p></div>
       <div class="term"><b>渠道</b><span class="mono">channels</span><p>员工从哪个平台来，现在是飞书应用。每个渠道绑定一个智能体，由它在那里回答。</p></div>
       <div class="term"><b>会话</b><span class="mono">conversations</span><p>一段对话：网页对话、飞书私聊、飞书群，或者某个定时任务的 run 记录。</p></div>
       <div class="term"><b>run</b><span class="mono">runs</span><p>员工的一句话就是一次 run（界面上叫「回复」）：从收到消息到给出回答，包含中间所有模型调用和工具调用。</p></div>
@@ -363,6 +364,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <div class="rows">
           <div class="row"><span class="mono">cmd/orvia</span><span>入口：按 ROLE 组装、启动</span></div>
           <div class="row"><span class="mono">internal/agent</span><span>调用循环、三种模型接口、历史整理</span></div>
+          <div class="row"><span class="mono">internal/models</span><span>模型服务和模型：后台管理、默认模型、把模型解析成带密钥的调用配置</span></div>
           <div class="row"><span class="mono">internal/feishu</span><span>飞书客户端、卡片、长连接、员工授权、OAuth</span></div>
           <div class="row"><span class="mono">internal/runs</span><span>入队（接入层）、执行和输出（worker）、提示词</span></div>
           <div class="row"><span class="mono">internal/tools</span><span>内置工具和工具目录</span></div>
@@ -388,7 +390,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">features/chat</span><span>对话：侧栏、首页、会话、输入框；实时事件流</span></div>
           <div class="row"><span class="mono">features/sources</span><span>右侧「参考资料」面板</span></div>
           <div class="row"><span class="mono">features/tasks</span><span>我的定时任务</span></div>
-          <div class="row"><span class="mono">features/admin</span><span>管理后台：概览、全景、智能体、定时任务、审计、成员、登录方式、连接器、技能、沙箱、接入</span></div>
+          <div class="row"><span class="mono">features/admin</span><span>管理后台：概览、全景、智能体、模型、定时任务、审计、成员、登录方式、连接器、技能、沙箱、接入</span></div>
           <div class="row"><span class="mono">features/account</span><span>个人页面：关联飞书、登录方式、修改密码、我的授权；没关联飞书时登录后先来这里</span></div>
           <div class="row"><span class="mono">features/persona</span><span>像素角色的绘制和动作</span></div>
           <div class="row"><span class="mono">features/grants</span><span>我的授权（员工授权过的连接器）</span></div>

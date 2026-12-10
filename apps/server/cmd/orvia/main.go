@@ -25,13 +25,13 @@ import (
 	"orvia/internal/access"
 	"orvia/internal/actions"
 	"orvia/internal/admin"
-	"orvia/internal/agent"
 	"orvia/internal/atlas"
 	"orvia/internal/auth"
 	"orvia/internal/connectors"
 	"orvia/internal/conversations"
 	"orvia/internal/feishu"
 	"orvia/internal/integrations"
+	"orvia/internal/models"
 	"orvia/internal/persona"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
@@ -103,7 +103,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	ts := tasks.New(pool)
 	cs := connectors.New(pool, box, fs, cfg.PublicURL)
 	sbx := sandbox.New(pool, box, cfg.Sandbox)
-	sbx.Describe = describer(cfg)
+	ms := models.New(pool, box)
+	sbx.Describe = ms.Complete
 
 	if cfg.Gateway {
 		if err := setup.Prepare(ctx, pool, cfg, box); err != nil {
@@ -114,7 +115,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	opts := queue.Options{Concurrency: cfg.WorkerConcurrency}
 	var worker *runs.Worker
 	if cfg.Worker {
-		worker = &runs.Worker{Pool: pool, LLM: cfg.LLM, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts, Connectors: cs, Sandbox: sbx}
+		worker = &runs.Worker{Pool: pool, Models: ms, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts, Connectors: cs, Sandbox: sbx}
 		workers := river.NewWorkers()
 		river.AddWorker(workers, worker)
 		river.AddWorker(workers, &tasks.TickWorker{Tasks: ts})
@@ -203,7 +204,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	(&feishu.OAuthHandlers{Auth: userAuth, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&conversations.Handlers{Conversations: conversations.New(pool, acc), Sessions: sessions, Access: acc, Runs: enq, Actions: acts, Hub: hub}).Register(mux)
 	(&tasks.Handlers{Tasks: ts, Sessions: sessions}).Register(mux)
-	(&admin.Handlers{Admin: admin.New(pool, cs, defaultModel(cfg)), Sessions: sessions}).Register(mux)
+	(&admin.Handlers{Admin: admin.New(pool, cs, ms), Sessions: sessions}).Register(mux)
+	(&models.Handlers{Models: ms, Sessions: sessions}).Register(mux)
 	(&atlas.Handlers{Atlas: atlas.New(pool, cs), Sessions: sessions, Hub: hub}).Register(mux)
 	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth}).Register(mux)
@@ -234,14 +236,4 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	defer cancel()
 	_ = srv.Shutdown(sctx)
 	return nil
-}
-
-func defaultModel(cfg *config.Config) agent.ModelConfig {
-	m := agent.ModelConfig{API: cfg.LLM.API, Provider: cfg.LLM.Provider, Model: cfg.LLM.Model, BaseURL: cfg.LLM.BaseURL, Vision: cfg.LLM.Vision,
-		ContextWindow: cfg.LLM.ContextWindow, CompactLimit: cfg.LLM.CompactLimit}
-	m.ContextWindow = m.Window()
-	if m.CompactLimit == 0 {
-		m.CompactLimit = agent.DefaultCompactLimit
-	}
-	return m
 }

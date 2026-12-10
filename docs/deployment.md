@@ -26,14 +26,14 @@ make linux
 
 配置从环境变量读取，变量列表和说明见仓库根目录的 `.env.example`。程序也读取工作目录中的 `.env` 文件。
 
-必须设置的变量：
+主要的变量：
 
 | 变量 | 说明 |
 | --- | --- |
 | `DATABASE_URL` | Postgres 连接地址。 |
 | `SECRET_KEY` | 加密凭据和签名链接用的密钥。用 `openssl rand -hex 32` 生成。 |
 | `PUBLIC_URL` | 员工浏览器访问 Orvia 的地址。OAuth 回调和卡片链接用这个地址。 |
-| `LLM_API_KEY`、`LLM_PROVIDER`、`LLM_MODEL` | 默认模型。 |
+| `LLM_API_KEY`、`LLM_PROVIDER`、`LLM_MODEL` | 可选。首次启动时导入为默认模型，之后在后台「模型」页管理。说明见 [apps/server/README.md](../apps/server/README.md) 的「模型」。 |
 
 > **注意：** `SECRET_KEY` 设置后不能修改。修改后，库中所有加密的凭据都无法解密。
 
@@ -43,6 +43,11 @@ make linux
 
 - Orvia 用 Postgres 的会话级咨询锁保证同一会话的 run 依次执行，并用 LISTEN 接收通知。
 - 这两项都需要会话级的连接。不要在 Orvia 和 Postgres 之间放事务模式的连接池（例如 PgBouncer 的 transaction 模式）。
+
+## 网络访问
+
+- 服务端会请求管理员在后台填写的地址：模型服务、连接器、单点登录身份源。
+- 在客户内网部署时，这些地址可以是内网地址。只有管理员能配置它们。
 
 ## 角色
 
@@ -75,7 +80,7 @@ make linux
    ```
 
 6. 在浏览器中打开 `PUBLIC_URL`，填写安装口令，创建初始管理员。
-7. 在管理后台配置飞书、沙箱、连接器和技能。
+7. 在管理后台配置模型（没有用 `LLM_*` 导入时必须先配置）、飞书、沙箱、连接器和技能。
 
 ## 升级
 

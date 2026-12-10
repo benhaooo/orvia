@@ -157,6 +157,7 @@
   - 停用成员的定时任务不启动 run。
   - 成员删除密码后，服务端拒绝旧的登录会话。
 - 依赖数据库的测试需要一个空库。在 `ORVIA_TEST_DATABASE_URL` 中设置空库地址。
+- 每个包用一个新的空库。多个包共用一个库时，先跑的包会留下数据（例如 `admin` 建的管理员），后面的包会失败。
 
 > **注意：** 不设置 `ORVIA_TEST_DATABASE_URL` 时，数据库测试会跳过。`go test` 仍然显示通过，但这些测试没有运行。
 
@@ -165,7 +166,7 @@
 ## 验证
 
 - 后端：`cd apps/server && go vet ./... && go test ./... && go tool sqlc compile`
-- 数据库测试：`cd apps/server && ORVIA_TEST_DATABASE_URL=<空库地址> go test ./...`
+- 数据库测试：每个包一个新的空库，例如 `cd apps/server && ORVIA_TEST_DATABASE_URL=<空库地址> go test ./internal/signin/`。用到数据库的包：`models`、`signin`、`admin`、`connectors`、`sandbox`。
 - 静态检查：`cd apps/server && golangci-lint run ./...`
   - 现有代码中已有告警。不新增告警。
 - 重新生成 sqlc 代码：`make -C apps/server generate`
