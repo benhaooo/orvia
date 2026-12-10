@@ -1,14 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { sourceOf, useSources, type Source } from "@/features/sources";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { panelVisible, usePanel } from "@/features/panel";
 import { PaneHeader } from "@/layout/PaneHeader";
 import { Badge, IconButton, Loading } from "@/ui";
 import { Folder, PanelRight } from "@/ui/icons";
 import { Composer } from "../composer/Composer";
 import { convTitle, KIND_LABEL } from "../labels";
-import { useAgentSummaries, useConversations } from "../api";
+import { useAgentSummaries, useConversationFiles, useConversations } from "../api";
 import { useChat } from "../store";
 import { myOpenRuns } from "../timeline";
-import { FilesSheet, useConversationFiles } from "./Files";
+import { FilesSheet } from "./Files";
 import { MessageList } from "./MessageList";
 
 export function ConversationView({ id }: { id: string }) {
@@ -18,15 +18,12 @@ export function ConversationView({ id }: { id: string }) {
   const { data: agents } = useAgentSummaries();
   const persona = agents?.find((a) => a.id === conv?.agentId)?.persona;
   const running = myOpenRuns(timeline, me?.id).length > 0;
-  const { tabs, show, closeAll } = useSources();
+  const { tabs, toggle, clear } = usePanel();
+  const panelOpen = usePanel(panelVisible);
   const { data: files = [] } = useConversationFiles(id);
   const [filesOpen, setFilesOpen] = useState(false);
 
-  const sources = useMemo(
-    () => timeline.items.flatMap((it) => (it.kind === "tool" ? [sourceOf(it, id)] : [])).filter((s): s is Source => !!s),
-    [timeline.items, id],
-  );
-  useEffect(() => closeAll, [id, closeAll]);
+  useEffect(() => clear, [id, clear]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -64,8 +61,12 @@ export function ConversationView({ id }: { id: string }) {
                 {timeline.liveOutputs.length > 0 && <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-accent" />}
               </IconButton>
             )}
-            {sources.length > 0 && (
-              <IconButton label={tabs.length ? "关闭资料面板" : "打开资料面板"} active={tabs.length > 0} onClick={() => (tabs.length ? closeAll() : show(sources.at(-1)!))}>
+            {tabs.length > 0 && (
+              <IconButton
+                label={panelOpen ? "收起面板" : "展开面板"}
+                active={panelOpen}
+                onClick={toggle}
+              >
                 <PanelRight className="h-[18px] w-[18px]" />
               </IconButton>
             )}

@@ -1,11 +1,5 @@
 import type { DeliveredFile, UiEvent } from "./types";
 
-export interface ToolSource {
-  title: string;
-  url?: string;
-  snippet?: string;
-}
-
 export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
 
 export type Item =
@@ -28,7 +22,6 @@ export type Item =
       /** 工具描述中指定的摘要参数值，用于活动栏展示。 */
       summary?: string;
       /** 工具结果关联的引用文档（由支持该能力的连接器返回）。 */
-      sources?: ToolSource[];
     }
   | { kind: "confirm"; key: string; actionId: string; title: string; body: string; status: ConfirmStatus; detail?: string }
   | { kind: "notice"; key: string; level: "info" | "error"; text: string }
@@ -74,7 +67,7 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       break;
     case "tool_end": {
       const i = findLastIndex(items, (x) => x.kind === "tool" && x.id === d.id);
-      if (i >= 0) items[i] = { ...(items[i] as Extract<Item, { kind: "tool" }>), done: true, ok: d.ok, output: d.output, ms: d.ms, sources: d.sources };
+      if (i >= 0) items[i] = { ...(items[i] as Extract<Item, { kind: "tool" }>), done: true, ok: d.ok, output: d.output, ms: d.ms };
       break;
     }
     case "confirm": {

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	"orvia/internal/platform/db"
 )
@@ -37,8 +38,12 @@ type Enqueuer interface {
 // Background 队列承载无需实时等待的后台慢任务（如生成技能画像），单并发执行，避免挤占对话回复资源。
 const Background = "background"
 
-// Preview 队列用于生成文件分页预览图，每个 worker 单并发串行处理，优先响应用户打开的文件。
+// Preview 队列用于生成文件预览（Office 转 PDF、表格解析），每个 worker 单并发串行处理，优先响应用户打开的文件。
 const Preview = "preview"
+
+// UniqueWhileQueued 让同样参数的任务在排队或执行期间只有一个；已完成或已放弃的旧任务不会阻塞重新入队（例如技能被删后重装需要重新生成 profile）。
+var UniqueWhileQueued = river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending,
+	rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled}}
 
 // RunTimeout 限制单次执行的超时上限，包含最多 10 分钟的人工确认等待时间。
 const RunTimeout = 30 * time.Minute

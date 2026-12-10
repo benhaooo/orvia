@@ -419,22 +419,6 @@ func (q *Queries) TenantConversation(ctx context.Context, arg TenantConversation
 	return i, err
 }
 
-const toolResult = `-- name: ToolResult :one
-select data from messages where conversation_id = $1 and role = 'toolResult' and data->>'toolCallId' = $2::text limit 1
-`
-
-type ToolResultParams struct {
-	ConversationID string `json:"conversationId"`
-	CallID         string `json:"callId"`
-}
-
-func (q *Queries) ToolResult(ctx context.Context, arg ToolResultParams) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, toolResult, arg.ConversationID, arg.CallID)
-	var data json.RawMessage
-	err := row.Scan(&data)
-	return data, err
-}
-
 const touchConversation = `-- name: TouchConversation :exec
 update conversations set updated_at = now() where id = $1
 `

@@ -1,18 +1,13 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useProfile } from "@/features/account";
-import { api } from "@/lib/api";
+import { fileTab, usePanel } from "@/features/panel";
+import { fileUrl, type PreviewKind } from "@/features/preview";
 import { fmtTime } from "@/lib/format";
-import { Badge, Dialog, IconButton, Markdown, Segmented, Sheet, cx, toast } from "@/ui";
+import { Badge, IconButton, Sheet, cx } from "@/ui";
 import { CloudUp, Doc, Download, Eye, FileAny, FileImage, FileSheet, FileSlides, Spinner } from "@/ui/icons";
-import { chatKeys } from "../keys";
+import { useConversationFiles, useSaveToFeishu } from "../api";
 import type { LiveOutput } from "../timeline";
 import type { ConversationFile, DeliveredFile } from "../types";
-
-export const fileUrl = (id: string, inline = false) => `/api/files/${id}${inline ? "?inline=1" : ""}`;
-
-// pdf.js 体积较大，仅在首次打开 PDF 预览时按需加载
-const PdfView = lazy(() => import("./PdfView"));
 
 export function fileSize(n: number) {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
@@ -20,45 +15,31 @@ export function fileSize(n: number) {
   return `${n} B`;
 }
 
+const canPreview = (kind: PreviewKind) => kind !== "none";
+
+function openPreview(id: string, name: string, title?: string) {
+  usePanel.getState().show(fileTab({ id, name }, title));
+}
+
 const ext = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
-const PAGED = new Set(["ppt", "pptx", "doc", "docx", "xls", "xlsx", "pdf", "odp", "odt", "ods", "rtf"]);
-const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
-const TEXT = new Set(["txt", "md", "csv", "json", "log", "py", "js", "ts", "html", "xml", "yaml", "yml", "sql", "sh"]);
-export const canPreview = (name: string) => PAGED.has(ext(name)) || IMAGE.has(ext(name)) || TEXT.has(ext(name));
 
 function FileIcon({ name, className = "h-5 w-5" }: { name: string; className?: string }) {
   const e = ext(name);
   if (["ppt", "pptx", "key", "odp"].includes(e)) return <FileSlides className={cx(className, "text-[#d24726]")} />;
   if (["xls", "xlsx", "csv", "ods"].includes(e)) return <FileSheet className={cx(className, "text-[#1d6f42]")} />;
   if (["doc", "docx", "pdf", "md", "txt", "odt", "rtf"].includes(e)) return <Doc className={cx(className, e === "pdf" ? "text-[#c8372d]" : "text-[#2b579a]")} />;
-  if (IMAGE.has(e) || e === "svg") return <FileImage className={cx(className, "text-accent")} />;
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(e)) return <FileImage className={cx(className, "text-accent")} />;
   return <FileAny className={cx(className, "text-muted")} />;
 }
 
-function useSaveToFeishu() {
-  return useMutation({
-    mutationFn: (id: string) => api<{ url?: string; authUrl?: string; reason?: string }>(`/api/files/${id}/save-to-feishu`, { body: {} }),
-    onSuccess: (r) => {
-      if (r.authUrl) {
-        toast(`${r.reason ?? "需要先授权"}，授权后再点一次`, "info");
-        window.open(r.authUrl, "_blank", "noopener");
-        return;
-      }
-      toast("已存到你的飞书云空间");
-      if (r.url) window.open(r.url, "_blank", "noopener");
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
-}
-
-function FileActions({ id, name, onPreview }: { id: string; name: string; onPreview: () => void }) {
+function FileActions({ id, name, preview, onPreview }: { id: string; name: string; preview: PreviewKind; onPreview: () => void }) {
   const save = useSaveToFeishu();
   const { data: profile } = useProfile();
   // 仅当管理员开启了存至飞书云盘且当前用户已绑定飞书时展示
   const canSave = !!profile?.feishu.saveToDrive && profile.feishu.linked;
   return (
     <span className="flex shrink-0 items-center">
-      {canPreview(name) && (
+      {canPreview(preview) && (
         <IconButton label="预览" className="h-8 w-8" onClick={onPreview}>
           <Eye className="h-4 w-4" />
         </IconButton>
@@ -76,126 +57,32 @@ function FileActions({ id, name, onPreview }: { id: string; name: string; onPrev
 }
 
 export function DeliveredFiles({ files }: { files: DeliveredFile[] }) {
-  const [open, setOpen] = useState<DeliveredFile | null>(null);
   return (
-    <>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {files.map((f) => (
-          <div key={f.id} className="flex items-center gap-3 rounded-xl border border-line bg-panel py-2.5 pr-1.5 pl-3.5 transition-colors hover:border-line-strong">
-            <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => (canPreview(f.name) ? setOpen(f) : window.open(fileUrl(f.id)))}>
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sunken">
-                <FileIcon name={f.name} />
+    <div className="grid gap-2 sm:grid-cols-2">
+      {files.map((f) => (
+        <div key={f.id} className="flex items-center gap-3 rounded-xl border border-line bg-panel py-2.5 pr-1.5 pl-3.5 transition-colors hover:border-line-strong">
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            onClick={() => (canPreview(f.preview) ? openPreview(f.id, f.name) : window.open(fileUrl(f.id)))}
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sunken">
+              <FileIcon name={f.name} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-medium">{f.name}</span>
+              <span className="block text-[12px] text-faint">
+                {fileSize(f.size)}
+                {f.version > 1 && ` · 第 ${f.version} 版`}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-medium">{f.name}</span>
-                <span className="block text-[12px] text-faint">
-                  {fileSize(f.size)}
-                  {f.version > 1 && ` · 第 ${f.version} 版`}
-                </span>
-              </span>
-            </button>
-            <FileActions id={f.id} name={f.name} onPreview={() => setOpen(f)} />
-          </div>
-        ))}
-      </div>
-      <PreviewDialog file={open} onClose={() => setOpen(null)} />
-    </>
-  );
-}
-
-export function PreviewDialog({ file, onClose }: { file: { id: string; name: string } | null; onClose: () => void }) {
-  return (
-    <Dialog open={!!file} onOpenChange={(o) => !o && onClose()} title={file?.name ?? ""} width="w-[min(980px,calc(100vw-32px))]">
-      {file && (
-        <div className="-mx-5 max-h-[78vh] overflow-y-auto border-t border-line bg-sunken/50 px-5 py-4">
-          <PreviewBody id={file.id} name={file.name} />
+            </span>
+          </button>
+          <FileActions id={f.id} name={f.name} preview={f.preview} onPreview={() => openPreview(f.id, f.name)} />
         </div>
-      )}
-    </Dialog>
-  );
-}
-
-function PreviewBody({ id, name }: { id: string; name: string }) {
-  const e = ext(name);
-  if (IMAGE.has(e)) return <img src={fileUrl(id, true)} alt={name} className="mx-auto max-w-full rounded-lg shadow-sm" />;
-  if (e === "md") return <TextPreview id={id} markdown />;
-  if (TEXT.has(e)) return <TextPreview id={id} />;
-  return <PdfPreview id={id} />;
-}
-
-function TextPreview({ id, markdown }: { id: string; markdown?: boolean }) {
-  const [text, setText] = useState<string | null>(null);
-  const [source, setSource] = useState(false);
-  useEffect(() => {
-    let live = true;
-    fetch(fileUrl(id))
-      .then((r) => r.text())
-      .then((t) => live && setText(t.length > 200_000 ? t.slice(0, 200_000) + "\n…" : t))
-      .catch(() => live && setText("读取失败"));
-    return () => {
-      live = false;
-    };
-  }, [id]);
-  if (text === null) return <Waiting text="正在读取…" />;
-  const raw = <pre className="font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">{text}</pre>;
-  if (!markdown) return raw;
-  return (
-    <div>
-      <div className="mb-3 flex justify-end">
-        <Segmented
-          aria-label="显示方式"
-          value={source ? "source" : "rendered"}
-          options={[
-            { value: "rendered", label: "排版" },
-            { value: "source", label: "源码" },
-          ]}
-          onChange={(v) => setSource(v === "source")}
-        />
-      </div>
-      {source ? raw : <Markdown highlight className="mx-auto max-w-3xl rounded-lg bg-panel px-6 py-5 shadow-sm">{text}</Markdown>}
+      ))}
     </div>
   );
 }
-
-/** Office 文件由后台任务转为 PDF；转换期间每 2 秒轮询一次（最多 5 分钟），PDF 原文件直接展示。 */
-function PdfPreview({ id }: { id: string }) {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setLate(true), 5 * 60_000);
-    return () => clearTimeout(t);
-  }, [id]);
-  const { data, error, isLoading } = useQuery({
-    queryKey: ["file-preview", id],
-    queryFn: () => api<{ ready: boolean; pending?: boolean; retry?: string }>(`/api/files/${id}/preview`),
-    staleTime: Infinity,
-    retry: false,
-    refetchInterval: (q) => (q.state.data?.pending && !late ? 2000 : false),
-  });
-  if (isLoading) return <Waiting text="正在生成预览…" />;
-  if (error) return <p className="py-16 text-center text-sm text-bad">{(error as Error).message}</p>;
-  if (data?.pending) {
-    if (late) return <p className="py-16 text-center text-sm text-faint">预览还没生成好，请稍后再打开，或下载后查看</p>;
-    return <Waiting text={data.retry ? `上次转换没成功（${data.retry}），正在重试…` : "正在生成预览，通常十几秒…"} />;
-  }
-  if (!data?.ready) return <p className="py-16 text-center text-sm text-faint">这个文件没法预览，请下载后查看</p>;
-  return (
-    <Suspense fallback={<Waiting text="正在打开…" />}>
-      <PdfView url={`/api/files/${id}/preview/pdf`} />
-    </Suspense>
-  );
-}
-
-function Waiting({ text }: { text: string }) {
-  return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-faint">
-      <Spinner className="h-4 w-4" />
-      {text}
-    </div>
-  );
-}
-
-export const useConversationFiles = (conversationId: string) =>
-  useQuery({ queryKey: chatKeys.files(conversationId), queryFn: () => api<ConversationFile[]>(`/api/conversations/${conversationId}/files`) });
 
 export function FilesSheet({
   conversationId,
@@ -209,9 +96,13 @@ export function FilesSheet({
   onOpenChange: (o: boolean) => void;
 }) {
   const { data: files = [], isLoading } = useConversationFiles(conversationId);
-  const [preview, setPreview] = useState<{ id: string; name: string } | null>(null);
   const outputs = files.filter((f) => f.source === "output");
   const inputs = files.filter((f) => f.source === "input");
+  // 侧滑面板会盖住右侧的预览面板，打开预览时先把它收起来
+  const preview = (id: string, name: string, title?: string) => {
+    onOpenChange(false);
+    openPreview(id, name, title);
+  };
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="文件" description="智能体在这个对话里做的文件，以及发给它的附件">
       {isLoading ? null : files.length === 0 && live.length === 0 ? (
@@ -219,14 +110,15 @@ export function FilesSheet({
       ) : (
         <div className="space-y-7">
           {live.length > 0 && <LiveGroup files={live} />}
-          {outputs.length > 0 && <Group title="成品" files={outputs} onPreview={setPreview} />}
-          {inputs.length > 0 && <Group title="附件" files={inputs} onPreview={setPreview} />}
+          {outputs.length > 0 && <Group title="成品" files={outputs} onPreview={preview} />}
+          {inputs.length > 0 && <Group title="附件" files={inputs} onPreview={preview} />}
         </div>
       )}
-      <PreviewDialog file={preview} onClose={() => setPreview(null)} />
     </Sheet>
   );
 }
+
+type OnPreview = (id: string, name: string, title?: string) => void;
 
 function LiveGroup({ files }: { files: LiveOutput[] }) {
   return (
@@ -248,7 +140,7 @@ function LiveGroup({ files }: { files: LiveOutput[] }) {
   );
 }
 
-function Group({ title, files, onPreview }: { title: string; files: ConversationFile[]; onPreview: (f: { id: string; name: string }) => void }) {
+function Group({ title, files, onPreview }: { title: string; files: ConversationFile[]; onPreview: OnPreview }) {
   return (
     <section>
       <h3 className="mb-2 text-[12px] font-medium text-faint">{title}</h3>
@@ -261,7 +153,7 @@ function Group({ title, files, onPreview }: { title: string; files: Conversation
   );
 }
 
-function FileRow({ file, onPreview }: { file: ConversationFile; onPreview: (f: { id: string; name: string }) => void }) {
+function FileRow({ file, onPreview }: { file: ConversationFile; onPreview: OnPreview }) {
   const [expanded, setExpanded] = useState(false);
   const [latest, ...older] = file.versions;
   return (
@@ -282,7 +174,7 @@ function FileRow({ file, onPreview }: { file: ConversationFile; onPreview: (f: {
             )}
           </div>
         </div>
-        <FileActions id={latest.id} name={file.name} onPreview={() => onPreview({ id: latest.id, name: file.name })} />
+        <FileActions id={latest.id} name={file.name} preview={file.preview} onPreview={() => onPreview(latest.id, file.name)} />
       </div>
       {expanded && (
         <ul className="mt-2 space-y-1 pl-8">
@@ -293,8 +185,8 @@ function FileRow({ file, onPreview }: { file: ConversationFile; onPreview: (f: {
                 {fileSize(v.size)} · {fmtTime(v.createdAt)}
               </span>
               <span className="ml-auto flex gap-3 pr-2">
-                {canPreview(file.name) && (
-                  <button type="button" className="text-accent hover:underline" onClick={() => onPreview({ id: v.id, name: file.name })}>
+                {canPreview(file.preview) && (
+                  <button type="button" className="text-accent hover:underline" onClick={() => onPreview(v.id, file.name, `${file.name}（第 ${v.version} 版）`)}>
                     预览
                   </button>
                 )}

@@ -1,4 +1,5 @@
 import type { Persona } from "@/features/persona";
+import type { PreviewKind } from "@/features/preview";
 
 export interface AgentSummary {
   id: string;
@@ -25,6 +26,7 @@ export interface DeliveredFile {
   mimeType: string;
   size: number;
   version: number;
+  preview: PreviewKind;
 }
 
 export interface ConversationFile {
@@ -32,6 +34,7 @@ export interface ConversationFile {
   name: string;
   source: "input" | "output";
   mimeType: string;
+  preview: PreviewKind;
   versions: { id: string; version: number; size: number; delivered: boolean; runId: string | null; createdAt: string }[];
 }
 

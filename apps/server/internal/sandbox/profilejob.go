@@ -22,10 +22,6 @@ type Jobs interface {
 	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
 }
 
-// unqueued 定义仍视为“队列中已存在”的任务状态；已完成或已放弃的旧任务不会阻塞重新入队（例如技能被删后重装需要重新生成 profile）。
-var unqueued = river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending,
-	rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled}}
-
 type ProfileArgs struct {
 	TenantID string `json:"tenantId"`
 	Name     string `json:"name"`
@@ -33,7 +29,7 @@ type ProfileArgs struct {
 
 func (ProfileArgs) Kind() string { return "skill_profile" }
 func (ProfileArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: BackgroundQueue, UniqueOpts: unqueued}
+	return river.InsertOpts{Queue: BackgroundQueue, UniqueOpts: queue.UniqueWhileQueued}
 }
 
 type ProfileWorker struct {
@@ -51,7 +47,7 @@ type ProfileBackfillArgs struct{}
 
 func (ProfileBackfillArgs) Kind() string { return "skill_profile_backfill" }
 func (ProfileBackfillArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: BackgroundQueue, MaxAttempts: 3, UniqueOpts: unqueued}
+	return river.InsertOpts{Queue: BackgroundQueue, MaxAttempts: 3, UniqueOpts: queue.UniqueWhileQueued}
 }
 
 type ProfileBackfillWorker struct {

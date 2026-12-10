@@ -2,12 +2,10 @@ package conversations
 
 import (
 	"context"
-	"encoding/json"
 	"sort"
 	"strings"
 
 	"orvia/internal/access"
-	"orvia/internal/agent"
 	"orvia/internal/auth"
 	"orvia/internal/events"
 	"orvia/internal/platform/apperr"
@@ -133,22 +131,6 @@ func (s *Service) Remove(ctx context.Context, u *auth.User, id string) error {
 		return err
 	}
 	return s.q.DeleteConversation(ctx, id)
-}
-
-// ToolOutput 返回单次工具调用的完整输出（实时事件流中只携带截断后的摘要）。
-func (s *Service) ToolOutput(ctx context.Context, conversationID, callID string) (string, error) {
-	data, err := s.q.ToolResult(ctx, query.ToolResultParams{ConversationID: conversationID, CallID: callID})
-	if db.NoRows(err) {
-		return "", apperr.ErrNotFound
-	}
-	if err != nil {
-		return "", err
-	}
-	var m agent.Message
-	if err := json.Unmarshal(data, &m); err != nil {
-		return "", err
-	}
-	return m.ResultText(), nil
 }
 
 func (s *Service) Events(ctx context.Context, conversationID string, after int64) ([]events.UIEvent, error) {

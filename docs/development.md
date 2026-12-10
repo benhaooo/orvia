@@ -26,7 +26,7 @@
 
 | 用途 | 做法 |
 | --- | --- |
-| 任务队列 | River。默认队列：`run`（执行一次 run）、`scheduled_tick`（每分钟检查定时任务）、`connectors_check`（每小时检查连接器）、`sandbox_cleanup`（每 10 分钟清理沙箱）。`background` 队列，一次一个：`skill_profile`、`skill_profile_backfill`（技能名片）。`preview` 队列，每个 worker 一次一个：`file_preview`（Office 文件转 PDF）。 |
+| 任务队列 | River。默认队列：`run`（执行一次 run）、`scheduled_tick`（每分钟检查定时任务）、`connectors_check`（每小时检查连接器）、`sandbox_cleanup`（每 10 分钟清理沙箱）。`background` 队列，一次一个：`skill_profile`、`skill_profile_backfill`（技能名片）。`preview` 队列，每个 worker 一次一个：`file_preview`（生成文件预览：Office 转 PDF、xlsx 解析成表格）。 |
 | 定时调度 | `scheduled_tasks.next_run_at`，到点由 `scheduled_tick` 创建 run。 |
 | 实时通知 | LISTEN/NOTIFY：`orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（渠道配置变更）、`orvia_action`（确认结果）。 |
 | 飞书长连接状态 | `integration_status` 表。 |
@@ -107,7 +107,7 @@
 
 员工飞书授权申请哪些权限，按飞书包里开着的工具算（`feishu.ScopesFor`：`offline_access`、`auth:user.id:read` 加上各工具的权限），不再手动勾选；「接入 → 飞书」只列出要在开放平台开通的用户身份权限。用飞书登录和在个人页面关联飞书只申请 `offline_access`、`auth:user.id:read`：申请的权限里只要有一项没在开放平台开通，飞书就拒绝整次授权，登录不能因为管理员开了某个工具就失效；工具第一次用到缺的权限时（飞书返回 99991679）再请员工授权一次，这时按开着的工具全部申请。缺权限时不删令牌，其他工具照常用；登录和关联时已经有令牌就保留它，不用权限更少的新令牌换掉。
 
-**工具描述**（`internal/platform/tooldesc`）：除了名字和参数，Orvia 还要知道一个工具是哪一类（搜索、阅读、发送、写入）、活动列表里显示哪个参数、确认卡片列出哪些参数，以及结果指向哪些文档。原生工具包在代码里写（`feishu.Pack` 的 `Desc`），MCP 服务在工具的 `_meta.orvia` 里给（`{"kind": "search", "summary": "query", "confirm": [{"label": "发给", "arg": "to"}]}`），结果的出处放在结果的 `_meta.orvia.sources`（`[{"title", "url", "snippet"}]`）。存在 `connector_tools.meta`；网页按它选图标、写活动摘要、选形象动作，出处显示在「参考资料」面板。这是给客户系统适配服务的约定，只能兼容地改。
+**工具描述**（`internal/platform/tooldesc`）：除了名字和参数，Orvia 还要知道一个工具是哪一类（搜索、阅读、发送、写入）、活动列表里显示哪个参数、确认卡片列出哪些参数。原生工具包在代码里写（`feishu.Pack` 的 `Desc`），MCP 服务在工具的 `_meta.orvia` 里给（`{"kind": "search", "summary": "query", "confirm": [{"label": "发给", "arg": "to"}]}`）。存在 `connector_tools.meta`；网页按它选图标、写活动摘要、选形象动作。工具返回结果里的 `_meta.orvia`（以前用来带出处 `sources`）不再读取，适配服务带上也没有影响；出处由模型按智能体的提示词写在回答里。这是给客户系统适配服务的约定，只能兼容地改。
 
 **身份透传**给连接器的员工身份里有：Orvia 的成员 id、名字、企业、邮箱、员工在单点登录里的身份（`sso_iss`、`sso_sub`，取第一个 OIDC 身份），以及飞书的 open_id / union_id。客户自己的系统（KMS、OA 等）用这些对上它自己的账号；要接这类系统，给客户写一个 MCP 适配服务和 Orvia 一起部署，按上面的约定返回描述和出处，不往 Orvia 里加客户专属的代码。
 
@@ -119,7 +119,7 @@
 - 命令输出在服务端最多保留开头和结尾各 512 KB，中间省略；连接沙箱服务 10 秒、等它开始回应 2 分钟就算失败，回复结束时收集成品最多等 2 分钟，卡住的沙箱不会一直锁住会话。统计运行台数和占一个名额在同一个事务里完成，事务持有这个租户的 advisory lock，所以多个进程同时开沙箱也不会超过上限；真正开沙箱在锁外。新开的沙箱先占一行没有 id 的占位，开好后写上 id，3 分钟还没开好的占位不再计数（清理时标记销毁）；恢复暂停的沙箱时先把 `last_used_at` 改成现在，恢复失败就改回去。长任务每次续期也会更新 `last_used_at`，不会被当成暂停的沙箱清理掉。暂停的沙箱默认最多留 20 台。
 - 定时清理处理所有还有沙箱或文件的租户，包括从没保存过沙箱设置、或已经停用沙箱的。
 - 沙箱里固定三个目录：`/workspace/inputs/` 放员工发来的附件，`/workspace/outputs/` 放成品，`/skills/` 是这个智能体能用的技能（每次开机重新写入）。
-- 附件和 `outputs/` 里的成品存进文件库（`files` 表），同一路径内容变了就记新版本；沙箱重建时把附件和最新版成品放回去。过程文件只在沙箱里。
+- 附件和 `outputs/` 里的成品存进文件库（`internal/files`，`files` 表），同一路径内容变了就记新版本；沙箱重建时把附件和最新版成品放回去。过程文件只在沙箱里。文件库是独立的一层，`sandbox` 依赖它：开机时取文件，运行结束后存成品；唯一的反向需求（Office 转 PDF 要用沙箱）通过 `files.Converter` 接口，在 `cmd/orvia` 里接上。
 - 交付：`present_files` 交的文件，回复结束后飞书里发文件消息、网页里显示在回复下面；模型一个都没交时，run 结束时把新增或改动的成品当作交付发出。
 - 沙箱里没有任何凭据；要用员工身份的事照旧走现有工具。网络策略只管沙箱自己往外连，内网地址任何时候都访问不到。
 - 模型能看图时（模型设置里的「能看图」），`view` 图片会先在沙箱里缩小（长边不超过 1568 像素、约 115 万像素以内，没有透明通道的转成 JPEG），再发给模型，原文件不变；原图最大 50 MB。提示词要求做好的文件转成图片逐页检查（技能有自己的做法就按技能，没有就 LibreOffice 转 PDF、`pdftoppm` 转图片）。
@@ -129,7 +129,12 @@
 - 构建新模板的步骤见[沙箱模板构建](sandbox-template.md)。后台「沙箱 → 规格 → 怎么构建模板」中有同样的步骤。
 - 附件：网页上传（`POST /api/conversations/{id}/uploads`，随消息带上文件 id）、飞书私聊发文件，或在群里回复一条文件消息并 @ 机器人。都存进文件库，run 开始时放进 `inputs/`。
 - 过程中每次命令或写文件后，系统列一次 `outputs/`，有变化就发 `outputs` 网页事件，文件面板实时显示正在做的文件。
-- 预览：网页上用 pdf.js 显示 PDF，按页滚动加载，文字能选中、复制和搜索，可以缩放。PDF 文件直接显示原文件。PPT、Word、Excel 存进文件库时（员工上传的附件、agent 留下的成品）投递一个 River 任务（`file_preview`，`preview` 队列，每个 worker 一次转一个），临时开一台断网的沙箱用 LibreOffice 转成 PDF，存进 `file_previews`；Excel 每个工作表转成一整页（`SinglePageSheets`），不按打印纸张切开。队列按优先级取任务：有人正在打开的文件最先，其次是成品，最后是附件。打开一个还没转好的文件时，再投一个标了「已打开」的任务排到最前，两个任务谁先跑谁转，另一个看到已经转好就直接结束；网页每 2 秒问一次，最多等 5 分钟。没有空闲名额时任务推迟 20 秒再试，不算失败次数，让回复先用；转换出错最多试 3 次。不用会话自己的沙箱：那样会和模型同时跑 LibreOffice，还要等会话。临时沙箱在 `sandbox_ephemeral` 里占一个名额，用完删掉，最多 4 分钟后自动不再计数。pdf.js 运行时要用的中日韩字符映射、标准字体和图像解码器由 Vite 插件从 `pdfjs-dist` 复制到 `/pdfjs/`。Markdown 文件按排版显示（和聊天回复同一个组件），可以切换看源码；其他文本文件显示原文。
+- 预览（`internal/files`）：每个文件按扩展名和大小得到一种预览方式（`files.PreviewOf`）：`pdf`、`office`（PPT、Word、xls、ods 等，以及超过 10 MB 的 xlsx）、`sheet`（xlsx）、`image`、`markdown`、`text`、`none`。文件列表和交付事件都带着这个值，网页据此决定能不能预览。流程只有一条：网页先问 `GET /api/files/{id}/preview` 要状态（`ready` / `pending` / `none`），好了再从 `GET /api/files/{id}/preview/content` 取内容，交给对应的组件显示。
+  - 要先生成预览内容的方式（`office`、`sheet`）各有一个生成函数（`producer`），结果存进 `file_previews`。文件存进文件库时（员工上传的附件、agent 留下的成品）投递一个 River 任务（`file_preview`，`preview` 队列，每个 worker 一次做一个）。队列按优先级取任务：有人正在打开的文件最先，其次是成品，最后是附件。打开一个还没生成好的文件时，再投一个标了「已打开」的任务排到最前，两个任务谁先跑谁生成，另一个看到已经生成就直接结束；网页每 2 秒问一次，最多等 5 分钟。生成出错最多试 3 次；文件本身打不开（损坏、转换失败、结果太大）记为不能预览，不再试。
+  - `office`：`files` 只认 `Converter` 接口，由 `sandbox` 实现（`ConvertToPDF`）：临时开一台断网的沙箱，用 LibreOffice 转成 PDF；电子表格每个工作表转成一整页（`SinglePageSheets`），不按打印纸张切开。沙箱没启用时不能预览。没有空闲名额时任务推迟 20 秒再试，不算失败次数，让回复先用。不用会话自己的沙箱：那样会和模型同时跑 LibreOffice，还要等会话。临时沙箱在 `sandbox_ephemeral` 里占一个名额，用完删掉，最多 4 分钟后自动不再计数。
+  - `sheet`：在服务进程里用 excelize 解析成表格 JSON（结构见 `internal/files/preview_sheet.go`），带单元格的显示值、合并单元格、列宽、粗体斜体、字色底色、对齐。每个工作表最多取 500 行、50 列，超出的部分提示下载；隐藏的工作表不显示。没有缓存值的公式（程序写的 xlsx 常见）现场计算，每个文件最多算 200 个，算不出来显示公式本身。超过 10 MB 的 xlsx 不在服务进程里解析（解压和共享字符串表都要占内存），改走 `office`。
+  - `pdf`、`image`、`markdown`、`text` 不用生成，`/preview/content` 直接返回原文件。文本一律按 `text/plain` 返回，`.html` 之类的文件不会被浏览器当成网页执行。
+  - 网页：预览在右侧面板里打开（`features/panel`），一个文件一个 tab；点文件就打开面板并切到它的 tab；智能体交付文件时（实时收到的 `files` 事件，不含打开会话时回放的历史）自动打开这些文件，停在第一个。tab 多了横向滚动，切到的 tab 会滚到看得见的地方。收起面板只是隐藏，tab 都保留，再展开回到原来的 tab；换会话时才清空。各预览方式的组件在 `features/preview`：PDF 用 pdf.js 显示，按页滚动加载，文字能选中、复制和搜索，可以缩放（页数和缩放按钮在预览头部右侧，显示组件通过 `Toolbar` 放进头部预留的位置）；表格画成带行号、列号的网格，首行首列固定，底部切换工作表，按纸面显示（白底，不跟随深色模式）；Markdown 按排版显示（和聊天回复同一个组件），可以切换看源码；其他文本文件显示原文。pdf.js 运行时要用的中日韩字符映射、标准字体和图像解码器由 Vite 插件从 `pdfjs-dist` 复制到 `/pdfjs/`。
 
 **技能**：格式和 Claude、Codex、skills.sh 通用（Agent Skills：带 `SKILL.md` 的文件夹，开头的 YAML 写 `name`、`description`）。
 

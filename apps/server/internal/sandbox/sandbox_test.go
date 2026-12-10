@@ -26,20 +26,12 @@ func TestEnvelopes(t *testing.T) {
 	}
 }
 
-func TestPathsAndNames(t *testing.T) {
+func TestResolve(t *testing.T) {
 	cases := map[string]string{"outputs/a.pptx": "/workspace/outputs/a.pptx", "/workspace/outputs/../x": "/workspace/x", " /tmp/a ": "/tmp/a"}
 	for in, want := range cases {
 		if got := resolve(in); got != want {
 			t.Errorf("resolve(%q) = %q", in, got)
 		}
-	}
-	for in, want := range map[string]string{"../../etc/passwd": "passwd", "a:b?.txt": "a_b_.txt", "": "file", "季度 汇报.pptx": "季度 汇报.pptx"} {
-		if got := safeName(in); got != want {
-			t.Errorf("safeName(%q) = %q", in, got)
-		}
-	}
-	if mimeOf("A.PPTX") != mimeTypes[".pptx"] || mimeOf("x.unknownext") != "application/octet-stream" {
-		t.Error("mimeOf")
 	}
 }
 

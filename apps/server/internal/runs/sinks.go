@@ -10,9 +10,9 @@ import (
 	"orvia/internal/agent"
 	"orvia/internal/events"
 	"orvia/internal/feishu"
+	"orvia/internal/files"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/tooldesc"
-	"orvia/internal/sandbox"
 	"orvia/internal/tasks"
 )
 
@@ -21,7 +21,7 @@ type End struct {
 	Error   string
 	Aborted bool
 	Usage   *agent.RunUsage
-	Files   []sandbox.File
+	Files   []files.File
 }
 
 // 工具在前端展示所需的元信息：面向用户的中文名称及分类/摘要描述规则。
@@ -140,9 +140,6 @@ func (s *WebSink) Event(e agent.Event, describe Describe) {
 	case "tool_end":
 		output := []rune(e.Output)
 		data := map[string]any{"id": e.ToolCallID, "name": e.Name, "ok": !e.IsError, "output": string(output[:min(len(output), 4000)]), "ms": e.DurationMs}
-		if d, ok := e.Details.(map[string]any); ok && d["sources"] != nil {
-			data["sources"] = d["sources"]
-		}
 		s.emit("tool_end", data, false)
 	case "compact_start":
 		s.emit("tool_start", map[string]any{"id": e.ToolCallID, "name": e.Name, "label": compactLabel, "args": map[string]any{}}, false)

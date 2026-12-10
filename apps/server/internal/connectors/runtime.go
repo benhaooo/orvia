@@ -217,11 +217,7 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 			if text == "" {
 				text = "（没有返回内容）"
 			}
-			details := map[string]any{"connector": c.Name, "tool": r.Name}
-			if src := tooldesc.SourcesFromMeta(res.Meta); len(src) > 0 {
-				details["sources"] = src
-			}
-			return agent.Text(text, details)
+			return agent.Text(text, map[string]any{"connector": c.Name, "tool": r.Name})
 		},
 	}
 }

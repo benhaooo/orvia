@@ -1,5 +1,4 @@
-import { useMemo, useState } from "react";
-import { sourceOf, type Source } from "@/features/sources";
+import { useState } from "react";
 import { PixelAvatar, type Persona } from "@/features/persona";
 import { IconButton, Markdown, cx } from "@/ui";
 import { Check, Copy } from "@/ui/icons";
@@ -8,15 +7,10 @@ import { Activity } from "./Activity";
 import { useReplyAvatar } from "./avatarState";
 import { ConfirmCard } from "./ConfirmCard";
 import { DeliveredFiles } from "./Files";
-import { SourcesCard } from "./SourcesCard";
 
 type ReplyBlock = Extract<Block, { kind: "reply" }>;
 
 export function Reply({ block, persona, conversationId }: { block: ReplyBlock; persona: Persona | undefined; conversationId: string }) {
-  const sources = useMemo(
-    () => block.tools.map((t) => sourceOf(t, conversationId)).filter((s): s is Source => !!s),
-    [block.tools, conversationId],
-  );
   const lastText = block.parts.findLast((p) => p.kind === "assistant");
   const showActivity = block.tools.length > 0 || block.live;
   const avatar = useReplyAvatar(block);
@@ -41,7 +35,6 @@ export function Reply({ block, persona, conversationId }: { block: ReplyBlock; p
             </p>
           ),
         )}
-        {sources.length > 0 && !block.live && <SourcesCard sources={sources} />}
         {!block.live && lastText && <CopyButton text={replyText(block)} />}
       </div>
     </div>

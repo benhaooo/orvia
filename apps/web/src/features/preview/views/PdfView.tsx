@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { GlobalWorkerOptions, TextLayer, getDocument, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { Spinner } from "@/ui/icons";
+import { IconButton, Tooltip } from "@/ui";
+import { Minus, Plus, Spinner } from "@/ui/icons";
+import { Toolbar } from "./common";
 import "./pdf.css";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -64,20 +66,20 @@ export default function PdfView({ url }: { url: string }) {
   return (
     <div>
       {doc && (
-        <div className="sticky top-0 z-10 -mx-5 -mt-4 mb-4 flex items-center justify-between border-b border-line bg-panel/95 px-5 py-2 text-xs text-muted backdrop-blur">
-          <span>共 {doc.numPages} 页</span>
-          <div className="flex items-center gap-1">
-            <ZoomButton label="缩小" disabled={zoom === ZOOMS[0]} onClick={() => step(-1)}>
-              −
-            </ZoomButton>
-            <button type="button" className="w-12 rounded-md py-1 text-center hover:bg-hover" onClick={() => setZoom(1)} title="适应宽度">
+        <Toolbar>
+          <span className="px-1.5 text-muted tabular-nums">共 {doc.numPages} 页</span>
+          <IconButton label="缩小" className="h-7 w-7" disabled={zoom === ZOOMS[0]} onClick={() => step(-1)}>
+            <Minus className="h-3.5 w-3.5" />
+          </IconButton>
+          <Tooltip content="适应宽度">
+            <button type="button" className="h-7 w-12 rounded-lg text-muted tabular-nums hover:bg-hover hover:text-fg" onClick={() => setZoom(1)}>
               {Math.round(zoom * 100)}%
             </button>
-            <ZoomButton label="放大" disabled={zoom === ZOOMS[ZOOMS.length - 1]} onClick={() => step(1)}>
-              +
-            </ZoomButton>
-          </div>
-        </div>
+          </Tooltip>
+          <IconButton label="放大" className="h-7 w-7" disabled={zoom === ZOOMS[ZOOMS.length - 1]} onClick={() => step(1)}>
+            <Plus className="h-3.5 w-3.5" />
+          </IconButton>
+        </Toolbar>
       )}
       <div ref={box} className="space-y-4 overflow-x-auto">
         {error ? (
@@ -92,14 +94,6 @@ export default function PdfView({ url }: { url: string }) {
         )}
       </div>
     </div>
-  );
-}
-
-function ZoomButton({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: string }) {
-  return (
-    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="h-7 w-7 rounded-md text-base leading-none hover:bg-hover disabled:opacity-40">
-      {children}
-    </button>
   );
 }
 

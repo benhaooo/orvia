@@ -168,8 +168,10 @@ type File struct {
 }
 
 type FilePreview struct {
-	FileID string `json:"fileId"`
-	Pdf    []byte `json:"pdf"`
+	FileID      string `json:"fileId"`
+	TenantID    string `json:"tenantId"`
+	ContentType string `json:"contentType"`
+	Body        []byte `json:"body"`
 }
 
 type IdentityProvider struct {

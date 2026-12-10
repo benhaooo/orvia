@@ -311,10 +311,10 @@ const TABLES = [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次运行产生的", "runs"],
     ["user_id", "uuid", "fk null", "", "users"], ["source", "text", "", "input / output"], ["path", "text", "", "沙箱里的路径，如 outputs/周报.pptx"], ["version", "integer", "", "和 conversation_id、path 一起唯一"],
     ["name", "text", "", ""], ["mime_type", "text", "", ""], ["size", "bigint", "", ""], ["sha256", "text", "", "内容没变就不记新版本"], ["delivered", "boolean", "", "交给过员工"],
-    ["content", "bytea", "", "文件内容"], ["has_preview", "boolean", "null", "有没有转好的预览 PDF；为空表示还没转，false 表示转不了。PDF 文件本身就是预览，不用转"],
+    ["content", "bytea", "", "文件内容"], ["has_preview", "boolean", "null", "需要生成预览内容的文件（Office、xlsx）有没有生成好；为空表示还没生成，false 表示不能预览。PDF、图片、文本直接显示原文件，不用这一列"],
     ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "下载或放回沙箱时更新"]] },
-  { id: "file_previews", d: "box", cn: "文件预览", desc: "PPT、Word、Excel 转成的 PDF，用来在网页上预览：文件存进来时由后台任务在沙箱里用 LibreOffice 转好。文件删除时一并删除。", cols: [
-    ["file_id", "uuid", "pk fk", "", "files"], ["pdf", "bytea", "", "转好的 PDF；Excel 每个工作表一页"]] },
+  { id: "file_previews", d: "box", cn: "文件预览", desc: "生成好的预览内容：Office 文件在沙箱里用 LibreOffice 转成的 PDF（最大 50 MB），xlsx 在服务进程里解析成的表格 JSON（最大 8 MB）。文件存进来时由后台任务生成。随文件一起删除，不用单独清理。", cols: [
+    ["file_id", "uuid", "pk fk", "", "files"], ["tenant_id", "uuid", "fk", "", "tenants"], ["content_type", "text", "", "application/pdf 或 application/json"], ["body", "bytea", "", "PDF，或表格 JSON（结构见 internal/files/preview_sheet.go）"]] },
   { id: "skills", d: "box", cn: "技能", desc: "管理员装到电脑上的技能（带 SKILL.md 的文件夹，和 Claude、skills.sh 的格式通用），来自 GitHub、skills.sh 或上传的 zip。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "uq", "技能名；和 tenant_id 一起唯一"], ["description", "text", "", "SKILL.md 里的说明"],
     ["license", "text", "", "SKILL.md 里写的许可证"], ["source", "text", "", "github / upload"], ["source_url", "text", "", "来源：owner/repo、链接或 zip 文件名"], ["path", "text", "", "在仓库里的文件夹"],

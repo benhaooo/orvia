@@ -52,9 +52,6 @@ update conversations set deleted_at = now() where id = $1;
 -- name: BusyConversations :many
 select distinct conversation_id from runs where conversation_id = any(@ids::uuid[]) and status in ('queued', 'running');
 
--- name: ToolResult :one
-select data from messages where conversation_id = $1 and role = 'toolResult' and data->>'toolCallId' = @call_id::text limit 1;
-
 -- name: InsertEvent :one
 insert into events (tenant_id, conversation_id, run_id, type, data) values ($1, $2, $3, $4, $5) returning id;
 

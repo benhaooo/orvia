@@ -30,6 +30,7 @@ import (
 	"orvia/internal/connectors"
 	"orvia/internal/conversations"
 	"orvia/internal/feishu"
+	"orvia/internal/files"
 	"orvia/internal/integrations"
 	"orvia/internal/models"
 	"orvia/internal/persona"
@@ -105,6 +106,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	sbx := sandbox.New(pool, box, cfg.Sandbox)
 	ms := models.New(pool, box)
 	sbx.Describe = ms.Complete
+	fl := files.New(pool, sbx)
+	sbx.Files = fl
 
 	if cfg.Gateway {
 		if err := setup.Prepare(ctx, pool, cfg, box); err != nil {
@@ -123,7 +126,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		river.AddWorker(workers, &sandbox.CleanupWorker{Sandbox: sbx})
 		river.AddWorker(workers, &sandbox.ProfileWorker{Sandbox: sbx})
 		river.AddWorker(workers, &sandbox.ProfileBackfillWorker{Sandbox: sbx})
-		river.AddWorker(workers, &sandbox.PreviewWorker{Sandbox: sbx})
+		river.AddWorker(workers, &files.PreviewWorker{Files: fl})
 		opts.Workers = workers
 		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute(), connectors.Hourly(), sandbox.Every10Minutes()}
 	}
@@ -133,6 +136,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	ts.Queue = q
 	sbx.Jobs = q.Client
+	fl.Jobs = q.Client
 
 	fs.Start(ctx, hub)
 	if ctx.Err() != nil {
@@ -208,7 +212,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	(&models.Handlers{Models: ms, Sessions: sessions}).Register(mux)
 	(&atlas.Handlers{Atlas: atlas.New(pool, cs), Sessions: sessions, Hub: hub}).Register(mux)
 	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
-	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth}).Register(mux)
+	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions, Access: acc}).Register(mux)
+	(&files.Handlers{Files: fl, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth}).Register(mux)
 	(&integrations.Handlers{Integrations: integrations.New(pool, fs, box, hub, cfg), Sessions: sessions}).Register(mux)
 	(&persona.Handlers{Sessions: sessions}).Register(mux)
 	mux.Handle("/api/", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {

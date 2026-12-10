@@ -1,9 +1,10 @@
 // Package tooldesc 描述工具在名称和 schema 之外的展示与交互元信息，供前端渲染活动列表和自然语言确认卡片。
-// 内置工具集在代码中直接构造；外部 MCP server 则通过工具定义及返回结果里 _meta["orvia"] 传入同构 JSON。
+// 内置工具集在代码中直接构造；外部 MCP server 则通过工具定义里的 _meta["orvia"] 传入同构 JSON。
 // 该结构属于对外适配器契约，变更需保持向后兼容：
 //
-// Tool _meta:   {"orvia": {"kind": "search", "summary": "query", "confirm": [{"label": "发给", "arg": "to"}]}}
-// Result _meta: {"orvia": {"sources": [{"title": "…", "url": "https://…", "snippet": "…"}]}}
+// Tool _meta: {"orvia": {"kind": "search", "summary": "query", "confirm": [{"label": "发给", "arg": "to"}]}}
+//
+// 工具返回结果里的 _meta["orvia"]（以前用来带 sources）不再读取；适配服务继续带上也没有影响。
 package tooldesc
 
 import (
@@ -36,12 +37,6 @@ type Field struct {
 	Arg   string `json:"arg"`
 }
 
-type Source struct {
-	Title   string `json:"title"`
-	URL     string `json:"url,omitempty"`
-	Snippet string `json:"snippet,omitempty"`
-}
-
 // FromMeta 从工具的 _meta 中提取 Desc；缺失或格式非法时返回零值。
 func FromMeta(meta map[string]any) Desc {
 	var d Desc
@@ -58,27 +53,6 @@ func Parse(raw []byte) Desc {
 	var d Desc
 	_ = json.Unmarshal(raw, &d)
 	return d
-}
-
-// SourcesFromMeta 从工具返回结果的 _meta 中提取引用来源列表。
-func SourcesFromMeta(meta map[string]any) []Source {
-	raw, ok := meta[MetaKey]
-	if !ok {
-		return nil
-	}
-	var m struct {
-		Sources []Source `json:"sources"`
-	}
-	if b, err := json.Marshal(raw); err == nil {
-		_ = json.Unmarshal(b, &m)
-	}
-	out := m.Sources[:0]
-	for _, s := range m.Sources {
-		if strings.TrimSpace(s.Title) != "" {
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 // SummaryOf 返回活动列表中展示的调用摘要文本。

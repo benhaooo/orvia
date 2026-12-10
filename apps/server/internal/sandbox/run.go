@@ -2,20 +2,16 @@ package sandbox
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
-	"mime"
 	"path"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"orvia/internal/agent"
-
+	"orvia/internal/files"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
@@ -25,7 +21,6 @@ const (
 	inputsDir    = workspace + "/inputs"
 	outputsDir   = workspace + "/outputs"
 	skillsDir    = "/skills"
-	maxFile      = 50 << 20
 	maxDelivered = 10
 	waitForRoom  = 5 * time.Minute
 )
@@ -47,15 +42,6 @@ type LiveOutput struct {
 	Modified time.Time `json:"modified"`
 }
 
-type File struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	MimeType string `json:"mimeType"`
-	Size     int64  `json:"size"`
-	Version  int    `json:"version"`
-	Data     []byte `json:"-"`
-}
-
 // Run 管理单次对话运行对会话沙箱的使用；沙箱延迟到首次工具调用时才真正打开。
 type Run struct {
 	Tools  []*agent.Tool
@@ -70,7 +56,7 @@ type Run struct {
 	sbx         *Sandbox
 	lastConnect time.Time
 	inputs      []string
-	presented   []File
+	presented   []files.File
 	outputsSig  string
 }
 
@@ -97,14 +83,11 @@ func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, allowe
 func (r *Run) Active() bool { return len(r.Tools) > 0 }
 
 func (r *Run) AddInput(ctx context.Context, name string, data []byte) (string, error) {
-	name = safeName(name)
-	rel := "inputs/" + name
-	sum := sha256.Sum256(data)
-	if _, err := r.s.insertFile(ctx, query.InsertFileParams{TenantID: r.info.TenantID, ConversationID: r.info.ConversationID,
-		RunID: nilIfEmpty(r.info.RunID), UserID: nilIfEmpty(r.info.UserID), Source: "input", Path: rel, Name: name,
-		MimeType: mimeOf(name), Size: int64(len(data)), Sha256: hex.EncodeToString(sum[:]), Content: data}); err != nil {
+	f, err := r.s.Files.SaveInput(ctx, r.scope(), name, data)
+	if err != nil {
 		return "", err
 	}
+	rel := f.Path
 	r.mu.Lock()
 	r.inputs = append(r.inputs, rel)
 	sbx := r.sbx
@@ -118,7 +101,7 @@ func (r *Run) AddInput(ctx context.Context, name string, data []byte) (string, e
 }
 
 func (r *Run) UseInputs(ctx context.Context, ids []string) ([]string, error) {
-	rows, err := r.s.q.InputFiles(ctx, query.InputFilesParams{ConversationID: r.info.ConversationID, Ids: ids})
+	rows, err := r.s.Files.Inputs(ctx, r.info.ConversationID, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +115,7 @@ func (r *Run) UseInputs(ctx context.Context, ids []string) ([]string, error) {
 	r.mu.Unlock()
 	if sbx != nil {
 		for _, f := range rows {
-			data, err := r.s.q.LatestFileContent(ctx, query.LatestFileContentParams{ConversationID: r.info.ConversationID, Path: f.Path})
+			data, err := r.s.Files.LatestContent(ctx, r.info.ConversationID, f.Path)
 			if err == nil {
 				err = sbx.WriteFile(ctx, workspace+"/"+f.Path, data)
 			}
@@ -232,103 +215,6 @@ func (r *Run) discard(ctx context.Context, c *Client, id string, saved bool) {
 	}
 }
 
-// seat 代表租户并发运行上限中的一个名额占位。会话沙箱通过 sandboxes 表行占位：新建时先写入无 sandbox_id 的占位行（create != nil），
-// 恢复暂停沙箱时刷新 last_used_at；不属于任何会话的预览任务则写入 sandbox_ephemeral 表，有效期为 ephemeral。
-type seat struct {
-	tenantID       string
-	conversationID string
-	create         *machine
-	lastUsed       time.Time
-	ephemeral      time.Duration
-
-	ephemeralID string
-}
-
-// withRoom 先抢占名额（名额满或服务端资源不足时最多等待重试 waitForRoom），随后在锁外执行 start。
-// 若 start 失败会归还名额；预览任务的名额在结束后通过 release 主动释放。
-func (s *Service) withRoom(ctx context.Context, st Settings, seat *seat, start func() (*Sandbox, error)) (*Sandbox, error) {
-	deadline := time.Now().Add(waitForRoom)
-	for {
-		claimed, err := s.claim(ctx, st, seat)
-		if err != nil {
-			return nil, err
-		}
-		if claimed {
-			sbx, err := start()
-			if err == nil {
-				return sbx, nil
-			}
-			s.giveBack(ctx, seat, err)
-			if !errors.Is(err, ErrNoCapacity) {
-				return nil, err
-			}
-		}
-		if time.Now().After(deadline) {
-			return nil, ErrNoCapacity
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(5 * time.Second):
-		}
-	}
-}
-
-// claim 在持有租户级 advisory lock 的单个事务内统计占用并抢占名额，确保跨进程并发启动的对话和预览不会超卖名额。
-// 锁仅覆盖这两条数据库语句，实际创建沙箱在释放锁后进行。
-func (s *Service) claim(ctx context.Context, st Settings, seat *seat) (bool, error) {
-	claimed := false
-	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		if err := q.LockSandboxRoom(ctx, seat.tenantID); err != nil {
-			return err
-		}
-		conv := seat.conversationID
-		if conv == "" {
-			conv = "00000000-0000-0000-0000-000000000000"
-		}
-		n, err := q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{TenantID: seat.tenantID, ConversationID: conv, IdleMinutes: int32(st.IdleMinutes)})
-		if err != nil || int(n) >= st.MaxRunning {
-			return err
-		}
-		switch {
-		case seat.conversationID == "":
-			seat.ephemeralID, err = q.ClaimEphemeral(ctx, query.ClaimEphemeralParams{TenantID: seat.tenantID, Seconds: int32(seat.ephemeral.Seconds())})
-		case seat.create != nil:
-			err = q.ClaimNewSandbox(ctx, query.ClaimNewSandboxParams{ConversationID: seat.conversationID, TenantID: seat.tenantID,
-				Template: seat.create.Template, Network: seat.create.key()})
-		default:
-			err = q.TouchSandbox(ctx, seat.conversationID)
-		}
-		claimed = err == nil
-		return err
-	})
-	return claimed && err == nil, err
-}
-
-func (s *Service) giveBack(ctx context.Context, seat *seat, why error) {
-	ctx = context.WithoutCancel(ctx)
-	var err error
-	switch {
-	case seat.conversationID == "":
-		err = s.release(ctx, seat)
-	case seat.create != nil || errors.Is(why, ErrGone):
-		err = s.q.KillSandboxRow(ctx, seat.conversationID)
-	default:
-		err = s.q.RestoreSandboxUse(ctx, query.RestoreSandboxUseParams{ConversationID: seat.conversationID, LastUsedAt: seat.lastUsed})
-	}
-	if err != nil {
-		slog.Warn("give back sandbox place", "conversation", seat.conversationID, "err", err)
-	}
-}
-
-func (s *Service) release(ctx context.Context, seat *seat) error {
-	if seat.ephemeralID == "" {
-		return nil
-	}
-	return s.q.ReleaseEphemeral(context.WithoutCancel(ctx), seat.ephemeralID)
-}
-
 // prepare 每次都会重新写入技能目录（确保跟随服务发布更新）；对于新建沙箱，还会恢复会话历史附件与最新产出文件，
 // 对于恢复的沙箱则只同步本轮新传入的附件。
 func (r *Run) prepare(ctx context.Context, sbx *Sandbox, fresh bool) error {
@@ -342,20 +228,20 @@ func (r *Run) prepare(ctx context.Context, sbx *Sandbox, fresh bool) error {
 		return err
 	}
 	if fresh {
-		files, err := r.s.q.LatestFiles(ctx, r.info.ConversationID)
+		saved, err := r.s.Files.LatestAll(ctx, r.info.ConversationID)
 		if err != nil {
 			return err
 		}
-		for _, f := range files {
+		for _, f := range saved {
 			if err := sbx.WriteFile(ctx, workspace+"/"+f.Path, f.Content); err != nil {
 				return err
 			}
-			_ = r.s.q.TouchFile(ctx, f.ID)
+			_ = r.s.Files.Touch(ctx, f.ID)
 		}
 		return nil
 	}
 	for _, rel := range r.inputs {
-		f, err := r.s.q.LatestFileContent(ctx, query.LatestFileContentParams{ConversationID: r.info.ConversationID, Path: rel})
+		f, err := r.s.Files.LatestContent(ctx, r.info.ConversationID, rel)
 		if err != nil {
 			continue
 		}
@@ -368,7 +254,7 @@ func (r *Run) prepare(ctx context.Context, sbx *Sandbox, fresh bool) error {
 
 // Finish 在本次运行结束时收尾：成功时把 outputs/ 中新增或修改的文件落库保存，并返回待交付的文件列表
 // （优先返回模型显式调用 present_files 交付的文件；若模型未交付任何文件，则自动交付所有新增或修改的文件）。
-func (r *Run) Finish(ctx context.Context, ok bool) []File {
+func (r *Run) Finish(ctx context.Context, ok bool) []files.File {
 	r.mu.Lock()
 	sbx, presented := r.sbx, r.presented
 	r.mu.Unlock()
@@ -385,13 +271,13 @@ func (r *Run) Finish(ctx context.Context, ok bool) []File {
 	for _, f := range presented {
 		done[f.ID] = true
 	}
-	var changed []File
+	var changed []files.File
 	for _, e := range entries {
-		if e.Dir || e.Size > maxFile || strings.HasPrefix(e.Name, ".") {
+		if e.Dir || e.Size > files.MaxSize || strings.HasPrefix(e.Name, ".") {
 			continue
 		}
 		rel := strings.TrimPrefix(e.Path, workspace+"/")
-		if latest, err := r.s.q.LatestFile(ctx, query.LatestFileParams{ConversationID: r.info.ConversationID, Path: rel}); err == nil &&
+		if latest, err := r.s.Files.Latest(ctx, r.info.ConversationID, rel); err == nil &&
 			latest.Size == e.Size && !e.Modified.After(latest.CreatedAt) {
 			continue
 		}
@@ -411,36 +297,21 @@ func (r *Run) Finish(ctx context.Context, ok bool) []File {
 	// 模型生成了文件但忘记调用 present_files 时仍自动标记交付，保证飞书等渠道的用户能收到文件。
 	changed = changed[:min(len(changed), maxDelivered)]
 	for _, f := range changed {
-		_ = r.s.q.MarkFileDelivered(ctx, f.ID)
+		_ = r.s.Files.MarkDelivered(ctx, f.ID)
 	}
 	return changed
 }
 
-func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered bool) (File, bool, error) {
-	data, err := sbx.ReadFile(ctx, full, maxFile)
+func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered bool) (files.File, bool, error) {
+	data, err := sbx.ReadFile(ctx, full, files.MaxSize)
 	if err != nil {
-		return File{}, false, err
+		return files.File{}, false, err
 	}
-	rel := strings.TrimPrefix(full, workspace+"/")
-	name := path.Base(full)
-	sum := sha256.Sum256(data)
-	hash := hex.EncodeToString(sum[:])
-	f := File{Name: name, MimeType: mimeOf(name), Size: int64(len(data)), Data: data}
-	if latest, err := r.s.q.LatestFile(ctx, query.LatestFileParams{ConversationID: r.info.ConversationID, Path: rel}); err == nil && latest.Sha256 == hash {
-		f.ID, f.Version = latest.ID, int(latest.Version)
-		if delivered && !latest.Delivered {
-			_ = r.s.q.MarkFileDelivered(ctx, latest.ID)
-		}
-		return f, false, nil
-	}
-	row, err := r.s.insertFile(ctx, query.InsertFileParams{TenantID: r.info.TenantID, ConversationID: r.info.ConversationID,
-		RunID: nilIfEmpty(r.info.RunID), UserID: nilIfEmpty(r.info.UserID), Source: "output", Path: rel, Name: name,
-		MimeType: f.MimeType, Size: f.Size, Sha256: hash, Delivered: delivered, Content: data})
-	if err != nil {
-		return File{}, false, err
-	}
-	f.ID, f.Version = row.ID, int(row.Version)
-	return f, true, nil
+	return r.s.Files.SaveOutput(ctx, r.scope(), strings.TrimPrefix(full, workspace+"/"), data, delivered)
+}
+
+func (r *Run) scope() files.Scope {
+	return files.Scope{TenantID: r.info.TenantID, ConversationID: r.info.ConversationID, RunID: r.info.RunID, UserID: r.info.UserID}
 }
 
 func resolve(p string) string {
@@ -449,41 +320,6 @@ func resolve(p string) string {
 		p = workspace + "/" + p
 	}
 	return path.Clean(p)
-}
-
-func safeName(name string) string {
-	name = path.Base(strings.ReplaceAll(strings.TrimSpace(name), "\\", "/"))
-	name = strings.Map(func(r rune) rune {
-		if r < 32 || strings.ContainsRune(`/:*?"<>|`, r) {
-			return '_'
-		}
-		return r
-	}, name)
-	if name == "" || name == "." || name == ".." {
-		name = "file"
-	}
-	return name
-}
-
-var mimeTypes = map[string]string{
-	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-	".ppt":  "application/vnd.ms-powerpoint", ".doc": "application/msword", ".xls": "application/vnd.ms-excel",
-	".pdf": "application/pdf", ".csv": "text/csv", ".md": "text/markdown", ".txt": "text/plain", ".json": "application/json",
-	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
-	".zip": "application/zip", ".html": "text/html",
-}
-
-func mimeOf(name string) string {
-	ext := strings.ToLower(path.Ext(name))
-	if t, ok := mimeTypes[ext]; ok {
-		return t
-	}
-	if t := mime.TypeByExtension(ext); t != "" {
-		return t
-	}
-	return "application/octet-stream"
 }
 
 func nilIfEmpty(s string) *string {

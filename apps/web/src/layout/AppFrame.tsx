@@ -45,7 +45,7 @@ export function AppFrame({ rail, sidebar, aside, children }: { rail: ReactNode; 
             {drawer && <div className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => setDrawer(false)} />}
             <main className="flex min-w-0 flex-1 flex-col">{children}</main>
             {aside && (
-              <aside className="slide-in-right flex flex-col border-line bg-panel max-lg:fixed max-lg:inset-0 max-lg:z-40 lg:w-[min(560px,44%)] lg:shrink-0 lg:border-l">
+              <aside className="slide-in-right flex flex-col border-line bg-panel max-lg:fixed max-lg:inset-0 max-lg:z-40 lg:w-[min(720px,50%)] lg:shrink-0 lg:border-l">
                 {aside}
               </aside>
             )}

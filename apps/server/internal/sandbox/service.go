@@ -2,8 +2,6 @@ package sandbox
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"orvia/internal/files"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
@@ -35,6 +34,8 @@ type Service struct {
 
 	Describe func(ctx context.Context, tenantID, system, prompt string) (string, error)
 	Jobs     Jobs
+	// Files 是文件库：开机时从这里取附件和成品放进沙箱，运行结束后把成品存回去。
+	Files *files.Service
 }
 
 func New(pool *db.Pool, box *crypto.Box, def config.Sandbox) *Service {
@@ -233,24 +234,6 @@ func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
 	return nil
 }
 
-func (s *Service) Upload(ctx context.Context, tenantID, conversationID, userID, name string, data []byte) (File, error) {
-	if len(data) == 0 {
-		return File{}, apperr.Invalidf("文件是空的")
-	}
-	if len(data) > maxFile {
-		return File{}, apperr.Invalidf("文件不能超过 %d MB", maxFile>>20)
-	}
-	name = safeName(name)
-	sum := sha256.Sum256(data)
-	row, err := s.insertFile(ctx, query.InsertFileParams{TenantID: tenantID, ConversationID: conversationID, UserID: nilIfEmpty(userID),
-		Source: "input", Path: "inputs/" + name, Name: name, MimeType: mimeOf(name), Size: int64(len(data)),
-		Sha256: hex.EncodeToString(sum[:]), Content: data})
-	if err != nil {
-		return File{}, err
-	}
-	return File{ID: row.ID, Name: name, MimeType: mimeOf(name), Size: int64(len(data)), Version: int(row.Version)}, nil
-}
-
 type Live struct {
 	ConversationID string    `json:"conversationId"`
 	SandboxID      string    `json:"sandboxId"`
@@ -307,8 +290,8 @@ func (s *Service) Overview(ctx context.Context, tenantID string) (*Overview, err
 		}
 		out.Sandboxes = append(out.Sandboxes, l)
 	}
-	if fs, err := s.q.TenantFileStats(ctx, tenantID); err == nil {
-		out.Files, out.FileBytes = int(fs.Files), fs.Bytes
+	if n, bytes, err := s.Files.Stats(ctx, tenantID); err == nil {
+		out.Files, out.FileBytes = n, bytes
 	}
 	return out, nil
 }
@@ -339,7 +322,7 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		return err
 	}
 	if err := s.q.DeleteExpiredEphemeral(ctx); err != nil {
-		slog.Warn("sandbox cleanup: previews", "err", err)
+		slog.Warn("sandbox cleanup: ephemeral", "err", err)
 	}
 	for _, tenantID := range tenants {
 		st, err := s.Settings(ctx, tenantID)
@@ -367,26 +350,13 @@ func (s *Service) Cleanup(ctx context.Context) error {
 			}
 			_ = s.q.KillSandboxRow(ctx, d.ConversationID)
 		}
-		if n, err := s.q.DeleteExpiredFiles(ctx, query.DeleteExpiredFilesParams{TenantID: tenantID, Days: int32(st.FileDays)}); err != nil {
+		if n, err := s.Files.DeleteExpired(ctx, tenantID, st.FileDays); err != nil {
 			slog.Warn("delete expired files", "err", err)
 		} else if n > 0 || len(doomed) > 0 {
 			slog.Info("sandbox cleanup", "tenant", tenantID, "sandboxes", len(doomed), "files", n)
 		}
 	}
 	return nil
-}
-
-// insertFile 新增一条文件版本记录并触发预览入队。版本号在最新值基础上加 1；若同路径并发写入发生唯一键冲突，则自动重试递增版本号。
-func (s *Service) insertFile(ctx context.Context, p query.InsertFileParams) (query.InsertFileRow, error) {
-	for try := 0; ; try++ {
-		row, err := s.q.InsertFile(ctx, p)
-		if err == nil {
-			s.queuePreview(ctx, p.TenantID, row.ID, p.Name, p.Source)
-		}
-		if !db.UniqueViolation(err) || try == 4 {
-			return row, err
-		}
-	}
 }
 
 func friendly(err error) error {

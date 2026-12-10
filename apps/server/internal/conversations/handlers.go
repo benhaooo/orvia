@@ -36,7 +36,6 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/conversations/{id}", s.Required(h.rename))
 	mux.Handle("DELETE /api/conversations/{id}", s.Required(h.remove))
 	mux.Handle("POST /api/conversations/{id}/messages", s.Required(h.send))
-	mux.Handle("GET /api/conversations/{id}/tool-calls/{callId}", s.Required(h.toolCall))
 	mux.Handle("GET /api/conversations/{id}/stream", s.Required(h.stream))
 	mux.Handle("POST /api/runs/{id}/abort", s.Required(h.abort))
 	mux.Handle("POST /api/actions/{id}", s.Required(h.decide))
@@ -145,25 +144,6 @@ func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) er
 		return httpx.NotFound()
 	}
 	return httpx.JSON(w, http.StatusCreated, map[string]string{"runId": runID})
-}
-
-func (h *Handlers) toolCall(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	id, err := httpx.UUID(r, "id")
-	if err != nil {
-		return err
-	}
-	conv, err := h.Access.Conversation(r.Context(), u, id)
-	if err != nil {
-		return err
-	}
-	if conv == nil {
-		return httpx.NotFound()
-	}
-	text, err := h.Conversations.ToolOutput(r.Context(), id, r.PathValue("callId"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]string{"text": text})
 }
 
 func (h *Handlers) abort(w http.ResponseWriter, r *http.Request, u *auth.User) error {

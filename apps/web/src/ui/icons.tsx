@@ -14,6 +14,7 @@ function icon(Icon: L.LucideIcon) {
 }
 
 export const Plus = icon(L.Plus);
+export const Minus = icon(L.Minus);
 export const Compose = icon(L.SquarePen);
 export const Trash = icon(L.Trash2);
 export const Copy = icon(L.Copy);

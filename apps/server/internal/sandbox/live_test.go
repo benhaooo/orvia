@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"orvia/internal/files"
 	"os"
 	"strings"
 	"testing"
@@ -99,7 +100,7 @@ p.writeFile({fileName: "/workspace/outputs/测试.pptx"}).then(() => console.log
 	if err != nil {
 		t.Fatal("connect:", err)
 	}
-	if _, err := again.ReadFile(ctx, outputsDir+"/测试.pptx", maxFile); err != nil {
+	if _, err := again.ReadFile(ctx, outputsDir+"/测试.pptx", files.MaxSize); err != nil {
 		t.Error("read after connect:", err)
 	}
 }

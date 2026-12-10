@@ -1,11 +1,12 @@
 import { create } from "zustand";
 import { navigate } from "@/app/router";
 import type { Me } from "@/features/auth";
+import { fileTab, usePanel } from "@/features/panel";
 import { api } from "@/lib/api";
 import { queryClient } from "@/lib/query";
 import { chatKeys } from "./keys";
 import { apply, emptyTimeline, myOpenRuns, type Timeline } from "./timeline";
-import type { ConversationSummary, UiEvent } from "./types";
+import type { ConversationSummary, DeliveredFile, UiEvent } from "./types";
 
 const AGENT_KEY = "orvia.agent";
 
@@ -71,6 +72,8 @@ export const useChat = create<ChatState>((set, get) => ({
       set((s) => ({ timeline: apply(s.timeline, ev), connected: true }));
       if (ev.type === "run_end" || ev.type === "user") scheduleListRefresh();
       if (ev.type === "run_end" || ev.type === "files") void queryClient.invalidateQueries({ queryKey: chatKeys.files(id) });
+      // ready 之前收到的是回放的历史事件；之后收到的交付是刚做好的文件，自动在右侧面板打开
+      if (ev.type === "files" && get().ready) showDelivered(ev.data.files ?? []);
     };
     es.addEventListener("ready", () => source === es && set({ ready: true, connected: true }));
     es.onerror = () => {
@@ -106,6 +109,10 @@ export const useChat = create<ChatState>((set, get) => ({
     await api(`/api/actions/${actionId}`, { body: { decision } });
   },
 }));
+
+function showDelivered(files: DeliveredFile[]) {
+  usePanel.getState().showAll(files.filter((f) => f.preview !== "none").map((f) => fileTab(f)));
+}
 
 function scheduleListRefresh() {
   clearTimeout(listTimer);

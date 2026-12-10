@@ -31,13 +31,3 @@ func TestSummaryAndConfirm(t *testing.T) {
 		t.Error("no fields listed means the caller's fallback")
 	}
 }
-
-func TestSourcesFromMeta(t *testing.T) {
-	got := SourcesFromMeta(map[string]any{"orvia": map[string]any{"sources": []any{
-		map[string]any{"title": "制度手册", "url": "https://kms.example/1", "snippet": "第三章"},
-		map[string]any{"title": "  ", "url": "https://kms.example/2"},
-	}}})
-	if len(got) != 1 || got[0].Title != "制度手册" || got[0].URL != "https://kms.example/1" {
-		t.Fatalf("%+v", got)
-	}
-}

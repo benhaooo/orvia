@@ -2,7 +2,8 @@ import { Avatar } from "@/ui";
 import { fmtTime } from "@/lib/format";
 import { Paperclip } from "@/ui/icons";
 import type { UserItem } from "../blocks";
-import { fileSize, fileUrl } from "./Files";
+import { fileUrl } from "@/features/preview";
+import { fileSize } from "./Files";
 
 function Attached({ files, end }: { files: NonNullable<UserItem["files"]>; end?: boolean }) {
   return (
