@@ -4,6 +4,7 @@ import { Button, Card, Empty, Failed, Loading } from "@/ui";
 import { PixelAvatar } from "@/features/persona";
 import { Chevron, Plus } from "@/ui/icons";
 import { useAgents, useTools } from "../api";
+import { useModels } from "../models/api";
 import { Page } from "../Page";
 import { AgentEditor } from "./AgentEditor";
 import { abilitySummary, groupsOf } from "./tools";
@@ -19,6 +20,8 @@ const href = (id: string) => `/admin/agents/${id}`;
 function AgentList() {
   const { data: agents, error, refetch } = useAgents();
   const { data: catalog } = useTools();
+  const { data: models } = useModels();
+  const names = new Map((models?.services ?? []).flatMap((s) => s.models.map((m) => [m.id, m.name] as const)));
   const groups = groupsOf(catalog);
 
   return (
@@ -42,7 +45,7 @@ function AgentList() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {agents.map((a) => {
-            const model = a.model ? a.model.model : "默认模型";
+            const model = a.modelId ? (names.get(a.modelId) ?? "已删除的模型") : "默认模型";
             const abilities = abilitySummary(a, groups) || "没有打开能力";
             return (
               <a

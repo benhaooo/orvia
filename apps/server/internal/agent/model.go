@@ -19,17 +19,21 @@ const (
 	APIGoogle    = "google-generative-ai"
 )
 
+// ModelConfig 是一次调用所需的全部模型信息。APIKey 必须和 BaseURL 属于同一个模型服务：
+// 运行时只能由 models.Resolve 组装，不要把一个服务的密钥配上另一个地址。
 type ModelConfig struct {
-	// 协议类型（openai、anthropic 或 google）；为空时按 Provider 自动推断（anthropic、google/gemini，其余默认 openai）。
-	API      string `json:"api,omitempty"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	BaseURL  string `json:"baseUrl,omitempty"`
-	Vision   bool   `json:"vision,omitempty"`
-	// 单次请求最大上下文窗口（token 数）；为 0 时优先使用内置已知窗口值，未知则回退到 DefaultContextWindow。
-	ContextWindow int `json:"contextWindow,omitempty"`
-	// 触发摘要压缩前的对话容量上限，用于限制长上下文退化明显的模型；为 0 时使用 DefaultCompactLimit。
-	CompactLimit int `json:"compactLimit,omitempty"`
+	// 协议类型（openai、anthropic 或 google）；为空时按 Provider 推断（anthropic、google/gemini，其余按 openai）。
+	API      string
+	Provider string
+	Model    string
+	BaseURL  string
+	APIKey   string
+	Vision   bool
+	// 以下三项为 0 时分别使用 DefaultContextWindow、DefaultCompactLimit、defaultOutput。
+	ContextWindow int
+	CompactLimit  int
+	MaxOutput     int
+	Price         Price
 }
 
 type Request struct {
@@ -55,24 +59,16 @@ type Model interface {
 }
 
 // 单价，单位为美元 / 百万 token。
-type Price struct{ Input, Output, CacheRead, CacheWrite float64 }
-
-var prices = map[string]Price{
-	"deepseek-v4-flash": {Input: 0.14, Output: 0.28, CacheRead: 0.0028},
-	"deepseek-v4-pro":   {Input: 0.435, Output: 0.87, CacheRead: 0.003625},
+type Price struct {
+	Input      float64 `json:"input"`
+	Output     float64 `json:"output"`
+	CacheRead  float64 `json:"cacheRead"`
+	CacheWrite float64 `json:"cacheWrite"`
 }
 
-// 已核实（以提供商报错信息为准）的模型上下文窗口大小。
-var contextWindows = map[string]int{
-	"deepseek-v4-flash": 1_048_576,
-	"deepseek-v4-pro":   1_048_576,
-}
-
-func (c ModelConfig) Window() int {
-	if c.ContextWindow > 0 {
-		return c.ContextWindow
-	}
-	return contextWindows[c.Model]
+// Room 返回这个模型可用的上下文空间。
+func (c ModelConfig) Room() Room {
+	return Room{Window: c.ContextWindow, MaxOutput: c.MaxOutput, Limit: c.CompactLimit}
 }
 
 var defaultBaseURLs = map[string]string{
@@ -83,7 +79,7 @@ var defaultBaseURLs = map[string]string{
 	"gemini":    "https://generativelanguage.googleapis.com/v1beta",
 }
 
-func NewModel(cfg ModelConfig, apiKey string, maxTokens int) (Model, error) {
+func NewModel(cfg ModelConfig) (Model, error) {
 	if cfg.Model == "" {
 		return nil, errors.New("model is not set")
 	}
@@ -102,7 +98,7 @@ func NewModel(cfg ModelConfig, apiKey string, maxTokens int) (Model, error) {
 			return nil, fmt.Errorf("unknown model %s/%s: set a base URL", cfg.Provider, cfg.Model)
 		}
 	}
-	info := modelInfo{api: api, provider: cfg.Provider, model: cfg.Model, baseURL: base, apiKey: apiKey, maxTokens: maxTokens, price: prices[cfg.Model]}
+	info := modelInfo{api: api, provider: cfg.Provider, model: cfg.Model, baseURL: base, apiKey: cfg.APIKey, maxTokens: cfg.MaxOutput, price: cfg.Price}
 	switch api {
 	case APIAnthropic:
 		return &anthropicModel{info}, nil
@@ -130,14 +126,6 @@ func resolveAPI(cfg ModelConfig) string {
 		return APIGoogle
 	}
 	return APIOpenAI
-}
-
-func ValidAPI(api string) bool {
-	switch strings.ToLower(api) {
-	case "", "openai", "anthropic", "google", "gemini", APIOpenAI, APIAnthropic, APIGoogle:
-		return true
-	}
-	return false
 }
 
 type modelInfo struct {

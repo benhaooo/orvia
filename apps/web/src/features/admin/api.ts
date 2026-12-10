@@ -28,6 +28,7 @@ export const adminKeys = {
   overview: (days: number) => ["admin", "overview", days] as const,
   tools: ["admin", "tools"] as const,
   agents: ["admin", "agents"] as const,
+  models: ["admin", "models"] as const,
   audit: (filter: AuditFilter) => ["admin", "audit", filter.tool ?? "", filter.connector ?? ""] as const,
   members: ["admin", "members"] as const,
   signIn: ["admin", "sign-in"] as const,
@@ -60,7 +61,7 @@ export const useTools = () => useQuery({ queryKey: adminKeys.tools, queryFn: () 
 export const useAgents = () => useQuery({ queryKey: adminKeys.agents, queryFn: () => api<Agent[]>("/api/admin/agents") });
 
 /** 新建时传 null 表示由服务端自动分配形象。 */
-export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns">> & { persona?: Persona | null };
+export type AgentChange = Partial<Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "modelId" | "skills" | "computer" | "maxTurns">> & { persona?: Persona | null };
 
 export function useSaveAgent() {
   const qc = useQueryClient();
@@ -71,6 +72,8 @@ export function useSaveAgent() {
       // 保存后立即写入列表缓存（新建保存后会马上跳往详情页），再触发后台重新拉取。
       qc.setQueryData<Agent[]>(adminKeys.agents, (list) => (list ? (list.some((x) => x.id === a.id) ? list.map((x) => (x.id === a.id ? a : x)) : [...list, a]) : list));
       void qc.invalidateQueries({ queryKey: adminKeys.agents });
+      // 模型页显示每个模型被几个智能体使用。
+      void qc.invalidateQueries({ queryKey: adminKeys.models });
       // 技能详情页会展示使用该技能的智能体列表。
       void qc.invalidateQueries({ queryKey: adminKeys.skills });
       void qc.invalidateQueries({ queryKey: adminKeys.feishu });

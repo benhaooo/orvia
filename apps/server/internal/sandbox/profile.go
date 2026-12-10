@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"orvia/internal/models"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db/query"
 )
@@ -118,7 +119,10 @@ func (s *Service) writeProfile(ctx context.Context, tenantID, name, sourceURL st
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	out, err := s.Describe(ctx, profileSystem, fmt.Sprintf(profilePrompt, name, md))
+	out, err := s.Describe(ctx, tenantID, profileSystem, fmt.Sprintf(profilePrompt, name, md))
+	if u, ok := models.IsUnavailable(err); ok {
+		return Profile{}, u
+	}
 	if err != nil {
 		return Profile{}, apperr.Invalidf("生成失败：%v", err)
 	}

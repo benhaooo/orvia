@@ -34,7 +34,7 @@ func TestClaimsAreOneStep(t *testing.T) {
 		}
 	}
 	must(pool.QueryRow(ctx, `insert into tenants (slug, name) values ('room-test-' || gen_random_uuid(), 'room test') returning id`).Scan(&tenant))
-	must(pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt) values ($1, 'a', '') returning id`, tenant).Scan(&agent))
+	must(pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt, persona) values ($1, 'a', '', '{}') returning id`, tenant).Scan(&agent))
 	convs := make([]string, 12)
 	for i := range convs {
 		must(pool.QueryRow(ctx, `insert into conversations (tenant_id, agent_id, kind) values ($1, $2, 'web') returning id`, tenant, agent).Scan(&convs[i]))

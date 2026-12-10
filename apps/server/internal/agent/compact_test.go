@@ -215,8 +215,8 @@ func TestRoom(t *testing.T) {
 			t.Errorf("%+v: %d, want %d", c.room, got, c.want)
 		}
 	}
-	if (ModelConfig{Model: "deepseek-v4-flash"}).Window() != 1_048_576 || (ModelConfig{Model: "deepseek-v4-flash", ContextWindow: 64_000}).Window() != 64_000 {
-		t.Error("window: configured first, then known")
+	if got := (ModelConfig{ContextWindow: 64_000, MaxOutput: 4000, CompactLimit: 50_000}).Room(); got != (Room{Window: 64_000, MaxOutput: 4000, Limit: 50_000}) {
+		t.Errorf("model room: %+v", got)
 	}
 }
 

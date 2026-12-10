@@ -6,7 +6,8 @@ export interface Agent {
   description: string;
   systemPrompt: string;
   tools: string[];
-  model: ModelConfig | null;
+  /** null 表示使用默认模型。 */
+  modelId: string | null;
   /** 智能体在电脑中可使用的技能列表；null 表示可使用全部已启用技能。 */
   skills: string[] | null;
   /** 智能体独立的沙箱规格与网络配置；null 表示沿用全局默认设置。 */
@@ -22,20 +23,6 @@ export interface AgentComputer {
   spec?: string;
   network?: "open" | "allowlist" | "closed";
   allowDomains?: string[];
-}
-
-/** 智能体使用的模型配置；null 表示使用部署默认模型，API Key 始终沿用部署配置。 */
-export interface ModelConfig {
-  /** 接口协议：openai | anthropic | google；留空则按 provider 自动推断。 */
-  api?: string;
-  provider: string;
-  model: string;
-  baseUrl?: string;
-  vision?: boolean;
-  /** 单次请求的上下文窗口大小（token）；留空时已知模型取实测值，其余默认 128K。 */
-  contextWindow?: number;
-  /** 对话触发摘要整理的 token 上限；留空默认 200K。 */
-  compactLimit?: number;
 }
 
 export interface ToolInfo {
@@ -63,7 +50,6 @@ export interface ConnectorToolGroup {
 export interface ToolCatalog {
   builtin: ToolInfo[];
   connectors: ConnectorToolGroup[];
-  defaultModel: ModelConfig;
 }
 
 export interface Overview {

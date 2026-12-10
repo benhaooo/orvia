@@ -8,21 +8,22 @@ import { useAgents, useSandbox, useSaveAgent, useSkills, useTools } from "../api
 import { ConnectorMark } from "../connectors/marks";
 import { SkillIcon, look } from "../skills/look";
 import type { Persona } from "@/features/persona";
-import type { Agent, AgentComputer, ModelConfig } from "../types";
+import { ModelPicker } from "../models/ModelPicker";
+import type { Agent, AgentComputer } from "../types";
 import { PersonaPicker } from "./PersonaPicker";
 import { COMPUTER, groupsOf, type ToolGroup } from "./tools";
 
 /** 新建智能体在管理员未选形象前保持 null，提交后由服务端按空闲顺位分配。 */
-type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "model" | "skills" | "computer" | "maxTurns"> & { persona: Persona | null };
+type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "modelId" | "skills" | "computer" | "maxTurns"> & { persona: Persona | null };
 
-const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: ["current_time", "search_docs", "read_doc"], model: null, skills: null, computer: null, maxTurns: 60, persona: null };
+const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: ["current_time", "search_docs", "read_doc"], modelId: null, skills: null, computer: null, maxTurns: 60, persona: null };
 
 const draftOf = (a: Agent): Draft => ({
   name: a.name,
   description: a.description,
   systemPrompt: a.systemPrompt,
   tools: a.tools,
-  model: a.model,
+  modelId: a.modelId,
   skills: a.skills,
   computer: a.computer,
   maxTurns: a.maxTurns,
@@ -65,13 +66,11 @@ export function AgentEditor({ id }: { id: string | null }) {
   function submit() {
     if (!d) return;
     if (!d.name.trim()) return toast("请填写名称", "error");
-    if (d.model && !d.model.model.trim()) return toast("「模型 → 单独指定」里还没填模型名", "error");
     if (!Number.isInteger(d.maxTurns) || d.maxTurns < 5 || d.maxTurns > 200) return toast("每次回复最多步数要在 5 到 200 之间", "error");
     // 过滤掉已下线或被停用的连接器工具，避免保存无效工具名。
     const tools = d.tools.filter((t) => offered.has(t));
-    const model = d.model ? { ...d.model, model: d.model.model.trim(), provider: d.model.provider.trim() } : null;
     save.mutate(
-      { id: id ?? undefined, ...d, tools, model },
+      { id: id ?? undefined, ...d, tools },
       {
         onSuccess: (a) => {
           toast("已保存");
@@ -147,13 +146,13 @@ export function AgentEditor({ id }: { id: string | null }) {
       ) : !d || !catalog ? (
         <Loading />
       ) : (
-        <Body d={d} setD={setD} groups={groups} defaultModel={catalog.defaultModel} taken={(agents ?? []).filter((a) => a.id !== id).map((a) => a.persona)} />
+        <Body d={d} setD={setD} groups={groups} taken={(agents ?? []).filter((a) => a.id !== id).map((a) => a.persona)} />
       )}
     </>
   );
 }
 
-function Body({ d, setD, groups, defaultModel, taken }: { d: Draft; setD: (d: Draft) => void; groups: ToolGroup[]; defaultModel?: ModelConfig; taken: Persona[] }) {
+function Body({ d, setD, groups, taken }: { d: Draft; setD: (d: Draft) => void; groups: ToolGroup[]; taken: Persona[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(SECTIONS[0].id);
   const offered = new Set(groups.flatMap((g) => g.tools.map((t) => t.name)));
@@ -223,7 +222,7 @@ function Body({ d, setD, groups, defaultModel, taken }: { d: Draft; setD: (d: Dr
           </Section>
           <Section id="model" title="模型">
             <Card className="px-5 py-5">
-              <ModelPicker value={d.model} defaultModel={defaultModel} onChange={(model) => setD({ ...d, model })} />
+              <ModelPicker value={d.modelId} onChange={(modelId) => setD({ ...d, modelId })} />
             </Card>
           </Section>
           <Section id="abilities" title="能力" desc="打开的能力智能体才能用。标「需确认」的会影响别人或改动数据，执行前要发起人确认">
@@ -367,108 +366,6 @@ function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => 
         </div>
       )}
     </Card>
-  );
-}
-
-function ModelPicker({ value, defaultModel, onChange }: { value: ModelConfig | null; defaultModel?: ModelConfig; onChange: (m: ModelConfig | null) => void }) {
-  const custom = value !== null;
-  const set = (patch: Partial<ModelConfig>) => onChange({ ...(value ?? { provider: defaultModel?.provider ?? "", model: "" }), ...patch });
-  // 切回「默认」查看后再切回「单独指定」时保留先前填写的模型配置。
-  const last = useRef<ModelConfig | null>(value);
-  if (value) last.current = value;
-  return (
-    <div>
-      <Segmented<"default" | "custom">
-        aria-label="模型"
-        value={custom ? "custom" : "default"}
-        onChange={(v) =>
-          onChange(
-            v === "default"
-              ? null
-              : (last.current ?? { api: defaultModel?.api, provider: defaultModel?.provider ?? "", model: defaultModel?.model ?? "", baseUrl: defaultModel?.baseUrl, vision: defaultModel?.vision }),
-          )
-        }
-        options={[
-          { value: "default", label: "默认" },
-          { value: "custom", label: "单独指定" },
-        ]}
-      />
-      {!custom ? (
-        <p className="mt-2 text-xs text-faint">
-          {defaultModel
-            ? `${defaultModel.model}${defaultModel.vision ? " · 能看图" : " · 不能看图"} · 上下文 ${tokensText(defaultModel.contextWindow, 128_000)} · 整理上限 ${tokensText(defaultModel.compactLimit, 200_000)}`
-            : "部署时配置的模型"}
-        </p>
-      ) : (
-        <div className="mt-4 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="服务商" hint="如 deepseek、openai、anthropic、google">
-              <Input value={value.provider} onChange={(e) => set({ provider: e.target.value })} />
-            </Field>
-            <Field label="模型名">
-              <Input value={value.model} onChange={(e) => set({ model: e.target.value })} placeholder="如 deepseek-v4-pro" />
-            </Field>
-            <Field label="接口地址" hint="留空用服务商的默认地址">
-              <Input value={value.baseUrl ?? ""} onChange={(e) => set({ baseUrl: e.target.value || undefined })} />
-            </Field>
-            <Field label="接口协议" hint="留空按服务商推断">
-              <Select
-                value={value.api || "auto"}
-                onChange={(v) => set({ api: v === "auto" ? undefined : v })}
-                options={[
-                  { value: "auto", label: "自动" },
-                  { value: "openai", label: "OpenAI 兼容" },
-                  { value: "anthropic", label: "Anthropic" },
-                  { value: "google", label: "Gemini" },
-                ]}
-              />
-            </Field>
-            <TokensField
-              label="上下文窗口"
-              hint="单位 token。留空时已知的模型用实测值，其他按 128K"
-              placeholder="128000"
-              value={value.contextWindow}
-              onChange={(n) => set({ contextWindow: n })}
-            />
-            <TokensField
-              label="整理上限"
-              hint="对话长到这里就整理成摘要，留空按 20 万。擅长长上下文的模型可以调大"
-              placeholder="200000"
-              value={value.compactLimit}
-              onChange={(n) => set({ compactLimit: n })}
-            />
-          </div>
-          <label className="flex cursor-pointer items-start gap-2.5">
-            <Checkbox checked={!!value.vision} onChange={(v) => set({ vision: v })} className="mt-0.5" />
-            <span className="text-sm">
-              能看图
-              <span className="block text-xs text-faint">模型支持图片输入时打开：它能查看图片，并把做好的 PPT、文档渲染成图片自己检查</span>
-            </span>
-          </label>
-          <p className="text-xs text-faint">调用时使用部署配置的 API Key，请选同一家服务商的模型。</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-const tokensText = (n: number | undefined, fallback: number) => `${Math.round((n || fallback) / 1000)}K`;
-
-function TokensField({ label, hint, placeholder, value, onChange }: { label: string; hint: string; placeholder: string; value?: number; onChange: (n?: number) => void }) {
-  return (
-    <Field label={label} hint={hint}>
-      <Input
-        type="number"
-        min={8000}
-        step={1000}
-        value={value ?? ""}
-        placeholder={placeholder}
-        onChange={(e) => {
-          const n = Number.parseInt(e.target.value, 10);
-          onChange(Number.isFinite(n) && n > 0 ? n : undefined);
-        }}
-      />
-    </Field>
   );
 }
 

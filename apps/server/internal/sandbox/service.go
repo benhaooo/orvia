@@ -33,7 +33,7 @@ type Service struct {
 	box  *crypto.Box
 	def  config.Sandbox
 
-	Describe func(ctx context.Context, system, prompt string) (string, error)
+	Describe func(ctx context.Context, tenantID, system, prompt string) (string, error)
 	Jobs     Jobs
 }
 

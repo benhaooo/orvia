@@ -9,23 +9,25 @@ import (
 
 	"orvia/internal/agent"
 	"orvia/internal/connectors"
+	"orvia/internal/models"
 	"orvia/internal/persona"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/httpx"
 	"orvia/internal/sandbox"
 	"orvia/internal/tools"
 )
 
 type Service struct {
-	pool         *db.Pool
-	q            *query.Queries
-	connectors   *connectors.Service
-	defaultModel agent.ModelConfig
+	pool       *db.Pool
+	q          *query.Queries
+	connectors *connectors.Service
+	models     *models.Service
 }
 
-func New(pool *db.Pool, cs *connectors.Service, defaultModel agent.ModelConfig) *Service {
-	return &Service{pool: pool, q: query.New(pool), connectors: cs, defaultModel: defaultModel}
+func New(pool *db.Pool, cs *connectors.Service, ms *models.Service) *Service {
+	return &Service{pool: pool, q: query.New(pool), connectors: cs, models: ms}
 }
 
 // label 将工具标识映射为面向用户的展示名称（内置工具直接取名称，连接器工具格式为「连接器 · 工具」）。
@@ -43,9 +45,8 @@ func (s *Service) label(ctx context.Context, tenantID string) func(string) strin
 }
 
 type ToolCatalog struct {
-	Builtin      []tools.Info              `json:"builtin"`
-	Connectors   []connectors.CatalogGroup `json:"connectors"`
-	DefaultModel agent.ModelConfig         `json:"defaultModel"`
+	Builtin    []tools.Info              `json:"builtin"`
+	Connectors []connectors.CatalogGroup `json:"connectors"`
 }
 
 func (s *Service) Tools(ctx context.Context, tenantID string) (*ToolCatalog, error) {
@@ -53,7 +54,7 @@ func (s *Service) Tools(ctx context.Context, tenantID string) (*ToolCatalog, err
 	if err != nil {
 		return nil, err
 	}
-	return &ToolCatalog{Builtin: tools.Catalog, Connectors: groups, DefaultModel: s.defaultModel}, nil
+	return &ToolCatalog{Builtin: tools.Catalog, Connectors: groups}, nil
 }
 
 type ToolStat struct {
@@ -127,11 +128,12 @@ func (s *Service) Agents(ctx context.Context, tenantID string) ([]query.Agent, e
 
 // AgentInput 同时用于创建与部分更新；更新时未传入的字段保持原值不变。
 type AgentInput struct {
-	Name         *string         `json:"name"`
-	Description  *string         `json:"description"`
-	SystemPrompt *string         `json:"systemPrompt"`
-	Tools        *[]string       `json:"tools"`
-	Model        json.RawMessage `json:"model"`
+	Name         *string   `json:"name"`
+	Description  *string   `json:"description"`
+	SystemPrompt *string   `json:"systemPrompt"`
+	Tools        *[]string `json:"tools"`
+	// 模型 id；null 表示使用默认模型，不传表示不修改。
+	ModelID json.RawMessage `json:"modelId"`
 	// 允许使用的技能列表；null 表示开放所有已启用的技能。
 	Skills json.RawMessage `json:"skills"`
 	// 智能体专属的沙箱规格与网络配置；null 表示沿用系统默认配置。
@@ -145,7 +147,7 @@ type agentValues struct {
 	name, description, systemPrompt *string
 	tools                           json.RawMessage
 	setModel                        bool
-	model                           json.RawMessage
+	modelID                         *string
 	setSkills                       bool
 	skills                          json.RawMessage
 	setComputer                     bool
@@ -211,20 +213,14 @@ func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) 
 		}
 		v.persona, _ = json.Marshal(p)
 	}
-	if len(b.Model) > 0 {
+	if len(b.ModelID) > 0 {
 		v.setModel = true
-		if string(b.Model) != "null" {
-			var m agent.ModelConfig
-			if json.Unmarshal(b.Model, &m) != nil || strings.TrimSpace(m.Model) == "" || !agent.ValidAPI(m.API) {
-				return nil, apperr.Invalidf("模型配置不正确")
+		if string(b.ModelID) != "null" {
+			var id string
+			if json.Unmarshal(b.ModelID, &id) != nil || !httpx.IsUUID(id) {
+				return nil, apperr.Invalidf("模型不存在")
 			}
-			if m.ContextWindow != 0 && (m.ContextWindow < 8000 || m.ContextWindow > 10_000_000) {
-				return nil, apperr.Invalidf("上下文窗口要在 8000 到 10000000 之间")
-			}
-			if m.CompactLimit != 0 && (m.CompactLimit < 8000 || m.CompactLimit > 10_000_000) {
-				return nil, apperr.Invalidf("整理上限要在 8000 到 10000000 之间")
-			}
-			v.model, _ = json.Marshal(m)
+			v.modelID = &id
 		}
 	}
 	if len(b.Skills) > 0 {
@@ -264,6 +260,9 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkModel(ctx, tenantID, v); err != nil {
+		return nil, err
+	}
 	desc := ""
 	if v.description != nil {
 		desc = *v.description
@@ -281,8 +280,15 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 		}
 	}
 	a, err := s.q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
-		Tools: v.tools, Model: v.model, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns, Persona: v.persona})
+		Tools: v.tools, ModelID: v.modelID, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns, Persona: v.persona})
 	return &a, err
+}
+
+func (s *Service) checkModel(ctx context.Context, tenantID string, v *agentValues) error {
+	if v.modelID == nil {
+		return nil
+	}
+	return s.models.Usable(ctx, tenantID, *v.modelID)
 }
 
 func (s *Service) nextPersona(ctx context.Context, tenantID string) (json.RawMessage, error) {
@@ -308,8 +314,11 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkModel(ctx, tenantID, v); err != nil {
+		return nil, err
+	}
 	a, err := s.q.UpdateAgent(ctx, query.UpdateAgentParams{ID: id, TenantID: tenantID, Name: v.name, Description: v.description,
-		SystemPrompt: v.systemPrompt, Tools: v.tools, MaxTurns: v.maxTurns, Persona: v.persona, SetModel: v.setModel, Model: v.model, SetSkills: v.setSkills, Skills: v.skills,
+		SystemPrompt: v.systemPrompt, Tools: v.tools, MaxTurns: v.maxTurns, Persona: v.persona, SetModel: v.setModel, ModelID: v.modelID, SetSkills: v.setSkills, Skills: v.skills,
 		SetComputer: v.setComputer, Computer: v.computer})
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound

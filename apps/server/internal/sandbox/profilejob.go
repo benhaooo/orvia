@@ -9,6 +9,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"orvia/internal/models"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/queue"
@@ -96,6 +97,10 @@ func (s *Service) fillProfile(ctx context.Context, tenantID, name string) error 
 		return river.JobCancel(errors.New("no model configured to write skill profiles"))
 	}
 	p, err := s.writeProfile(ctx, tenantID, sk.Name, sk.SourceURL)
+	if _, ok := models.IsUnavailable(err); ok {
+		// 没有可用的默认模型：重试也不会成功。worker 下次启动时会为还没有名片的技能重新投递。
+		return river.JobCancel(err)
+	}
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 const agentByID = `-- name: AgentByID :one
-select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona from agents where id = $1
+select id, tenant_id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id from agents where id = $1
 `
 
 func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
@@ -23,7 +23,6 @@ func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,
-		&i.Model,
 		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -31,6 +30,7 @@ func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
 		&i.Computer,
 		&i.MaxTurns,
 		&i.Persona,
+		&i.ModelID,
 	)
 	return i, err
 }
@@ -72,7 +72,7 @@ func (q *Queries) AgentSummaries(ctx context.Context, tenantID string) ([]AgentS
 }
 
 const agents = `-- name: Agents :many
-select id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona from agents where tenant_id = $1 order by created_at
+select id, tenant_id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id from agents where tenant_id = $1 order by created_at
 `
 
 func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) {
@@ -90,7 +90,6 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 			&i.Name,
 			&i.Description,
 			&i.SystemPrompt,
-			&i.Model,
 			&i.Tools,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -98,6 +97,7 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 			&i.Computer,
 			&i.MaxTurns,
 			&i.Persona,
+			&i.ModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -110,8 +110,8 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 }
 
 const createAgent = `-- name: CreateAgent :one
-insert into agents (tenant_id, name, description, system_prompt, tools, model, skills, computer, max_turns, persona)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona
+insert into agents (tenant_id, name, description, system_prompt, tools, model_id, skills, computer, max_turns, persona)
+values ($1, $2, $3, $4, $5, $10, $6, $7, $8, $9) returning id, tenant_id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id
 `
 
 type CreateAgentParams struct {
@@ -120,11 +120,11 @@ type CreateAgentParams struct {
 	Description  string          `json:"description"`
 	SystemPrompt string          `json:"systemPrompt"`
 	Tools        json.RawMessage `json:"tools"`
-	Model        json.RawMessage `json:"model"`
 	Skills       json.RawMessage `json:"skills"`
 	Computer     json.RawMessage `json:"computer"`
 	MaxTurns     int32           `json:"maxTurns"`
 	Persona      json.RawMessage `json:"persona"`
+	ModelID      *string         `json:"modelId"`
 }
 
 func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent, error) {
@@ -134,11 +134,11 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		arg.Description,
 		arg.SystemPrompt,
 		arg.Tools,
-		arg.Model,
 		arg.Skills,
 		arg.Computer,
 		arg.MaxTurns,
 		arg.Persona,
+		arg.ModelID,
 	)
 	var i Agent
 	err := row.Scan(
@@ -147,7 +147,6 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,
-		&i.Model,
 		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -155,6 +154,7 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		&i.Computer,
 		&i.MaxTurns,
 		&i.Persona,
+		&i.ModelID,
 	)
 	return i, err
 }
@@ -204,12 +204,12 @@ update agents set
   tools = coalesce($4::jsonb, tools),
   max_turns = coalesce($5::int, max_turns),
   persona = coalesce($6::jsonb, persona),
-  model = case when $7::bool then $8::jsonb else model end,
+  model_id = case when $7::bool then $8::uuid else model_id end,
   skills = case when $9::bool then $10::jsonb else skills end,
   computer = case when $11::bool then $12::jsonb else computer end,
   updated_at = now()
 where id = $13 and tenant_id = $14
-returning id, tenant_id, name, description, system_prompt, model, tools, created_at, updated_at, skills, computer, max_turns, persona
+returning id, tenant_id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id
 `
 
 type UpdateAgentParams struct {
@@ -220,7 +220,7 @@ type UpdateAgentParams struct {
 	MaxTurns     *int32          `json:"maxTurns"`
 	Persona      json.RawMessage `json:"persona"`
 	SetModel     bool            `json:"setModel"`
-	Model        json.RawMessage `json:"model"`
+	ModelID      *string         `json:"modelId"`
 	SetSkills    bool            `json:"setSkills"`
 	Skills       json.RawMessage `json:"skills"`
 	SetComputer  bool            `json:"setComputer"`
@@ -229,7 +229,7 @@ type UpdateAgentParams struct {
 	TenantID     string          `json:"tenantId"`
 }
 
-// 为 null 的字段保留原值；仅当 set_model / set_skills / set_computer 为 true 时，才替换 model、skills、computer（允许置为 null）。
+// 为 null 的字段保留原值；仅当 set_model / set_skills / set_computer 为 true 时，才替换 model_id、skills、computer（允许置为 null）。
 func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent, error) {
 	row := q.db.QueryRow(ctx, updateAgent,
 		arg.Name,
@@ -239,7 +239,7 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		arg.MaxTurns,
 		arg.Persona,
 		arg.SetModel,
-		arg.Model,
+		arg.ModelID,
 		arg.SetSkills,
 		arg.Skills,
 		arg.SetComputer,
@@ -254,7 +254,6 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,
-		&i.Model,
 		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -262,6 +261,7 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		&i.Computer,
 		&i.MaxTurns,
 		&i.Persona,
+		&i.ModelID,
 	)
 	return i, err
 }

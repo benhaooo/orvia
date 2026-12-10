@@ -9,6 +9,7 @@ import (
 
 	"orvia/internal/agent"
 	"orvia/internal/feishu"
+	"orvia/internal/models"
 	"orvia/internal/persona"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
@@ -54,6 +55,9 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 		}
 
 		if err := importFeishuApp(ctx, q, cfg, box, tenantID, agentID); err != nil {
+			return err
+		}
+		if err := models.ImportEnv(ctx, q, box, cfg.LLM, tenantID); err != nil {
 			return err
 		}
 		return backfillFeishuEvents(ctx, q)

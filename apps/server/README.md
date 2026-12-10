@@ -45,7 +45,9 @@ go run ./cmd/orvia
 
 ## 模型
 
-支持三种接口。其他厂商一般提供其中一种。
+模型服务和模型在管理后台的「模型」页维护，存在 `model_services` 和 `models` 两张表中。机制见[开发指南](../../docs/development.md)的「模型」。
+
+支持三种接口协议。其他厂商一般提供其中一种。
 
 | `api` | 接口 | 例子 |
 | --- | --- | --- |
@@ -53,20 +55,19 @@ go run ./cmd/orvia
 | `anthropic` | Messages | Claude |
 | `google` | Gemini | Gemini |
 
-默认模型的配置：
+`LLM_*` 环境变量只在两个地方使用：
 
-| 环境变量 | 智能体 `model` 中的字段 | 说明 |
-| --- | --- | --- |
-| `LLM_API` | `api` | 不填时按 `provider` 推断：`anthropic`、`google`/`gemini` 各自对应，其余按 OpenAI 兼容接口处理。 |
-| `LLM_PROVIDER` | `provider` | 服务商。 |
-| `LLM_MODEL` | `model` | 模型名。 |
-| `LLM_BASE_URL` | `baseUrl` | 接口地址。 |
-| `LLM_API_KEY` | — | 密钥。 |
-| `LLM_VISION` | `vision` | 设为 `true` 时，工具返回的图片才发给模型。 |
-| `LLM_CONTEXT_WINDOW` | `contextWindow` | 上下文窗口。不设时用 `internal/agent/model.go` 中 `contextWindows` 的已知值，未知时按 128000 token。 |
-| `LLM_COMPACT_LIMIT` | `compactLimit` | 整理上下文的上限。默认 200000 token。 |
-| `LLM_MAX_TOKENS` | — | 单次调用的最大输出 token 数。默认 8192。 |
+- 首次启动时，接入层把它们导入为第一个模型服务和默认模型。之后以后台为准，修改环境变量不再生效。
+- `orvia ask` 命令不连数据库，直接读它们。
 
-> **注意：** 智能体单独设置的 `model` 现在仍然使用 `LLM_API_KEY`。不要给智能体填写其他服务商的 `baseUrl`，否则默认密钥会发往该地址。
+| 环境变量 | 说明 |
+| --- | --- |
+| `LLM_API_KEY` | 密钥。不设置时不导入。 |
+| `LLM_PROVIDER` | 服务商预设：`deepseek`、`openai`、`anthropic`、`google`、`qwen`、`doubao`。其他值按自定义的 OpenAI 兼容接口处理。 |
+| `LLM_MODEL` | 模型名。不设置时不导入。 |
+| `LLM_API` | 接口协议。不填时按 `LLM_PROVIDER` 推断。 |
+| `LLM_BASE_URL` | 接口地址。不填时用预设的地址；自定义服务商必须填写。 |
+| `LLM_VISION` | 设为 `true` 表示模型能看图。 |
+| `LLM_CONTEXT_WINDOW`、`LLM_COMPACT_LIMIT`、`LLM_MAX_TOKENS` | 上下文窗口、整理上限、最长回答。不填时分别按预设值或 128000、200000、8192 token。 |
 
 对话历史存在 `messages.data`，格式和模型接口无关（`user`、`assistant`、`toolResult`）。换模型或换接口后，会话可以继续。整理上下文留下的摘要是 `compaction` 消息。

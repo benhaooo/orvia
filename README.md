@@ -31,7 +31,7 @@
    docker compose up -d
    ```
 
-2. 创建配置文件，并在 `.env` 中填写 `LLM_API_KEY`。飞书的 App ID 和 Secret 可以之后在管理后台填写。
+2. 创建配置文件，并在 `.env` 中填写 `LLM_API_KEY`、`LLM_PROVIDER`、`LLM_MODEL`。首次启动时它们会导入为默认模型，之后在管理后台「模型」页管理。飞书的 App ID 和 Secret 也可以之后在管理后台填写。
 
    ```bash
    cp .env.example .env

@@ -5,7 +5,6 @@ import (
 	"os"
 	"testing"
 
-	"orvia/internal/agent"
 	"orvia/internal/platform/db"
 )
 
@@ -28,7 +27,7 @@ func TestKeepsAnAdminWithAPassword(t *testing.T) {
 	if err := pool.QueryRow(ctx, `insert into tenants (slug, name) values ('admins-' || gen_random_uuid(), 't') returning id`).Scan(&tenant); err != nil {
 		t.Fatal(err)
 	}
-	s := New(pool, nil, agent.ModelConfig{})
+	s := New(pool, nil, nil)
 	a, err := s.CreateAccount(ctx, tenant, AccountInput{Name: "甲", Email: "a@example.com", Password: "password-a", Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
