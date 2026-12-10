@@ -1,10 +1,10 @@
 # Orvia
 
-企业级 Agent 平台：管理员把企业的平台、知识和系统接进来，配好智能体；员工在飞书里 @ 机器人或单聊，或者在网页里对话，直接让它查资料、办事。
+企业级 Agent 平台：管理员把企业的平台、知识和系统接进来，配好智能体；员工在飞书里 @ 机器人或私聊，或者在网页里对话，直接让它查资料、办事。
 
 ## 功能
 
-- **飞书机器人**：单聊、群里 @，卡片流式回复；按员工本人的权限搜索和读取文档、读群聊；发消息前弹卡片确认。
+- **飞书机器人**：私聊、群里 @，卡片流式回复；按员工本人的权限搜索和读取文档、读群聊；发消息前弹卡片确认。
 - **网页**：账号密码、企业单点登录（标准 OIDC）或飞书登录，和智能体对话，能看到工具调用过程，在网页里确认操作，随时停止，刷新后完整恢复。
 - **定时任务**：员工在对话里说「每个工作日 9 点把某个群前一天的讨论总结发给我」，确认后按时以本人的权限运行，结果发到飞书。
 - **电脑（沙箱）**：给智能体配一台临时电脑，每个会话一台。它在里面执行命令、读写文件，做好 PPT、Word、Excel 直接发给员工，也能存到员工自己的飞书云空间；员工在网页或飞书里发来的附件也能处理。做好的文件会渲染成图片自己检查一遍，网页上可以直接预览。推荐的 Word、PPT、Excel、PDF 技能来自 Anthropic 开源的 [skills](https://github.com/anthropics/skills)（Apache-2.0），后台一键安装。技能和 Claude、skills.sh 的格式通用，管理员可以从 GitHub 安装，在后台查看每个技能的内容、使用情况，决定哪些智能体能用；沙箱规格和网络可以按智能体单独设置。
@@ -14,47 +14,55 @@
 
 ## 文档
 
-项目文档在 [`docs/`](docs/README.md)，和代码一起维护：
+项目文档在 [`docs/`](docs/README.md)，和代码一起维护。从这几份开始：
 
-- [项目地图](docs/project-map.html)：整体架构、关键概念、一条消息的处理过程（浏览器打开）
-- [数据表关系图](docs/database.html)：每张表的字段和关系（浏览器打开）
-- [开发指南](docs/development.md)：代码结构、约定、内置工具
+- [项目地图](docs/project-map.html)：整体架构、关键概念、一条消息的处理过程、代码目录（浏览器打开）。
+- [开发指南](docs/development.md)：各项功能具体怎么工作。
+- [部署](docs/deployment.md)：部署和升级。
+- [AGENTS.md](AGENTS.md)：改代码时必须遵守的规则。
 
 ## 本地开发
 
-需要 Go（最新稳定版）、Node.js ≥ 22.12、pnpm、Docker。
+需要 Go（最新稳定版）、Node.js 22.12 或更新的版本、pnpm、Docker。
 
-```bash
-docker compose up -d
-```
+1. 启动本地 Postgres：
 
-```bash
-cp .env.example .env
-```
+   ```bash
+   docker compose up -d
+   ```
 
-```bash
-pnpm install
-```
+2. 创建配置文件，并在 `.env` 中填写 `LLM_API_KEY`。飞书的 App ID 和 Secret 可以之后在管理后台填写。
 
-```bash
-pnpm dev
-```
+   ```bash
+   cp .env.example .env
+   ```
 
-`docker compose` 起本地 Postgres；`.env` 里填 `LLM_API_KEY`（飞书 App ID / Secret 也可以之后在管理后台填）；`pnpm dev` 启动服务端，监听 8790，启动时自动建表。
+3. 安装依赖：
 
-网页前端另开一个终端运行 `pnpm dev:web`，打开 http://localhost:5173（`/api` 会代理到 8790）。第一次打开会要求创建初始管理员，安装口令在服务端的启动日志里（`setupCode`），也可以运行 `go run ./cmd/orvia setup-code` 查看。也可以跳过登录，生成一个开发用的会话，在浏览器里设成 `orvia_sid` cookie：
+   ```bash
+   pnpm install
+   ```
 
-```bash
-cd apps/server && go run ./cmd/orvia dev-session "测试用户" admin
-```
+4. 启动服务端。它监听 8790 端口，启动时自动建表。
 
-不接飞书也能试模型和调用循环：
+   ```bash
+   pnpm dev
+   ```
 
-```bash
-cd apps/server && go run ./cmd/orvia ask "现在几点了？"
-```
+5. 在另一个终端启动网页前端，然后打开 http://localhost:5173（`/api` 代理到 8790）：
 
-`pnpm build` 构建出带网页的程序 `apps/server/bin/orvia`；`pnpm test` 跑服务端测试。
+   ```bash
+   pnpm dev:web
+   ```
+
+6. 第一次打开时，页面要求创建初始管理员。安装口令在服务端的启动日志中（`setupCode`）。
+
+| 命令 | 作用 |
+| --- | --- |
+| `pnpm build` | 构建带网页的程序 `apps/server/bin/orvia`。 |
+| `pnpm test` | 运行服务端测试。 |
+
+其他命令（直接和模型对话、生成开发用的登录会话、查看安装口令）见 [apps/server/README.md](apps/server/README.md)。
 
 ## 飞书应用配置
 

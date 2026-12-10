@@ -169,7 +169,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <!-- postgres -->
         <rect class="b-db" x="520" y="80" width="200" height="300" rx="16"/>
         <text class="t-ok" x="540" y="112">Postgres</text>
-        <rect class="b" x="536" y="128" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="150">业务数据</text><text class="t-sub" x="550" y="168">会话、运行、消息、审计…</text>
+        <rect class="b" x="536" y="128" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="150">业务数据</text><text class="t-sub" x="550" y="168">会话、run、消息、审计…</text>
         <rect class="b" x="536" y="186" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="208">任务队列</text><text class="t-code" x="550" y="226">River</text>
         <rect class="b" x="536" y="244" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="266">定时调度</text><text class="t-code" x="550" y="284">next_run_at</text>
         <rect class="b" x="536" y="302" width="168" height="50" rx="9"/><text class="t-sm" x="550" y="324">进程间通知</text><text class="t-code" x="550" y="342">LISTEN / NOTIFY</text>
@@ -234,9 +234,9 @@ ol.steps p { color: var(--muted); font-size: 14px; }
     <h2>先认识这几个词</h2>
     <div class="terms">
       <div class="term"><b>智能体</b><span class="mono">agents</span><p>一份配置：提示词决定它怎么说话，工具决定它能做什么，还可以指定用哪个模型。</p></div>
-      <div class="term"><b>接入</b><span class="mono">channels</span><p>员工从哪个平台来，现在是飞书应用。每个接入绑定一个智能体，由它在那里回答。</p></div>
-      <div class="term"><b>会话</b><span class="mono">conversations</span><p>一段对话：网页对话、飞书私聊、飞书群，或者某个定时任务的运行记录。</p></div>
-      <div class="term"><b>运行</b><span class="mono">runs</span><p>员工的一句话就是一次运行：从收到消息到给出回答，包含中间所有模型调用和工具调用。</p></div>
+      <div class="term"><b>渠道</b><span class="mono">channels</span><p>员工从哪个平台来，现在是飞书应用。每个渠道绑定一个智能体，由它在那里回答。</p></div>
+      <div class="term"><b>会话</b><span class="mono">conversations</span><p>一段对话：网页对话、飞书私聊、飞书群，或者某个定时任务的 run 记录。</p></div>
+      <div class="term"><b>run</b><span class="mono">runs</span><p>员工的一句话就是一次 run（界面上叫「回复」）：从收到消息到给出回答，包含中间所有模型调用和工具调用。</p></div>
       <div class="term"><b>工具</b><span class="mono">tools</span><p>智能体能做的事，如搜文档、读群聊、发消息。查东西用员工本人的权限，看不到他本来看不到的内容。</p></div>
       <div class="term"><b>连接器</b><span class="mono">connectors</span><p>公司已有的系统通过 MCP 协议接进来。管理员选身份方式、启用哪些工具、谁能用；智能体勾选后就能调用。</p></div>
       <div class="term"><b>电脑</b><span class="mono">sandboxes · files</span><p>智能体的临时电脑（沙箱），每个会话一台。它在里面执行命令、做 PPT 和文档，交付的文件和员工的附件由 Orvia 保存。</p></div>
@@ -249,7 +249,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
   <section>
     <div class="eyebrow">03 · 数据模型</div>
     <div>
-      <h2>一切围绕「会话 → 运行」展开</h2>
+      <h2>一切围绕「会话 → run」展开</h2>
       <p class="sub">每张表都带 <code>tenant_id</code>（租户）：私有化部署只有一个租户，以后做多租户 SaaS 也不用改表结构。灰色字是关键字段，「→」指向它引用的表。每张表的全部字段见数据表关系图（<code>docs/database.html</code>）。</p>
     </div>
     <div class="figure">
@@ -287,7 +287,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <text class="t" x="390" y="76">智能体</text><text class="t-code" x="446" y="76">agents</text>
         <text class="t-sub" x="390" y="100">提示词 · 工具列表</text><text class="t-sub" x="390" y="120">模型（不填用默认）</text>
         <rect class="b" x="372" y="176" width="250" height="96" rx="12"/>
-        <text class="t" x="390" y="204">接入</text><text class="t-code" x="428" y="204">channels</text>
+        <text class="t" x="390" y="204">渠道</text><text class="t-code" x="428" y="204">channels</text>
         <text class="t-sub" x="390" y="228">飞书 App ID · 加密的 Secret</text><text class="t-code" x="390" y="250">→ 智能体（由谁回答）</text>
         <path class="ln" d="M497 176 V146" marker-end="url(#b)"/>
         <rect class="b" x="372" y="304" width="250" height="110" rx="12"/>
@@ -311,7 +311,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <path class="ln" d="M622 360 H668 V140 H710" marker-end="url(#b)"/><text class="t-lab" x="630" y="352">记录</text>
 
         <rect class="b-acc" x="712" y="196" width="270" height="112" rx="12"/>
-        <text class="t-acc" x="730" y="224">运行</text><text class="t-code" x="768" y="224">runs</text>
+        <text class="t-acc" x="730" y="224">run</text><text class="t-code" x="768" y="224">runs</text>
         <text class="t-sub" x="730" y="248">员工说的话 · 状态 · 用量</text>
         <text class="t-sub" x="730" y="268">来源：飞书 / 网页 / 定时任务</text>
         <text class="t-code" x="730" y="292">→ 会话 · 发起人 · 智能体</text>
@@ -328,7 +328,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <rect class="b-soft" x="854" y="440" width="128" height="76" rx="10"/>
         <text class="t-sm" x="868" y="464">待确认</text><text class="t-code" x="868" y="482">pending_actions</text><text class="t-sub" x="868" y="504">等员工点确认</text>
       </svg>
-      <div class="note">连接器到智能体这条线不是外键：智能体在 <code>tools</code> 里存连接器工具的名字（标识__工具名）。同一次运行会写两份记录：<b>消息</b>按模型的格式存，下次对话时作为上下文发给模型；<b>网页事件</b>按界面的需要存（文字片段、工具开始和结束、确认卡片），网页靠它实时显示，断线后也能接着续传。</div>
+      <div class="note">连接器到智能体这条线不是外键：智能体在 <code>tools</code> 里存连接器工具的名字（标识__工具名）。同一次 run 会写两份记录：<b>消息</b>按模型的格式存，下次对话时作为上下文发给模型；<b>网页事件</b>按界面的需要存（文字片段、工具开始和结束、确认卡片），网页靠它实时显示，断线后也能接着续传。</div>
     </div>
   </section>
 
@@ -340,13 +340,13 @@ ol.steps p { color: var(--muted); font-size: 14px; }
     </div>
     <ol class="steps">
       <li><div class="body"><div class="where"><span class="tag ext">飞书</span><span class="tag gw">接入层</span></div><h3>长连接收到消息</h3><p>先确认是 @ 了机器人；按 open_id 找到成员（第一次来的就新建），再找到这个群对应的会话。</p></div></li>
-      <li><div class="body"><div class="where"><span class="tag gw">接入层</span><span class="tag db">Postgres</span></div><h3>记一次运行，放进队列</h3><p>写入 run、「谁说了什么」的网页事件和队列任务，三者在同一个事务里完成。飞书重复推送同一条消息时，会因为消息 id 重复而被忽略。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag gw">接入层</span><span class="tag db">Postgres</span></div><h3>记一次 run，放进队列</h3><p>写入 run、「谁说了什么」的网页事件和队列任务，三者在同一个事务里完成。飞书重复推送同一条消息时，会因为消息 id 重复而被忽略。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span></div><h3>取到任务，先锁住这个会话</h3><p>同一个会话里的消息依次处理，不同会话并行。随后先回复一张「思考中」卡片。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span></div><h3>准备上下文</h3><p>读出这个会话从最新一次「整理上下文」的摘要起的消息（没有摘要就是全部），加上智能体的提示词、对话场景，以及它启用的工具；员工这条消息前面标上发送时间（群聊里再加发言人），系统提示词对同一个会话保持不变，服务商的缓存能从上一次回复接着用。对话快装满上下文窗口时，过程中会把较早的部分整理成摘要再接着做。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">模型</span></div><h3>调用循环开始</h3><p>模型流式输出，卡片约每秒更新一次。模型决定调用 <code>read_chat</code> 读昨天的群聊。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书开放平台</span></div><h3>以员工本人的身份读群聊</h3><p>用他授权过的令牌调用飞书；还没授权的话，机器人会私聊他一张授权卡片，并让模型如实说明。每次工具调用都会写进审计。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>发消息前先确认</h3><p>模型调用 <code>send_message</code>，worker 在群里回一张确认卡片，然后等待（最多 10 分钟）。员工点了「确认」，接入层把决定写进待确认表，worker 读到后才真正发出。</p></div></li>
-      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答，卡片定稿；运行记为成功并记下用量。全程的网页事件通过 NOTIFY 同步到网页，打开这个群会话的人能实时看到同样的过程。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答，卡片定稿；run 记为成功并记下用量。全程的网页事件通过 NOTIFY 同步到网页，打开这个群会话的人能实时看到同样的过程。</p></div></li>
     </ol>
   </section>
 
@@ -371,8 +371,11 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/actions</span><span>需要确认的操作</span></div>
           <div class="row"><span class="mono">internal/tasks</span><span>定时任务：校验、调度、接口</span></div>
           <div class="row"><span class="mono">internal/conversations</span><span>网页对话接口、事件流</span></div>
+          <div class="row"><span class="mono">internal/events</span><span>网页事件：写库并通知</span></div>
           <div class="row"><span class="mono">internal/access · auth</span><span>谁能看哪个会话；登录会话</span></div>
           <div class="row"><span class="mono">internal/signin</span><span>首次创建管理员、账号密码、OIDC 单点登录、登录页可用的方式</span></div>
+          <div class="row"><span class="mono">internal/persona</span><span>智能体形象：角色库、校验、给新智能体分配形象</span></div>
+          <div class="row"><span class="mono">internal/setup</span><span>启动时的初始化：迁移、租户、默认智能体</span></div>
           <div class="row"><span class="mono">internal/admin · atlas · integrations</span><span>管理后台：概览、智能体、审计、成员；全景；接入（飞书）</span></div>
           <div class="row"><span class="mono">internal/platform</span><span>配置、加密、数据库和迁移、队列、通知、HTTP；工具描述的约定（tooldesc）</span></div>
           <div class="row"><span class="mono">queries/</span><span>所有 SQL，sqlc 对照表结构检查并生成代码</span></div>
@@ -387,6 +390,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">features/tasks</span><span>我的定时任务</span></div>
           <div class="row"><span class="mono">features/admin</span><span>管理后台：概览、全景、智能体、定时任务、审计、成员、登录方式、连接器、技能、沙箱、接入</span></div>
           <div class="row"><span class="mono">features/account</span><span>个人页面：关联飞书、登录方式、修改密码、我的授权；没关联飞书时登录后先来这里</span></div>
+          <div class="row"><span class="mono">features/persona</span><span>像素角色的绘制和动作</span></div>
           <div class="row"><span class="mono">features/grants</span><span>我的授权（员工授权过的连接器）</span></div>
           <div class="row"><span class="mono">features/auth</span><span>按启用的方式显示的登录页、首次创建管理员、修改密码、当前用户</span></div>
           <div class="row"><span class="mono">ui/ · layout/</span><span>设计系统组件（基于 Radix）、应用外框</span></div>
