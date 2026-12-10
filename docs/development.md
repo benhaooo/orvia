@@ -1,19 +1,15 @@
 # 开发指南
 
-改代码之前先看这份：整体怎么运转、代码放在哪、要守哪些约定。服务端的细节（数据库、模型接口、包的划分）见 [apps/server/README.md](../apps/server/README.md)。
+本文说明各项功能具体怎么工作，以及为什么这样设计。
 
-## 架构
+- 整体架构、关键概念、一条消息的处理过程、代码目录：见[项目地图](project-map.html)。
+- 必须遵守的规则：见 [AGENTS.md](../AGENTS.md)。
+- 运行、命令、数据库操作、模型配置：见 [apps/server/README.md](../apps/server/README.md)。
+- 每张表的字段：见[数据表关系图](database.html)。
 
-服务端是一个 Go 程序，加一个 Postgres。网页打包在程序里；接入层和 worker 是同一个程序的两种角色（`ROLE`）。
+本文描述代码的现状。和代码不一致时，以代码为准。
 
-```
-飞书 ──长连接──►┐                                                   ┌──► 模型（OpenAI / Anthropic / Gemini 接口）
-                接入层 ──写 run + 入队（同一个事务）──► Postgres ──► worker ──► 公司系统（连接器，MCP）
-浏览器 ─HTTP/SSE─►┘   ▲                                              │  ├──► 飞书开放平台（员工身份 / 机器人身份）
-                      │                                              │  └──► 沙箱服务（E2B 接口，每个会话一台电脑）
-                      └──── LISTEN/NOTIFY：网页事件、停止、全景 ◄─────┘
-       Postgres 里：业务数据、任务队列（River）、定时任务的下次运行时间、飞书长连接状态
-```
+## 消息处理
 
 - **接入层**：收飞书事件（长连接，不需要公网回调地址），找到发消息的人和会话，记一条 run 放进队列，马上返回。
 - **worker**：从队列取 run，加载会话历史，按智能体配置组装模型和工具（内置工具、连接器工具和电脑），跑调用循环。飞书来的消息先回一张「思考中」卡片，再随着输出不断更新；每条消息、每次工具调用都实时落库。
@@ -24,44 +20,31 @@
 - **停止**：网页点停止，接入层用 NOTIFY 通知正在执行的 worker 中断。
 - 一个进程可以同时当接入层和 worker（`ROLE=all`），也可以拆开部署、各自扩容，共用同一个 Postgres。
 
-更完整的图和一条消息的处理过程见[项目地图](project-map.html)，每张表的字段见[数据表关系图](database.html)。
+## 接入层和 worker 之间
 
-## 代码结构
+接入层和 worker 不直接通信，都经过 Postgres：
 
-```
-apps/server               Go 服务端，包的划分见 apps/server/README.md
-  cmd/orvia/              入口：按 ROLE 组装并启动
-  internal/platform/      基础设施：配置、加密、数据库和迁移、查询代码（sqlc 生成）、队列、通知、HTTP
-  internal/agent/         调用循环、三种模型接口、历史整理
-  internal/<领域>/        auth、signin、feishu、conversations、runs、tools、actions、tasks、admin、atlas、integrations、connectors、sandbox …
-  queries/                所有 SQL，每个领域一个文件
+| 用途 | 做法 |
+| --- | --- |
+| 任务队列 | River。默认队列：`run`（执行一次 run）、`scheduled_tick`（每分钟检查定时任务）、`connectors_check`（每小时检查连接器）、`sandbox_cleanup`（每 10 分钟清理沙箱）。`background` 队列，一次一个：`skill_profile`、`skill_profile_backfill`（技能名片）。`preview` 队列，每个 worker 一次一个：`file_preview`（Office 文件转 PDF）。 |
+| 定时调度 | `scheduled_tasks.next_run_at`，到点由 `scheduled_tick` 创建 run。 |
+| 实时通知 | LISTEN/NOTIFY：`orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（渠道配置变更）、`orvia_action`（确认结果）。 |
+| 飞书长连接状态 | `integration_status` 表。 |
 
-apps/web/src
-  app/                    入口路由、窄栏导航
-  lib/                    请求封装、查询客户端（query.ts）、格式化、本地存储
-  ui/                     设计系统：图标、按钮、徽标、头像、卡片、表单、下拉、对话框、菜单、提示、表格、Markdown（不含业务）
-  layout/                 应用外框（窄栏 + 浮起的主面板 + 右侧面板）、页头
-  styles/                 设计令牌（tokens.css）、Markdown 排版、动效
-  features/               业务模块，各自带类型、接口数据（api.ts）、界面状态（store.ts）、组件，对外只通过 index.ts 暴露
-    auth/  account/  chat/  sources/  tasks/  grants/  persona/  admin/（按页面再分：overview、atlas、agents、audit、members、signin、connectors、sandbox、integrations、tasks）
+任务队列和通知各有一个接口（`queue.Enqueuer`、`notify.Notifier`）。以后换成 Redis 或 NATS，只需要加一个实现。
 
-apps/sandbox              沙箱镜像（Dockerfile）：Python、Office 库、LibreOffice、中文字体
+## 代码里的清单
 
-docs/                     项目文档
-```
+以下可配置的清单放在代码中，随版本发布：
 
-可配置的清单放在代码里：连接器模板在 `apps/server/internal/connectors/catalog.go`，后台推荐安装的技能在 `apps/server/internal/sandbox/recommended.go`，全景的资源清单在 `apps/server/internal/atlas/catalog.go`，飞书接入页的平台、应用权限和技能分组在 `apps/server/internal/integrations/catalog.go`，飞书工具包（工具、各自要的员工权限、说明）在 `apps/server/internal/feishu/pack.go`。智能体的形象（像素角色）在 `apps/server/internal/persona/characters/*.json`，见下面的「形象」。
-
-## 约定
-
-- **后端**：一个领域一个包，分三层：`handlers.go` 收发请求，`service.go` 放业务规则，数据库只通过 `query` 包访问（SQL 在 `queries/`，sqlc 生成代码）。`internal/platform` 是基础设施，被业务包使用；接入层和 worker 在 `cmd/orvia` 里按角色组装。
-- **前端**：`ui/` 和 `layout/` 不认识业务数据；`features/*` 之间只引用对方 `index.ts` 导出的东西；颜色、字号一律用 `tokens.css` 里的令牌（Tailwind 类名 `bg-panel`、`text-muted`、`border-line` …），不写死色值；画布上的颜色也从令牌读取（见 `features/admin/atlas/theme.ts`）。
-- **数据和状态**：接口来的数据（列表、详情）用 TanStack Query，每个模块在自己的 `api.ts` 里定义查询和修改，修改成功后刷新受影响的查询；界面状态（打开了哪个会话、实时事件流、面板开关）用 zustand，放在模块的 `store.ts`。组件不直接调 `api()`。
-- **交互组件**（下拉、对话框、侧滑面板、菜单、提示、开关、复选框、轻提示）都在 `ui/` 里：行为用 [Radix](https://www.radix-ui.com/primitives)（键盘、焦点、无障碍、定位），样式用我们的令牌；图标用 Lucide，统一从 `ui/icons.tsx` 引用。不用浏览器原生的 `<select>`、`confirm()`、`alert()` 和 `title` 提示，不同浏览器长得不一样，也和我们的风格不搭。
-- 一个文件做一件事：组件、sink、工具集成各占一个文件，超过三四百行就该拆。
-- 依赖单向：前端导入用 `@/…`，`ui` 只被 `features` 引用；后端 `internal/platform` 只被业务包引用。
-- 改了 `apps/server/queries/` 或加了迁移，在 `apps/server` 里运行 `make generate`。
-- 文档跟着代码一起改：数据库加了迁移，更新[数据表关系图](database.html)；架构、模块或关键流程变了，更新[项目地图](project-map.html)和这份指南。
+| 清单 | 位置 |
+| --- | --- |
+| 连接器模板 | `apps/server/internal/connectors/catalog.go` |
+| 后台推荐安装的技能 | `apps/server/internal/sandbox/recommended.go` |
+| 全景的资源清单 | `apps/server/internal/atlas/catalog.go` |
+| 飞书接入页的平台、应用权限、技能分组 | `apps/server/internal/integrations/catalog.go` |
+| 飞书工具包：工具、各工具需要的员工权限、说明 | `apps/server/internal/feishu/pack.go` |
+| 智能体的形象（像素角色），见「形象」 | `apps/server/internal/persona/characters/*.json` |
 
 ## 形象
 
@@ -96,7 +79,7 @@ docs/                     项目文档
 | `create_scheduled_task`                            | 创建定时任务：按 cron 时间表、以创建人的权限运行，结果发到飞书（本人私聊或机器人所在的群），**创建前需要确认** |
 | `list_scheduled_tasks` / `manage_scheduled_task` | 查看、暂停、恢复、删除、立即运行自己的定时任务                                                                       |
 
-2. **原生工具包**：Orvia 自己实现、以员工关联的平台账号调用的工具，目前只有飞书（`feishu.Pack`，实现在 `internal/tools`）。一个包是 `connectors` 里的一行（`kind = 'feishu'`，`slug = 'feishu'`，`auth = 'platform'`），工具在 `connector_tools` 里，名字不加前缀。接好飞书时自动建好，网关启动和飞书配置变化时按代码同步（`connectors.SyncPacks`）：新工具默认开启，执行前确认由代码定（发消息始终要确认），管理员的开关、中文名、补充说明保留。没有地址、凭据和「测试连接」，不能单独删除，只能停用。包的说明（原来写在默认提示词里的「先搜再答、怎么读群聊」）就是这个连接器的说明，只有用到飞书工具的智能体才带上。
+2. **原生工具包**：Orvia 自己实现、以员工关联的平台账号调用的工具，目前只有飞书（`feishu.Pack`，实现在 `internal/tools`）。一个包是 `connectors` 里的一行（`kind = 'feishu'`，`slug = 'feishu'`，`auth = 'platform'`），工具在 `connector_tools` 里，名字不加前缀。接好飞书时自动建好，接入层启动和飞书配置变化时按代码同步（`connectors.SyncPacks`）：新工具默认开启，执行前确认由代码定（发消息始终要确认），管理员的开关、中文名、补充说明保留。没有地址、凭据和「测试连接」，不能单独删除，只能停用。包的说明（原来写在默认提示词里的「先搜再答、怎么读群聊」）就是这个连接器的说明，只有用到飞书工具的智能体才带上。
 
 | 工具                | 做什么                                                                       | 身份                       |
 | ------------------- | ---------------------------------------------------------------------------- | -------------------------- |
@@ -130,12 +113,8 @@ docs/                     项目文档
 - 技能是按英文写的，中文的习惯写在提示词里（`chineseDocs`）：A4、日期和金额格式、Office 自带的中文字体（微软雅黑、宋体、黑体，公文用方正小标宋、仿宋_GB2312、楷体_GB2312），中英文混排要同时设东亚字体和西文字体。
 - 沙箱模板从 `apps/sandbox/Dockerfile` 构建，用到的库和字体都预装在里面：Python 办公库、Node（pptxgenjs、docx、exceljs、react-icons、sharp、Playwright 和无头 Chromium）、LibreOffice、poppler、pandoc、qpdf、Tesseract（含中文）、中文字体、.NET 9 SDK 和 .NET 8 运行时。Office 的中文字体不能随镜像分发，fontconfig 把微软雅黑、宋体、仿宋等映射到字宽相同的思源字体，Arial、Calibri、Cambria 等也有字宽相同的替代字体，所以预览里的排版检查可信。.NET 项目统一编译到 `/opt/dotnet-artifacts`（根目录的 `Directory.Build.props`），所以只读的 `/skills` 里的项目也能编译；`minimax-docx` 的 C# 项目在镜像里预先编译好，更新这个技能后要重建镜像。沙箱服务启动命令时不带镜像的环境变量，所以 Dockerfile 把需要的变量写进 `/etc/profile.d/orvia-env.sh`（命令都用 `bash -l` 执行）。沙箱内核默认拒绝大块内存预留，Chromium 会崩，所以每次开机把 `vm.overcommit_memory` 设为 1。
 - 规格：管理员在「沙箱」页把沙箱服务上的模板加为规格（起名、写说明、选默认），CPU、内存和预装软件在构建模板时确定，Orvia 从服务的 `GET /templates` 读出来展示。智能体可以单独选规格和网络（`agents.computer`），没选的跟随默认。每台沙箱记下创建时的模板和网络（`sandboxes.template`、`network`），同一个会话换了智能体或改了设置时换一台新的，附件和成品照常放回去。
-- 构建新模板（以 CubeSandbox 为例，在沙箱服务所在的服务器上做，后台「沙箱 → 规格 → 怎么构建模板」有同样的步骤）：
-  1. 需要换预装软件就改 `apps/sandbox/Dockerfile`；`MINIMAX_SKILLS_REF` 要和后台装的 minimax-docx 版本一致。只换 CPU、内存可以跳过。
-  2. 起一个只监听本机的临时镜像仓库（`registry:2`，`127.0.0.1:5000`），`docker build` 后推上去。构建时服务器要能上网。
-  3. `cubemastercli tpl create-from-image --image <镜像> --alias <模板名> --cpu <千分之一核> --memory <MB> --writable-layer-size 2Gi --enable-inject-envd --envd-path <envd 路径>`。进度连接偶尔会断（报 invalid connection），任务其实还在跑：用 `cubemastercli tpl status --job-id …` 确认 READY，别名没生效时用 `tpl set-alias` 补上。
-  4. 模板出现在后台「沙箱服务上的模板」里后，添加为规格。确认能用后删掉临时仓库和镜像；系统盘超过 80% 时 Cube 拒绝新建沙箱，磁盘紧时先用 `cubemastercli tpl delete` 删旧模板。
-- 附件：网页上传（`POST /api/conversations/{id}/uploads`，随消息带上文件 id）、飞书单聊发文件，或在群里回复一条文件消息并 @ 机器人。都存进文件库，run 开始时放进 `inputs/`。
+- 构建新模板的步骤见[沙箱模板构建](sandbox-template.md)。后台「沙箱 → 规格 → 怎么构建模板」中有同样的步骤。
+- 附件：网页上传（`POST /api/conversations/{id}/uploads`，随消息带上文件 id）、飞书私聊发文件，或在群里回复一条文件消息并 @ 机器人。都存进文件库，run 开始时放进 `inputs/`。
 - 过程中每次命令或写文件后，系统列一次 `outputs/`，有变化就发 `outputs` 网页事件，文件面板实时显示正在做的文件。
 - 预览：网页上用 pdf.js 显示 PDF，按页滚动加载，文字能选中、复制和搜索，可以缩放。PDF 文件直接显示原文件。PPT、Word、Excel 存进文件库时（员工上传的附件、agent 留下的成品）投递一个 River 任务（`file_preview`，`preview` 队列，每个 worker 一次转一个），临时开一台断网的沙箱用 LibreOffice 转成 PDF，存进 `file_previews`；Excel 每个工作表转成一整页（`SinglePageSheets`），不按打印纸张切开。队列按优先级取任务：有人正在打开的文件最先，其次是成品，最后是附件。打开一个还没转好的文件时，再投一个标了「已打开」的任务排到最前，两个任务谁先跑谁转，另一个看到已经转好就直接结束；网页每 2 秒问一次，最多等 5 分钟。没有空闲名额时任务推迟 20 秒再试，不算失败次数，让回复先用；转换出错最多试 3 次。不用会话自己的沙箱：那样会和模型同时跑 LibreOffice，还要等会话。临时沙箱在 `sandbox_ephemeral` 里占一个名额，用完删掉，最多 4 分钟后自动不再计数。pdf.js 运行时要用的中日韩字符映射、标准字体和图像解码器由 Vite 插件从 `pdfjs-dist` 复制到 `/pdfjs/`。Markdown 文件按排版显示（和聊天回复同一个组件），可以切换看源码；其他文本文件显示原文。
 
@@ -151,12 +130,12 @@ docs/                     项目文档
 
 **定时任务**：每个任务记着下次运行时间，worker 每分钟检查一次到点的任务（多个 worker 时只在其中一个上检查），停机期间错过的只补跑一次。运行时不能弹确认，所以定时任务里用不了发消息、管理任务和需要确认的连接器工具；结果由系统发出，失败只通知创建人。每次运行的过程记在任务自己的会话里。
 
-**登录**：登录页按后端实际启用的方式显示（`GET /api/auth/methods`），代码在 `internal/signin`，飞书 OAuth 在 `internal/feishu`；登录后都是同一种网页会话（`web_sessions`，`orvia_sid` cookie）。
+**登录**：登录页按后端实际启用的方式显示（`GET /api/auth/methods`），代码在 `internal/signin`，飞书 OAuth 在 `internal/feishu`；登录后都是同一种登录会话（`web_sessions`，`orvia_sid` cookie）。
 
 - 还没有管理员时，登录页只显示「创建初始管理员」：填安装口令、企业名称、名字、邮箱、密码，提交后直接进后台。安装口令由 `SECRET_KEY` 算出（各个接入层一样，不用存），还没有管理员时启动日志里打印（`setupCode`），也可以运行 `orvia setup-code`；有管理员之后就没用了。管理员只来自这里或其他管理员的设置，飞书、OIDC 登录创建的人都是成员。
 - 顺序固定：OIDC → 飞书 → 账号密码。没有单点登录时直接显示密码表单；只有一个时它占主位，密码表单折叠在下面；多个时都显示。只有一种单点登录且管理员打开了「直接跳转」时，打开登录页就跳过去；退出登录（`?signedout`）、登录出错（`?error`）和 `/login?local=1` 不跳，免得来回跳和进不了后台。
 - 账号密码：密码用 argon2id 存（`users.password_hash`），邮箱按小写在企业内唯一。成员能不能用密码登录由管理员决定（`tenants.member_password_login`），管理员始终可以；任何时候至少要有一位启用中、设了密码的管理员（改角色、停用、取消密码都会检查），单点登录出问题时靠它进后台。失败次数记在 `sign_in_failures`，所有接入层共用：同一邮箱 15 分钟 10 次、同一 IP 100 次。IP 取 TCP 对端，不信任转发头。改密码会退出这个人在其他地方的登录；停用会退出全部。
-- 一个人只有一个成员，登录方式只是进门的钥匙；能不能用飞书技能，看这个成员有没有关联飞书账号，和这次用什么方式登录无关。个人页面（`/me`）上关联飞书（`GET /api/me/feishu/link`，走飞书 OAuth，`state` 里 `k: link`）、解除关联、修改密码、管理连接器授权。没有关联飞书的人登录后，网页先带他去个人页面（每次打开一次，选「以后再说」后不再带），因为没关联就在飞书里找机器人，后台会另建一个成员。关联时如果这个飞书账号已经有这样一个机器人建的成员（只有飞书身份、没有密码和邮箱、不是管理员），就把它合并进当前成员（`signin.MergeMember`：会话、运行、消息、令牌、定时任务、文件、连接器授权和可见范围都搬过来，冲突的令牌保留当前成员自己的）；属于正常成员的飞书账号不能关联，要找管理员。关联回调要求网页会话就是发起关联的那个人，否则别人点了你发的链接，会把他的飞书账号关联到你身上。没关联飞书的人用到飞书工具时，工具结果让模型请他去个人页面关联。
+- 一个人只有一个成员，登录方式只是进门的钥匙；能不能用飞书技能，看这个成员有没有关联飞书账号，和这次用什么方式登录无关。个人页面（`/me`）上关联飞书（`GET /api/me/feishu/link`，走飞书 OAuth，`state` 里 `k: link`）、解除关联、修改密码、管理连接器授权。没有关联飞书的人登录后，网页先带他去个人页面（每次打开一次，选「以后再说」后不再带），因为没关联就在飞书里找机器人，后台会另建一个成员。关联时如果这个飞书账号已经有这样一个机器人建的成员（只有飞书身份、没有密码和邮箱、不是管理员），就把它合并进当前成员（`signin.MergeMember`：会话、运行、消息、令牌、定时任务、文件、连接器授权和可见范围都搬过来，冲突的令牌保留当前成员自己的）；属于正常成员的飞书账号不能关联，要找管理员。关联回调要求当前登录会话的成员就是发起关联的那个人，否则别人点了你发的链接，会把他的飞书账号关联到你身上。没关联飞书的人用到飞书工具时，工具结果让模型请他去个人页面关联。
 - OIDC：表和接口支持多个身份源，后台目前只编辑一个。回调地址固定是 `/api/auth/oidc/callback`，用哪个身份源记在加密 cookie 里（和 state、nonce、PKCE verifier 一起，10 分钟有效）。找人的顺序：这个身份源的 `sub`（`external_identities`，`provider = 'oidc'`，`app_id` 是身份源 id）→ 身份源确认过的邮箱（`email_verified`，字符串 `"true"` 也算）对上的成员（关联上）→ 允许自动加入且邮箱域名符合时新建成员。没确认过的邮箱不用来关联：否则谁能在身份源里改邮箱，谁就能登录成那个人。
 
 **员工授权**：员工第一次用到需要本人身份的工具时，机器人会私聊发一张授权卡片。授权后令牌加密存库、自动刷新；飞书说令牌失效时作废并重新请求授权，只是缺某项权限时保留令牌、请他补授权。连接器的员工授权同理，员工在网页「我的授权」里可以撤销。

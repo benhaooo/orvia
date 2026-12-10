@@ -207,7 +207,7 @@ const TABLES = [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "授权的员工", "users"], ["provider", "text", "", "feishu"],
     ["app_id", "text", "", "授权给哪个飞书应用", "~channels.app_id"], ["access_token", "text", "", "访问令牌（加密），用前自动刷新"], ["refresh_token", "text", "null", "刷新令牌（加密）"],
     ["expires_at", "timestamptz", "", ""], ["refresh_expires_at", "timestamptz", "null", ""], ["scope", "text", "", "授权了哪些权限"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
-  { id: "web_sessions", d: "org", cn: "网页会话", desc: "网页登录状态。浏览器 Cookie 里存随机令牌，这里只存它的哈希，有效 30 天。", cols: [
+  { id: "web_sessions", d: "org", cn: "登录会话", desc: "网页登录状态。浏览器 Cookie 里存随机令牌，这里只存它的哈希，有效 30 天。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "登录的成员", "users"],
     ["token_hash", "text", "uq", "令牌的 SHA-256"], ["expires_at", "timestamptz", "", ""], ["created_at", "timestamptz", "", ""]] },
   { id: "identity_providers", d: "org", cn: "单点登录身份源", desc: "标准 OIDC 身份源（企业统一身份平台）。登录页按创建顺序显示启用的身份源；后台目前只编辑一个。", cols: [
@@ -226,7 +226,7 @@ const TABLES = [
     ["max_turns", "integer", "", "每次回复最多调用几次模型（5–200，新建默认 60）"],
     ["persona", "jsonb", "", "形象：像素角色和配色（character、variant），角色库在 internal/persona/characters；新建时给一个还没人用的"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
-  { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。目前每行是一个飞书应用：凭证、设置，以及这个渠道默认用哪个智能体回答。", cols: [
+  { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。目前每行是一个飞书应用：凭据、设置，以及这个渠道默认用哪个智能体回答。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["type", "text", "", "feishu"], ["name", "text", "", ""],
     ["app_id", "text", "uq", "飞书 App ID；和 type 一起唯一"], ["agent_id", "uuid", "fk", "默认智能体", "agents"], ["enabled", "boolean", "", ""],
     ["secret", "text", "null", "App Secret（加密）"], ["settings", "jsonb", "", "版本（飞书 / Lark）、员工授权范围等"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
@@ -234,7 +234,7 @@ const TABLES = [
     ["platform", "text", "pk", "feishu"], ["app_id", "text", "pk", "哪个飞书应用", "~channels.app_id"], ["state", "text", "", "idle / connecting / connected / reconnecting / failed"],
     ["error", "text", "null", "最近的错误"], ["updated_at", "timestamptz", "", "心跳时间"], ["last_event_at", "timestamptz", "null", "最近收到事件的时间"]] },
 
-  { id: "conversations", d: "conv", cn: "会话", desc: "一段对话：网页对话、飞书单聊、飞书群聊，或者一个定时任务的运行记录。飞书会话用 channel_id + external_id（chat_id）定位。", cols: [
+  { id: "conversations", d: "conv", cn: "会话", desc: "一段对话：网页对话、飞书私聊、飞书群聊，或者一个定时任务的运行记录。飞书会话用 channel_id + external_id（chat_id）定位。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["agent_id", "uuid", "fk", "由哪个智能体回答", "agents"],
     ["channel_id", "uuid", "fk null", "飞书会话才有", "channels"], ["kind", "text", "", "web / feishu_p2p / feishu_group / scheduled"],
     ["external_id", "text", "null", "飞书 chat_id；和 channel_id 一起唯一"], ["title", "text", "null", "标题"], ["user_id", "uuid", "fk null", "所有者；群聊为空", "users"],
