@@ -361,24 +361,6 @@ func (q *Queries) MoveAuditLogs(ctx context.Context, arg MoveAuditLogsParams) er
 	return err
 }
 
-const moveConnectorAccess = `-- name: MoveConnectorAccess :exec
-update connectors set access = jsonb_set(access, '{users}', (
-  select coalesce(jsonb_agg(distinct case when v = $1::text then $2::text else v end), '[]'::jsonb)
-  from jsonb_array_elements_text(access->'users') v))
-where access->'users' ? $1::text
-`
-
-type MoveConnectorAccessParams struct {
-	FromID string `json:"fromId"`
-	ToID   string `json:"toId"`
-}
-
-// access.users 保存允许使用该连接器的成员 ID 列表。
-func (q *Queries) MoveConnectorAccess(ctx context.Context, arg MoveConnectorAccessParams) error {
-	_, err := q.db.Exec(ctx, moveConnectorAccess, arg.FromID, arg.ToID)
-	return err
-}
-
 const moveConnectorChecks = `-- name: MoveConnectorChecks :exec
 update connectors set checked_by = $1 where checked_by = $2
 `

@@ -1,12 +1,6 @@
 export type AuthMode = "none" | "shared" | "user_oauth" | "identity" | "platform";
 export type Transport = "auto" | "streamable" | "sse";
 
-export interface Access {
-  all: boolean;
-  users?: string[];
-  departments?: { id: string; name: string }[];
-}
-
 export interface Connector {
   id: string;
   /** `"mcp"` 或 Orvia 原生工具包（如 `"feishu"`）；原生工具包无服务地址、凭据与连通性测试，且不可删除。 */
@@ -20,7 +14,6 @@ export interface Connector {
   auth: AuthMode;
   instructions: string;
   timeoutSeconds: number;
-  access: Access;
   enabled: boolean;
   status: "unknown" | "ok" | "error";
   statusDetail: string | null;
@@ -96,7 +89,6 @@ export interface ConnectorInput {
   clientSecret?: string;
   instructions?: string;
   timeoutSeconds?: number;
-  access?: Access;
   enabled?: boolean;
   regenerateKey?: boolean;
   /** 留空则恢复为模板默认图标。 */

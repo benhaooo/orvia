@@ -29,8 +29,6 @@ var AppScopes = []Scope{
 	{"im:resource", "上传、下载消息里的文件和图片（智能体收发文件时用，可选）", false},
 	{"im:message:readonly", "读取被回复的消息（群里回复文件并 @ 机器人时取文件，可选）", false},
 	{"contact:user.base:readonly", "获取用户姓名（可选）", false},
-	{"contact:department.base:readonly", "获取部门信息（连接器按部门限制范围时用，可选）", false},
-	{"contact:user.department:readonly", "获取员工所在部门（连接器按部门限制范围时用，可选）", false},
 }
 
 // SkillGroups 将 feishu.Pack 中的飞书工具按能力维度分组，供接入配置页展示。

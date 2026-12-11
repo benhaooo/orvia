@@ -139,13 +139,6 @@ update connectors set checked_by = @to_id where checked_by = @from_id;
 -- name: MoveSkillAuthors :exec
 update skills set created_by = @to_id where created_by = @from_id;
 
--- name: MoveConnectorAccess :exec
--- access.users 保存允许使用该连接器的成员 ID 列表。
-update connectors set access = jsonb_set(access, '{users}', (
-  select coalesce(jsonb_agg(distinct case when v = @from_id::text then @to_id::text else v end), '[]'::jsonb)
-  from jsonb_array_elements_text(access->'users') v))
-where access->'users' ? @from_id::text;
-
 -- name: DeleteAllSessions :exec
 delete from web_sessions where user_id = $1;
 

@@ -22,7 +22,6 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/admin/connectors/templates", a(func(w http.ResponseWriter, r *http.Request, _ *auth.User) error {
 		return httpx.OK(w, Templates)
 	}))
-	mux.Handle("GET /api/admin/connectors/departments", a(h.departments))
 	mux.Handle("POST /api/admin/connectors", a(h.create))
 	mux.Handle("GET /api/admin/connectors/{id}", a(h.detail))
 	mux.Handle("PUT /api/admin/connectors/{id}", a(h.update))
@@ -43,14 +42,6 @@ func (h *Handlers) list(w http.ResponseWriter, r *http.Request, u *auth.User) er
 		return err
 	}
 	return httpx.OK(w, list)
-}
-
-func (h *Handlers) departments(w http.ResponseWriter, r *http.Request, _ *auth.User) error {
-	d, err := h.Connectors.Departments(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, d)
 }
 
 func (h *Handlers) create(w http.ResponseWriter, r *http.Request, u *auth.User) error {

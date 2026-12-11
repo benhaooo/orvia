@@ -78,7 +78,6 @@
    - `im:resource`（可选）：上传和下载消息里的文件、图片；智能体开启「电脑」后，收员工发来的附件、把做好的文件发回去时需要
    - `im:message:readonly`（可选）：读取被回复的消息；在群里回复一条文件消息并 @ 机器人，机器人靠它取到那个文件
    - `contact:contact.base:readonly` + `contact:user.base:readonly`（可选）：获取用户姓名；不开的话，员工授权之前名字显示为「飞书用户」
-   - `contact:department.base:readonly` + `contact:user.department:readonly`（可选）：读取部门和员工所在部门，连接器按部门限制可用范围时需要；通讯录权限范围要设为全部成员
 3. **权限管理 · 用户身份**（员工授权后，工具用员工本人的权限调用）：
    - `offline_access`：拿到刷新令牌，员工不用反复授权
    - `search:docs:read`：搜索云文档

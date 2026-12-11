@@ -7,8 +7,8 @@ import { ChevronDown, External, Refresh } from "@/ui/icons";
 import { useConnector, useDeleteConnector, useSaveConnectorTools, useTestConnector, useUpdateConnector } from "../api";
 import { Stat } from "../integrations/parts";
 import { ConnectorMark } from "./marks";
-import { AccessPicker, AuthPicker, ConnectorStatus, CredentialFields, TransportSelect } from "./parts";
-import { AUTH_LABEL, type Access, type AuthMode, type ConnectorDetail, type ConnectorTool, type TestResult, type ToolChange, type Transport } from "./types";
+import { AuthPicker, ConnectorStatus, CredentialFields, TransportSelect } from "./parts";
+import { AUTH_LABEL, type AuthMode, type ConnectorDetail, type ConnectorTool, type TestResult, type ToolChange, type Transport } from "./types";
 
 type Tab = "tools" | "settings" | "usage";
 
@@ -323,7 +323,6 @@ interface Settings {
   clientSecret: string;
   instructions: string;
   timeoutSeconds: number;
-  access: Access;
   iconUrl: string;
 }
 
@@ -339,7 +338,6 @@ const settingsOf = (d: ConnectorDetail): Settings => ({
   clientSecret: "",
   instructions: d.instructions,
   timeoutSeconds: d.timeoutSeconds,
-  access: d.access,
   iconUrl: d.iconUrl ?? "",
 });
 
@@ -354,7 +352,7 @@ function SettingsTab({ d }: { d: ConnectorDetail }) {
 
   function submit() {
     if (pack) {
-      update.mutate({ access: s.access, instructions: s.instructions, iconUrl: s.iconUrl }, { onSuccess: () => toast("已保存"), onError: (e) => toast(e.message, "error") });
+      update.mutate({ instructions: s.instructions, iconUrl: s.iconUrl }, { onSuccess: () => toast("已保存"), onError: (e) => toast(e.message, "error") });
       return;
     }
     update.mutate(
@@ -366,7 +364,6 @@ function SettingsTab({ d }: { d: ConnectorDetail }) {
         auth: s.auth,
         instructions: s.instructions,
         timeoutSeconds: s.timeoutSeconds,
-        access: s.access,
         iconUrl: s.iconUrl,
         ...(s.auth === "shared" ? { header: s.header, value: s.value } : {}),
         ...(s.auth === "user_oauth" ? { clientId: s.clientId, clientSecret: s.clientSecret } : {}),
@@ -470,14 +467,6 @@ function SettingsTab({ d }: { d: ConnectorDetail }) {
           {s.auth === "identity" && d.auth !== "identity" && <p className="text-xs text-muted">保存后生成签名密钥。</p>}
         </Card>
       )}
-
-      <Card className="space-y-4 p-5">
-        <div>
-          <h3 className="text-[14px] font-medium">可用范围</h3>
-          <p className="mt-0.5 text-xs text-faint">范围外的员工提问时，智能体看不到这个连接器的工具。按部门限制需要飞书通讯录的部门权限；没关联飞书的员工不算在任何部门里。</p>
-        </div>
-        <AccessPicker value={s.access} onChange={(access) => set({ access })} />
-      </Card>
 
       <Card className="space-y-3 p-5">
         <div>

@@ -279,11 +279,11 @@ const TABLES = [
     ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk null", "运行记录所在的会话", "conversations"], ["last_run_at", "timestamptz", "null", ""], ["last_status", "text", "null", ""],
     ["next_run_at", "timestamptz", "null", "下次运行时间，调度器每分钟查一次"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""], ["deleted_at", "timestamptz", "null", "软删除"]] },
 
-  { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务，或 Orvia 自带的一个工具包（飞书）：地址、身份方式、凭据、可用范围和健康状况。slug 是 MCP 连接器的工具名前缀，创建后不能改。", cols: [
+  { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务，或 Orvia 自带的一个工具包（飞书）：地址、身份方式、凭据和健康状况。slug 是 MCP 连接器的工具名前缀，创建后不能改。", cols: [
     ["id", "uuid", "pk", ""], ["kind", "text", "", "mcp，或工具包的名字 feishu（没有地址和凭据，不能删除）"], ["tenant_id", "uuid", "fk", "", "tenants"], ["slug", "text", "uq", "标识；和 tenant_id 一起唯一"], ["name", "text", "", ""], ["description", "text", "", "备注"],
     ["template", "text", "null", "从哪个模板添加"], ["url", "text", "", "MCP 服务地址"], ["transport", "text", "", "auto / streamable / sse"], ["auth", "text", "", "none / shared / user_oauth / identity；工具包是 platform（员工关联的平台账号）"],
     ["credential", "text", "null", "加密：共享凭据、OAuth 密钥或签名密钥"], ["oauth", "jsonb", "null", "发现到的授权服务器和注册的客户端"], ["instructions", "text", "", "连接器说明，附在提示词后"],
-    ["timeout_seconds", "integer", "", "单次调用超时"], ["access", "jsonb", "", "可用范围：所有人，或指定成员和部门"], ["enabled", "boolean", "", ""], ["status", "text", "", "unknown / ok / error"],
+    ["timeout_seconds", "integer", "", "单次调用超时"], ["enabled", "boolean", "", ""], ["status", "text", "", "unknown / ok / error"],
     ["status_detail", "text", "null", "失败原因"], ["checked_at", "timestamptz", "null", "最近检查时间"], ["checked_by", "uuid", "fk null", "每日检查用谁的授权", "users"],
     ["tools_changed", "boolean", "", "服务端工具有增减"], ["icon_url", "text", "null", "管理员填的图标链接"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "connector_tools", d: "conn", cn: "连接器工具", desc: "连接器提供的每个工具：服务端（或工具包代码）的描述，加上管理员的设置（启用、中文名、补充说明、是否确认）。删除连接器时一并删除。", cols: [

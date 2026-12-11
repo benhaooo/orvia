@@ -72,7 +72,7 @@ func TestFeishuPack(t *testing.T) {
 		t.Error("only reading tools are added on their own")
 	}
 
-	// 管理员关闭其中一个工具，并将工具包可用范围限制为单个成员。
+	// 管理员关闭其中一个工具。
 	_, err = s.UpdateTools(ctx, tenant, c.ID, []ToolUpdate{{Name: "read_chat", Enabled: false, Label: "读取聊天记录"}})
 	must(err)
 	on, err := q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: tenant, Kind: feishu.PackKind})
@@ -83,29 +83,30 @@ func TestFeishuPack(t *testing.T) {
 	if err := s.Delete(ctx, tenant, c.ID); err == nil {
 		t.Error("a pack can't be deleted")
 	}
-	only := Access{Users: []string{member}}
-	_, err = s.Update(ctx, tenant, c.ID, Input{Access: &only})
-	must(err)
 
+	// 甲关联了飞书，乙没有。
+	_, err = pool.Exec(ctx, `insert into external_identities (tenant_id, user_id, provider, app_id, external_id) values ($1, $2, 'feishu', 'cli_pack', 'ou_jia')`, tenant, member)
+	must(err)
 	names := []string{"current_time", "search_docs", "read_chat", "send_message", "save_to_feishu"}
-	got := func(userID string, unattended bool) ([]string, map[string]bool) {
-		rt := s.ForRun(ctx, &tools.Context{TenantID: tenant, UserID: userID}, names, unattended, &tools.Deps{})
+	got := func(userID string, unattended bool) ([]string, map[string]bool, string) {
+		rt := s.ForRun(ctx, &tools.Context{TenantID: tenant, UserID: userID, Kind: "feishu_group"}, names, unattended, &tools.Deps{})
 		var out []string
 		for _, x := range rt.Tools {
 			out = append(out, x.Name)
 		}
-		slices.Sort(out)
-		return out, rt.Granted
+		return out, rt.Granted, rt.Prompt
 	}
-	built, granted := got(member, false)
+	built, granted, prompt := got(member, false)
 	if !slices.Equal(built, []string{"search_docs", "send_message"}) || !granted["save_to_feishu"] {
 		t.Errorf("member gets %v, granted %v", built, granted)
 	}
-	if built, _ := got(member, true); slices.Contains(built, "send_message") {
-		t.Error("scheduled runs leave out tools that ask first")
+	// 回归：以前按提问的人过滤，群聊里换人发言，工具列表和「接入的系统」说明跟着变，请求开头的缓存从头失效。
+	otherBuilt, otherGranted, otherPrompt := got(other, false)
+	if !slices.Equal(otherBuilt, built) || !otherGranted["save_to_feishu"] || otherPrompt != prompt {
+		t.Errorf("tools differ by who asks: %v %v vs %v %v", built, granted, otherBuilt, otherGranted)
 	}
-	if built, granted := got(other, false); len(built) != 0 || len(granted) != 0 {
-		t.Errorf("someone outside the range gets %v %v", built, granted)
+	if built, _, _ := got(member, true); slices.Contains(built, "send_message") {
+		t.Error("scheduled runs leave out tools that ask first")
 	}
 }
 

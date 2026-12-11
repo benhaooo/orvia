@@ -73,25 +73,6 @@ func (s *Service) seal(cr credential) *string {
 	return &sealed
 }
 
-type Access struct {
-	All         bool         `json:"all"`
-	Users       []string     `json:"users,omitempty"`
-	Departments []Department `json:"departments,omitempty"`
-}
-
-type Department struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-func parseAccess(raw json.RawMessage) Access {
-	a := Access{All: true}
-	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &a)
-	}
-	return a
-}
-
 type View struct {
 	ID string `json:"id"`
 	// Kind 为 "mcp" 或内置工具包名称（如 "feishu"）；内置工具包无地址和凭据，不支持测试与删除。
@@ -105,7 +86,6 @@ type View struct {
 	Auth           string         `json:"auth"`
 	Instructions   string         `json:"instructions"`
 	TimeoutSeconds int32          `json:"timeoutSeconds"`
-	Access         Access         `json:"access"`
 	Enabled        bool           `json:"enabled"`
 	Status         string         `json:"status"`
 	StatusDetail   *string        `json:"statusDetail"`
@@ -151,7 +131,7 @@ func hint(v string) string {
 
 func (s *Service) view(c query.Connector, withKey bool) View {
 	v := View{ID: c.ID, Kind: c.Kind, Slug: c.Slug, Name: c.Name, Description: c.Description, Template: c.Template, URL: c.Url, Transport: c.Transport,
-		Auth: c.Auth, Instructions: c.Instructions, TimeoutSeconds: c.TimeoutSeconds, Access: parseAccess(c.Access), Enabled: c.Enabled,
+		Auth: c.Auth, Instructions: c.Instructions, TimeoutSeconds: c.TimeoutSeconds, Enabled: c.Enabled,
 		Status: c.Status, StatusDetail: c.StatusDetail, CheckedAt: c.CheckedAt, ToolsChanged: c.ToolsChanged, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 		IconURL: c.IconUrl}
 	if IsPack(&c) {
@@ -310,7 +290,6 @@ type Input struct {
 	ClientSecret   *string `json:"clientSecret"`
 	Instructions   *string `json:"instructions"`
 	TimeoutSeconds *int32  `json:"timeoutSeconds"`
-	Access         *Access `json:"access"`
 	Enabled        *bool   `json:"enabled"`
 	RegenerateKey  bool    `json:"regenerateKey"`
 	// IconURL 未传保持不变，传空字符串时清除自定义图标并恢复模板默认图标。
@@ -373,7 +352,6 @@ func trimmed(p *string) string {
 type row struct {
 	name, description, url, transport, auth, instructions string
 	timeout                                               int32
-	access                                                Access
 	enabled                                               bool
 	cred                                                  credential
 	oauth                                                 oauthConfig
@@ -426,19 +404,6 @@ func (s *Service) apply(r *row, in Input) error {
 	}
 	if r.timeout < 5 || r.timeout > 300 {
 		return apperr.Invalidf("超时时间要在 5 到 300 秒之间")
-	}
-	if in.Access != nil {
-		a := *in.Access
-		if len(a.Users) > 1000 || len(a.Departments) > 500 {
-			return apperr.Invalidf("可用范围太大了")
-		}
-		if !a.All && len(a.Users) == 0 && len(a.Departments) == 0 {
-			return apperr.Invalidf("请选择可以使用的成员或部门")
-		}
-		if a.All {
-			a.Users, a.Departments = nil, nil
-		}
-		r.access = a
 	}
 	if in.Enabled != nil {
 		r.enabled = *in.Enabled
@@ -517,7 +482,7 @@ func (s *Service) Create(ctx context.Context, tenantID string, in Input) (*View,
 	if !validSlug(slug) {
 		return nil, apperr.Invalidf("标识只能用小写字母、数字和下划线，以字母开头，2 到 24 个字符")
 	}
-	r := &row{transport: "auto", auth: AuthNone, timeout: 60, access: Access{All: true}, enabled: true}
+	r := &row{transport: "auto", auth: AuthNone, timeout: 60, enabled: true}
 	if err := s.apply(r, in); err != nil {
 		return nil, err
 	}
@@ -525,10 +490,9 @@ func (s *Service) Create(ctx context.Context, tenantID string, in Input) (*View,
 	if t := trimmed(in.Template); t != "" {
 		template = &t
 	}
-	access, _ := json.Marshal(r.access)
 	c, err := s.q.CreateConnector(ctx, query.CreateConnectorParams{TenantID: tenantID, Slug: slug, Name: r.name, Description: r.description,
 		Template: template, Url: r.url, Transport: r.transport, Auth: r.auth, Credential: s.seal(r.cred), Oauth: r.oauthJSON(),
-		Instructions: r.instructions, TimeoutSeconds: r.timeout, Access: access, Enabled: r.enabled})
+		Instructions: r.instructions, TimeoutSeconds: r.timeout, Enabled: r.enabled})
 	if db.UniqueViolation(err) {
 		return nil, apperr.Invalidf("标识「%s」已经被别的连接器用了", slug)
 	}
@@ -545,14 +509,14 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 		return nil, err
 	}
 	r := &row{name: c.Name, description: c.Description, url: c.Url, transport: c.Transport, auth: c.Auth, instructions: c.Instructions,
-		timeout: c.TimeoutSeconds, access: parseAccess(c.Access), enabled: c.Enabled, cred: s.credential(c), iconURL: c.IconUrl}
+		timeout: c.TimeoutSeconds, enabled: c.Enabled, cred: s.credential(c), iconURL: c.IconUrl}
 	if len(c.Oauth) > 0 {
 		_ = json.Unmarshal(c.Oauth, &r.oauth)
 	}
 	wasOAuth := c.Auth == AuthUserOAuth
 	if IsPack(c) {
-		// 内置工具包的地址、凭据与名称由系统托管，管理员仅可配置启停、可见范围、使用说明和图标。
-		in = Input{Enabled: in.Enabled, Access: in.Access, Instructions: in.Instructions, IconURL: in.IconURL}
+		// 内置工具包的地址、凭据与名称由系统托管，管理员仅可配置启停、使用说明和图标。
+		in = Input{Enabled: in.Enabled, Instructions: in.Instructions, IconURL: in.IconURL}
 		// 复用 apply 的通用校验逻辑：内置工具包本身无 MCP 地址与认证配置，校验时临时填充占位值，校验后再还原。
 		r.url, r.auth = "https://orvia.invalid", AuthNone
 	}
@@ -562,10 +526,9 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 	if IsPack(c) {
 		r.url, r.auth = c.Url, c.Auth
 	}
-	access, _ := json.Marshal(r.access)
 	if _, err := s.q.UpdateConnector(ctx, query.UpdateConnectorParams{ID: c.ID, TenantID: tenantID, Name: r.name, Description: r.description,
 		Url: r.url, Transport: r.transport, Auth: r.auth, Credential: s.seal(r.cred), Oauth: r.oauthJSON(), Instructions: r.instructions,
-		TimeoutSeconds: r.timeout, Access: access, Enabled: r.enabled, IconUrl: r.iconURL}); err != nil {
+		TimeoutSeconds: r.timeout, Enabled: r.enabled, IconUrl: r.iconURL}); err != nil {
 		return nil, err
 	}
 	if wasOAuth && r.auth != AuthUserOAuth {
@@ -969,58 +932,6 @@ func (s *Service) Known(ctx context.Context, tenantID string) (map[string]bool, 
 		}
 	}
 	return out, nil
-}
-
-func (s *Service) Departments(ctx context.Context) ([]feishu.Department, error) {
-	app := s.feishu.FirstApp()
-	if app == nil {
-		return nil, apperr.Invalidf("还没有接入飞书")
-	}
-	d, err := s.feishu.Departments(ctx, app.AppID)
-	if err != nil {
-		return nil, apperr.Invalidf("读取飞书部门失败：请在飞书开放平台给应用开通通讯录的部门权限，并把通讯录权限范围设为全部成员（%s）", err.Error())
-	}
-	return d, nil
-}
-
-func (s *Service) allowed(ctx context.Context, c *query.Connector, p Person) bool {
-	a := parseAccess(c.Access)
-	if a.All {
-		return true
-	}
-	for _, u := range a.Users {
-		if u == p.UserID {
-			return true
-		}
-	}
-	if len(a.Departments) == 0 || p.FeishuAppID == "" || p.FeishuOpenID == "" {
-		return false
-	}
-	mine, err := s.feishu.UserDepartments(ctx, p.FeishuAppID, p.FeishuOpenID)
-	if err != nil {
-		slog.Warn("user departments", "user", p.UserID, "err", err)
-		return false
-	}
-	parent := map[string]string{}
-	if tree, err := s.feishu.Departments(ctx, p.FeishuAppID); err == nil {
-		for _, d := range tree {
-			parent[d.ID] = d.ParentID
-		}
-	}
-	want := map[string]bool{}
-	for _, d := range a.Departments {
-		want[d.ID] = true
-	}
-	for _, d := range mine {
-		// 部门权限规则向下继承，覆盖其所有下级子部门。
-		for i := 0; d != "" && d != "0" && i < 50; i++ {
-			if want[d] {
-				return true
-			}
-			d = parent[d]
-		}
-	}
-	return false
 }
 
 type Grant struct {

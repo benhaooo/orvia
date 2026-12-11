@@ -39,7 +39,6 @@ export const adminKeys = {
   connectors: ["admin", "connectors"] as const,
   connector: (id: string) => ["admin", "connectors", id] as const,
   templates: ["admin", "connector-templates"] as const,
-  departments: ["admin", "departments"] as const,
   sandbox: ["admin", "sandbox"] as const,
   skills: ["admin", "skills"] as const,
   skill: (name: string) => ["admin", "skills", "detail", name] as const,
@@ -229,14 +228,6 @@ export const useConnector = (id: string) =>
 export const useTemplates = () =>
   useQuery({ queryKey: adminKeys.templates, queryFn: () => api<Template[]>("/api/admin/connectors/templates"), staleTime: Infinity });
 
-/** 拉取飞书组织架构用于限制连接器可用部门（需要通讯录权限）。 */
-export const useDepartments = (enabled: boolean) =>
-  useQuery({
-    queryKey: adminKeys.departments,
-    queryFn: () => api<{ id: string; name: string; parentId: string }[]>("/api/admin/connectors/departments"),
-    enabled,
-    retry: false,
-  });
 
 function refreshConnectors(qc: ReturnType<typeof useQueryClient>, detail?: ConnectorDetail) {
   if (detail) qc.setQueryData(adminKeys.connector(detail.id), detail);

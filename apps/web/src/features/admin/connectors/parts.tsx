@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Badge, Checkbox, CopyButton, Field, Input, Segmented, Select, cx } from "@/ui";
-import { useDepartments, useMembers } from "../api";
-import { AUTH_HINT, AUTH_LABEL, type Access, type AuthMode, type Connector, type Transport } from "./types";
+import { Badge, Checkbox, CopyButton, Field, Input, Select, cx } from "@/ui";
+import { AUTH_HINT, AUTH_LABEL, type AuthMode, type Connector, type Transport } from "./types";
 
 export function ConnectorStatus({ c }: { c: Pick<Connector, "enabled" | "status"> }) {
   if (!c.enabled) return <Badge>已停用</Badge>;
@@ -121,86 +120,6 @@ export function CredentialFields({
       </div>
     );
   return null;
-}
-
-/** 连接器可用范围：全员可用，或限定指定成员与部门（选中部门默认包含其子部门）。 */
-export function AccessPicker({ value, onChange }: { value: Access; onChange: (v: Access) => void }) {
-  const { data: members = [] } = useMembers();
-  const depts = useDepartments(!value.all);
-  const [q, setQ] = useState("");
-  const users = new Set(value.users ?? []);
-  const chosenDepts = new Map((value.departments ?? []).map((d) => [d.id, d.name]));
-  const needle = q.trim();
-  const shownMembers = members.filter((m) => m.status === "active" && (!needle || m.name.includes(needle)));
-  const shownDepts = (depts.data ?? []).filter((d) => !needle || d.name.includes(needle));
-
-  return (
-    <div className="space-y-3">
-      <Segmented
-        value={value.all ? "all" : "some"}
-        options={[
-          { value: "all", label: "所有成员" },
-          { value: "some", label: "指定成员和部门" },
-        ]}
-        onChange={(v) => onChange(v === "all" ? { all: true } : { all: false, users: value.users ?? [], departments: value.departments ?? [] })}
-      />
-      {!value.all && (
-        <div className="rounded-xl border border-line">
-          <div className="border-b border-line p-2">
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索成员或部门" className="h-8 text-[13px]" />
-          </div>
-          {(users.size > 0 || chosenDepts.size > 0) && (
-            <div className="flex flex-wrap gap-1.5 border-b border-line px-3 py-2">
-              {[...chosenDepts].map(([id, name]) => (
-                <Badge key={id} tone="accent">
-                  部门：{name}
-                </Badge>
-              ))}
-              {members
-                .filter((m) => users.has(m.id))
-                .map((m) => (
-                  <Badge key={m.id} tone="accent">
-                    {m.name}
-                  </Badge>
-                ))}
-            </div>
-          )}
-          <div className="max-h-64 overflow-y-auto py-1">
-            {depts.isError && <p className="px-3 py-2 text-xs leading-relaxed text-warn">{(depts.error as Error).message}</p>}
-            {shownDepts.map((d) => (
-              <label key={d.id} className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[13.5px] hover:bg-sunken/60">
-                <Checkbox
-                  checked={chosenDepts.has(d.id)}
-                  onChange={(on) => {
-                    const next = new Map(chosenDepts);
-                    if (on) next.set(d.id, d.name);
-                    else next.delete(d.id);
-                    onChange({ ...value, departments: [...next].map(([id, name]) => ({ id, name })) });
-                  }}
-                />
-                <span className="text-faint">部门</span>
-                {d.name}
-              </label>
-            ))}
-            {shownMembers.map((m) => (
-              <label key={m.id} className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[13.5px] hover:bg-sunken/60">
-                <Checkbox
-                  checked={users.has(m.id)}
-                  onChange={(on) => {
-                    const next = new Set(users);
-                    if (on) next.add(m.id);
-                    else next.delete(m.id);
-                    onChange({ ...value, users: [...next] });
-                  }}
-                />
-                {m.name}
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function TransportSelect({ value, onChange }: { value: Transport; onChange: (v: Transport) => void }) {

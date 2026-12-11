@@ -299,8 +299,9 @@ func (w *Worker) execute(jobCtx context.Context, r *run) bool {
 	toolset = append(toolset, conn.Tools...)
 	info := sandbox.RunInfo{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
 		OnOutputs: func(list []sandbox.LiveOutput) { w.webEvent(bg, r, "outputs", map[string]any{"files": list}) }}
-	// save_to_feishu 虽由 sandbox 包实现，但属于飞书工具包权限管控范围，仅当连接器向当前用户授予该工具时才挂载保存回调。
-	if tc.Feishu != nil && conn.Granted["save_to_feishu"] {
+	// save_to_feishu 由 sandbox 包实现，但开关属于飞书工具包。是否挂上不看提问的人有没有关联飞书，群聊里换人发言工具列表才不变；
+	// 没关联的人用到时，AsUser 返回请他去关联的说明。
+	if conn.Granted["save_to_feishu"] {
 		info.SaveToDrive = func(ctx context.Context, name string, data []byte) (string, error) {
 			return tools.AsUser(ctx, tc, deps, func(token string) (string, error) {
 				return w.Feishu.SaveToDrive(ctx, tc.Feishu.AppID, token, name, data)

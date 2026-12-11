@@ -67,7 +67,6 @@ type Connector struct {
 	Oauth          json.RawMessage `json:"oauth"`
 	Instructions   string          `json:"instructions"`
 	TimeoutSeconds int32           `json:"timeoutSeconds"`
-	Access         json.RawMessage `json:"access"`
 	Enabled        bool            `json:"enabled"`
 	Status         string          `json:"status"`
 	StatusDetail   *string         `json:"statusDetail"`

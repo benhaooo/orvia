@@ -128,3 +128,11 @@ func ConfirmCardObject(s ConfirmState) obj {
 }
 
 func ConfirmCard(s ConfirmState) string { return encode(ConfirmCardObject(s)) }
+
+func ConnectorAuthCard(name, link string) string {
+	return encode(card([]any{
+		md("智能体要用你自己的账号访问「**" + name + "**」。授权后，它只能看到和操作**你本来就有权限**的内容；可以随时在网页「我的授权」里撤销。"),
+		obj{"tag": "action", "actions": []any{obj{"tag": "button", "text": obj{"tag": "plain_text", "content": "去授权"}, "type": "primary", "url": link}}},
+		note("链接 30 分钟内有效，只能由你本人使用"),
+	}, "授权「"+name+"」", "blue"))
+}

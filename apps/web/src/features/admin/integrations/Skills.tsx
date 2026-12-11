@@ -24,7 +24,7 @@ export function Skills({ groups, agents, packId }: { groups: SkillGroup[]; agent
     <div className="space-y-5">
       {packPage && (
         <p className="flex flex-wrap items-center gap-1 text-[13px] text-muted">
-          飞书工具在连接器里统一管理：开关、给模型的补充说明、可用范围。
+          飞书工具在连接器里统一管理：开关、给模型的补充说明。
           <a href={packPage} onClick={linkClick(packPage)} className="inline-flex items-center text-accent hover:underline">
             去「连接器 → 飞书」
             <Chevron className="h-3.5 w-3.5" />

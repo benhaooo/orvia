@@ -28,7 +28,7 @@ func (q *Queries) AddToolsToAgent(ctx context.Context, arg AddToolsToAgentParams
 }
 
 const connectorByID = `-- name: ConnectorByID :one
-select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where id = $1
+select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where id = $1
 `
 
 func (q *Queries) ConnectorByID(ctx context.Context, id string) (Connector, error) {
@@ -48,7 +48,6 @@ func (q *Queries) ConnectorByID(ctx context.Context, id string) (Connector, erro
 		&i.Oauth,
 		&i.Instructions,
 		&i.TimeoutSeconds,
-		&i.Access,
 		&i.Enabled,
 		&i.Status,
 		&i.StatusDetail,
@@ -158,7 +157,7 @@ func (q *Queries) ConnectorUsage(ctx context.Context, arg ConnectorUsageParams) 
 }
 
 const connectorsToCheck = `-- name: ConnectorsToCheck :many
-select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors
+select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors
 where enabled and kind = 'mcp' and (checked_at is null or checked_at < now() - interval '24 hours')
   and (auth <> 'user_oauth' or checked_by is not null)
 `
@@ -187,7 +186,6 @@ func (q *Queries) ConnectorsToCheck(ctx context.Context) ([]Connector, error) {
 			&i.Oauth,
 			&i.Instructions,
 			&i.TimeoutSeconds,
-			&i.Access,
 			&i.Enabled,
 			&i.Status,
 			&i.StatusDetail,
@@ -211,10 +209,10 @@ func (q *Queries) ConnectorsToCheck(ctx context.Context) ([]Connector, error) {
 
 const createConnector = `-- name: CreateConnector :one
 insert into connectors (tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions,
-  timeout_seconds, access, enabled)
+  timeout_seconds, enabled)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-  $10, $11, $12, $13, $14)
-returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
+  $10, $11, $12, $13)
+returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
 `
 
 type CreateConnectorParams struct {
@@ -230,7 +228,6 @@ type CreateConnectorParams struct {
 	Oauth          json.RawMessage `json:"oauth"`
 	Instructions   string          `json:"instructions"`
 	TimeoutSeconds int32           `json:"timeoutSeconds"`
-	Access         json.RawMessage `json:"access"`
 	Enabled        bool            `json:"enabled"`
 }
 
@@ -248,7 +245,6 @@ func (q *Queries) CreateConnector(ctx context.Context, arg CreateConnectorParams
 		arg.Oauth,
 		arg.Instructions,
 		arg.TimeoutSeconds,
-		arg.Access,
 		arg.Enabled,
 	)
 	var i Connector
@@ -266,7 +262,6 @@ func (q *Queries) CreateConnector(ctx context.Context, arg CreateConnectorParams
 		&i.Oauth,
 		&i.Instructions,
 		&i.TimeoutSeconds,
-		&i.Access,
 		&i.Enabled,
 		&i.Status,
 		&i.StatusDetail,
@@ -285,7 +280,7 @@ const createPackConnector = `-- name: CreatePackConnector :one
 insert into connectors (tenant_id, slug, name, description, template, url, transport, auth, instructions, kind)
 values ($1, $2, $3, $4, $5, '', 'auto', 'platform', $6, $7)
 on conflict (tenant_id, slug) do nothing
-returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
+returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
 `
 
 type CreatePackConnectorParams struct {
@@ -323,7 +318,6 @@ func (q *Queries) CreatePackConnector(ctx context.Context, arg CreatePackConnect
 		&i.Oauth,
 		&i.Instructions,
 		&i.TimeoutSeconds,
-		&i.Access,
 		&i.Enabled,
 		&i.Status,
 		&i.StatusDetail,
@@ -449,7 +443,7 @@ func (q *Queries) OverviewConnectors(ctx context.Context, arg OverviewConnectors
 }
 
 const packConnectorRow = `-- name: PackConnectorRow :one
-select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where tenant_id = $1 and kind = $2
+select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where tenant_id = $1 and kind = $2
 `
 
 type PackConnectorRowParams struct {
@@ -474,7 +468,6 @@ func (q *Queries) PackConnectorRow(ctx context.Context, arg PackConnectorRowPara
 		&i.Oauth,
 		&i.Instructions,
 		&i.TimeoutSeconds,
-		&i.Access,
 		&i.Enabled,
 		&i.Status,
 		&i.StatusDetail,
@@ -574,7 +567,7 @@ func (q *Queries) RemoveToolsFromAgents(ctx context.Context, arg RemoveToolsFrom
 }
 
 const runConnectorTools = `-- name: RunConnectorTools :many
-select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.confirm, t.meta, c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.access, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url, c.kind
+select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.confirm, t.meta, c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url, c.kind
 from connector_tools t join connectors c on c.id = t.connector_id
 where c.tenant_id = $1 and c.enabled and t.enabled and t.removed_at is null and t.key = any($2::text[])
 order by c.created_at, c.id, t.created_at, t.name
@@ -628,7 +621,6 @@ func (q *Queries) RunConnectorTools(ctx context.Context, arg RunConnectorToolsPa
 			&i.Connector.Oauth,
 			&i.Connector.Instructions,
 			&i.Connector.TimeoutSeconds,
-			&i.Connector.Access,
 			&i.Connector.Enabled,
 			&i.Connector.Status,
 			&i.Connector.StatusDetail,
@@ -743,7 +735,7 @@ func (q *Queries) SetConnectorToolsChanged(ctx context.Context, arg SetConnector
 }
 
 const tenantConnector = `-- name: TenantConnector :one
-select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where id = $1 and tenant_id = $2
+select id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where id = $1 and tenant_id = $2
 `
 
 type TenantConnectorParams struct {
@@ -768,7 +760,6 @@ func (q *Queries) TenantConnector(ctx context.Context, arg TenantConnectorParams
 		&i.Oauth,
 		&i.Instructions,
 		&i.TimeoutSeconds,
-		&i.Access,
 		&i.Enabled,
 		&i.Status,
 		&i.StatusDetail,
@@ -854,7 +845,7 @@ func (q *Queries) TenantConnectorTools(ctx context.Context, tenantID string) ([]
 }
 
 const tenantConnectors = `-- name: TenantConnectors :many
-select c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.access, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url, c.kind,
+select c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url, c.kind,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null) as tool_count,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.enabled) as enabled_tools,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.is_new) as new_tools,
@@ -896,7 +887,6 @@ func (q *Queries) TenantConnectors(ctx context.Context, tenantID string) ([]Tena
 			&i.Connector.Oauth,
 			&i.Connector.Instructions,
 			&i.Connector.TimeoutSeconds,
-			&i.Connector.Access,
 			&i.Connector.Enabled,
 			&i.Connector.Status,
 			&i.Connector.StatusDetail,
@@ -926,9 +916,9 @@ func (q *Queries) TenantConnectors(ctx context.Context, tenantID string) ([]Tena
 const updateConnector = `-- name: UpdateConnector :one
 update connectors set name = $1, description = $2, url = $3, transport = $4, auth = $5,
   credential = $6, oauth = $7, instructions = $8,
-  timeout_seconds = $9, access = $10, enabled = $11, icon_url = $12, updated_at = now()
-where id = $13 and tenant_id = $14
-returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, access, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
+  timeout_seconds = $9, enabled = $10, icon_url = $11, updated_at = now()
+where id = $12 and tenant_id = $13
+returning id, tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind
 `
 
 type UpdateConnectorParams struct {
@@ -941,7 +931,6 @@ type UpdateConnectorParams struct {
 	Oauth          json.RawMessage `json:"oauth"`
 	Instructions   string          `json:"instructions"`
 	TimeoutSeconds int32           `json:"timeoutSeconds"`
-	Access         json.RawMessage `json:"access"`
 	Enabled        bool            `json:"enabled"`
 	IconUrl        *string         `json:"iconUrl"`
 	ID             string          `json:"id"`
@@ -960,7 +949,6 @@ func (q *Queries) UpdateConnector(ctx context.Context, arg UpdateConnectorParams
 		arg.Oauth,
 		arg.Instructions,
 		arg.TimeoutSeconds,
-		arg.Access,
 		arg.Enabled,
 		arg.IconUrl,
 		arg.ID,
@@ -981,7 +969,6 @@ func (q *Queries) UpdateConnector(ctx context.Context, arg UpdateConnectorParams
 		&i.Oauth,
 		&i.Instructions,
 		&i.TimeoutSeconds,
-		&i.Access,
 		&i.Enabled,
 		&i.Status,
 		&i.StatusDetail,

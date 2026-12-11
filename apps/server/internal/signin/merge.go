@@ -38,9 +38,6 @@ func MergeMember(ctx context.Context, q *query.Queries, fromID, toID string) err
 		func() error {
 			return q.MoveSkillAuthors(ctx, query.MoveSkillAuthorsParams{FromID: &fromID, ToID: &toID})
 		},
-		func() error {
-			return q.MoveConnectorAccess(ctx, query.MoveConnectorAccessParams{FromID: fromID, ToID: toID})
-		},
 		func() error { return q.DeleteAllSessions(ctx, fromID) },
 		func() error { return q.DeleteMergedUser(ctx, fromID) },
 	}

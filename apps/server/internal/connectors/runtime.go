@@ -28,7 +28,7 @@ const cardCooldown = 10 * time.Minute
 type RunTools struct {
 	Tools  []*agent.Tool
 	Prompt string
-	// Granted 记录当前用户有权使用、但由其他包（如沙箱内的 save_to_feishu）负责构建的内置工具包工具名。
+	// Granted 记录智能体勾选且已启用、但由其他包（如沙箱内的 save_to_feishu）负责构建的内置工具包工具名。
 	Granted map[string]bool
 	live    []*liveConnector
 }
@@ -66,8 +66,8 @@ func (l *liveConnector) drop(s *session) {
 	}
 }
 
-// ForRun 根据当前用户权限和启用状态，为本次运行筛选并构建智能体可用的连接器与内置工具包工具；
-// 无人值守运行（如定时任务）会排除需要人工确认的工具。
+// ForRun 按启用状态构建智能体可用的连接器与内置工具包工具；无人值守运行（如定时任务）会排除需要人工确认的工具。
+// 结果不随提问的人变化：群聊里换人发言，工具列表和说明不变，请求开头的缓存才能接着用。提问的人只用于执行时的身份和授权。
 func (s *Service) ForRun(ctx context.Context, tc *tools.Context, names []string, unattended bool, deps *tools.Deps) *RunTools {
 	rt := &RunTools{Granted: map[string]bool{}}
 	if len(names) == 0 || tc.UserID == "" {
@@ -80,16 +80,10 @@ func (s *Service) ForRun(ctx context.Context, tc *tools.Context, names []string,
 	}
 	p := s.PersonOf(ctx, tc.TenantID, tc.UserID, tc.UserName)
 	byID := map[string]*liveConnector{}
-	allowed := map[string]bool{}
 	var prompt []string
 	for _, r := range rows {
 		c := r.Connector
-		ok, seen := allowed[c.ID]
-		if !seen {
-			ok = s.allowed(ctx, &c, p)
-			allowed[c.ID] = ok
-		}
-		if !ok || (unattended && r.Confirm) {
+		if unattended && r.Confirm {
 			continue
 		}
 		if IsPack(&c) {

@@ -16,16 +16,16 @@ select * from connectors where id = $1;
 
 -- name: CreateConnector :one
 insert into connectors (tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions,
-  timeout_seconds, access, enabled)
+  timeout_seconds, enabled)
 values (@tenant_id, @slug, @name, @description, sqlc.narg('template'), @url, @transport, @auth, sqlc.narg('credential'),
-  sqlc.narg('oauth'), @instructions, @timeout_seconds, @access, @enabled)
+  sqlc.narg('oauth'), @instructions, @timeout_seconds, @enabled)
 returning *;
 
 -- name: UpdateConnector :one
 -- 全量更新所有配置字段（局部修改需由 service 层先与当前记录合并）。
 update connectors set name = @name, description = @description, url = @url, transport = @transport, auth = @auth,
   credential = sqlc.narg('credential'), oauth = sqlc.narg('oauth'), instructions = @instructions,
-  timeout_seconds = @timeout_seconds, access = @access, enabled = @enabled, icon_url = sqlc.narg('icon_url'), updated_at = now()
+  timeout_seconds = @timeout_seconds, enabled = @enabled, icon_url = sqlc.narg('icon_url'), updated_at = now()
 where id = @id and tenant_id = @tenant_id
 returning *;
 
