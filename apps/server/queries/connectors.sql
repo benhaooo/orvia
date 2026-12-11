@@ -88,7 +88,7 @@ order by c.created_at, t.created_at, t.name;
 select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.confirm, t.meta, sqlc.embed(c)
 from connector_tools t join connectors c on c.id = t.connector_id
 where c.tenant_id = @tenant_id and c.enabled and t.enabled and t.removed_at is null and t.key = any(@keys::text[])
-order by c.created_at, t.created_at;
+order by c.created_at, c.id, t.created_at, t.name;
 
 -- name: RemoveToolsFromAgents :exec
 update agents set tools = coalesce((select jsonb_agg(x) from jsonb_array_elements_text(tools) x where not (x = any(@keys::text[]))), '[]'::jsonb),

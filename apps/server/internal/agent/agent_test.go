@@ -203,6 +203,27 @@ func TestAnthropicLoop(t *testing.T) {
 	if result["type"] != "tool_result" || result["tool_use_id"] != "toolu_1" {
 		t.Fatalf("tool result = %v", result)
 	}
+
+	// 回归：Anthropic 只缓存打了标记的位置，以前一个标记都没有，Claude 每一步都全价重发。
+	for i, req := range f.requests {
+		marks := 0
+		msgs := req["messages"].([]any)
+		for j, msg := range msgs {
+			blocks := msg.(map[string]any)["content"].([]any)
+			for k, b := range blocks {
+				if b.(map[string]any)["cache_control"] == nil {
+					continue
+				}
+				marks++
+				if j != len(msgs)-1 || k != len(blocks)-1 {
+					t.Fatalf("request %d: mark on message %d block %d, want only the last block", i, j, k)
+				}
+			}
+		}
+		if marks != 1 {
+			t.Fatalf("request %d: %d marks on messages, want 1", i, marks)
+		}
+	}
 }
 
 func TestGoogleLoop(t *testing.T) {

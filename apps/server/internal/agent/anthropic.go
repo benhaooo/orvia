@@ -21,7 +21,7 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 	body := map[string]any{
 		"model":      m.model,
 		"max_tokens": maxTokens,
-		"messages":   m.convert(req.Messages),
+		"messages":   cacheTail(m.convert(req.Messages)),
 		"stream":     true,
 	}
 	if req.System != "" {
@@ -177,6 +177,23 @@ func (a anthropicUsage) apply(u *Usage) {
 	if a.CacheCreationInputTokens != nil {
 		u.CacheWrite = *a.CacheCreationInputTokens
 	}
+}
+
+// Anthropic 不自动缓存，只缓存打了 cache_control 标记的位置之前的内容（渲染顺序是 tools、system、messages）。
+// 标记打在最后一块上；下一次请求从它的位置往回找上一次写入的缓存，最多往回找 20 个位置。一步只新增几块，所以总能找到。
+// 思考块不能打标记，从末尾往前找第一个能打的块。
+func cacheTail(msgs []map[string]any) []map[string]any {
+	if len(msgs) == 0 {
+		return msgs
+	}
+	blocks := msgs[len(msgs)-1]["content"].([]map[string]any)
+	for i := len(blocks) - 1; i >= 0; i-- {
+		if t := blocks[i]["type"]; t != "thinking" && t != "redacted_thinking" {
+			blocks[i]["cache_control"] = map[string]any{"type": "ephemeral"}
+			break
+		}
+	}
+	return msgs
 }
 
 var badToolID = regexp.MustCompile(`[^a-zA-Z0-9_-]`)

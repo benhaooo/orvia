@@ -577,7 +577,7 @@ const runConnectorTools = `-- name: RunConnectorTools :many
 select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.confirm, t.meta, c.id, c.tenant_id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.auth, c.credential, c.oauth, c.instructions, c.timeout_seconds, c.access, c.enabled, c.status, c.status_detail, c.checked_at, c.checked_by, c.tools_changed, c.created_at, c.updated_at, c.icon_url, c.kind
 from connector_tools t join connectors c on c.id = t.connector_id
 where c.tenant_id = $1 and c.enabled and t.enabled and t.removed_at is null and t.key = any($2::text[])
-order by c.created_at, t.created_at
+order by c.created_at, c.id, t.created_at, t.name
 `
 
 type RunConnectorToolsParams struct {
