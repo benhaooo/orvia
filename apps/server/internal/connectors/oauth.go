@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
+	"orvia/internal/auth"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
@@ -354,20 +355,25 @@ func (s *Service) AuthorizeURL(ctx context.Context, connectorID, userID string) 
 	return authorizeURL(cfg, s.RedirectURI(), state, challenge), nil
 }
 
-func (s *Service) CompleteAuthorization(ctx context.Context, code, state string) (string, error) {
+// CompleteAuthorization 处理授权服务器跳回的回调。state 的签名只证明这次授权是替谁发起的；跳到授权服务器的地址可以被转发，
+// 别人打开后用自己的账号同意，他的令牌就会存到发起人名下。所以还要求当前登录的成员（me，未登录为 nil）就是发起人，并且在换令牌之前检查。
+func (s *Service) CompleteAuthorization(ctx context.Context, me *auth.User, code, state string) (string, error) {
 	var st oauthState
 	if !s.box.Verify(state, &st) || st.V == "" {
 		return "", errors.New("授权链接已过期，请重新发起")
+	}
+	if me == nil || me.ID != st.U {
+		return "", errors.New("请用发起授权的账号登录 Orvia 后，回到对话里重新发起授权")
 	}
 	verifier, err := s.box.Decrypt(st.V)
 	if err != nil {
 		return "", errors.New("授权链接已过期，请重新发起")
 	}
-	c, err := s.q.ConnectorByID(ctx, st.C)
+	c, err := s.get(ctx, me.TenantID, st.C)
 	if err != nil {
 		return "", errors.New("连接器已被删除")
 	}
-	cfg, secret, err := s.oauthOf(ctx, &c)
+	cfg, secret, err := s.oauthOf(ctx, c)
 	if err != nil {
 		return "", err
 	}
@@ -376,7 +382,7 @@ func (s *Service) CompleteAuthorization(ctx context.Context, code, state string)
 	if err != nil {
 		return "", err
 	}
-	if err := s.saveToken(ctx, s.q, c.ID, st.U, c.TenantID, tok); err != nil {
+	if err := s.saveToken(ctx, s.q, c.ID, me.ID, c.TenantID, tok); err != nil {
 		return "", err
 	}
 	return c.Name, nil

@@ -185,7 +185,12 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 		h.page(w, http.StatusBadRequest, "error", "授权失败", "缺少参数，请重新发起。")
 		return
 	}
-	name, err := h.Connectors.CompleteAuthorization(r.Context(), code, state)
+	me, err := h.Sessions.User(r)
+	if err != nil {
+		h.page(w, http.StatusInternalServerError, "error", "出错了", "请稍后重试。")
+		return
+	}
+	name, err := h.Connectors.CompleteAuthorization(r.Context(), me, code, state)
 	if err != nil {
 		slog.Warn("connector oauth callback", "err", err)
 		h.page(w, http.StatusBadRequest, "error", "授权失败", err.Error())
