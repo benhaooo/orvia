@@ -3,7 +3,7 @@
 
 import { rgba, type Theme } from "./theme";
 
-export type NodeKind = "person" | "entry" | "core" | "resource";
+type NodeKind = "person" | "entry" | "core" | "resource";
 
 export interface GNode {
   id: string;

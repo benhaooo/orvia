@@ -231,8 +231,6 @@ func (s *Service) RepliedAttachment(ctx context.Context, appID, parentID string)
 // 飞书云空间单次上传请求的体积上限。
 const maxDriveUpload = 20 << 20
 
-var DriveScopes = []string{"drive:file:upload", "drive:drive.metadata:readonly"}
-
 func (s *Service) SaveToDrive(ctx context.Context, appID, userToken, name string, data []byte) (string, error) {
 	if len(data) > maxDriveUpload {
 		return "", fmt.Errorf("文件超过 %d MB，飞书一次只能上传这么大，请下载后自己上传", maxDriveUpload>>20)

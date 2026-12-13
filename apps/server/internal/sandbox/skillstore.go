@@ -251,7 +251,7 @@ func (s *Service) save(ctx context.Context, tenantID, userID, source, sourceURL,
 			if _, err := q.UpsertSkill(ctx, query.UpsertSkillParams{
 				TenantID: tenantID, Name: f.Name, Description: f.Description,
 				License: f.License, Source: source, SourceUrl: sourceURL, Path: f.Path, Ref: ref, Archive: f.archive,
-				Size: int32(f.Size), Files: int32(f.Files), CreatedBy: nilIfEmpty(userID),
+				Size: int32(f.Size), Files: int32(f.Files), CreatedBy: db.NilIfEmpty(userID),
 			}); err != nil {
 				return err
 			}

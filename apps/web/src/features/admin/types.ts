@@ -25,7 +25,7 @@ export interface AgentComputer {
   allowDomains?: string[];
 }
 
-export interface ToolInfo {
+interface ToolInfo {
   name: string;
   label: string;
   description: string;
@@ -33,7 +33,7 @@ export interface ToolInfo {
   sideEffect: boolean;
 }
 
-export interface ConnectorToolGroup {
+interface ConnectorToolGroup {
   id: string;
   /** `"mcp"` 或原生工具包（如 `"feishu"`）。 */
   kind: string;

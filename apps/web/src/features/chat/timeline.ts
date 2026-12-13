@@ -1,6 +1,6 @@
 import type { DeliveredFile, UiEvent } from "./types";
 
-export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
+type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
 
 export type Item =
   | {

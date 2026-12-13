@@ -99,8 +99,8 @@ func (s *Service) SaveOutput(ctx context.Context, sc Scope, rel string, data []b
 func (s *Service) insert(ctx context.Context, sc Scope, source, rel string, data []byte, delivered bool) (File, error) {
 	f := newFile(rel, data)
 	p := query.InsertFileParams{
-		TenantID: sc.TenantID, ConversationID: sc.ConversationID, RunID: nilIfEmpty(sc.RunID),
-		UserID: nilIfEmpty(sc.UserID), Source: source, Path: rel, Name: f.Name, MimeType: f.MimeType, Size: f.Size,
+		TenantID: sc.TenantID, ConversationID: sc.ConversationID, RunID: db.NilIfEmpty(sc.RunID),
+		UserID: db.NilIfEmpty(sc.UserID), Source: source, Path: rel, Name: f.Name, MimeType: f.MimeType, Size: f.Size,
 		Sha256: digest(data), Delivered: delivered, Content: data,
 	}
 	for try := 0; ; try++ {

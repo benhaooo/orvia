@@ -57,7 +57,7 @@ export const adminKeys = {
   sandboxTemplates: ["admin", "sandbox-templates"] as const,
 };
 
-export interface AuditFilter {
+interface AuditFilter {
   tool?: string;
   connector?: string;
 }
@@ -75,7 +75,7 @@ export const useAgents = () =>
   useQuery({ queryKey: adminKeys.agents, queryFn: () => api<Agent[]>("/api/admin/agents") });
 
 /** 新建时传 null 表示由服务端自动分配形象。 */
-export type AgentChange = Partial<
+type AgentChange = Partial<
   Pick<
     Agent,
     | "name"
@@ -118,7 +118,7 @@ export function useSaveAgent() {
   });
 }
 
-export const AUDIT_PAGE = 50;
+const AUDIT_PAGE = 50;
 
 export const useAudit = (filter: AuditFilter) =>
   useInfiniteQuery({
@@ -253,7 +253,7 @@ export const useFeishu = () =>
     queryFn: () => api<FeishuDetail>("/api/admin/integrations/feishu"),
   });
 
-export interface FeishuConfig {
+interface FeishuConfig {
   appId?: string;
   appSecret?: string;
   edition?: Edition;
@@ -274,7 +274,7 @@ export function useSaveFeishu() {
   });
 }
 
-export interface FeishuTest {
+interface FeishuTest {
   ok: boolean;
   bot?: { name: string };
   error?: string;

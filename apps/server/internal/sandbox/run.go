@@ -324,13 +324,6 @@ func resolve(p string) string {
 	return path.Clean(p)
 }
 
-func nilIfEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 func sizeText(n int64) string {
 	switch {
 	case n >= 1<<20:

@@ -206,7 +206,7 @@ func (l *Listener) report(ctx context.Context) {
 }
 
 func (l *Listener) status(ctx context.Context, appID, state, errMsg string) {
-	err := query.New(l.Pool).WriteConnectionStatus(ctx, query.WriteConnectionStatusParams{AppID: appID, State: state, Error: nullable(errMsg)})
+	err := query.New(l.Pool).WriteConnectionStatus(ctx, query.WriteConnectionStatusParams{AppID: appID, State: state, Error: db.NilIfEmpty(errMsg)})
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("connection status", "err", err)
 	}

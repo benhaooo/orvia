@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -31,14 +32,14 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 		Name: "create_scheduled_task",
 		Description: "Create a task that runs on a schedule as the current user (with their permissions) and sends the result to Feishu, e.g. a daily summary of a group chat. " +
 			"The user confirms before it is created.",
-		Parameters: object(schema{
-			"name": str("Short name, e.g. 每日 test 群总结"),
-			"instruction": str("What to do each time, written in full as if the user asked it then (it runs with no one to ask), " +
+		Parameters: agent.ObjectSchema(agent.Schema{
+			"name": agent.StringProp("Short name, e.g. 每日 test 群总结"),
+			"instruction": agent.StringProp("What to do each time, written in full as if the user asked it then (it runs with no one to ask), " +
 				"e.g. 读取「test」群过去 24 小时的聊天记录，总结讨论要点、待办和负责人"),
-			"cron": str("5-field cron in Beijing time, e.g. '0 9 * * *' daily 9:00, '0 9 * * 1-5' weekdays, '0 18 * * 5' Fridays 18:00"),
-			"deliver_to": enum("Where results go: the user's Feishu DM (me), a group the bot is in (group, give group_name), or this group chat (current_group)",
+			"cron": agent.StringProp("5-field cron in Beijing time, e.g. '0 9 * * *' daily 9:00, '0 9 * * 1-5' weekdays, '0 18 * * 5' Fridays 18:00"),
+			"deliver_to": agent.EnumProp("Where results go: the user's Feishu DM (me), a group the bot is in (group, give group_name), or this group chat (current_group)",
 				"me", "group", "current_group"),
-			"group_name": schema{"type": "string"},
+			"group_name": agent.Schema{"type": "string"},
 		}, "name", "instruction", "cron", "deliver_to"),
 		Sequential: true,
 		Execute: run(func(ctx context.Context, p struct {
@@ -60,7 +61,7 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 				target = tasks.Target{Type: "feishu_user", AppID: f.AppID, ID: f.OpenID, Label: c.UserName}
 			case "current_group":
 				if c.Kind != "feishu_group" || c.FeishuChatID == "" {
-					return agent.Result{}, fail("当前不在飞书群里，请说明发到哪个群")
+					return agent.Result{}, errors.New("当前不在飞书群里，请说明发到哪个群")
 				}
 				label := d.Feishu.ChatName(ctx, f.AppID, c.FeishuChatID)
 				if label == "" {
@@ -69,7 +70,7 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 				target = tasks.Target{Type: "feishu_chat", AppID: f.AppID, ID: c.FeishuChatID, Label: label}
 			default:
 				if p.GroupName == "" {
-					return agent.Result{}, fail("请说明发到哪个群")
+					return agent.Result{}, errors.New("请说明发到哪个群")
 				}
 				var exact, partial []struct{ id, name string }
 				for _, ch := range d.Feishu.BotChats(ctx, f.AppID) {
@@ -84,14 +85,14 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 					hits = partial
 				}
 				if len(hits) == 0 {
-					return agent.Result{}, fail("机器人不在名字包含「%s」的群里，需要先把机器人拉进群", p.GroupName)
+					return agent.Result{}, fmt.Errorf("机器人不在名字包含「%s」的群里，需要先把机器人拉进群", p.GroupName)
 				}
 				if len(hits) > 1 {
 					names := make([]string, len(hits))
 					for i, h := range hits {
 						names[i] = "「" + h.name + "」"
 					}
-					return agent.Result{}, fail("有多个群匹配：%s，请说明是哪一个", strings.Join(names, "、"))
+					return agent.Result{}, fmt.Errorf("有多个群匹配：%s，请说明是哪一个", strings.Join(names, "、"))
 				}
 				target = tasks.Target{Type: "feishu_chat", AppID: f.AppID, ID: hits[0].id, Label: hits[0].name}
 			}
@@ -135,10 +136,10 @@ func listScheduledTasks(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
 		Name:        "list_scheduled_tasks",
 		Description: "List the current user's scheduled tasks.",
-		Parameters:  object(schema{}),
+		Parameters:  agent.ObjectSchema(agent.Schema{}),
 		Execute: run(func(ctx context.Context, _ struct{}) (agent.Result, error) {
 			if c.UserID == "" {
-				return agent.Result{}, fail("需要登录")
+				return agent.Result{}, errors.New("需要登录")
 			}
 			list, err := d.Tasks.List(ctx, c.UserID)
 			if err != nil {
@@ -171,9 +172,9 @@ func manageScheduledTask(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
 		Name:        "manage_scheduled_task",
 		Description: "Pause, resume, delete, or run now one of the current user's scheduled tasks. Only when the user asks.",
-		Parameters: object(schema{
-			"name":   str("Task name (or part of it)"),
-			"action": enum("", "pause", "resume", "delete", "run_now"),
+		Parameters: agent.ObjectSchema(agent.Schema{
+			"name":   agent.StringProp("Task name (or part of it)"),
+			"action": agent.EnumProp("", "pause", "resume", "delete", "run_now"),
 		}, "name", "action"),
 		Execute: run(func(ctx context.Context, p struct {
 			Name   string `json:"name"`
@@ -181,7 +182,7 @@ func manageScheduledTask(c *Context, d *Deps) *agent.Tool {
 		},
 		) (agent.Result, error) {
 			if c.UserID == "" {
-				return agent.Result{}, fail("需要登录")
+				return agent.Result{}, errors.New("需要登录")
 			}
 			list, err := d.Tasks.List(ctx, c.UserID)
 			if err != nil {
@@ -200,14 +201,14 @@ func manageScheduledTask(c *Context, d *Deps) *agent.Tool {
 				hits = partial
 			}
 			if len(hits) == 0 {
-				return agent.Result{}, fail("没有叫「%s」的定时任务", p.Name)
+				return agent.Result{}, fmt.Errorf("没有叫「%s」的定时任务", p.Name)
 			}
 			if len(hits) > 1 {
 				names := make([]string, len(hits))
 				for i, h := range hits {
 					names[i] = "「" + h.Name + "」"
 				}
-				return agent.Result{}, fail("有多个任务匹配：%s，请说明是哪一个", strings.Join(names, "、"))
+				return agent.Result{}, fmt.Errorf("有多个任务匹配：%s，请说明是哪一个", strings.Join(names, "、"))
 			}
 			t := hits[0]
 			var done string
@@ -221,7 +222,7 @@ func manageScheduledTask(c *Context, d *Deps) *agent.Tool {
 			case "run_now":
 				err, done = d.Tasks.RunNow(ctx, t), "已开始运行，结果稍后发到飞书"
 			default:
-				return agent.Result{}, fail("不支持的操作：%s", p.Action)
+				return agent.Result{}, fmt.Errorf("不支持的操作：%s", p.Action)
 			}
 			if err != nil {
 				return agent.Result{}, err

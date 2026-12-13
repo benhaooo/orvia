@@ -17,7 +17,7 @@ export function Skills({ path }: { path: string }) {
   return <SkillList />;
 }
 
-export const skillHref = (name: string) => `/admin/skills/${encodeURIComponent(name)}`;
+const skillHref = (name: string) => `/admin/skills/${encodeURIComponent(name)}`;
 
 function SkillList() {
   const { data: skills, error, refetch } = useSkills();

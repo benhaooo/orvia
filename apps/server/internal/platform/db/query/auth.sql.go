@@ -73,15 +73,6 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash string) error {
 	return err
 }
 
-const deleteUser = `-- name: DeleteUser :exec
-delete from users where id = $1
-`
-
-func (q *Queries) DeleteUser(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deleteUser, id)
-	return err
-}
-
 const deleteUserSessions = `-- name: DeleteUserSessions :exec
 delete from web_sessions where user_id = $1 and token_hash <> $2::text
 `

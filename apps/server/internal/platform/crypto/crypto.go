@@ -1,4 +1,4 @@
-// Package crypto 负责静态凭证加密与短时 token 签名。格式与早期 TypeScript 服务端保持兼容，确保历史密文和链接仍可正常解析。
+// Package crypto 负责静态凭据加密（AES-256-GCM）与短时令牌签名（HMAC-SHA256）。
 package crypto
 
 import (

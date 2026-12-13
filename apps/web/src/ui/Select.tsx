@@ -3,7 +3,7 @@ import { Select as S } from "radix-ui";
 import { cx } from "./cx";
 import { Check, ChevronDown } from "./icons";
 
-export interface SelectOption<T extends string> {
+interface SelectOption<T extends string> {
   value: T;
   label: string;
   hint?: string;

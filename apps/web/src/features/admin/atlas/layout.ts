@@ -17,7 +17,7 @@ export interface Layout {
   byId: Map<string, LNode>;
 }
 
-export const insets = (vertical: boolean, statsOnStage: boolean) => ({
+const insets = (vertical: boolean, statsOnStage: boolean) => ({
   top: statsOnStage ? (vertical ? 104 : 128) : 64,
   bottom: 84,
 });

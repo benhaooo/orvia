@@ -199,7 +199,7 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 			}
 		}
 	} else if info.Name != "" {
-		if err := a.q.SetUserProfile(ctx, query.SetUserProfileParams{ID: userID, Name: info.Name, AvatarUrl: nullable(info.AvatarURL)}); err != nil {
+		if err := a.q.SetUserProfile(ctx, query.SetUserProfileParams{ID: userID, Name: info.Name, AvatarUrl: db.NilIfEmpty(info.AvatarURL)}); err != nil {
 			return nil, err
 		}
 	}
@@ -253,7 +253,7 @@ func (a *UserAuth) link(ctx context.Context, userID, appID, openID, unionID stri
 		}
 		found, err := q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
 		if db.NoRows(err) {
-			return q.CreateIdentity(ctx, query.CreateIdentityParams{TenantID: tenantID, UserID: userID, AppID: appID, ExternalID: openID, UnionID: nullable(unionID)})
+			return q.CreateIdentity(ctx, query.CreateIdentityParams{TenantID: tenantID, UserID: userID, AppID: appID, ExternalID: openID, UnionID: db.NilIfEmpty(unionID)})
 		}
 		if err != nil {
 			return err
@@ -279,7 +279,7 @@ func CreateLinkedUser(ctx context.Context, pool *db.Pool, tenantID, appID, openI
 		if userID, err = q.CreateUser(ctx, query.CreateUserParams{TenantID: tenantID, Name: name, Role: "member"}); err != nil {
 			return err
 		}
-		return q.CreateIdentity(ctx, query.CreateIdentityParams{TenantID: tenantID, UserID: userID, AppID: appID, ExternalID: openID, UnionID: nullable(unionID)})
+		return q.CreateIdentity(ctx, query.CreateIdentityParams{TenantID: tenantID, UserID: userID, AppID: appID, ExternalID: openID, UnionID: db.NilIfEmpty(unionID)})
 	})
 	return userID, err
 }
@@ -451,11 +451,4 @@ func (a *UserAuth) userInfo(ctx context.Context, appID, accessToken string) (*us
 		return nil, fmt.Errorf("user_info: %d %s", body.Code, body.Msg)
 	}
 	return body.Data, nil
-}
-
-func nullable(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }

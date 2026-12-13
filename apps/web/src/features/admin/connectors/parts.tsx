@@ -23,7 +23,7 @@ export function ConnectorStatus({ c }: { c: Pick<Connector, "enabled" | "status"
   return <Badge>未测试</Badge>;
 }
 
-export const TRANSPORTS: { value: Transport; label: string; hint: string }[] = [
+const TRANSPORTS: { value: Transport; label: string; hint: string }[] = [
   { value: "auto", label: "自动检测", hint: "先试 Streamable HTTP，不行再用 SSE" },
   { value: "streamable", label: "Streamable HTTP", hint: "现在的 MCP 标准传输" },
   { value: "sse", label: "SSE（旧版）", hint: "2024 年的 HTTP+SSE 传输" },

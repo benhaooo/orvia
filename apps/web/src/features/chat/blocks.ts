@@ -3,7 +3,7 @@ import type { Item, Timeline } from "./timeline";
 export type UserItem = Extract<Item, { kind: "user" }>;
 export type ToolItem = Extract<Item, { kind: "tool" }>;
 export type ConfirmItem = Extract<Item, { kind: "confirm" }>;
-export type ReplyPart = Extract<Item, { kind: "assistant" | "confirm" | "notice" | "files" }>;
+type ReplyPart = Extract<Item, { kind: "assistant" | "confirm" | "notice" | "files" }>;
 
 export type Block =
   | { kind: "user"; key: string; item: UserItem; waiting?: boolean }

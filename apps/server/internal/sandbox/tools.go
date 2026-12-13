@@ -15,8 +15,6 @@ import (
 	"orvia/internal/agent"
 )
 
-var ToolNames = []string{"bash", "view", "create_file", "str_replace", "present_files"}
-
 var Labels = map[string]string{
 	"bash": "执行命令", "view": "查看文件", "create_file": "写文件", "str_replace": "修改文件", "present_files": "交付文件",
 	"save_to_feishu": "存到云空间",
@@ -29,14 +27,6 @@ const (
 	maxImageSource = 50 << 20
 	maxLines       = 2000
 )
-
-type schema = map[string]any
-
-func object(props schema, required ...string) schema {
-	return schema{"type": "object", "properties": props, "required": required}
-}
-
-func str(desc string) schema { return schema{"type": "string", "description": desc} }
 
 // argAliases 兼容其他智能体文件工具（如 Claude Code 的 Read/Write/Edit）的参数名，
 // 习惯这些名称的模型或外部技能经常会直接传入别名。
@@ -72,9 +62,9 @@ func (r *Run) tools() []*agent.Tool {
 			Name: "bash", Label: Labels["bash"],
 			Description: "在沙箱里执行 bash 命令，工作目录 /workspace。用来运行 Python 脚本、转换文件、安装依赖等。" +
 				"命令默认最多运行 120 秒（timeout 最多 600）。输出过长时只保留开头和结尾。",
-			Parameters: object(schema{
-				"command": str("要执行的命令"),
-				"timeout": schema{"type": "integer", "description": "超时秒数，默认 120，最多 600"},
+			Parameters: agent.ObjectSchema(agent.Schema{
+				"command": agent.StringProp("要执行的命令"),
+				"timeout": agent.Schema{"type": "integer", "description": "超时秒数，默认 120，最多 600"},
 			}, "command"),
 			Sequential: true,
 			Execute:    r.bash,
@@ -83,18 +73,18 @@ func (r *Run) tools() []*agent.Tool {
 			Name: "view", Label: Labels["view"],
 			Description: "查看沙箱里的文件或目录。目录列出两层内容；文本文件带行号显示，可以用 view_range 只看一部分；" +
 				"图片（png、jpg、gif、webp）会直接给你看。Office 文件和 PDF 不能直接看，先用 bash 转成文本或图片。",
-			Parameters: object(schema{
-				"path":       str("文件或目录路径，相对路径从 /workspace 算起"),
-				"view_range": schema{"type": "array", "items": schema{"type": "integer"}, "description": "只看这几行：[起始行, 结束行]，结束行 -1 表示到末尾"},
+			Parameters: agent.ObjectSchema(agent.Schema{
+				"path":       agent.StringProp("文件或目录路径，相对路径从 /workspace 算起"),
+				"view_range": agent.Schema{"type": "array", "items": agent.Schema{"type": "integer"}, "description": "只看这几行：[起始行, 结束行]，结束行 -1 表示到末尾"},
 			}, "path"),
 			Execute: r.view,
 		},
 		{
 			Name: "create_file", Label: Labels["create_file"],
 			Description: "在沙箱里新建或覆盖一个文本文件（比如脚本），目录不存在会自动创建。",
-			Parameters: object(schema{
-				"path":      str("文件路径，相对路径从 /workspace 算起"),
-				"file_text": str("文件的完整内容"),
+			Parameters: agent.ObjectSchema(agent.Schema{
+				"path":      agent.StringProp("文件路径，相对路径从 /workspace 算起"),
+				"file_text": agent.StringProp("文件的完整内容"),
 			}, "path", "file_text"),
 			Sequential: true,
 			Execute:    r.createFile,
@@ -102,10 +92,10 @@ func (r *Run) tools() []*agent.Tool {
 		{
 			Name: "str_replace", Label: Labels["str_replace"],
 			Description: "把沙箱里一个文本文件中的一段文字替换成另一段。old_str 必须在文件里只出现一次，要带上足够的上下文。",
-			Parameters: object(schema{
-				"path":    str("文件路径"),
-				"old_str": str("要替换的原文，必须一字不差且只出现一次"),
-				"new_str": str("替换成的内容，可以为空"),
+			Parameters: agent.ObjectSchema(agent.Schema{
+				"path":    agent.StringProp("文件路径"),
+				"old_str": agent.StringProp("要替换的原文，必须一字不差且只出现一次"),
+				"new_str": agent.StringProp("替换成的内容，可以为空"),
 			}, "path", "old_str"),
 			Sequential: true,
 			Execute:    r.strReplace,
@@ -114,8 +104,8 @@ func (r *Run) tools() []*agent.Tool {
 			Name: "present_files", Label: Labels["present_files"],
 			Description: "把 /workspace/outputs/ 里做好的文件交给员工：回复结束后，飞书里会发出这些文件，网页上会显示在回复下面。" +
 				"只交员工真正需要的成品（比如最终的 PPT），中间文件不用交。一次最多 10 个。",
-			Parameters: object(schema{
-				"paths": schema{"type": "array", "items": schema{"type": "string"}, "description": "outputs/ 里的文件路径"},
+			Parameters: agent.ObjectSchema(agent.Schema{
+				"paths": agent.Schema{"type": "array", "items": agent.Schema{"type": "string"}, "description": "outputs/ 里的文件路径"},
 			}, "paths"),
 			Sequential: true,
 			Execute:    r.presentFiles,
@@ -126,8 +116,8 @@ func (r *Run) tools() []*agent.Tool {
 			Name: "save_to_feishu", Label: Labels["save_to_feishu"],
 			Description: "把 /workspace/outputs/ 里的文件存到员工自己的飞书云空间（「我的空间」根目录），用员工本人的身份。" +
 				"只在员工要求存到云空间时用；单个文件最大 20 MB。",
-			Parameters: object(schema{
-				"paths": schema{"type": "array", "items": schema{"type": "string"}, "description": "outputs/ 里的文件路径"},
+			Parameters: agent.ObjectSchema(agent.Schema{
+				"paths": agent.Schema{"type": "array", "items": agent.Schema{"type": "string"}, "description": "outputs/ 里的文件路径"},
 			}, "paths"),
 			Sequential: true,
 			Execute:    r.saveToFeishu,

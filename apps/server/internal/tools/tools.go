@@ -122,34 +122,12 @@ func Build(names []string, c *Context, d *Deps) []*agent.Tool {
 
 func CurrentTime() *agent.Tool { return currentTime(nil, nil) }
 
-type schema = map[string]any
-
-func object(props schema, required ...string) schema {
-	s := schema{"type": "object", "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
-
-func str(desc string) schema { return schema{"type": "string", "description": desc} }
-
-func enum(desc string, values ...string) schema {
-	s := schema{"type": "string", "enum": values}
-	if desc != "" {
-		s["description"] = desc
-	}
-	return s
-}
-
 func parse(args json.RawMessage, v any) error {
 	if err := json.Unmarshal(args, v); err != nil {
 		return fmt.Errorf("参数格式不正确：%w", err)
 	}
 	return nil
 }
-
-func fail(format string, a ...any) error { return fmt.Errorf(format, a...) }
 
 func run[T any](fn func(ctx context.Context, p T) (agent.Result, error)) func(context.Context, json.RawMessage) (agent.Result, error) {
 	return func(ctx context.Context, args json.RawMessage) (agent.Result, error) {
