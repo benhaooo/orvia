@@ -176,6 +176,7 @@
   - Go：`//nolint:<linter> // 原因`。
   - 前端：`// oxlint-disable-next-line <rule> -- 原因`。
 - 配置在 `apps/server/.golangci.yml` 和 `apps/web/.oxlintrc.json`、`apps/web/.oxfmtrc.json`。
+- PR 和 `main` 上，GitHub Actions 跑同样的 `make check` 和 `make test-db`（`.github/workflows/check.yml`）。没通过不合并。
 - 数据库测试：`make test-db`，见「测试」。
 - 重新生成 sqlc 代码：`make -C apps/server generate`
   - 不手动修改 `apps/server/internal/platform/db/query/` 中的文件。
