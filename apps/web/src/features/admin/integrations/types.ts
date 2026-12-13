@@ -12,7 +12,7 @@ export interface Bot {
   openId: string;
 }
 
-export interface FeishuStats {
+interface FeishuStats {
   authorized: number;
   linked: number;
   runs7d: number;
@@ -42,13 +42,13 @@ export interface Check {
   detail: string;
 }
 
-export interface Scope {
+interface Scope {
   scope: string;
   label: string;
   required?: boolean;
 }
 
-export interface SkillTool {
+interface SkillTool {
   name: string;
   label: string;
   description: string;

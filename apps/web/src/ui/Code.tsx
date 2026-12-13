@@ -57,7 +57,7 @@ const ALIAS: Record<string, string> = {
 
 let loading: Promise<typeof Highlight> | null = null;
 
-export function useHighlight(code: string, lang: string): string | null {
+function useHighlight(code: string, lang: string): string | null {
   // 高亮结果只属于算出它的那段代码；代码或语言变了，在新结果出来之前显示纯文本。
   const [done, setDone] = useState<{ code: string; name: string; html: string | null } | null>(
     null,

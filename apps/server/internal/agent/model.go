@@ -48,6 +48,26 @@ type ToolSpec struct {
 	Parameters  map[string]any
 }
 
+type Schema = map[string]any
+
+func ObjectSchema(props Schema, required ...string) Schema {
+	s := Schema{"type": "object", "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+func StringProp(desc string) Schema { return Schema{"type": "string", "description": desc} }
+
+func EnumProp(desc string, values ...string) Schema {
+	s := Schema{"type": "string", "enum": values}
+	if desc != "" {
+		s["description"] = desc
+	}
+	return s
+}
+
 type Delta struct {
 	Thinking bool
 	Text     string

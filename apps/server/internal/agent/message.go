@@ -1,6 +1,6 @@
 // agent 包负责运行工具调用主循环：将对话与工具定义发给模型、流式接收回复、执行工具并回传结果，直到模型不再调用工具为止。
 //
-// 消息以 JSON 形式存储在 messages.data 中，保持与早期 TypeScript 运行时（pi）一致的结构，以兼容历史对话：
+// 消息以 JSON 形式存储在 messages.data 中：
 //
 //	user:       { role, content: [{type:"text", text}], timestamp }
 //	assistant:  { role, content: [text | thinking | toolCall], api, provider, model, usage, stopReason, errorMessage?, timestamp }
@@ -10,7 +10,6 @@
 package agent
 
 import (
-	"encoding/json"
 	"strings"
 	"time"
 )
@@ -50,22 +49,7 @@ type Block struct {
 	MimeType string `json:"mimeType,omitempty"`
 }
 
-// 内容块列表；反序列化时若 JSON 为纯字符串，则兼容读取为单个 text 块。
 type Content []Block
-
-func (c *Content) UnmarshalJSON(b []byte) error {
-	var s string
-	if json.Unmarshal(b, &s) == nil {
-		*c = Content{{Type: "text", Text: s}}
-		return nil
-	}
-	var blocks []Block
-	if err := json.Unmarshal(b, &blocks); err != nil {
-		return err
-	}
-	*c = blocks
-	return nil
-}
 
 // 单次模型调用的用量统计；Cost 单位为美元。
 type Usage struct {

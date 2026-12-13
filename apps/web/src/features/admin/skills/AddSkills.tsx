@@ -20,7 +20,7 @@ import type { FoundSkill, RecommendedSkill, Skill } from "../sandbox/types";
 import { SkillIcon } from "./look";
 
 /** 允许自由使用与分发的开源许可证白名单；不在此列的许可证会标记警告，提醒管理员自行核查。 */
-export const OPEN = /^(mit|apache|bsd|isc|mpl|cc0|cc-by|unlicense)/i;
+const OPEN = /^(mit|apache|bsd|isc|mpl|cc0|cc-by|unlicense)/i;
 
 export function LicenseBadge({ license }: { license: string }) {
   if (!license) return null;

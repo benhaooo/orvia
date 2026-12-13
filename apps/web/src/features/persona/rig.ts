@@ -63,7 +63,7 @@ interface Pose {
   armR: null | "up" | "throw";
 }
 
-export interface FrameOptions {
+interface FrameOptions {
   fidget?: Fidget | null;
   small?: boolean;
   shadow?: boolean;
@@ -447,5 +447,3 @@ export function runs(px: Map<string, string>) {
   }
   return out;
 }
-
-export const SHADOW = ART.shadow;

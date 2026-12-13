@@ -2,7 +2,7 @@
 export type PreviewKind = "none" | "pdf" | "office" | "sheet" | "image" | "markdown" | "text";
 
 /** 对应后端 files.PreviewStatus */
-export type PreviewStatus = "ready" | "pending" | "none";
+type PreviewStatus = "ready" | "pending" | "none";
 
 export interface PreviewState {
   kind: PreviewKind;

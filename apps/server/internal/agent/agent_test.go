@@ -322,11 +322,9 @@ func TestPrepareHistory(t *testing.T) {
 	}
 }
 
-func TestReadsStoredPiMessages(t *testing.T) {
-	// 兼容旧版 TypeScript 运行时写入的消息格式。
+func TestReadsStoredMessages(t *testing.T) {
 	raw := []string{
 		`{"role":"user","content":[{"type":"text","text":"你好"}],"timestamp":1}`,
-		`{"role":"user","content":"plain","timestamp":1}`,
 		`{"role":"assistant","content":[{"type":"thinking","thinking":"t"},{"type":"text","text":"hi"},{"type":"toolCall","id":"c1","name":"read_doc","arguments":{"url":"x"}}],"api":"openai-completions","provider":"deepseek","model":"deepseek-v4-flash","usage":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"totalTokens":3,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse","timestamp":2}`,
 		`{"role":"toolResult","toolCallId":"c1","toolName":"read_doc","content":[{"type":"text","text":"doc"}],"details":{"chars":3},"isError":false,"timestamp":3}`,
 	}
@@ -338,11 +336,11 @@ func TestReadsStoredPiMessages(t *testing.T) {
 		}
 		msgs = append(msgs, m)
 	}
-	if msgs[1].Text() != "plain" || msgs[2].ToolCalls()[0].Arguments["url"] != "x" || msgs[3].ResultText() != "doc" {
+	if msgs[0].Text() != "你好" || msgs[1].ToolCalls()[0].Arguments["url"] != "x" || msgs[2].ResultText() != "doc" {
 		t.Fatalf("parsed = %+v", msgs)
 	}
 	conv := (&openaiModel{deepseek: true}).convert(Request{Messages: msgs})
-	if len(conv) != 4 || conv[2]["reasoning_content"] != "t" {
+	if len(conv) != 3 || conv[1]["reasoning_content"] != "t" {
 		t.Fatalf("converted = %v", conv)
 	}
 }

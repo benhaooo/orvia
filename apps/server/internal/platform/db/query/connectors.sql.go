@@ -62,32 +62,6 @@ func (q *Queries) ConnectorByID(ctx context.Context, id string) (Connector, erro
 	return i, err
 }
 
-const connectorToken = `-- name: ConnectorToken :one
-select connector_id, user_id, tenant_id, access_token, refresh_token, expires_at, scope, created_at, updated_at from connector_tokens where connector_id = $1 and user_id = $2
-`
-
-type ConnectorTokenParams struct {
-	ConnectorID string `json:"connectorId"`
-	UserID      string `json:"userId"`
-}
-
-func (q *Queries) ConnectorToken(ctx context.Context, arg ConnectorTokenParams) (ConnectorToken, error) {
-	row := q.db.QueryRow(ctx, connectorToken, arg.ConnectorID, arg.UserID)
-	var i ConnectorToken
-	err := row.Scan(
-		&i.ConnectorID,
-		&i.UserID,
-		&i.TenantID,
-		&i.AccessToken,
-		&i.RefreshToken,
-		&i.ExpiresAt,
-		&i.Scope,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const connectorTools = `-- name: ConnectorTools :many
 select connector_id, name, key, title, description, input_schema, read_only, destructive, label, note, enabled, confirm, is_new, removed_at, created_at, updated_at, meta from connector_tools where connector_id = $1 order by removed_at nulls first, created_at, name
 `

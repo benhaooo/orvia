@@ -20,7 +20,7 @@ export interface Theme {
 
 const DARK = "(prefers-color-scheme: dark)";
 
-export function readTheme(): Theme {
+function readTheme(): Theme {
   const cs = getComputedStyle(document.documentElement);
   const v = (name: string) => cs.getPropertyValue(name).trim();
   return {

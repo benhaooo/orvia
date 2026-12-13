@@ -36,9 +36,6 @@ update skills set enabled = @enabled, updated_at = now() where id = @id and tena
 -- name: DeleteSkill :execrows
 delete from skills where id = $1 and tenant_id = $2;
 
--- name: AgentSkills :one
-select skills from agents where id = $1;
-
 -- name: SkillArchive :one
 select id, archive from skills where tenant_id = $1 and name = $2;
 

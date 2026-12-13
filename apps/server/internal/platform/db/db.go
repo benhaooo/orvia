@@ -43,7 +43,7 @@ var baselineSQL string
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Migrate 执行业务库与 River 队列的数据库迁移。Version 1 对应早期 TypeScript 服务端建好的初始表结构；若库中已存在 tenants 表，则仅标记为已执行而跳过建表。
+// Migrate 执行业务库（Version 1 为基线表结构）与 River 队列的数据库迁移。
 func Migrate(ctx context.Context, pool *Pool) error {
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer sqlDB.Close()
@@ -118,6 +118,13 @@ func NoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 func UniqueViolation(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23505"
+}
+
+func NilIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func Tx(ctx context.Context, pool *Pool, fn func(tx pgx.Tx) error) error {

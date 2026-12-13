@@ -28,7 +28,7 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 	return &agent.Tool{
 		Name:        "current_time",
 		Description: "Get the current date and time. Use it for questions about today, this week, deadlines, etc.",
-		Parameters:  object(schema{"timeZone": str("IANA time zone, default Asia/Shanghai")}),
+		Parameters:  agent.ObjectSchema(agent.Schema{"timeZone": agent.StringProp("IANA time zone, default Asia/Shanghai")}),
 		Execute: run(func(_ context.Context, p struct {
 			TimeZone string `json:"timeZone"`
 		},
@@ -39,7 +39,7 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 			}
 			loc, err := time.LoadLocation(tz)
 			if err != nil {
-				return agent.Result{}, fail("未知的时区：%s", tz)
+				return agent.Result{}, fmt.Errorf("未知的时区：%s", tz)
 			}
 			now := time.Now().In(loc)
 			text := fmt.Sprintf("%d年%d月%d日星期%s %02d:%02d（%s）", now.Year(), int(now.Month()), now.Day(), weekdays[now.Weekday()], now.Hour(), now.Minute(), tz)
@@ -58,7 +58,7 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 	ask := func(why string) (T, error) {
 		sent, err := d.Auth.SendCard(ctx, c.UserID, f.AppID, f.OpenID)
 		if err != nil {
-			return zero, fail("%s。给他发授权卡片失败：%v。请告诉用户需要先授权机器人使用他的飞书身份。不要编造结果。", why, err)
+			return zero, fmt.Errorf("%s。给他发授权卡片失败：%w。请告诉用户需要先授权机器人使用他的飞书身份。不要编造结果。", why, err)
 		}
 		where := "已经发给他一张授权卡片"
 		switch c.Kind {
@@ -70,7 +70,7 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 		if !sent {
 			where = "授权卡片刚发过"
 		}
-		return zero, fail("%s。%s。请告诉用户：点卡片里的「去授权」完成授权后，再问一次就可以了。不要编造结果。", why, where)
+		return zero, fmt.Errorf("%s。%s。请告诉用户：点卡片里的「去授权」完成授权后，再问一次就可以了。不要编造结果。", why, where)
 	}
 	token, err := d.Auth.AccessToken(ctx, c.UserID, f.AppID)
 	if errors.Is(err, feishu.ErrNeedsAuthorization) {
@@ -94,11 +94,11 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 func noFeishu(c *Context, d *Deps) error {
 	switch {
 	case d.Feishu.FirstApp() == nil:
-		return fail("企业没有接入飞书，这个工具用不了")
+		return errors.New("企业没有接入飞书，这个工具用不了")
 	case c.UserID == "":
-		return fail("这个工具只能在飞书对话里用")
+		return errors.New("这个工具只能在飞书对话里用")
 	default:
-		return fail("用户还没有关联飞书账号，这个工具用不了。请告诉用户：到个人页面 %s 关联飞书后再问一次。不要编造结果。", d.Auth.ProfileURL())
+		return fmt.Errorf("用户还没有关联飞书账号，这个工具用不了。请告诉用户：到个人页面 %s 关联飞书后再问一次。不要编造结果。", d.Auth.ProfileURL())
 	}
 }
 
@@ -142,11 +142,11 @@ func searchDocs(c *Context, d *Deps) *agent.Tool {
 		Name: "search_docs",
 		Description: "Search Feishu docs and wiki pages the current user can access, using the user's own permissions. Returns titles, links and snippets; use read_doc to read one. " +
 			"Can also list documents without a keyword, e.g. the user's own (mine) or recently edited/opened ones.",
-		Parameters: object(schema{
-			"query": str("Keywords, in the language the documents are likely written in. Empty = no keyword (use with mine/sort to list documents)"),
-			"mine":  schema{"type": "boolean", "description": "Only documents the current user created"},
-			"sort":  enum("Default relevance", "relevance", "recently_edited", "recently_opened"),
-			"limit": schema{"type": "integer", "minimum": 1, "maximum": 20, "description": "Max results, default 8"},
+		Parameters: agent.ObjectSchema(agent.Schema{
+			"query": agent.StringProp("Keywords, in the language the documents are likely written in. Empty = no keyword (use with mine/sort to list documents)"),
+			"mine":  agent.Schema{"type": "boolean", "description": "Only documents the current user created"},
+			"sort":  agent.EnumProp("Default relevance", "relevance", "recently_edited", "recently_opened"),
+			"limit": agent.Schema{"type": "integer", "minimum": 1, "maximum": 20, "description": "Max results, default 8"},
 		}),
 		Execute: run(func(ctx context.Context, p struct {
 			Query string `json:"query"`
@@ -238,14 +238,14 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
 		Name:        "read_doc",
 		Description: "Read the text of a Feishu document (docx) or wiki page, with the current user's permissions.",
-		Parameters:  object(schema{"url": str("Link to the Feishu doc or wiki page (as returned by search_docs or pasted by the user)")}, "url"),
+		Parameters:  agent.ObjectSchema(agent.Schema{"url": agent.StringProp("Link to the Feishu doc or wiki page (as returned by search_docs or pasted by the user)")}, "url"),
 		Execute: run(func(ctx context.Context, p struct {
 			URL string `json:"url"`
 		},
 		) (agent.Result, error) {
 			m := docURL.FindStringSubmatch(p.URL)
 			if m == nil {
-				return agent.Result{}, fail("看不懂这个链接，需要飞书文档或知识库页面的链接")
+				return agent.Result{}, errors.New("看不懂这个链接，需要飞书文档或知识库页面的链接")
 			}
 			kind, token := m[1], m[2]
 			cl, err := client(c, d)
@@ -278,7 +278,7 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 					case "bitable", "base":
 						what = "多维表格"
 					}
-					return agent.Result{}, fail("这是%s，暂时只能读取新版文档（docx）的正文", what)
+					return agent.Result{}, fmt.Errorf("这是%s，暂时只能读取新版文档（docx）的正文", what)
 				}
 				var raw struct {
 					Data struct {
@@ -311,10 +311,10 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 		Name: "send_message",
 		Description: "Send a Feishu message, as the bot, to a group the bot is in or to a person. The user is shown the exact message and must confirm before it is sent. " +
 			"Only use it when the user asked for a message to be sent.",
-		Parameters: object(schema{
-			"to":   enum("Send to a group chat or to one person", "group", "person"),
-			"name": str("Group name, or the person's name"),
-			"text": str("Message text, written in full (the user will see it before it is sent)"),
+		Parameters: agent.ObjectSchema(agent.Schema{
+			"to":   agent.EnumProp("Send to a group chat or to one person", "group", "person"),
+			"name": agent.StringProp("Group name, or the person's name"),
+			"text": agent.StringProp("Message text, written in full (the user will see it before it is sent)"),
 		}, "to", "name", "text"),
 		Sequential: true,
 		Execute: run(func(ctx context.Context, p struct {
@@ -356,14 +356,14 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					hits = partial
 				}
 				if len(hits) == 0 {
-					return agent.Result{}, fail("机器人不在名字包含「%s」的群里。需要先把机器人拉进那个群。", p.Name)
+					return agent.Result{}, fmt.Errorf("机器人不在名字包含「%s」的群里。需要先把机器人拉进那个群。", p.Name)
 				}
 				if len(hits) > 1 {
 					names := make([]string, len(hits))
 					for i, h := range hits {
 						names[i] = "「" + h.name + "」"
 					}
-					return agent.Result{}, fail("有多个群匹配「%s」：%s。请让用户说清楚是哪一个。", p.Name, strings.Join(names, "、"))
+					return agent.Result{}, fmt.Errorf("有多个群匹配「%s」：%s。请让用户说清楚是哪一个。", p.Name, strings.Join(names, "、"))
 				}
 				toType, toID, label = "chat_id", hits[0].id, "群「"+hits[0].name+"」"
 			} else {
@@ -396,14 +396,14 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					hits = people
 				}
 				if len(hits) == 0 {
-					return agent.Result{}, fail("企业通讯录里没找到「%s」。机器人只能给本企业的同事发消息，外部联系人和飞书好友发不了；也可能是名字写得不完全一样。", p.Name)
+					return agent.Result{}, fmt.Errorf("企业通讯录里没找到「%s」。机器人只能给本企业的同事发消息，外部联系人和飞书好友发不了；也可能是名字写得不完全一样。", p.Name)
 				}
 				if len(hits) > 1 {
 					names := make([]string, len(hits))
 					for i, h := range hits {
 						names[i] = h.Name
 					}
-					return agent.Result{}, fail("找到多个人：%s。请让用户说清楚是哪一个。", strings.Join(names, "、"))
+					return agent.Result{}, fmt.Errorf("找到多个人：%s。请让用户说清楚是哪一个。", strings.Join(names, "、"))
 				}
 				toType, toID, label = "open_id", hits[0].OpenID, hits[0].Name
 			}
@@ -428,7 +428,7 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					why = "机器人不在这个群里"
 				}
 				act.Finish(context.WithoutCancel(ctx), "failed", why)
-				return agent.Result{}, fail("发送失败：%s", why)
+				return agent.Result{}, fmt.Errorf("发送失败：%s", why)
 			}
 			act.Finish(context.WithoutCancel(ctx), "done", "已发给"+label)
 			return agent.Text("用户确认后已发送给"+label+"。", map[string]any{"decision": decision, "messageId": messageID})

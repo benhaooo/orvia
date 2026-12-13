@@ -66,14 +66,10 @@ func (a *Access) Groups(ctx context.Context, u *auth.User) ([]Conversation, erro
 	}
 	for _, ch := range channels {
 		for _, chat := range a.feishu.BotChats(ctx, ch.AppID) {
-			var title *string
-			if chat.Name != "" {
-				title = &chat.Name
-			}
 			chatID := chat.ChatID
 			if err := a.q.EnsureGroupConversation(ctx, query.EnsureGroupConversationParams{
 				TenantID: ch.TenantID, AgentID: ch.AgentID,
-				ChannelID: &ch.ID, ExternalID: &chatID, Title: title,
+				ChannelID: &ch.ID, ExternalID: &chatID, Title: db.NilIfEmpty(chat.Name),
 			}); err != nil {
 				return nil, err
 			}
@@ -92,15 +88,6 @@ func (a *Access) Groups(ctx context.Context, u *auth.User) ([]Conversation, erro
 		}
 		if !ok {
 			continue
-		}
-		// 兼容早期未保存群名称时落库的群聊记录。
-		if c.Title == nil && c.ChannelID != nil && c.ExternalID != nil {
-			if ch, err := a.q.ChannelApp(ctx, *c.ChannelID); err == nil {
-				if name := a.feishu.ChatName(ctx, ch.AppID, *c.ExternalID); name != "" {
-					c.Title = &name
-					_ = a.q.SetConversationTitle(ctx, query.SetConversationTitleParams{ID: c.ID, Title: &name})
-				}
-			}
 		}
 		visible = append(visible, c)
 	}

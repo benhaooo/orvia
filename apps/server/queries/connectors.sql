@@ -112,9 +112,6 @@ select coalesce(json_agg(d order by d.calls desc), '[]')::json from (
   group by c.id, c.name
 ) d;
 
--- name: ConnectorToken :one
-select * from connector_tokens where connector_id = $1 and user_id = $2;
-
 -- name: LockConnectorToken :one
 select * from connector_tokens where connector_id = $1 and user_id = $2 for update;
 

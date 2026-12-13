@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 
-export interface Grant {
+interface Grant {
   id: string;
   name: string;
   description: string;

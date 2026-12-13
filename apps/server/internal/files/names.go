@@ -40,10 +40,3 @@ func mimeOf(name string) string {
 	}
 	return "application/octet-stream"
 }
-
-func nilIfEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}

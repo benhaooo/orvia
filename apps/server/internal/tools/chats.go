@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -58,7 +59,7 @@ func listMyChats(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
 		Name:        "list_my_chats",
 		Description: "List the Feishu group chats the current user is a member of (with the user's own permissions). Use it to find a chat before read_chat.",
-		Parameters:  object(schema{"query": str("Part of the group name to filter by")}),
+		Parameters:  agent.ObjectSchema(agent.Schema{"query": agent.StringProp("Part of the group name to filter by")}),
 		Execute: run(func(ctx context.Context, p struct {
 			Query string `json:"query"`
 		},
@@ -109,11 +110,11 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 		Name: "read_chat",
 		Description: `Read recent messages of a Feishu chat the current user is in, with the user's own permissions: who said what, when. Use "current" for this conversation. ` +
 			"In a group conversation only the current group can be read.",
-		Parameters: object(schema{
-			"chat":  str(`Group name (as in list_my_chats), or "current" for the conversation you are in`),
-			"hours": schema{"type": "number", "minimum": 1, "maximum": 24 * 30, "description": "How far back to read, in hours. Default 24. Ignored when date is given"},
-			"date":  str(`Read one calendar day (China time) instead: "today", "yesterday", or YYYY-MM-DD. Use it for 昨天/前一天/某天`),
-			"limit": schema{"type": "integer", "minimum": 1, "maximum": maxMessages, "description": fmt.Sprintf("Max messages, newest first, default 80, max %d", maxMessages)},
+		Parameters: agent.ObjectSchema(agent.Schema{
+			"chat":  agent.StringProp(`Group name (as in list_my_chats), or "current" for the conversation you are in`),
+			"hours": agent.Schema{"type": "number", "minimum": 1, "maximum": 24 * 30, "description": "How far back to read, in hours. Default 24. Ignored when date is given"},
+			"date":  agent.StringProp(`Read one calendar day (China time) instead: "today", "yesterday", or YYYY-MM-DD. Use it for 昨天/前一天/某天`),
+			"limit": agent.Schema{"type": "integer", "minimum": 1, "maximum": maxMessages, "description": fmt.Sprintf("Max messages, newest first, default 80, max %d", maxMessages)},
 		}, "chat"),
 		Execute: run(func(ctx context.Context, p struct {
 			Chat  string  `json:"chat"`
@@ -134,7 +135,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 				var chatID, chatName string
 				if wantsCurrent {
 					if c.FeishuChatID == "" {
-						return agent.Result{}, fail("当前不是飞书会话，请说明要读哪个群")
+						return agent.Result{}, errors.New("当前不是飞书会话，请说明要读哪个群")
 					}
 					chatID, chatName = c.FeishuChatID, "当前群聊"
 					if c.Kind == "feishu_p2p" {
@@ -158,20 +159,20 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 						hits = partial
 					}
 					if len(hits) == 0 {
-						return agent.Result{}, fail("用户所在的群里没有叫「%s」的。单聊记录暂时读不了，只能读群聊。", p.Chat)
+						return agent.Result{}, fmt.Errorf("用户所在的群里没有叫「%s」的。单聊记录暂时读不了，只能读群聊。", p.Chat)
 					}
 					if len(hits) > 1 {
 						names := make([]string, len(hits))
 						for i, h := range hits {
 							names[i] = "「" + h.Name + "」"
 						}
-						return agent.Result{}, fail("有多个群匹配「%s」：%s。请让用户说清楚是哪一个。", p.Chat, strings.Join(names, "、"))
+						return agent.Result{}, fmt.Errorf("有多个群匹配「%s」：%s。请让用户说清楚是哪一个。", p.Chat, strings.Join(names, "、"))
 					}
 					chatID, chatName = hits[0].ChatID, "群「"+hits[0].Name+"」"
 				}
 				// 群聊属于多人共享上下文，禁止读取其他会话内容以免造成隐私泄露。
 				if c.Kind == "feishu_group" && chatID != c.FeishuChatID {
-					return agent.Result{}, fail("在群里只能读当前这个群的聊天记录。要看其他会话，请让用户私聊机器人或在网页里问。")
+					return agent.Result{}, errors.New("在群里只能读当前这个群的聊天记录。要看其他会话，请让用户私聊机器人或在网页里问。")
 				}
 
 				limit := p.Limit
@@ -412,11 +413,11 @@ func dayRange(date string) (start, end int64, label string, err error) {
 		day = now.AddDate(0, 0, -1).Format("2006-01-02")
 	}
 	if !ymd.MatchString(day) {
-		return 0, 0, "", fail("日期格式不对：%s，请用 today、yesterday 或 YYYY-MM-DD", date)
+		return 0, 0, "", fmt.Errorf("日期格式不对：%s，请用 today、yesterday 或 YYYY-MM-DD", date)
 	}
 	t, perr := time.ParseInLocation("2006-01-02", day, shanghai)
 	if perr != nil {
-		return 0, 0, "", fail("日期格式不对：%s，请用 today、yesterday 或 YYYY-MM-DD", date)
+		return 0, 0, "", fmt.Errorf("日期格式不对：%s，请用 today、yesterday 或 YYYY-MM-DD", date)
 	}
 	label = fmt.Sprintf("%d月%d日", int(t.Month()), t.Day())
 	if day == today {

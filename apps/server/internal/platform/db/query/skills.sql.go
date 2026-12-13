@@ -11,17 +11,6 @@ import (
 	"time"
 )
 
-const agentSkills = `-- name: AgentSkills :one
-select skills from agents where id = $1
-`
-
-func (q *Queries) AgentSkills(ctx context.Context, id string) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, agentSkills, id)
-	var skills json.RawMessage
-	err := row.Scan(&skills)
-	return skills, err
-}
-
 const computerAgents = `-- name: ComputerAgents :many
 select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at
 `

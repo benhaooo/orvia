@@ -31,7 +31,7 @@ const BY_KIND: Record<string, AvatarState> = {
 };
 
 /** 依次按内置工具名、描述声明的 kind、连接器工具名中的动作词推断头像状态。 */
-export function toolState(name: string, kind?: string): AvatarState {
+function toolState(name: string, kind?: string): AvatarState {
   if (BY_TOOL[name]) return BY_TOOL[name];
   if (kind && BY_KIND[kind]) return BY_KIND[kind];
   const [, tool] = name.split("__");
@@ -41,7 +41,7 @@ export function toolState(name: string, kind?: string): AvatarState {
   return "search";
 }
 
-export function liveState(b: ReplyBlock): AvatarState {
+function liveState(b: ReplyBlock): AvatarState {
   if (b.parts.some((p) => p.kind === "confirm" && p.status === "pending")) return "ask";
   const tool = b.tools.findLast((t) => !t.done);
   if (tool) return toolState(tool.name, tool.toolKind);
@@ -49,7 +49,7 @@ export function liveState(b: ReplyBlock): AvatarState {
 }
 
 /** 回复结束时的头像状态：正常完成或出错；手动中止（唯一的 info 级别 notice）不展示结束态。 */
-export function endState(b: ReplyBlock): AvatarState | null {
+function endState(b: ReplyBlock): AvatarState | null {
   const notice = b.parts.findLast((p) => p.kind === "notice");
   if (notice?.level === "error") return "error";
   if (notice?.level === "info") return null;
