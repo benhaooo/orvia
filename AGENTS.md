@@ -158,7 +158,8 @@
   - 成员删除密码后，服务端拒绝旧的登录会话。
 - 依赖数据库的测试用 `dbtest.Pool(t)` 取库（`internal/platform/db/dbtest`）。每个测试拿到一个刚迁移好、只给它用的库，测试结束时删掉。
 - 运行数据库测试：`make test-db`。
-  - `ORVIA_TEST_DATABASE_URL` 设为一个 `postgres://` 地址，连哪个库都行，但角色要能建库和删库。
+  - 测试库地址取环境变量 `ORVIA_TEST_DATABASE_URL`，没有时读仓库根目录的 `.env.test`（不提交）。
+  - 地址是一个 `postgres://` 地址，连哪个库都行，但角色要能建库和删库。
   - 这个 Postgres 里会留一个迁移好的模板库 `orvia_test_tpl_…`，迁移变了会换成新的。不要用存着数据的 Postgres。
 
 > **注意：** 不设置 `ORVIA_TEST_DATABASE_URL` 时，数据库测试会跳过，`go test` 和 `make check` 仍然显示通过。`make test-db` 在没设置时直接失败。
