@@ -29,7 +29,7 @@
   - `null`、`0`、`-1` 的特殊含义。
   - 调用顺序，例如「X 返回 Z 时才能调用 Y」。
   - 心跳约定和权限约定。
-- 编译器和工具指令：`//go:embed`、`eslint-disable`、`-- name:`、`-- +goose`。
+- 编译器和工具指令：`//go:embed`、`//nolint`、`oxlint-disable`、`-- name:`、`-- +goose`。
 
 不写以下注释：
 
@@ -165,10 +165,14 @@
 
 ## 验证
 
-- 后端：`cd apps/server && go vet ./... && go test ./... && go tool sqlc compile`
+- 提交前运行 `make check`，全部通过才算通过。格式不对时运行 `make fmt`。
+- `make check` 依次运行：
+  - Go：`golangci-lint run`（含 gofumpt、gci 格式检查）、`go tool sqlc compile`、`go tool sqlc diff`（生成的代码是最新的）、`go test`。
+  - 前端：Oxfmt 格式检查、Oxlint（含类型感知规则）、类型检查和构建。
+- 两边都没有告警，保持为零。确实要例外时，在那一行写明原因：
+  - Go：`//nolint:<linter> // 原因`。
+  - 前端：`// oxlint-disable-next-line <rule> -- 原因`。
+- 配置在 `apps/server/.golangci.yml` 和 `apps/web/.oxlintrc.json`、`apps/web/.oxfmtrc.json`。
 - 数据库测试：每个包一个新的空库，例如 `cd apps/server && ORVIA_TEST_DATABASE_URL=<空库地址> go test ./internal/signin/`。用到数据库的包：`models`、`signin`、`admin`、`connectors`、`sandbox`、`runs`、`tasks`。
-- 静态检查：`cd apps/server && golangci-lint run ./...`
-  - 现有代码中已有告警。不新增告警。
 - 重新生成 sqlc 代码：`make -C apps/server generate`
   - 不手动修改 `apps/server/internal/platform/db/query/` 中的文件。
-- 前端：`pnpm -r typecheck && pnpm --filter @orvia/web build`
