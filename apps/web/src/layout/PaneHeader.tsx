@@ -1,9 +1,19 @@
 import type { ReactNode } from "react";
+
 import { IconButton } from "@/ui";
 import { PanelLeft } from "@/ui/icons";
+
 import { useFrame } from "./AppFrame";
 
-export function PaneHeader({ title, meta, actions }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode }) {
+export function PaneHeader({
+  title,
+  meta,
+  actions,
+}: {
+  title: ReactNode;
+  meta?: ReactNode;
+  actions?: ReactNode;
+}) {
   const frame = useFrame();
   return (
     <header className="flex h-[58px] shrink-0 items-center gap-2 border-b border-line px-3 md:px-4">

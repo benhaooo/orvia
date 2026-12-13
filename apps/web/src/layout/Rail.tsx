@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+
 import { linkClick } from "@/app/router";
 import { Avatar, Menu, MenuItem, MenuLabel, MenuSeparator, Tooltip, cx } from "@/ui";
 import { Logout, User } from "@/ui/icons";
@@ -6,13 +7,20 @@ import { Logout, User } from "@/ui/icons";
 export function Rail({ children, bottom }: { children: ReactNode; bottom?: ReactNode }) {
   return (
     <nav className="flex h-full w-[76px] flex-col items-center py-3">
-      <a href="/" onClick={linkClick("/")} className="mb-4 grid h-11 w-11 place-items-center rounded-[14px] bg-fg text-panel shadow-soft" aria-label="Orvia">
+      <a
+        href="/"
+        onClick={linkClick("/")}
+        className="mb-4 grid h-11 w-11 place-items-center rounded-[14px] bg-fg text-panel shadow-soft"
+        aria-label="Orvia"
+      >
         <svg viewBox="0 0 32 32" className="h-6 w-6">
           <circle cx="15" cy="17" r="8" fill="none" stroke="currentColor" strokeWidth="3.2" />
           <circle cx="22.5" cy="9.5" r="3" fill="currentColor" />
         </svg>
       </a>
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto">
+        {children}
+      </div>
       <div className="mt-2 flex flex-col items-center gap-2">{bottom}</div>
     </nav>
   );
@@ -59,7 +67,12 @@ export function RailItem({
             </span>
           )}
         </span>
-        <span className={cx("max-w-full truncate px-0.5 text-[11px] leading-tight", active ? "font-medium text-fg" : "text-muted group-hover:text-fg")}>
+        <span
+          className={cx(
+            "max-w-full truncate px-0.5 text-[11px] leading-tight",
+            active ? "font-medium text-fg" : "text-muted group-hover:text-fg",
+          )}
+        >
           {label}
         </span>
       </a>
@@ -86,7 +99,7 @@ export function AccountButton({
       align="end"
       trigger={
         <button
-          className="rounded-full ring-2 ring-transparent outline-none transition hover:ring-line-strong focus-visible:ring-accent/40 data-[state=open]:ring-line-strong"
+          className="rounded-full ring-2 ring-transparent transition outline-none hover:ring-line-strong focus-visible:ring-accent/40 data-[state=open]:ring-line-strong"
           aria-label="账号"
         >
           <Avatar name={name} src={avatarUrl} className="h-9 w-9 text-xs" />

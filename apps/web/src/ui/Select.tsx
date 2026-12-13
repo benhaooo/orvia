@@ -1,4 +1,5 @@
 import { Select as S } from "radix-ui";
+
 import { cx } from "./cx";
 import { Check, ChevronDown } from "./icons";
 
@@ -33,7 +34,7 @@ export function Select<T extends string>({
       <S.Trigger
         aria-label={ariaLabel}
         className={cx(
-          "inline-flex items-center justify-between gap-2 rounded-xl border border-line bg-panel text-left whitespace-nowrap shadow-soft outline-none transition",
+          "inline-flex items-center justify-between gap-2 rounded-xl border border-line bg-panel text-left whitespace-nowrap shadow-soft transition outline-none",
           "hover:border-line-strong focus-visible:border-accent/60 focus-visible:ring-4 focus-visible:ring-accent/10 disabled:opacity-50 data-[placeholder]:text-faint",
           size === "sm" ? "h-8 px-2.5 text-[13px]" : "h-9 px-3 text-sm",
           className,

@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
+
 import { Markdown, Segmented } from "@/ui";
+
 import { usePreviewText } from "../api";
 import { Notice, Scroll, Waiting, type ViewerProps } from "./common";
 
@@ -13,7 +15,17 @@ export function MarkdownView({ id }: ViewerProps) {
 
 function TextFile({ id, children }: { id: string; children: (text: string) => ReactNode }) {
   const { data, error } = usePreviewText(id);
-  return <Scroll>{error ? <Notice tone="bad">读取失败</Notice> : data === undefined ? <Waiting text="正在读取…" /> : children(data)}</Scroll>;
+  return (
+    <Scroll>
+      {error ? (
+        <Notice tone="bad">读取失败</Notice>
+      ) : data === undefined ? (
+        <Waiting text="正在读取…" />
+      ) : (
+        children(data)
+      )}
+    </Scroll>
+  );
 }
 
 function MarkdownText({ text }: { text: string }) {
@@ -31,11 +43,21 @@ function MarkdownText({ text }: { text: string }) {
           onChange={(v) => setSource(v === "source")}
         />
       </div>
-      {source ? <Raw text={text} /> : <Markdown highlight className="mx-auto max-w-3xl rounded-lg bg-panel px-6 py-5 shadow-sm">{text}</Markdown>}
+      {source ? (
+        <Raw text={text} />
+      ) : (
+        <Markdown highlight className="mx-auto max-w-3xl rounded-lg bg-panel px-6 py-5 shadow-sm">
+          {text}
+        </Markdown>
+      )}
     </>
   );
 }
 
 function Raw({ text }: { text: string }) {
-  return <pre className="font-mono text-[12.5px] leading-relaxed break-words whitespace-pre-wrap">{text}</pre>;
+  return (
+    <pre className="font-mono text-[12.5px] leading-relaxed break-words whitespace-pre-wrap">
+      {text}
+    </pre>
+  );
 }

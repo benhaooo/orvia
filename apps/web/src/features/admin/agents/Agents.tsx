@@ -1,8 +1,9 @@
 import { linkClick, navigate } from "@/app/router";
+import { PixelAvatar } from "@/features/persona";
 import { fmtTime } from "@/lib/format";
 import { Button, Card, Empty, Failed, Loading } from "@/ui";
-import { PixelAvatar } from "@/features/persona";
 import { Chevron, Plus } from "@/ui/icons";
+
 import { useAgents, useTools } from "../api";
 import { useModels } from "../models/api";
 import { Page } from "../Page";
@@ -21,7 +22,9 @@ function AgentList() {
   const { data: agents, error, refetch } = useAgents();
   const { data: catalog } = useTools();
   const { data: models } = useModels();
-  const names = new Map((models?.services ?? []).flatMap((s) => s.models.map((m) => [m.id, m.name] as const)));
+  const names = new Map(
+    (models?.services ?? []).flatMap((s) => s.models.map((m) => [m.id, m.name] as const)),
+  );
   const groups = groupsOf(catalog);
 
   return (
@@ -29,7 +32,12 @@ function AgentList() {
       title="智能体"
       desc="每个智能体是一份配置：提示词决定它怎么说话，能力决定它能做什么"
       actions={
-        <Button variant="primary" size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => navigate(href("new"))}>
+        <Button
+          variant="primary"
+          size="sm"
+          icon={<Plus className="h-4 w-4" />}
+          onClick={() => navigate(href("new"))}
+        >
           新建智能体
         </Button>
       }
@@ -57,7 +65,9 @@ function AgentList() {
                 <PixelAvatar persona={a.persona} size={48} className="-my-1" />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{a.name}</div>
-                  <div className="mt-0.5 line-clamp-2 text-sm text-muted">{a.description || "（没有描述）"}</div>
+                  <div className="mt-0.5 line-clamp-2 text-sm text-muted">
+                    {a.description || "（没有描述）"}
+                  </div>
                   <div className="mt-3 text-[12.5px] text-muted">{abilities}</div>
                   <div className="mt-1 text-xs text-faint">
                     {model} · 更新于 {fmtTime(a.updatedAt)}

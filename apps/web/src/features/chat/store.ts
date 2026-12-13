@@ -1,9 +1,11 @@
 import { create } from "zustand";
+
 import { navigate } from "@/app/router";
 import type { Me } from "@/features/auth";
 import { fileTab, usePanel } from "@/features/panel";
 import { api } from "@/lib/api";
 import { queryClient } from "@/lib/query";
+
 import { chatKeys } from "./keys";
 import { apply, emptyTimeline, myOpenRuns, type Timeline } from "./timeline";
 import type { ConversationSummary, DeliveredFile, UiEvent } from "./types";
@@ -18,12 +20,12 @@ interface ChatState {
   ready: boolean;
   connected: boolean;
 
-  init(me: Me): void;
-  pickAgent(id: string): void;
-  open(id: string | null): void;
-  send(text: string, agentId?: string, files?: File[]): Promise<void>;
-  stop(): Promise<void>;
-  decide(actionId: string, decision: "confirmed" | "cancelled"): Promise<void>;
+  init: (me: Me) => void;
+  pickAgent: (id: string) => void;
+  open: (id: string | null) => void;
+  send: (text: string, agentId?: string, files?: File[]) => Promise<void>;
+  stop: () => Promise<void>;
+  decide: (actionId: string, decision: "confirmed" | "cancelled") => Promise<void>;
 }
 
 let source: EventSource | null = null;
@@ -66,37 +68,43 @@ export const useChat = create<ChatState>((set, get) => ({
     // EventSource 断线后会自动重连并携带 Last-Event-ID，服务端据此从断点续推
     const es = new EventSource(`/api/conversations/${id}/stream`);
     source = es;
-    es.onmessage = (m) => {
+    es.addEventListener("message", (m: MessageEvent<string>) => {
       if (source !== es) return;
       const ev = JSON.parse(m.data) as UiEvent;
       set((s) => ({ timeline: apply(s.timeline, ev), connected: true }));
       if (ev.type === "run_end" || ev.type === "user") scheduleListRefresh();
-      if (ev.type === "run_end" || ev.type === "files") void queryClient.invalidateQueries({ queryKey: chatKeys.files(id) });
+      if (ev.type === "run_end" || ev.type === "files")
+        void queryClient.invalidateQueries({ queryKey: chatKeys.files(id) });
       // ready 之前收到的是回放的历史事件；之后收到的交付是刚做好的文件，自动在右侧面板打开
       if (ev.type === "files" && get().ready) showDelivered(ev.data.files ?? []);
-    };
+    });
     es.addEventListener("ready", () => source === es && set({ ready: true, connected: true }));
-    es.onerror = () => {
+    es.addEventListener("error", () => {
       if (source !== es) return;
       set({ connected: false });
       if (es.readyState === EventSource.CLOSED) {
         source = null;
         navigate("/", { replace: true });
       }
-    };
+    });
   },
 
   async send(text, agentId, files = []) {
     let id = get().activeId;
     if (!id) {
-      const conv = await api<ConversationSummary>("/api/conversations", { body: { agentId: agentId ?? get().agentId ?? undefined } });
-      queryClient.setQueryData<ConversationSummary[]>(chatKeys.conversations, (list) => [conv, ...(list ?? [])]);
+      const conv = await api<ConversationSummary>("/api/conversations", {
+        body: { agentId: agentId ?? get().agentId ?? undefined },
+      });
+      queryClient.setQueryData<ConversationSummary[]>(chatKeys.conversations, (list) => [
+        conv,
+        ...(list ?? []),
+      ]);
       navigate(`/c/${conv.id}`);
       get().open(conv.id);
       id = conv.id;
     }
-    const ids: string[] = [];
-    for (const f of files) ids.push((await upload(id, f)).id);
+    const conversationId = id;
+    const ids = await Promise.all(files.map(async (f) => (await upload(conversationId, f)).id));
     await api(`/api/conversations/${id}/messages`, { body: { text, files: ids } });
   },
 
@@ -116,13 +124,22 @@ function showDelivered(files: DeliveredFile[]) {
 
 function scheduleListRefresh() {
   clearTimeout(listTimer);
-  listTimer = window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: chatKeys.conversations }), 400);
+  listTimer = window.setTimeout(
+    () => void queryClient.invalidateQueries({ queryKey: chatKeys.conversations }),
+    400,
+  );
 }
 
-async function upload(conversationId: string, file: File): Promise<{ id: string; name: string; size: number }> {
+async function upload(
+  conversationId: string,
+  file: File,
+): Promise<{ id: string; name: string; size: number }> {
   const form = new FormData();
   form.append("file", file, file.name);
-  const res = await fetch(`/api/conversations/${conversationId}/uploads`, { method: "POST", body: form });
+  const res = await fetch(`/api/conversations/${conversationId}/uploads`, {
+    method: "POST",
+    body: form,
+  });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.message ?? `上传「${file.name}」失败`);
   return body;

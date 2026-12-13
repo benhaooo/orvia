@@ -1,9 +1,10 @@
-import tailwindcss from "@tailwindcss/vite";
-import react from "@vitejs/plugin-react";
 import { cpSync, createReadStream, existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 /**
@@ -22,13 +23,15 @@ function pdfjsAssets(): Plugin {
     configureServer(server) {
       server.middlewares.use("/pdfjs", (req, res, next) => {
         const file = path.join(root, decodeURIComponent((req.url ?? "").split("?")[0]));
-        if (!file.startsWith(root + path.sep) || !existsSync(file) || !statSync(file).isFile()) return next();
+        if (!file.startsWith(root + path.sep) || !existsSync(file) || !statSync(file).isFile())
+          return next();
         if (file.endsWith(".wasm")) res.setHeader("Content-Type", "application/wasm");
         createReadStream(file).pipe(res);
       });
     },
     writeBundle() {
-      for (const d of dirs) cpSync(path.join(root, d), path.join(outDir, "pdfjs", d), { recursive: true });
+      for (const d of dirs)
+        cpSync(path.join(root, d), path.join(outDir, "pdfjs", d), { recursive: true });
     },
   };
 }
@@ -37,5 +40,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), pdfjsAssets()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // 保留原始 Host 请求头，确保后端同源校验时 Origin 与 Host 一致。
-  server: { port: 5173, proxy: { "/api": { target: process.env.API_TARGET ?? "http://localhost:8790" } } },
+  server: {
+    port: 5173,
+    proxy: { "/api": { target: process.env.API_TARGET ?? "http://localhost:8790" } },
+  },
 });

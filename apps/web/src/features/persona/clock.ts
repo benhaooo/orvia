@@ -27,7 +27,8 @@ const still = () => () => {};
 const now = () => tick;
 const zero = () => 0;
 
-export const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reducedMotion =
+  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function useTick(active: boolean) {
   const on = active && !reducedMotion;

@@ -20,7 +20,14 @@ export interface AtlasData {
   names: Record<string, string>;
   toolLabels: Record<string, string>;
   replay: {
-    runs: { id: string; userId: string | null; entry: string; status: string; at: string; finishedAt: string | null }[];
+    runs: {
+      id: string;
+      userId: string | null;
+      entry: string;
+      status: string;
+      at: string;
+      finishedAt: string | null;
+    }[];
     tools: { runId: string; tool: string; ok: boolean; at: string; ms: number | null }[];
   };
 }

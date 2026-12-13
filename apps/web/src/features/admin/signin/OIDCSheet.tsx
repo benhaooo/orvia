@@ -1,10 +1,22 @@
 import { useState } from "react";
+
 import { Button, CopyButton, Field, Input, Sheet, Switch, confirmDialog, toast } from "@/ui";
+
 import { useDeleteProvider, useSaveProvider } from "../api";
 import type { Provider } from "./types";
 
 /** 配置 OIDC 身份源。新建时默认保存为启用状态；编辑时保持原有开关状态不变（启停由列表页控制）。 */
-export function OIDCSheet({ provider: p, redirectUrl, open, onOpenChange }: { provider?: Provider; redirectUrl: string; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function OIDCSheet({
+  provider: p,
+  redirectUrl,
+  open,
+  onOpenChange,
+}: {
+  provider?: Provider;
+  redirectUrl: string;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
   const [name, setName] = useState(p?.name ?? "使用企业账号登录");
   const [issuer, setIssuer] = useState(p?.issuer ?? "");
   const [clientId, setClientId] = useState(p?.clientId ?? "");
@@ -64,12 +76,22 @@ export function OIDCSheet({ provider: p, redirectUrl, open, onOpenChange }: { pr
       footer={
         <>
           {p && (
-            <Button variant="danger" className="mr-auto" loading={remove.isPending} onClick={() => void del()}>
+            <Button
+              variant="danger"
+              className="mr-auto"
+              loading={remove.isPending}
+              onClick={() => void del()}
+            >
               删除
             </Button>
           )}
           <Button onClick={() => onOpenChange(false)}>取消</Button>
-          <Button variant="primary" loading={save.isPending} disabled={!name.trim() || !issuer.trim() || !clientId.trim()} onClick={submit}>
+          <Button
+            variant="primary"
+            loading={save.isPending}
+            disabled={!name.trim() || !issuer.trim() || !clientId.trim()}
+            onClick={submit}
+          >
             {p ? "保存" : "保存并启用"}
           </Button>
         </>
@@ -86,19 +108,51 @@ export function OIDCSheet({ provider: p, redirectUrl, open, onOpenChange }: { pr
             <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{redirectUrl}</span>
             <CopyButton value={redirectUrl} label="复制" />
           </div>
-          <span className="mt-1 block text-xs text-faint">先在身份源里新建一个客户端，把这个地址填成它的 Redirect URI</span>
+          <span className="mt-1 block text-xs text-faint">
+            先在身份源里新建一个客户端，把这个地址填成它的 Redirect URI
+          </span>
         </div>
-        <Field label="Issuer" hint="身份源的地址，保存时会读取它的 /.well-known/openid-configuration">
-          <Input value={issuer} onChange={(e) => setIssuer(e.target.value)} placeholder="https://id.example.com/realms/acme" className="font-mono" spellCheck={false} />
+        <Field
+          label="Issuer"
+          hint="身份源的地址，保存时会读取它的 /.well-known/openid-configuration"
+        >
+          <Input
+            value={issuer}
+            onChange={(e) => setIssuer(e.target.value)}
+            placeholder="https://id.example.com/realms/acme"
+            className="font-mono"
+            spellCheck={false}
+          />
         </Field>
         <Field label="Client ID">
-          <Input value={clientId} onChange={(e) => setClientId(e.target.value)} className="font-mono" spellCheck={false} autoComplete="off" />
+          <Input
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            className="font-mono"
+            spellCheck={false}
+            autoComplete="off"
+          />
         </Field>
-        <Field label="Client Secret" hint={p?.hasSecret ? "已保存（加密存储），留空表示不修改" : "加密后保存"}>
-          <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={p?.hasSecret ? "••••••••••••" : ""} className="font-mono" autoComplete="off" />
+        <Field
+          label="Client Secret"
+          hint={p?.hasSecret ? "已保存（加密存储），留空表示不修改" : "加密后保存"}
+        >
+          <Input
+            type="password"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            placeholder={p?.hasSecret ? "••••••••••••" : ""}
+            className="font-mono"
+            autoComplete="off"
+          />
         </Field>
         <Field label="Scopes">
-          <Input value={scopes} onChange={(e) => setScopes(e.target.value)} className="font-mono" spellCheck={false} />
+          <Input
+            value={scopes}
+            onChange={(e) => setScopes(e.target.value)}
+            className="font-mono"
+            spellCheck={false}
+          />
         </Field>
 
         <div className="space-y-4 border-t border-line pt-5">
@@ -109,11 +163,21 @@ export function OIDCSheet({ provider: p, redirectUrl, open, onOpenChange }: { pr
                 关闭后，只有成员列表里已有的人能登录。按邮箱认出已有成员时，只认身份源确认过的邮箱（email_verified）。
               </div>
             </div>
-            <Switch label="第一次登录时自动加入企业" checked={autoCreate} onChange={setAutoCreate} />
+            <Switch
+              label="第一次登录时自动加入企业"
+              checked={autoCreate}
+              onChange={setAutoCreate}
+            />
           </div>
           {autoCreate && (
             <Field label="只允许这些邮箱域名" hint="多个用逗号分隔，留空表示不限制">
-              <Input value={domains} onChange={(e) => setDomains(e.target.value)} placeholder="example.com" className="font-mono" spellCheck={false} />
+              <Input
+                value={domains}
+                onChange={(e) => setDomains(e.target.value)}
+                placeholder="example.com"
+                className="font-mono"
+                spellCheck={false}
+              />
             </Field>
           )}
         </div>

@@ -1,10 +1,22 @@
 import { useState } from "react";
+
 import { useProfile } from "@/features/account";
 import { fileTab, usePanel } from "@/features/panel";
 import { fileUrl, type PreviewKind } from "@/features/preview";
 import { fmtTime } from "@/lib/format";
 import { Badge, IconButton, Sheet, cx } from "@/ui";
-import { CloudUp, Doc, Download, Eye, FileAny, FileImage, FileSheet, FileSlides, Spinner } from "@/ui/icons";
+import {
+  CloudUp,
+  Doc,
+  Download,
+  Eye,
+  FileAny,
+  FileImage,
+  FileSheet,
+  FileSlides,
+  Spinner,
+} from "@/ui/icons";
+
 import { useConversationFiles, useSaveToFeishu } from "../api";
 import type { LiveOutput } from "../timeline";
 import type { ConversationFile, DeliveredFile } from "../types";
@@ -25,14 +37,28 @@ const ext = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase(
 
 function FileIcon({ name, className = "h-5 w-5" }: { name: string; className?: string }) {
   const e = ext(name);
-  if (["ppt", "pptx", "key", "odp"].includes(e)) return <FileSlides className={cx(className, "text-[#d24726]")} />;
-  if (["xls", "xlsx", "csv", "ods"].includes(e)) return <FileSheet className={cx(className, "text-[#1d6f42]")} />;
-  if (["doc", "docx", "pdf", "md", "txt", "odt", "rtf"].includes(e)) return <Doc className={cx(className, e === "pdf" ? "text-[#c8372d]" : "text-[#2b579a]")} />;
-  if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(e)) return <FileImage className={cx(className, "text-accent")} />;
+  if (["ppt", "pptx", "key", "odp"].includes(e))
+    return <FileSlides className={cx(className, "text-[#d24726]")} />;
+  if (["xls", "xlsx", "csv", "ods"].includes(e))
+    return <FileSheet className={cx(className, "text-[#1d6f42]")} />;
+  if (["doc", "docx", "pdf", "md", "txt", "odt", "rtf"].includes(e))
+    return <Doc className={cx(className, e === "pdf" ? "text-[#c8372d]" : "text-[#2b579a]")} />;
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(e))
+    return <FileImage className={cx(className, "text-accent")} />;
   return <FileAny className={cx(className, "text-muted")} />;
 }
 
-function FileActions({ id, name, preview, onPreview }: { id: string; name: string; preview: PreviewKind; onPreview: () => void }) {
+function FileActions({
+  id,
+  name,
+  preview,
+  onPreview,
+}: {
+  id: string;
+  name: string;
+  preview: PreviewKind;
+  onPreview: () => void;
+}) {
   const save = useSaveToFeishu();
   const { data: profile } = useProfile();
   // 仅当管理员开启了存至飞书云盘且当前用户已绑定飞书时展示
@@ -45,11 +71,21 @@ function FileActions({ id, name, preview, onPreview }: { id: string; name: strin
         </IconButton>
       )}
       {canSave && (
-        <IconButton label="存到飞书云空间" className="h-8 w-8" disabled={save.isPending} onClick={() => save.mutate(id)}>
+        <IconButton
+          label="存到飞书云空间"
+          className="h-8 w-8"
+          disabled={save.isPending}
+          onClick={() => save.mutate(id)}
+        >
           {save.isPending ? <Spinner className="h-4 w-4" /> : <CloudUp className="h-4 w-4" />}
         </IconButton>
       )}
-      <a href={fileUrl(id)} download={name} aria-label={`下载 ${name}`} className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg">
+      <a
+        href={fileUrl(id)}
+        download={name}
+        aria-label={`下载 ${name}`}
+        className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
+      >
         <Download className="h-4 w-4" />
       </a>
     </span>
@@ -60,11 +96,16 @@ export function DeliveredFiles({ files }: { files: DeliveredFile[] }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       {files.map((f) => (
-        <div key={f.id} className="flex items-center gap-3 rounded-xl border border-line bg-panel py-2.5 pr-1.5 pl-3.5 transition-colors hover:border-line-strong">
+        <div
+          key={f.id}
+          className="flex items-center gap-3 rounded-xl border border-line bg-panel py-2.5 pr-1.5 pl-3.5 transition-colors hover:border-line-strong"
+        >
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-3 text-left"
-            onClick={() => (canPreview(f.preview) ? openPreview(f.id, f.name) : window.open(fileUrl(f.id)))}
+            onClick={() =>
+              canPreview(f.preview) ? openPreview(f.id, f.name) : window.open(fileUrl(f.id))
+            }
           >
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sunken">
               <FileIcon name={f.name} />
@@ -77,7 +118,12 @@ export function DeliveredFiles({ files }: { files: DeliveredFile[] }) {
               </span>
             </span>
           </button>
-          <FileActions id={f.id} name={f.name} preview={f.preview} onPreview={() => openPreview(f.id, f.name)} />
+          <FileActions
+            id={f.id}
+            name={f.name}
+            preview={f.preview}
+            onPreview={() => openPreview(f.id, f.name)}
+          />
         </div>
       ))}
     </div>
@@ -104,7 +150,12 @@ export function FilesSheet({
     openPreview(id, name, title);
   };
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="文件" description="智能体在这个对话里做的文件，以及发给它的附件">
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="文件"
+      description="智能体在这个对话里做的文件，以及发给它的附件"
+    >
       {isLoading ? null : files.length === 0 && live.length === 0 ? (
         <p className="py-10 text-center text-sm text-faint">还没有文件</p>
       ) : (
@@ -140,7 +191,15 @@ function LiveGroup({ files }: { files: LiveOutput[] }) {
   );
 }
 
-function Group({ title, files, onPreview }: { title: string; files: ConversationFile[]; onPreview: OnPreview }) {
+function Group({
+  title,
+  files,
+  onPreview,
+}: {
+  title: string;
+  files: ConversationFile[];
+  onPreview: OnPreview;
+}) {
   return (
     <section>
       <h3 className="mb-2 text-[12px] font-medium text-faint">{title}</h3>
@@ -168,13 +227,22 @@ function FileRow({ file, onPreview }: { file: ConversationFile; onPreview: OnPre
           <div className="text-[12px] text-faint">
             {fileSize(latest.size)} · {fmtTime(latest.createdAt)}
             {older.length > 0 && (
-              <button type="button" onClick={() => setExpanded((x) => !x)} className="ml-2 text-accent hover:underline">
+              <button
+                type="button"
+                onClick={() => setExpanded((x) => !x)}
+                className="ml-2 text-accent hover:underline"
+              >
                 {expanded ? "收起" : `${older.length} 个旧版本`}
               </button>
             )}
           </div>
         </div>
-        <FileActions id={latest.id} name={file.name} preview={file.preview} onPreview={() => onPreview(latest.id, file.name)} />
+        <FileActions
+          id={latest.id}
+          name={file.name}
+          preview={file.preview}
+          onPreview={() => onPreview(latest.id, file.name)}
+        />
       </div>
       {expanded && (
         <ul className="mt-2 space-y-1 pl-8">
@@ -186,11 +254,19 @@ function FileRow({ file, onPreview }: { file: ConversationFile; onPreview: OnPre
               </span>
               <span className="ml-auto flex gap-3 pr-2">
                 {canPreview(file.preview) && (
-                  <button type="button" className="text-accent hover:underline" onClick={() => onPreview(v.id, file.name, `${file.name}（第 ${v.version} 版）`)}>
+                  <button
+                    type="button"
+                    className="text-accent hover:underline"
+                    onClick={() => onPreview(v.id, file.name, `${file.name}（第 ${v.version} 版）`)}
+                  >
                     预览
                   </button>
                 )}
-                <a href={fileUrl(v.id)} download={file.name} className="text-accent hover:underline">
+                <a
+                  href={fileUrl(v.id)}
+                  download={file.name}
+                  className="text-accent hover:underline"
+                >
                   下载
                 </a>
               </span>

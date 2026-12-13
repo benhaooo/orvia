@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { downloadPersonaPng, looks, nextLook, PixelAvatar, sameLook, usePersonaLibrary, type AvatarState, type Persona } from "@/features/persona";
+
+import {
+  downloadPersonaPng,
+  looks,
+  nextLook,
+  PixelAvatar,
+  sameLook,
+  usePersonaLibrary,
+  type AvatarState,
+  type Persona,
+} from "@/features/persona";
 import { Button, Loading, Select, cx } from "@/ui";
 import { Download } from "@/ui/icons";
 
@@ -22,7 +32,17 @@ const PREVIEW: { value: AvatarState; label: string }[] = [
  * 智能体形象选择器：展示所有角色配色、各状态大尺寸预览及飞书机器人 PNG 下载。
  * 未指定形象的新建智能体按服务端同等规则，默认高亮首个未被其他智能体占用（`taken`）的形象。
  */
-export function PersonaPicker({ value, onChange, name, taken }: { value: Persona | null; onChange: (p: Persona) => void; name: string; taken: Persona[] }) {
+export function PersonaPicker({
+  value,
+  onChange,
+  name,
+  taken,
+}: {
+  value: Persona | null;
+  onChange: (p: Persona) => void;
+  name: string;
+  taken: Persona[];
+}) {
   const { data: library } = usePersonaLibrary();
   const [state, setState] = useState<AvatarState>("idle");
   if (!library) return <Loading className="h-32" />;
@@ -35,8 +55,20 @@ export function PersonaPicker({ value, onChange, name, taken }: { value: Persona
         <div className="grid h-[150px] w-full place-items-center rounded-xl bg-sunken">
           <PixelAvatar persona={shown} state={state} view="full" size={168} animate />
         </div>
-        <Select size="sm" value={state} options={PREVIEW} onChange={setState} aria-label="预览动作" className="w-full" />
-        <Button size="sm" variant="ghost" icon={<Download className="h-4 w-4" />} onClick={() => void downloadPersonaPng(library, shown, `${name.trim() || "智能体"}.png`)}>
+        <Select
+          size="sm"
+          value={state}
+          options={PREVIEW}
+          onChange={setState}
+          aria-label="预览动作"
+          className="w-full"
+        />
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<Download className="h-4 w-4" />}
+          onClick={() => void downloadPersonaPng(library, shown, `${name.trim() || "智能体"}.png`)}
+        >
           下载 PNG
         </Button>
       </div>

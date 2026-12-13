@@ -1,7 +1,9 @@
 import { useState } from "react";
+
 import { PixelAvatar, type Persona } from "@/features/persona";
 import { IconButton, Markdown, cx } from "@/ui";
 import { Check, Copy } from "@/ui/icons";
+
 import { replyText, type Block } from "../blocks";
 import { Activity } from "./Activity";
 import { useReplyAvatar } from "./avatarState";
@@ -10,19 +12,36 @@ import { DeliveredFiles } from "./Files";
 
 type ReplyBlock = Extract<Block, { kind: "reply" }>;
 
-export function Reply({ block, persona, conversationId }: { block: ReplyBlock; persona: Persona | undefined; conversationId: string }) {
+export function Reply({ block, persona }: { block: ReplyBlock; persona: Persona | undefined }) {
   const lastText = block.parts.findLast((p) => p.kind === "assistant");
   const showActivity = block.tools.length > 0 || block.live;
   const avatar = useReplyAvatar(block);
 
   return (
     <div className="fade-up flex gap-3.5">
-      <PixelAvatar persona={persona} state={avatar.state} animate={avatar.animate} size={32} className="mt-0.5" />
+      <PixelAvatar
+        persona={persona}
+        state={avatar.state}
+        animate={avatar.animate}
+        size={32}
+        className="mt-0.5"
+      />
       <div className="min-w-0 flex-1 space-y-4 pt-1">
-        {showActivity && <Activity tools={block.tools} live={block.live} writing={!!block.writing} startedAt={block.startedAt} endedAt={block.endedAt} />}
+        {showActivity && (
+          <Activity
+            tools={block.tools}
+            live={block.live}
+            writing={!!block.writing}
+            startedAt={block.startedAt}
+            endedAt={block.endedAt}
+          />
+        )}
         {block.parts.map((p) =>
           p.kind === "assistant" ? (
-            <Markdown key={p.key} className={cx("text-[15.5px]", block.writing && p === lastText && "caret")}>
+            <Markdown
+              key={p.key}
+              className={cx("text-[15.5px]", block.writing && p === lastText && "caret")}
+            >
               {p.text}
             </Markdown>
           ) : p.kind === "confirm" ? (
@@ -30,7 +49,10 @@ export function Reply({ block, persona, conversationId }: { block: ReplyBlock; p
           ) : p.kind === "files" ? (
             <DeliveredFiles key={p.key} files={p.files} />
           ) : (
-            <p key={p.key} className={cx("text-[14px]", p.level === "error" ? "text-bad" : "text-faint")}>
+            <p
+              key={p.key}
+              className={cx("text-[14px]", p.level === "error" ? "text-bad" : "text-faint")}
+            >
               {p.text}
             </p>
           ),

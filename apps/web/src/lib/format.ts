@@ -1,12 +1,15 @@
 const DAY = 86_400_000;
 
-export const fmtNum = (n: number) => (n >= 10_000 ? `${(n / 10_000).toFixed(n >= 100_000 ? 0 : 1)} 万` : n.toLocaleString("zh-CN"));
+export const fmtNum = (n: number) =>
+  n >= 10_000 ? `${(n / 10_000).toFixed(n >= 100_000 ? 0 : 1)} 万` : n.toLocaleString("zh-CN");
 
 export function fmtTime(iso: string | Date | null) {
   if (!iso) return "—";
   const d = new Date(iso);
   const time = d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
 }
 
 export function fmtAgo(iso: string) {
@@ -21,7 +24,16 @@ export function fmtAgo(iso: string) {
 }
 
 export const fmtWhen = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("zh-CN", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "—";
+  iso
+    ? new Date(iso).toLocaleString("zh-CN", {
+        month: "numeric",
+        day: "numeric",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+    : "—";
 
 export function fmtDuration(ms: number) {
   const s = Math.max(1, Math.round(ms / 1000));

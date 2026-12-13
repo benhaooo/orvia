@@ -1,5 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+
 import { api, ApiError } from "@/lib/api";
+
 import type { Me, SignInMethods } from "./types";
 
 export const meKey = ["me"] as const;
@@ -17,7 +19,12 @@ export const useMe = () =>
     staleTime: Infinity,
   });
 
-export const useSignInMethods = () => useQuery({ queryKey: methodsKey, queryFn: () => api<SignInMethods>("/api/auth/methods"), staleTime: Infinity });
+export const useSignInMethods = () =>
+  useQuery({
+    queryKey: methodsKey,
+    queryFn: () => api<SignInMethods>("/api/auth/methods"),
+    staleTime: Infinity,
+  });
 
 export interface SetupInput {
   code: string;
@@ -27,8 +34,16 @@ export interface SetupInput {
   password: string;
 }
 
-export const useSetup = () => useMutation({ mutationFn: (body: SetupInput) => api("/api/auth/setup", { body }) });
+export const useSetup = () =>
+  useMutation({ mutationFn: (body: SetupInput) => api("/api/auth/setup", { body }) });
 
-export const usePasswordLogin = () => useMutation({ mutationFn: (body: { email: string; password: string }) => api("/api/auth/login", { body }) });
+export const usePasswordLogin = () =>
+  useMutation({
+    mutationFn: (body: { email: string; password: string }) => api("/api/auth/login", { body }),
+  });
 
-export const useChangePassword = () => useMutation({ mutationFn: (body: { current: string; password: string }) => api("/api/auth/password", { body }) });
+export const useChangePassword = () =>
+  useMutation({
+    mutationFn: (body: { current: string; password: string }) =>
+      api("/api/auth/password", { body }),
+  });

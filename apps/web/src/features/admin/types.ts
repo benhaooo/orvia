@@ -44,7 +44,13 @@ export interface ConnectorToolGroup {
   auth: "none" | "shared" | "user_oauth" | "identity" | "platform";
   enabled: boolean;
   status: "unknown" | "ok" | "error";
-  tools: { name: string; label: string; description: string; confirm: boolean; readOnly: boolean }[];
+  tools: {
+    name: string;
+    label: string;
+    description: string;
+    confirm: boolean;
+    readOnly: boolean;
+  }[];
 }
 
 export interface ToolCatalog {
@@ -54,7 +60,15 @@ export interface ToolCatalog {
 
 export interface Overview {
   days: number;
-  totals: { runs: number; succeeded: number; users: number; tokens: number; cost: number; toolCalls: number; toolErrors: number };
+  totals: {
+    runs: number;
+    succeeded: number;
+    users: number;
+    tokens: number;
+    cost: number;
+    toolCalls: number;
+    toolErrors: number;
+  };
   daily: { day: string; runs: number; users: number; tokens: number }[];
   byAgent: { name: string; runs: number; tokens: number }[];
   byUser: { name: string; runs: number; tokens: number }[];

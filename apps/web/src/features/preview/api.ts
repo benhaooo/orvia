@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
 import { api } from "@/lib/api";
+
 import type { PreviewState, SheetData } from "./types";
 
 export const fileUrl = (id: string) => `/api/files/${id}`;
@@ -10,10 +12,10 @@ const PENDING_LIMIT = 5 * 60_000;
 
 /** 预览还在生成时每 2 秒问一次，最多等 5 分钟；超过后 late 为 true，不再轮询。 */
 export function usePreviewState(id: string) {
-  const [late, setLate] = useState(false);
+  const [lateId, setLateId] = useState<string | null>(null);
+  const late = lateId === id;
   useEffect(() => {
-    setLate(false);
-    const t = setTimeout(() => setLate(true), PENDING_LIMIT);
+    const t = setTimeout(() => setLateId(id), PENDING_LIMIT);
     return () => clearTimeout(t);
   }, [id]);
   const query = useQuery({
@@ -27,7 +29,12 @@ export function usePreviewState(id: string) {
 }
 
 export const useSheetData = (id: string) =>
-  useQuery({ queryKey: ["file-preview-sheet", id], queryFn: () => api<SheetData>(previewContentUrl(id)), staleTime: Infinity, retry: false });
+  useQuery({
+    queryKey: ["file-preview-sheet", id],
+    queryFn: () => api<SheetData>(previewContentUrl(id)),
+    staleTime: Infinity,
+    retry: false,
+  });
 
 const TEXT_LIMIT = 200_000;
 

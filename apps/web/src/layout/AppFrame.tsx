@@ -1,19 +1,31 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+
 import { useStoredState } from "@/lib/storage";
 import { cx } from "@/ui";
 
 interface Frame {
-  toggleSidebar(): void;
-  closeDrawer(): void;
+  toggleSidebar: () => void;
+  closeDrawer: () => void;
 }
 
 const FrameContext = createContext<Frame>({ toggleSidebar() {}, closeDrawer() {} });
 export const useFrame = () => useContext(FrameContext);
 
-export function AppFrame({ rail, sidebar, aside, children }: { rail: ReactNode; sidebar: ReactNode; aside?: ReactNode; children: ReactNode }) {
+const isPhone = () => window.matchMedia("(max-width: 767px)").matches;
+
+export function AppFrame({
+  rail,
+  sidebar,
+  aside,
+  children,
+}: {
+  rail: ReactNode;
+  sidebar: ReactNode;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
   const [collapsed, setCollapsed] = useStoredState("orvia.sidebarCollapsed", false);
   const [drawer, setDrawer] = useState(false);
-  const isPhone = () => window.matchMedia("(max-width: 767px)").matches;
 
   useEffect(() => {
     const close = () => !isPhone() && setDrawer(false);
@@ -21,10 +33,20 @@ export function AppFrame({ rail, sidebar, aside, children }: { rail: ReactNode; 
     return () => window.removeEventListener("resize", close);
   }, []);
 
-  const frame: Frame = {
-    toggleSidebar: () => (isPhone() ? setDrawer(true) : setCollapsed(!collapsed)),
-    closeDrawer: () => setDrawer(false),
-  };
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDrawer(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawer]);
+
+  const frame = useMemo<Frame>(
+    () => ({
+      toggleSidebar: () => (isPhone() ? setDrawer(true) : setCollapsed(!collapsed)),
+      closeDrawer: () => setDrawer(false),
+    }),
+    [collapsed, setCollapsed],
+  );
 
   return (
     <FrameContext.Provider value={frame}>
@@ -42,7 +64,13 @@ export function AppFrame({ rail, sidebar, aside, children }: { rail: ReactNode; 
             >
               {sidebar}
             </aside>
-            {drawer && <div className="fixed inset-0 z-20 bg-black/30 md:hidden" onClick={() => setDrawer(false)} />}
+            {drawer && (
+              <div
+                role="presentation"
+                className="fixed inset-0 z-20 bg-black/30 md:hidden"
+                onClick={() => setDrawer(false)}
+              />
+            )}
             <main className="flex min-w-0 flex-1 flex-col">{children}</main>
             {aside && (
               <aside className="slide-in-right flex flex-col border-line bg-panel max-lg:fixed max-lg:inset-0 max-lg:z-40 lg:w-[min(720px,50%)] lg:shrink-0 lg:border-l">

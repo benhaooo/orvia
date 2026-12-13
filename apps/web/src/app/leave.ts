@@ -1,5 +1,7 @@
 import { useEffect } from "react";
+
 import { confirmDialog } from "@/ui";
+
 import { setLeaveGuard } from "./router";
 
 export function useLeaveGuard(dirty: boolean) {
@@ -16,4 +18,9 @@ export function useLeaveGuard(dirty: boolean) {
 }
 
 export const confirmLeave = () =>
-  confirmDialog({ title: "放弃未保存的修改？", body: "离开后，刚才的修改不会保存。", confirmLabel: "放弃修改", danger: true });
+  confirmDialog({
+    title: "放弃未保存的修改？",
+    body: "离开后，刚才的修改不会保存。",
+    confirmLabel: "放弃修改",
+    danger: true,
+  });

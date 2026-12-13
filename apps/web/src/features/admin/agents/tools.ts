@@ -20,15 +20,16 @@ export interface ToolGroup {
   tools: ToolRow[];
 }
 
+const row = (t: ToolCatalog["builtin"][number]): ToolRow => ({
+  name: t.name,
+  label: t.label,
+  description: t.description,
+  confirm: t.sideEffect,
+  identity: t.identity !== "—" ? `以${t.identity}身份` : undefined,
+});
+
 export function groupsOf(catalog: ToolCatalog | undefined): ToolGroup[] {
   if (!catalog) return [];
-  const row = (t: ToolCatalog["builtin"][number]): ToolRow => ({
-    name: t.name,
-    label: t.label,
-    description: t.description,
-    confirm: t.sideEffect,
-    identity: t.identity !== "—" ? `以${t.identity}身份` : undefined,
-  });
   return [
     { id: "general", title: "通用", tools: catalog.builtin.map(row) },
     // 统一汇总 MCP 连接器与平台内置工具包（如飞书）。
@@ -37,8 +38,15 @@ export function groupsOf(catalog: ToolCatalog | undefined): ToolGroup[] {
       title: g.name,
       connector: true,
       mark: { template: g.template, iconUrl: g.iconUrl },
-      note: [AUTH_SHORT[g.auth], !g.enabled ? "已停用" : g.status === "error" ? "连接异常" : ""].filter(Boolean).join(" · "),
-      tools: g.tools.map((t) => ({ name: t.name, label: t.label, description: t.description, confirm: t.confirm })),
+      note: [AUTH_SHORT[g.auth], !g.enabled ? "已停用" : g.status === "error" ? "连接异常" : ""]
+        .filter(Boolean)
+        .join(" · "),
+      tools: g.tools.map((t) => ({
+        name: t.name,
+        label: t.label,
+        description: t.description,
+        confirm: t.confirm,
+      })),
     })),
   ].filter((g) => g.tools.length > 0);
 }

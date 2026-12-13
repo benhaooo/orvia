@@ -1,7 +1,22 @@
 import { useState, type ReactNode } from "react";
+
 import { fmtDuration } from "@/lib/format";
 import { cx } from "@/ui";
-import { Check, Chevron, Clock, Doc, Message, Monitor, Paperclip, Pencil, Search, Spinner, Users, X } from "@/ui/icons";
+import {
+  Check,
+  Chevron,
+  Clock,
+  Doc,
+  Message,
+  Monitor,
+  Paperclip,
+  Pencil,
+  Search,
+  Spinner,
+  Users,
+  X,
+} from "@/ui/icons";
+
 import type { ToolItem } from "../blocks";
 
 export function Activity({
@@ -29,10 +44,15 @@ export function Activity({
 
   return (
     <div className="border-b border-line pb-3">
-      <button onClick={() => tools.length && setOpen(!open)} className="group flex items-center gap-1.5 text-[14px] text-faint hover:text-muted">
+      <button
+        onClick={() => tools.length && setOpen(!open)}
+        className="group flex items-center gap-1.5 text-[14px] text-faint hover:text-muted"
+      >
         {live && <Spinner className="h-3.5 w-3.5" />}
         <span>{summary}</span>
-        {tools.length > 0 && <Chevron className={cx("h-3.5 w-3.5 transition", open && "rotate-90")} />}
+        {tools.length > 0 && (
+          <Chevron className={cx("h-3.5 w-3.5 transition", open && "rotate-90")} />
+        )}
       </button>
       {open && (
         <ol className="mt-2.5 space-y-0.5">
@@ -51,15 +71,35 @@ function ToolRow({ t }: { t: ToolItem }) {
   const body = t.output?.trim();
   return (
     <li>
-      <button onClick={() => body && setOpen(!open)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-sunken">
-        <span className={cx("grid h-6 w-6 shrink-0 place-items-center rounded-md", failed ? "bg-bad/10 text-bad" : "bg-sunken text-muted")}>{ICON[t.name] ?? (t.toolKind && BY_KIND[t.toolKind]) ?? <Search className="h-3.5 w-3.5" />}</span>
+      <button
+        onClick={() => body && setOpen(!open)}
+        className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-sunken"
+      >
+        <span
+          className={cx(
+            "grid h-6 w-6 shrink-0 place-items-center rounded-md",
+            failed ? "bg-bad/10 text-bad" : "bg-sunken text-muted",
+          )}
+        >
+          {ICON[t.name] ?? (t.toolKind && BY_KIND[t.toolKind]) ?? (
+            <Search className="h-3.5 w-3.5" />
+          )}
+        </span>
         <span className="shrink-0 text-[13.5px]">{t.label}</span>
         <span className="min-w-0 flex-1 truncate text-[13px] text-faint">{detail(t)}</span>
-        {t.ms != null && <span className="shrink-0 text-[12px] text-faint tabular-nums">{fmtDuration(t.ms)}</span>}
-        {!t.done ? <Spinner className="h-3.5 w-3.5 shrink-0 text-faint" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-bad" /> : <Check className="h-3.5 w-3.5 shrink-0 text-ok" />}
+        {t.ms != null && (
+          <span className="shrink-0 text-[12px] text-faint tabular-nums">{fmtDuration(t.ms)}</span>
+        )}
+        {!t.done ? (
+          <Spinner className="h-3.5 w-3.5 shrink-0 text-faint" />
+        ) : failed ? (
+          <X className="h-3.5 w-3.5 shrink-0 text-bad" />
+        ) : (
+          <Check className="h-3.5 w-3.5 shrink-0 text-ok" />
+        )}
       </button>
       {open && body && (
-        <pre className="mx-2 mt-1 mb-2 max-h-72 overflow-auto rounded-lg border border-line bg-sunken/60 px-3 py-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-muted">
+        <pre className="mx-2 mt-1 mb-2 max-h-72 overflow-auto rounded-lg border border-line bg-sunken/60 px-3 py-2.5 font-mono text-[12px] leading-relaxed break-all whitespace-pre-wrap text-muted">
           {body}
         </pre>
       )}
@@ -96,11 +136,24 @@ function detail(t: ToolItem): string {
   const a = t.args ?? {};
   switch (t.name) {
     case "search_docs":
-      return [a.query && `「${a.query}」`, a.mine && "我创建的", a.sort === "recently_edited" && "最近编辑", a.sort === "recently_opened" && "最近打开"].filter(Boolean).join(" · ");
+      return [
+        a.query && `「${a.query}」`,
+        a.mine && "我创建的",
+        a.sort === "recently_edited" && "最近编辑",
+        a.sort === "recently_opened" && "最近打开",
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "read_doc":
       return a.url ?? "";
     case "read_chat":
-      return [a.chat === "current" ? "当前会话" : a.chat && `「${a.chat}」`, a.date, a.hours && `${a.hours} 小时`].filter(Boolean).join(" · ");
+      return [
+        a.chat === "current" ? "当前会话" : a.chat && `「${a.chat}」`,
+        a.date,
+        a.hours && `${a.hours} 小时`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "send_message":
       return `${a.to === "group" ? "群" : ""}「${a.name ?? ""}」`;
     case "create_scheduled_task":

@@ -1,22 +1,54 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+
 import { confirmLeave, useLeaveGuard } from "@/app/leave";
 import { linkClick, navigate, setLeaveGuard } from "@/app/router";
+import type { Persona } from "@/features/persona";
 import { PaneHeader } from "@/layout/PaneHeader";
-import { Badge, Button, Card, Checkbox, Empty, Failed, Field, Input, Loading, Segmented, Select, Switch, Textarea, cx, toast } from "@/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Empty,
+  Failed,
+  Field,
+  Input,
+  Loading,
+  Segmented,
+  Select,
+  Switch,
+  Textarea,
+  Tooltip,
+  cx,
+  toast,
+} from "@/ui";
 import { ChevronDown, Monitor } from "@/ui/icons";
+
 import { useAgents, useSandbox, useSaveAgent, useSkills, useTools } from "../api";
 import { ConnectorMark } from "../connectors/marks";
-import { SkillIcon, look } from "../skills/look";
-import type { Persona } from "@/features/persona";
 import { ModelPicker } from "../models/ModelPicker";
+import { SkillIcon, look } from "../skills/look";
 import type { Agent, AgentComputer } from "../types";
 import { PersonaPicker } from "./PersonaPicker";
 import { COMPUTER, groupsOf, type ToolGroup } from "./tools";
 
 /** 新建智能体在管理员未选形象前保持 null，提交后由服务端按空闲顺位分配。 */
-type Draft = Pick<Agent, "name" | "description" | "systemPrompt" | "tools" | "modelId" | "skills" | "computer" | "maxTurns"> & { persona: Persona | null };
+type Draft = Pick<
+  Agent,
+  "name" | "description" | "systemPrompt" | "tools" | "modelId" | "skills" | "computer" | "maxTurns"
+> & { persona: Persona | null };
 
-const NEW_AGENT: Draft = { name: "", description: "", systemPrompt: "", tools: ["current_time", "search_docs", "read_doc"], modelId: null, skills: null, computer: null, maxTurns: 60, persona: null };
+const NEW_AGENT: Draft = {
+  name: "",
+  description: "",
+  systemPrompt: "",
+  tools: ["current_time", "search_docs", "read_doc"],
+  modelId: null,
+  skills: null,
+  computer: null,
+  maxTurns: 60,
+  persona: null,
+};
 
 const draftOf = (a: Agent): Draft => ({
   name: a.name,
@@ -53,7 +85,9 @@ export function AgentEditor({ id }: { id: string | null }) {
     const key = id ?? "new";
     if (started.current === key || !agents || (id && !agent)) return;
     started.current = key;
-    const start = agent ? draftOf(agent) : { ...NEW_AGENT, systemPrompt: agents[0]?.systemPrompt ?? "" };
+    const start = agent
+      ? draftOf(agent)
+      : { ...NEW_AGENT, systemPrompt: agents[0]?.systemPrompt ?? "" };
     setSaved(start);
     setD(start);
   }, [agents, agent, id]);
@@ -66,7 +100,8 @@ export function AgentEditor({ id }: { id: string | null }) {
   function submit() {
     if (!d) return;
     if (!d.name.trim()) return toast("请填写名称", "error");
-    if (!Number.isInteger(d.maxTurns) || d.maxTurns < 5 || d.maxTurns > 200) return toast("每次回复最多步数要在 5 到 200 之间", "error");
+    if (!Number.isInteger(d.maxTurns) || d.maxTurns < 5 || d.maxTurns > 200)
+      return toast("每次回复最多步数要在 5 到 200 之间", "error");
     // 过滤掉已下线或被停用的连接器工具，避免保存无效工具名。
     const tools = d.tools.filter((t) => offered.has(t));
     save.mutate(
@@ -97,7 +132,11 @@ export function AgentEditor({ id }: { id: string | null }) {
       <PaneHeader
         title={
           <span className="flex min-w-0 items-center gap-1.5">
-            <a href="/admin/agents" onClick={linkClick("/admin/agents")} className="font-normal text-muted hover:text-fg">
+            <a
+              href="/admin/agents"
+              onClick={linkClick("/admin/agents")}
+              className="font-normal text-muted hover:text-fg"
+            >
               智能体
             </a>
             <span className="font-normal text-faint">/</span>
@@ -108,10 +147,12 @@ export function AgentEditor({ id }: { id: string | null }) {
           d && (
             <div className="flex items-center gap-2">
               {dirty && (
-                <span className="mr-1 flex items-center gap-1.5 text-[13px] text-muted" title="有未保存的修改">
-                  <span className="h-1.5 w-1.5 rounded-full bg-warn" />
-                  <span className="hidden sm:inline">有未保存的修改</span>
-                </span>
+                <Tooltip content="有未保存的修改">
+                  <span className="mr-1 flex items-center gap-1.5 text-[13px] text-muted">
+                    <span className="h-1.5 w-1.5 rounded-full bg-warn" />
+                    <span className="hidden sm:inline">有未保存的修改</span>
+                  </span>
+                </Tooltip>
               )}
               {id ? (
                 dirty && (
@@ -124,7 +165,13 @@ export function AgentEditor({ id }: { id: string | null }) {
                   取消
                 </Button>
               )}
-              <Button variant="primary" size="sm" loading={save.isPending} disabled={!!id && !dirty} onClick={submit}>
+              <Button
+                variant="primary"
+                size="sm"
+                loading={save.isPending}
+                disabled={!!id && !dirty}
+                onClick={submit}
+              >
                 {id ? "保存" : "创建"}
               </Button>
             </div>
@@ -146,13 +193,31 @@ export function AgentEditor({ id }: { id: string | null }) {
       ) : !d || !catalog ? (
         <Loading />
       ) : (
-        <Body d={d} setD={setD} groups={groups} taken={(agents ?? []).filter((a) => a.id !== id).map((a) => a.persona)} />
+        <Body
+          d={d}
+          setD={setD}
+          groups={groups}
+          taken={(agents ?? []).filter((a) => a.id !== id).map((a) => a.persona)}
+        />
       )}
     </>
   );
 }
 
-function Body({ d, setD, groups, taken }: { d: Draft; setD: (d: Draft) => void; groups: ToolGroup[]; taken: Persona[] }) {
+const jump = (id: string) =>
+  document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+function Body({
+  d,
+  setD,
+  groups,
+  taken,
+}: {
+  d: Draft;
+  setD: (d: Draft) => void;
+  groups: ToolGroup[];
+  taken: Persona[];
+}) {
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(SECTIONS[0].id);
   const offered = new Set(groups.flatMap((g) => g.tools.map((t) => t.name)));
@@ -168,17 +233,16 @@ function Body({ d, setD, groups, taken }: { d: Draft; setD: (d: Draft) => void; 
         const sec = document.getElementById(`sec-${s.id}`);
         if (sec && sec.getBoundingClientRect().top <= top) cur = s.id;
       }
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) cur = SECTIONS[SECTIONS.length - 1].id;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4)
+        cur = SECTIONS[SECTIONS.length - 1].id;
       setActive(cur);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
-  const jump = (id: string) => document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-
   return (
-    <div ref={scroller} className="min-h-0 flex-1 page-scroll overflow-y-auto">
+    <div ref={scroller} className="page-scroll min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto grid max-w-6xl gap-8 px-5 py-7 md:grid-cols-[150px_minmax(0,1fr)] md:px-8">
         <nav className="sticky top-7 hidden h-fit space-y-0.5 md:block">
           {SECTIONS.map((s) => (
@@ -188,11 +252,15 @@ function Body({ d, setD, groups, taken }: { d: Draft; setD: (d: Draft) => void; 
               onClick={() => jump(s.id)}
               className={cx(
                 "flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-[13.5px] transition",
-                active === s.id ? "bg-hover font-medium text-fg" : "text-muted hover:bg-hover/60 hover:text-fg",
+                active === s.id
+                  ? "bg-hover font-medium text-fg"
+                  : "text-muted hover:bg-hover/60 hover:text-fg",
               )}
             >
               {s.label}
-              {s.id === "abilities" && <span className="text-xs font-normal text-faint">{enabled}</span>}
+              {s.id === "abilities" && (
+                <span className="text-xs font-normal text-faint">{enabled}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -200,19 +268,39 @@ function Body({ d, setD, groups, taken }: { d: Draft; setD: (d: Draft) => void; 
           <Section id="basics" title="基本信息">
             <Card className="space-y-4 px-5 py-5">
               <Field label="名称">
-                <Input value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} maxLength={40} placeholder="比如：HR 助手" />
+                <Input
+                  value={d.name}
+                  onChange={(e) => setD({ ...d, name: e.target.value })}
+                  maxLength={40}
+                  placeholder="比如：HR 助手"
+                />
               </Field>
               <Field label="描述" hint="员工在网页里选智能体时看到">
-                <Input value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} maxLength={200} placeholder="比如：回答考勤、报销、入职相关的问题" />
+                <Input
+                  value={d.description}
+                  onChange={(e) => setD({ ...d, description: e.target.value })}
+                  maxLength={200}
+                  placeholder="比如：回答考勤、报销、入职相关的问题"
+                />
               </Field>
             </Card>
           </Section>
           <Section id="look" title="形象" desc="员工在网页里看到的样子，会跟着它正在做的事动起来">
             <Card className="px-5 py-5">
-              <PersonaPicker value={d.persona} onChange={(persona) => setD({ ...d, persona })} name={d.name} taken={taken} />
+              <PersonaPicker
+                value={d.persona}
+                onChange={(persona) => setD({ ...d, persona })}
+                name={d.name}
+                taken={taken}
+              />
             </Card>
           </Section>
-          <Section id="prompt" title="提示词" desc="告诉它是谁、怎么回答、有什么规矩" aside={`${d.systemPrompt.length} 字`}>
+          <Section
+            id="prompt"
+            title="提示词"
+            desc="告诉它是谁、怎么回答、有什么规矩"
+            aside={`${d.systemPrompt.length} 字`}
+          >
             <Textarea
               aria-label="提示词"
               value={d.systemPrompt}
@@ -225,13 +313,24 @@ function Body({ d, setD, groups, taken }: { d: Draft; setD: (d: Draft) => void; 
               <ModelPicker value={d.modelId} onChange={(modelId) => setD({ ...d, modelId })} />
             </Card>
           </Section>
-          <Section id="abilities" title="能力" desc="打开的能力智能体才能用。标「需确认」的会影响别人或改动数据，执行前要发起人确认">
-            {enabled > 40 && <p className="mb-3 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">打开的能力超过 40 项，模型更难选对。建议只留这个智能体用得上的。</p>}
+          <Section
+            id="abilities"
+            title="能力"
+            desc="打开的能力智能体才能用。标「需确认」的会影响别人或改动数据，执行前要发起人确认"
+          >
+            {enabled > 40 && (
+              <p className="mb-3 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">
+                打开的能力超过 40 项，模型更难选对。建议只留这个智能体用得上的。
+              </p>
+            )}
             <Abilities d={d} setD={setD} groups={groups} />
           </Section>
           <Section id="limits" title="限制">
             <Card className="px-5 py-5">
-              <Field label="每次回复最多步数" hint="一步是调用一次模型。剩 5 步时提醒它收尾，用完时它汇报做到哪了再停下。做文件、查资料要的步数多，5 到 200 之间">
+              <Field
+                label="每次回复最多步数"
+                hint="一步是调用一次模型。剩 5 步时提醒它收尾，用完时它汇报做到哪了再停下。做文件、查资料要的步数多，5 到 200 之间"
+              >
                 <Input
                   type="number"
                   min={5}
@@ -249,7 +348,19 @@ function Body({ d, setD, groups, taken }: { d: Draft; setD: (d: Draft) => void; 
   );
 }
 
-function Section({ id, title, desc, aside, children }: { id: string; title: string; desc?: string; aside?: ReactNode; children: ReactNode }) {
+function Section({
+  id,
+  title,
+  desc,
+  aside,
+  children,
+}: {
+  id: string;
+  title: string;
+  desc?: string;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section id={`sec-${id}`} className="scroll-mt-7">
       <div className="mb-3">
@@ -264,10 +375,24 @@ function Section({ id, title, desc, aside, children }: { id: string; title: stri
   );
 }
 
-function Abilities({ d, setD, groups }: { d: Draft; setD: (d: Draft) => void; groups: ToolGroup[] }) {
-  const set = (names: string[], on: boolean) => setD({ ...d, tools: on ? [...new Set([...d.tools, ...names])] : d.tools.filter((t) => !names.includes(t)) });
+function Abilities({
+  d,
+  setD,
+  groups,
+}: {
+  d: Draft;
+  setD: (d: Draft) => void;
+  groups: ToolGroup[];
+}) {
+  const set = (names: string[], on: boolean) =>
+    setD({
+      ...d,
+      tools: on ? [...new Set([...d.tools, ...names])] : d.tools.filter((t) => !names.includes(t)),
+    });
   const computer = groups.flatMap((g) => g.tools).find((t) => t.name === COMPUTER);
-  const rest = groups.map((g) => ({ ...g, tools: g.tools.filter((t) => t.name !== COMPUTER) })).filter((g) => g.tools.length > 0);
+  const rest = groups
+    .map((g) => ({ ...g, tools: g.tools.filter((t) => t.name !== COMPUTER) }))
+    .filter((g) => g.tools.length > 0);
   const [first, ...others] = rest;
   return (
     <div className="space-y-3">
@@ -280,7 +405,15 @@ function Abilities({ d, setD, groups }: { d: Draft; setD: (d: Draft) => void; gr
   );
 }
 
-function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: string[], on: boolean) => void }) {
+function Group({
+  g,
+  tools,
+  set,
+}: {
+  g: ToolGroup;
+  tools: string[];
+  set: (names: string[], on: boolean) => void;
+}) {
   const names = g.tools.map((t) => t.name);
   const on = names.filter((n) => tools.includes(n)).length;
   const [open, setOpen] = useState(!g.connector || on > 0);
@@ -295,18 +428,33 @@ function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: 
           className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         >
           {g.mark ? (
-            <ConnectorMark template={g.mark.template} iconUrl={g.mark.iconUrl} size="h-8 w-8 rounded-[9px]" />
+            <ConnectorMark
+              template={g.mark.template}
+              iconUrl={g.mark.iconUrl}
+              size="h-8 w-8 rounded-[9px]"
+            />
           ) : (
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-sunken text-[13px] font-medium text-muted">{g.title.slice(0, 1)}</span>
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-sunken text-[13px] font-medium text-muted">
+              {g.title.slice(0, 1)}
+            </span>
           )}
           <span className="min-w-0">
             <span className="block text-[14px] font-medium">{g.title}</span>
             <span className="block truncate text-xs text-faint">
-              {on === 0 ? "都没打开" : on === names.length ? `${names.length} 项都打开了` : `${names.length} 项里打开了 ${on} 项`}
+              {on === 0
+                ? "都没打开"
+                : on === names.length
+                  ? `${names.length} 项都打开了`
+                  : `${names.length} 项里打开了 ${on} 项`}
               {g.note && ` · ${g.note}`}
             </span>
           </span>
-          <ChevronDown className={cx("ml-auto h-4 w-4 shrink-0 text-faint transition-transform", !open && "-rotate-90")} />
+          <ChevronDown
+            className={cx(
+              "ml-auto h-4 w-4 shrink-0 text-faint transition-transform",
+              !open && "-rotate-90",
+            )}
+          />
         </button>
         {/* 开关控制整组能力；部分开启时开关呈关闭态，点击会全部打开并展开列表以便确认开启项。 */}
         <Switch
@@ -329,11 +477,17 @@ function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: 
                     {t.confirm && <Badge tone="warn">需确认</Badge>}
                     {t.identity && <span className="text-xs text-faint">{t.identity}</span>}
                   </span>
-                  <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted" title={t.description}>
-                    {t.description}
-                  </span>
+                  <Tooltip content={t.description}>
+                    <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted">
+                      {t.description}
+                    </span>
+                  </Tooltip>
                 </span>
-                <Switch checked={tools.includes(t.name)} label={t.label} onChange={(v) => set([t.name], v)} />
+                <Switch
+                  checked={tools.includes(t.name)}
+                  label={t.label}
+                  onChange={(v) => set([t.name], v)}
+                />
               </label>
             </li>
           ))}
@@ -343,7 +497,15 @@ function Group({ g, tools, set }: { g: ToolGroup; tools: string[]; set: (names: 
   );
 }
 
-function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => void; description: string }) {
+function ComputerCard({
+  d,
+  setD,
+  description,
+}: {
+  d: Draft;
+  setD: (d: Draft) => void;
+  description: string;
+}) {
   const on = d.tools.includes(COMPUTER);
   return (
     <Card className={cx("overflow-hidden p-0 transition-colors", on && "border-accent/40")}>
@@ -353,11 +515,22 @@ function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => 
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-medium">电脑</span>
-          <span className="line-clamp-2 block text-xs leading-relaxed text-faint" title={description}>
-            {description}
-          </span>
+          <Tooltip content={description}>
+            <span className="line-clamp-2 block text-xs leading-relaxed text-faint">
+              {description}
+            </span>
+          </Tooltip>
         </span>
-        <Switch checked={on} label="电脑" onChange={(v) => setD({ ...d, tools: v ? [...d.tools, COMPUTER] : d.tools.filter((t) => t !== COMPUTER) })} />
+        <Switch
+          checked={on}
+          label="电脑"
+          onChange={(v) =>
+            setD({
+              ...d,
+              tools: v ? [...d.tools, COMPUTER] : d.tools.filter((t) => t !== COMPUTER),
+            })
+          }
+        />
       </label>
       {on && (
         <div className="space-y-5 border-t border-line bg-sunken/40 px-4 py-4">
@@ -371,21 +544,30 @@ function ComputerCard({ d, setD, description }: { d: Draft; setD: (d: Draft) => 
 
 type Net = "default" | "open" | "allowlist" | "closed";
 const NET_LABEL: Record<string, string> = { open: "开放", allowlist: "白名单", closed: "关闭" };
+const splitDomains = (text: string) => text.split(/[\s,，]+/).filter(Boolean);
 
-function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onChange: (v: AgentComputer | null) => void }) {
+function ComputerPicker({
+  value,
+  onChange,
+}: {
+  value: AgentComputer | null;
+  onChange: (v: AgentComputer | null) => void;
+}) {
   const { data } = useSandbox();
   const st = data?.settings;
   const specs = st?.specs ?? [];
   const [domains, setDomains] = useState((value?.allowDomains ?? []).join("\n"));
-  // 仅在外部重置草稿（如放弃修改）时同步输入框文本，避免输入过程中被覆盖。
-  const parsed = (t: string) => t.split(/[\s,，]+/).filter(Boolean).join(",");
+  // 只在外部改了草稿（如放弃修改）时同步输入框文本，输入过程中不覆盖用户的换行和空格。
   const stored = (value?.allowDomains ?? []).join(",");
-  useEffect(() => {
-    if (parsed(domains) !== stored) setDomains((value?.allowDomains ?? []).join("\n"));
-  }, [stored]);
+  const [synced, setSynced] = useState(stored);
+  if (synced !== stored) {
+    setSynced(stored);
+    if (splitDomains(domains).join(",") !== stored)
+      setDomains((value?.allowDomains ?? []).join("\n"));
+  }
   const lostSpec = !!st && !!value?.spec && !specs.some((s) => s.template === value.spec);
   const set = (patch: Partial<AgentComputer>) => {
-    const next = { ...(value ?? {}), ...patch };
+    const next = { ...value, ...patch };
     if (!next.spec) delete next.spec;
     if (!next.network) delete (next as Partial<AgentComputer>).network;
     if (next.network !== "allowlist") delete next.allowDomains;
@@ -397,7 +579,11 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
       {st && !st.enabled && (
         <p className="rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn sm:col-span-2">
           沙箱还没有启用，电脑暂时用不了。去
-          <a href="/admin/sandbox" onClick={linkClick("/admin/sandbox")} className="mx-0.5 underline">
+          <a
+            href="/admin/sandbox"
+            onClick={linkClick("/admin/sandbox")}
+            className="mx-0.5 underline"
+          >
             沙箱
           </a>
           页启用
@@ -409,19 +595,31 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
           aria-label="规格"
           disabled={!st}
           placeholder="正在读取…"
-          value={value?.spec && specs.some((s) => s.template === value.spec) ? value.spec : "default"}
+          value={
+            value?.spec && specs.some((s) => s.template === value.spec) ? value.spec : "default"
+          }
           onChange={(v) => set({ spec: v === "default" ? undefined : v })}
           options={[
             { value: "default", label: `默认${defSpec ? `（${defSpec.name}）` : ""}` },
-            ...specs.map((s) => ({ value: s.template, label: s.name, hint: s.description || s.template })),
+            ...specs.map((s) => ({
+              value: s.template,
+              label: s.name,
+              hint: s.description || s.template,
+            })),
           ]}
           className="min-w-[220px]"
         />
-        {lostSpec && <p className="mt-1.5 text-xs text-warn">原来选的规格已经删除，现在用默认规格</p>}
+        {lostSpec && (
+          <p className="mt-1.5 text-xs text-warn">原来选的规格已经删除，现在用默认规格</p>
+        )}
         {st && specs.length === 0 && (
           <p className="mt-1.5 text-xs text-faint">
             还没有设置规格，用默认模板。在
-            <a href="/admin/sandbox" onClick={linkClick("/admin/sandbox")} className="mx-0.5 text-accent hover:underline">
+            <a
+              href="/admin/sandbox"
+              onClick={linkClick("/admin/sandbox")}
+              className="mx-0.5 text-accent hover:underline"
+            >
               沙箱 → 规格
             </a>
             里添加
@@ -433,7 +631,16 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
         <Segmented<Net>
           aria-label="网络"
           value={value?.network ?? "default"}
-          onChange={(v) => set(v === "default" ? { network: undefined } : { network: v, allowDomains: v === "allowlist" ? domains.split(/[\s,，]+/).filter(Boolean) : undefined })}
+          onChange={(v) =>
+            set(
+              v === "default"
+                ? { network: undefined }
+                : {
+                    network: v,
+                    allowDomains: v === "allowlist" ? splitDomains(domains) : undefined,
+                  },
+            )
+          }
           options={[
             { value: "default", label: `默认${st ? `（${NET_LABEL[st.network]}）` : ""}` },
             { value: "open", label: "开放" },
@@ -441,7 +648,9 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
             { value: "closed", label: "关闭" },
           ]}
         />
-        <p className="mt-1.5 text-xs text-faint">沙箱自己访问外部的范围；任何模式下都访问不到内网</p>
+        <p className="mt-1.5 text-xs text-faint">
+          沙箱自己访问外部的范围；任何模式下都访问不到内网
+        </p>
       </div>
       {value?.network === "allowlist" && (
         <>
@@ -451,7 +660,7 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
             value={domains}
             onChange={(e) => {
               setDomains(e.target.value);
-              set({ allowDomains: e.target.value.split(/[\s,，]+/).filter(Boolean) });
+              set({ allowDomains: splitDomains(e.target.value) });
             }}
             rows={3}
             placeholder={"每行一个，比如\npypi.org\n*.example.com"}
@@ -463,7 +672,13 @@ function ComputerPicker({ value, onChange }: { value: AgentComputer | null; onCh
   );
 }
 
-function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v: string[] | null) => void }) {
+function SkillPicker({
+  value,
+  onChange,
+}: {
+  value: string[] | null;
+  onChange: (v: string[] | null) => void;
+}) {
   const { data: skills } = useSkills();
   const usable = (skills ?? []).filter((s) => s.enabled);
   const all = value === null;
@@ -487,7 +702,11 @@ function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v
         {usable.length === 0 ? (
           <p className="mt-2 text-xs text-faint">
             还没有启用的技能，在
-            <a href="/admin/skills" onClick={linkClick("/admin/skills")} className="mx-0.5 text-accent hover:underline">
+            <a
+              href="/admin/skills"
+              onClick={linkClick("/admin/skills")}
+              className="mx-0.5 text-accent hover:underline"
+            >
               技能
             </a>
             页安装
@@ -509,9 +728,17 @@ function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v
               return (
                 <label
                   key={s.name}
-                  className={cx("flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 transition", checked ? "border-line-strong bg-panel" : "border-line hover:bg-panel/60")}
+                  className={cx(
+                    "flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 transition",
+                    checked ? "border-line-strong bg-panel" : "border-line hover:bg-panel/60",
+                  )}
                 >
-                  <Checkbox checked={checked} onChange={(v) => onChange(v ? [...value, s.name] : value.filter((n) => n !== s.name))} />
+                  <Checkbox
+                    checked={checked}
+                    onChange={(v) =>
+                      onChange(v ? [...value, s.name] : value.filter((n) => n !== s.name))
+                    }
+                  />
                   <SkillIcon icon={l.icon} category={l.category} size="sm" />
                   <span className="min-w-0">
                     <span className="block truncate text-[13px]">{l.title}</span>
@@ -521,8 +748,11 @@ function SkillPicker({ value, onChange }: { value: string[] | null; onChange: (v
               );
             })}
             {stale.map((n) => (
-              <label key={n} className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-line px-2.5 py-2 text-faint">
-                <Checkbox checked onChange={() => onChange(value!.filter((x) => x !== n))} />
+              <label
+                key={n}
+                className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-line px-2.5 py-2 text-faint"
+              >
+                <Checkbox checked onChange={() => onChange(value.filter((x) => x !== n))} />
                 <span className="min-w-0">
                   <span className="block truncate font-mono text-[12.5px]">{n}</span>
                   <span className="block text-[11.5px]">已停用或删除，取消勾选可移除</span>

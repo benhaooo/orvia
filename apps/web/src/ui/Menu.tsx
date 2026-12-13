@@ -1,14 +1,31 @@
-import type { ReactNode } from "react";
 import { DropdownMenu as M } from "radix-ui";
+import type { ReactNode } from "react";
+
 import { cx } from "./cx";
 
 /** 由触发器打开的下拉菜单（trigger 子节点必须支持透传 ref）。 */
-export function Menu({ trigger, children, align = "start", side = "bottom" }: { trigger: ReactNode; children: ReactNode; align?: "start" | "center" | "end"; side?: "top" | "right" | "bottom" | "left" }) {
+export function Menu({
+  trigger,
+  children,
+  align = "start",
+  side = "bottom",
+}: {
+  trigger: ReactNode;
+  children: ReactNode;
+  align?: "start" | "center" | "end";
+  side?: "top" | "right" | "bottom" | "left";
+}) {
   return (
     <M.Root>
       <M.Trigger asChild>{trigger}</M.Trigger>
       <M.Portal>
-        <M.Content align={align} side={side} sideOffset={6} collisionPadding={8} className="pop z-50 min-w-[180px] rounded-xl border border-line bg-panel p-1 shadow-float">
+        <M.Content
+          align={align}
+          side={side}
+          sideOffset={6}
+          collisionPadding={8}
+          className="pop z-50 min-w-[180px] rounded-xl border border-line bg-panel p-1 shadow-float"
+        >
           {children}
         </M.Content>
       </M.Portal>
@@ -16,7 +33,19 @@ export function Menu({ trigger, children, align = "start", side = "bottom" }: { 
   );
 }
 
-export function MenuItem({ icon, danger, disabled, onSelect, children }: { icon?: ReactNode; danger?: boolean; disabled?: boolean; onSelect: () => void; children: ReactNode }) {
+export function MenuItem({
+  icon,
+  danger,
+  disabled,
+  onSelect,
+  children,
+}: {
+  icon?: ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
   return (
     <M.Item
       onSelect={onSelect}

@@ -20,7 +20,8 @@ export type Block =
     };
 
 function isWaiting(t: Timeline, it: Item) {
-  if (it.kind !== "user" || !it.runId || !t.open.includes(it.runId) || t.runs[it.runId]?.start) return false;
+  if (it.kind !== "user" || !it.runId || !t.open.includes(it.runId) || t.runs[it.runId]?.start)
+    return false;
   return t.open.some((r) => r !== it.runId && t.runs[r]?.start && !t.runs[r]?.end);
 }
 
@@ -61,11 +62,20 @@ export function toBlocks(t: Timeline): Block[] {
   for (const b of blocks) if (b.kind === "reply" && b.runId) lastOfRun.set(b.runId, b);
   // 仅最后一段代表仍在进行中的部分，并承载整轮回复的起止时间
   for (const b of blocks)
-    if (b.kind === "reply" && b.runId && lastOfRun.get(b.runId) !== b) Object.assign(b, { live: false, writing: false, startedAt: undefined, endedAt: undefined });
+    if (b.kind === "reply" && b.runId && lastOfRun.get(b.runId) !== b)
+      Object.assign(b, { live: false, writing: false, startedAt: undefined, endedAt: undefined });
   // run 已开启但尚未产生任何内容时，仍需补一个空的实时回复块以展示「思考中」
   const last = blocks.at(-1);
   if (last?.kind === "user" && last.item.runId && t.open.includes(last.item.runId)) {
-    blocks.push({ kind: "reply", key: `r-${last.key}`, runId: last.item.runId, tools: [], parts: [], live: true, startedAt: t.runs[last.item.runId]?.start });
+    blocks.push({
+      kind: "reply",
+      key: `r-${last.key}`,
+      runId: last.item.runId,
+      tools: [],
+      parts: [],
+      live: true,
+      startedAt: t.runs[last.item.runId]?.start,
+    });
   }
   for (const it of waiting) blocks.push({ kind: "user", key: it.key, item: it, waiting: true });
   return blocks;

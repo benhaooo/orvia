@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
+
 import { navigate } from "@/app/router";
 import { ChangePasswordDialog, FEISHU_BLUE, FeishuGlyph, type Me } from "@/features/auth";
 import { GrantsList } from "@/features/grants";
 import { PaneHeader } from "@/layout/PaneHeader";
 import { Avatar, Button, Card, Loading, confirmDialog, cx, toast } from "@/ui";
 import { Building, Lock } from "@/ui/icons";
+
 import { linkFeishu, useProfile, useUnlinkFeishu } from "./api";
 import { linkLater, skippedLink } from "./onboarding";
 
@@ -30,13 +32,17 @@ export function AccountPage({ me }: { me: Me }) {
       confirmLabel: "解除关联",
       danger: true,
     });
-    if (ok) unlink.mutate(undefined, { onSuccess: () => toast("已解除关联"), onError: (e) => toast(e.message, "error") });
+    if (ok)
+      unlink.mutate(undefined, {
+        onSuccess: () => toast("已解除关联"),
+        onError: (e) => toast(e.message, "error"),
+      });
   }
 
   return (
     <>
       <PaneHeader title="个人设置" />
-      <div className="min-h-0 flex-1 page-scroll overflow-y-auto">
+      <div className="page-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[680px] space-y-6 px-5 py-8 md:px-8">
           <div className="flex items-center gap-4">
             <Avatar name={me.name} src={me.avatarUrl} className="h-14 w-14 text-base" />
@@ -49,7 +55,11 @@ export function AccountPage({ me }: { me: Me }) {
             </div>
           </div>
 
-          {failure && <p className="rounded-xl bg-bad/8 px-4 py-3 text-[13.5px] leading-relaxed text-bad">{failure}</p>}
+          {failure && (
+            <p className="rounded-xl bg-bad/8 px-4 py-3 text-[13.5px] leading-relaxed text-bad">
+              {failure}
+            </p>
+          )}
 
           {!data ? (
             <Loading />
@@ -82,10 +92,16 @@ export function AccountPage({ me }: { me: Me }) {
               )}
 
               {data.feishu.available && (
-                <Section title="关联的平台" desc="关联后，在这些平台里找机器人也是你自己，能用它们的技能。">
+                <Section
+                  title="关联的平台"
+                  desc="关联后，在这些平台里找机器人也是你自己，能用它们的技能。"
+                >
                   <Row
                     mark={
-                      <Mark className="bg-white shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]" style={{ color: FEISHU_BLUE }}>
+                      <Mark
+                        className="bg-white shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]"
+                        style={{ color: FEISHU_BLUE }}
+                      >
                         <svg viewBox="0 0 48 48" className="h-[22px] w-[22px]" aria-hidden>
                           <FeishuGlyph />
                         </svg>
@@ -95,7 +111,12 @@ export function AccountPage({ me }: { me: Me }) {
                     status={data.feishu.linked ? "已关联 · 也可以用飞书登录网页" : "未关联"}
                   >
                     {data.feishu.linked ? (
-                      <Button size="sm" variant="ghost" loading={unlink.isPending} onClick={() => void unlinkFeishu()}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={unlink.isPending}
+                        onClick={() => void unlinkFeishu()}
+                      >
                         解除关联
                       </Button>
                     ) : (
@@ -115,7 +136,11 @@ export function AccountPage({ me }: { me: Me }) {
                     </Mark>
                   }
                   title="账号密码"
-                  status={data.hasPassword ? `已设置 · ${data.email}` : "未设置 · 需要时请管理员在「成员」里给你设置"}
+                  status={
+                    data.hasPassword
+                      ? `已设置 · ${data.email}`
+                      : "未设置 · 需要时请管理员在「成员」里给你设置"
+                  }
                 >
                   {data.hasPassword && (
                     <Button size="sm" variant="ghost" onClick={() => setPassword(true)}>
@@ -139,7 +164,10 @@ export function AccountPage({ me }: { me: Me }) {
             </>
           )}
 
-          <Section title="我的授权" desc="智能体可以用你自己的账号访问这些系统，只能看到你本来就有权限的内容。">
+          <Section
+            title="我的授权"
+            desc="智能体可以用你自己的账号访问这些系统，只能看到你本来就有权限的内容。"
+          >
             <GrantsList />
           </Section>
         </div>
@@ -159,7 +187,17 @@ function Section({ title, desc, children }: { title: string; desc?: string; chil
   );
 }
 
-function Row({ mark, title, status, children }: { mark: ReactNode; title: string; status: string; children?: ReactNode }) {
+function Row({
+  mark,
+  title,
+  status,
+  children,
+}: {
+  mark: ReactNode;
+  title: string;
+  status: string;
+  children?: ReactNode;
+}) {
   return (
     <div className="flex items-center gap-4 px-5 py-4">
       {mark}
@@ -172,11 +210,21 @@ function Row({ mark, title, status, children }: { mark: ReactNode; title: string
   );
 }
 
-function Mark({ className, style, children }: { className: string; style?: React.CSSProperties; children: ReactNode }) {
+function Mark({
+  className,
+  style,
+  children,
+}: {
+  className: string;
+  style?: React.CSSProperties;
+  children: ReactNode;
+}) {
   return (
-    <span className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-xl", className)} style={style}>
+    <span
+      className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-xl", className)}
+      style={style}
+    >
       {children}
     </span>
   );
 }
-

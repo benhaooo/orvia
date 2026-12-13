@@ -1,7 +1,9 @@
 import { useState } from "react";
+
 import { linkClick } from "@/app/router";
-import { Button, Card, Failed, Input, Loading, Switch, cx, toast } from "@/ui";
+import { Button, Card, Failed, Input, Loading, Switch, Tooltip, cx, toast } from "@/ui";
 import { Book, ChevronDown, Plus, Search, X } from "@/ui/icons";
+
 import { useSkills, useToggleSkill } from "../api";
 import { Page } from "../Page";
 import type { Skill } from "../sandbox/types";
@@ -37,7 +39,12 @@ function SkillList() {
       title="技能"
       desc="技能教智能体做一类事，比如写 Word、做 PPT、设计海报。打开了「电脑」的智能体才会用到技能。"
       actions={
-        <Button variant="primary" size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)}>
+        <Button
+          variant="primary"
+          size="sm"
+          icon={<Plus className="h-4 w-4" />}
+          onClick={() => setAdding(true)}
+        >
           添加技能
         </Button>
       }
@@ -53,9 +60,15 @@ function SkillList() {
           </span>
           <div className="mt-4 text-[15px] font-medium">还没有技能</div>
           <p className="mx-auto mt-1.5 max-w-md text-[13.5px] leading-relaxed text-muted">
-            先装推荐的几个：Word、PPT、Excel、PDF，智能体就能做文档交给员工。也可以从 GitHub、skills.sh 安装或上传 zip。
+            先装推荐的几个：Word、PPT、Excel、PDF，智能体就能做文档交给员工。也可以从
+            GitHub、skills.sh 安装或上传 zip。
           </p>
-          <Button variant="primary" className="mt-5" icon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)}>
+          <Button
+            variant="primary"
+            className="mt-5"
+            icon={<Plus className="h-4 w-4" />}
+            onClick={() => setAdding(true)}
+          >
             安装推荐技能
           </Button>
         </Card>
@@ -63,14 +76,27 @@ function SkillList() {
         <>
           <div className="relative mb-6 w-full max-w-xs">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-faint" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索技能" aria-label="搜索技能" className="w-full pr-8 pl-9" />
+            <Input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="搜索技能"
+              aria-label="搜索技能"
+              className="w-full pr-8 pl-9"
+            />
             {q && (
-              <button type="button" aria-label="清空搜索" onClick={() => setQ("")} className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-faint hover:bg-hover hover:text-fg">
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => setQ("")}
+                className="absolute top-1/2 right-2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-faint hover:bg-hover hover:text-fg"
+              >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
-          {list.length === 0 && <p className="py-10 text-center text-sm text-faint">没有符合条件的技能</p>}
+          {list.length === 0 && (
+            <p className="py-10 text-center text-sm text-faint">没有符合条件的技能</p>
+          )}
           {CATEGORIES.map((c) => {
             const group = on.filter((s) => look(s).category === c.value);
             if (group.length === 0) return null;
@@ -92,7 +118,9 @@ function SkillList() {
                   onClick={() => setShowOff(!showOff)}
                   className="mb-2.5 flex items-center gap-1 rounded-md text-[13px] font-medium text-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
                 >
-                  <ChevronDown className={cx("h-4 w-4 transition-transform", !showOff && "-rotate-90")} />
+                  <ChevronDown
+                    className={cx("h-4 w-4 transition-transform", !showOff && "-rotate-90")}
+                  />
                   已停用 {off.length} 个
                 </button>
               )}
@@ -135,14 +163,19 @@ function SkillCard({ s }: { s: Skill }) {
           <a
             href={href}
             onClick={linkClick(href)}
-            className={cx("truncate text-[14px] font-medium outline-none after:absolute after:inset-0 after:rounded-2xl", l.pending && "font-mono text-[13px]")}
+            className={cx(
+              "truncate text-[14px] font-medium outline-none after:absolute after:inset-0 after:rounded-2xl",
+              l.pending && "font-mono text-[13px]",
+            )}
           >
             {l.title}
           </a>
           {s.enabled && s.agents === 0 && (
-            <span className="shrink-0 rounded-md bg-warn/10 px-1.5 py-px text-[11px] text-warn" title="还没有智能体能用这个技能">
-              没有智能体在用
-            </span>
+            <Tooltip content="还没有智能体能用这个技能">
+              <span className="shrink-0 rounded-md bg-warn/10 px-1.5 py-px text-[11px] text-warn">
+                没有智能体在用
+              </span>
+            </Tooltip>
           )}
         </div>
         {/* 固定为两行高度，保证网格中每张卡片等高对齐。 */}
@@ -158,7 +191,11 @@ function SkillCard({ s }: { s: Skill }) {
           onChange={(v) =>
             toggle.mutate(
               { skill: s, enabled: v },
-              { onSuccess: () => toast(v ? `已启用「${l.title}」` : `已停用「${l.title}」，收在列表最后`), onError: (e) => toast(e.message, "error") },
+              {
+                onSuccess: () =>
+                  toast(v ? `已启用「${l.title}」` : `已停用「${l.title}」，收在列表最后`),
+                onError: (e) => toast(e.message, "error"),
+              },
             )
           }
         />

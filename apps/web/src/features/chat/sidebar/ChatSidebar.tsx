@@ -1,15 +1,25 @@
 import { useEffect, useRef, useState } from "react";
+
 import { linkClick, navigate } from "@/app/router";
 import { useFrame } from "@/layout/AppFrame";
 import { Badge, Kbd, cx } from "@/ui";
 import { Clock, Compose, Search } from "@/ui/icons";
-import { convTitle } from "../labels";
+
 import { useConversations, useCurrentAgent } from "../api";
+import { convTitle } from "../labels";
 import type { ConversationSummary } from "../types";
 import { ConversationRow } from "./ConversationRow";
 import { Section, SidebarLabel } from "./Section";
 
-export function ChatSidebar({ activeId, path, footer }: { activeId: string | null; path: string; footer?: React.ReactNode }) {
+export function ChatSidebar({
+  activeId,
+  path,
+  footer,
+}: {
+  activeId: string | null;
+  path: string;
+  footer?: React.ReactNode;
+}) {
   const { data: conversations = [] } = useConversations();
   const { agent } = useCurrentAgent();
   const frame = useFrame();
@@ -38,12 +48,16 @@ export function ChatSidebar({ activeId, path, footer }: { activeId: string | nul
   const p2p = mine.filter((c) => c.kind === "feishu_p2p");
   const tasks = mine.filter((c) => c.kind === "scheduled");
   const recent = mine.filter((c) => c.kind === "web");
-  const row = (c: ConversationSummary, opts: { tag?: boolean; indent?: boolean } = {}) => <ConversationRow key={c.id} c={c} active={c.id === activeId} {...opts} />;
+  const row = (c: ConversationSummary, opts: { tag?: boolean; indent?: boolean } = {}) => (
+    <ConversationRow key={c.id} c={c} active={c.id === activeId} {...opts} />
+  );
 
   return (
     <>
       <div className="flex h-[58px] shrink-0 items-center gap-2 px-4">
-        <span className="truncate text-[17px] font-semibold tracking-tight">{agent?.name ?? "Orvia"}</span>
+        <span className="truncate text-[17px] font-semibold tracking-tight">
+          {agent?.name ?? "Orvia"}
+        </span>
         <Badge>{mine.length}</Badge>
       </div>
 
@@ -78,7 +92,11 @@ export function ChatSidebar({ activeId, path, footer }: { activeId: string | nul
         {hits ? (
           <>
             <SidebarLabel>搜索结果</SidebarLabel>
-            {hits.length ? hits.map((c) => row(c, { tag: true })) : <p className="px-3 py-4 text-[13px] text-faint">没有标题包含「{query}」的对话</p>}
+            {hits.length ? (
+              hits.map((c) => row(c, { tag: true }))
+            ) : (
+              <p className="px-3 py-4 text-[13px] text-faint">没有标题包含「{query}」的对话</p>
+            )}
           </>
         ) : (
           <>
@@ -93,7 +111,9 @@ export function ChatSidebar({ activeId, path, footer }: { activeId: string | nul
                 path === "/tasks" ? "bg-hover text-fg" : "text-fg/85 hover:bg-hover/70",
               )}
             >
-              {path === "/tasks" && <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full bg-accent" />}
+              {path === "/tasks" && (
+                <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full bg-accent" />
+              )}
               <Clock className="ml-[22px] h-4 w-4 text-muted" />
               我的定时任务
             </a>
@@ -115,7 +135,11 @@ export function ChatSidebar({ activeId, path, footer }: { activeId: string | nul
               )}
             </div>
             <SidebarLabel>最近</SidebarLabel>
-            {recent.length ? recent.map((c) => row(c)) : <p className="px-3 py-2 text-[13px] text-faint">还没有网页对话</p>}
+            {recent.length ? (
+              recent.map((c) => row(c))
+            ) : (
+              <p className="px-3 py-2 text-[13px] text-faint">还没有网页对话</p>
+            )}
           </>
         )}
       </nav>
