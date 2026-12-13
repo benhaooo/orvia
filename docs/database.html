@@ -152,7 +152,7 @@ button, input { font: inherit; color: inherit; }
   <header class="bar">
     <div>
       <h1>Orvia 数据表关系图</h1>
-      <p>23 张业务表、6 个领域。点一张表看它的字段和关系；拖动空白处平移，按住 Ctrl 滚轮或用右下角按钮缩放，拖表头可以挪位置。</p>
+      <p>28 张业务表、6 个领域。点一张表看字段和关系；拖空白平移，Ctrl+滚轮或右下角缩放，拖表头挪位置。</p>
     </div>
     <div class="controls">
       <input id="q" type="search" placeholder="搜表名或字段，如 user_id" aria-label="搜索表名或字段">
@@ -184,7 +184,7 @@ button, input { font: inherit; color: inherit; }
 const DOMAINS = {
   org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书 / 单点登录身份，以及网页登录、登录方式和飞书授权。" },
   agent: { name: "智能体与渠道", color: "--d-agent", desc: "谁来回答、从哪里进来：智能体配置、模型服务和模型、飞书应用渠道和长连接状态。" },
-  conv:  { name: "对话与运行", color: "--d-conv",  desc: "每次提问发生了什么：会话、运行、消息历史、实时事件、确认和审计。" },
+  conv:  { name: "对话与 run", color: "--d-conv",  desc: "每次提问发生了什么：会话、run、消息历史、实时事件、确认和审计。" },
   task:  { name: "定时任务", color: "--d-task",  desc: "按计划自动运行，以创建人的身份执行，结果发到飞书。" },
   conn:  { name: "连接器", color: "--d-conn",  desc: "接入的 MCP 服务、它们的工具快照，以及员工本人的授权。" },
   box:   { name: "沙箱与文件", color: "--d-box",   desc: "智能体的电脑：每个会话一台沙箱、装在电脑上的技能，以及长期保存的附件、交付文件和它们的预览。" },
@@ -241,29 +241,29 @@ const TABLES = [
   { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。目前每行是一个飞书应用：凭据、设置，以及这个渠道默认用哪个智能体回答。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["type", "text", "", "feishu"], ["name", "text", "", ""],
     ["app_id", "text", "uq", "飞书 App ID；和 type 一起唯一"], ["agent_id", "uuid", "fk", "默认智能体", "agents"], ["enabled", "boolean", "", ""],
-    ["secret", "text", "null", "App Secret（加密）"], ["settings", "jsonb", "", "版本（飞书 / Lark）、员工授权范围等"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
+    ["secret", "text", "null", "App Secret（加密）"], ["settings", "jsonb", "", "版本（feishu / lark）"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "integration_status", d: "agent", cn: "连接状态", desc: "飞书长连接的健康状况。持有连接的进程每 30 秒刷新一次，管理后台从这里读，超过 90 秒没刷新就算断开。没有外键。", cols: [
     ["platform", "text", "pk", "feishu"], ["app_id", "text", "pk", "哪个飞书应用", "~channels.app_id"], ["state", "text", "", "idle / connecting / connected / reconnecting / failed"],
     ["error", "text", "null", "最近的错误"], ["updated_at", "timestamptz", "", "心跳时间"], ["last_event_at", "timestamptz", "null", "最近收到事件的时间"]] },
 
-  { id: "conversations", d: "conv", cn: "会话", desc: "一段对话：网页对话、飞书私聊、飞书群聊，或者一个定时任务的运行记录。飞书会话用 channel_id + external_id（chat_id）定位。", cols: [
+  { id: "conversations", d: "conv", cn: "会话", desc: "一段对话：网页、飞书私聊、飞书群聊，或定时任务的 run 记录。飞书会话用 channel_id + external_id（chat_id）定位。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["agent_id", "uuid", "fk", "由哪个智能体回答", "agents"],
     ["channel_id", "uuid", "fk null", "飞书会话才有", "channels"], ["kind", "text", "", "web / feishu_p2p / feishu_group / scheduled"],
     ["external_id", "text", "null", "飞书 chat_id；和 channel_id 一起唯一"], ["title", "text", "null", "标题"], ["user_id", "uuid", "fk null", "所有者；群聊为空", "users"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", "最近活动，列表按它排序"], ["deleted_at", "timestamptz", "null", "删除时间（软删除）"]] },
-  { id: "runs", d: "conv", cn: "运行", desc: "一次运行：用户发一条消息，到智能体回复结束。先排队（status = queued），再由 worker 执行；同一会话的运行一个接一个。回复进行中同一个人又发来的消息并进那次回复（status = merged）。", cols: [
+  { id: "runs", d: "conv", cn: "run", desc: "一次 run：成员发消息到智能体回复结束。先排队（queued），同会话串行执行；进行中同一成员再发的消息并入当前 run（merged）。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
-    ["user_id", "uuid", "fk null", "提问的人", "users"], ["status", "text", "", "queued / running / succeeded / failed / aborted / merged"], ["prompt", "text", "", "用户这句话"],
-    ["source", "jsonb", "null", "从哪来：web、feishu（appId、messageId）或 scheduled（taskId）", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
-    ["merged_into", "uuid", "fk null", "并进了哪次回复（status = merged 时）", "runs"], ["error", "text", "null", ""], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
-  { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序，下一次运行时作为上下文交给模型。一条可以是用户的话、模型的回复（含思考和工具调用）、工具的结果，或整理上下文留下的摘要（role 为 compaction，之后的运行从最新的摘要接着读）。工具结果里的图片以 base64 存在 data 里，旧图片被清出上下文时这一行会改写，去掉图片数据。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次运行产生的", "runs"],
-    ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "用户消息的发言人", "users"],
+    ["user_id", "uuid", "fk null", "提问的人", "users"], ["status", "text", "", "queued / running / succeeded / failed / aborted / merged"], ["prompt", "text", "", "成员这句话"],
+    ["source", "jsonb", "null", "入口：web、feishu（appId、messageId）或 scheduled（taskId）", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
+    ["merged_into", "uuid", "fk null", "并入了哪次 run（status = merged 时）", "runs"], ["error", "text", "null", ""], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
+  { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序。含成员消息、模型回复、工具结果及整理上下文摘要（role = compaction）。清理旧图片时会原地改写移除图片数据。", cols: [
+    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
+    ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "成员消息的发言人", "users"],
     ["data", "jsonb", "", "消息内容"], ["created_at", "timestamptz", "", ""]] },
-  { id: "events", d: "conv", cn: "实时事件", desc: "推给网页的事件流：逐段的文字、工具开始和结束、确认卡片。网页刷新后按 id 重放，能完整恢复过程。", cols: [
+  { id: "events", d: "conv", cn: "实时事件", desc: "推给网页的事件流：文字片段、工具开始/结束、确认卡片。网页刷新后按 id 续读恢复。", cols: [
     ["id", "bigserial", "pk", "自增序号，网页从这里续读"], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"],
-    ["run_id", "uuid", "null", "哪次运行（没有外键）", "~runs"], ["type", "text", "", "text / tool_start / tool_end / confirm / run_end …"], ["data", "jsonb", "", ""], ["created_at", "timestamptz", "", ""]] },
-  { id: "pending_actions", d: "conv", cn: "待确认操作", desc: "有副作用的操作在执行前要发起人确认：发飞书消息、建定时任务、调用标了「需要确认」的连接器工具。运行会等在这里，最多 10 分钟。", cols: [
+    ["run_id", "uuid", "null", "哪次 run（没有外键）", "~runs"], ["type", "text", "", "text / tool_start / tool_end / confirm / run_end …"], ["data", "jsonb", "", ""], ["created_at", "timestamptz", "", ""]] },
+  { id: "pending_actions", d: "conv", cn: "待确认操作", desc: "有副作用的操作执行前等待发起人确认（发飞书消息、建定时任务、需确认的连接器工具），最多等 10 分钟。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk", "谁来确认", "users"],
     ["kind", "text", "", "send_message / create_scheduled_task / connector_tool"], ["payload", "jsonb", "", "要做什么，以及卡片上显示的内容"],
     ["status", "text", "", "pending / confirmed / cancelled / expired / done / failed"], ["card_message_id", "text", "null", "飞书确认卡片的消息 ID"],
@@ -273,10 +273,10 @@ const TABLES = [
     ["tool", "text", "", "工具名；连接器工具是「标识__工具名」", "~connector_tools.key"], ["args", "jsonb", "null", "参数"], ["output", "text", "null", "结果（最多 2 万字）"],
     ["is_error", "boolean", "", ""], ["duration_ms", "integer", "null", "耗时"], ["created_at", "timestamptz", "", ""]] },
 
-  { id: "scheduled_tasks", d: "task", cn: "定时任务", desc: "员工在对话里创建的定时任务。调度器按 next_run_at 找到到期的任务，以创建人的身份新建一次运行，结果发到飞书私聊或群。", cols: [
+  { id: "scheduled_tasks", d: "task", cn: "定时任务", desc: "员工在对话里创建的定时任务。调度器按 next_run_at 触发，以创建人身份发起 run，结果发到飞书私聊或群。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "创建人（以他的权限运行）", "users"], ["agent_id", "uuid", "fk", "", "agents"],
     ["name", "text", "", ""], ["prompt", "text", "", "每次要做的事"], ["cron", "text", "", "5 段 cron"], ["timezone", "text", "", "默认 Asia/Shanghai"], ["target", "jsonb", "", "结果发到哪：私聊或群"],
-    ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk null", "运行记录所在的会话", "conversations"], ["last_run_at", "timestamptz", "null", ""], ["last_status", "text", "null", ""],
+    ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk null", "run 记录所在的会话", "conversations"], ["last_run_at", "timestamptz", "null", ""], ["last_status", "text", "null", ""],
     ["next_run_at", "timestamptz", "null", "下次运行时间，调度器每分钟查一次"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""], ["deleted_at", "timestamptz", "null", "软删除"]] },
 
   { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务，或 Orvia 自带的一个工具包（飞书）：地址、身份方式、凭据和健康状况。slug 是 MCP 连接器的工具名前缀，创建后不能改。", cols: [
@@ -307,8 +307,8 @@ const TABLES = [
     ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "最近使用，用来算暂停、销毁和运行数"], ["killed_at", "timestamptz", "null", "已销毁"]] },
   { id: "sandbox_ephemeral", d: "box", cn: "临时沙箱名额", desc: "不属于任何会话的临时沙箱（文件预览）占用的运行名额，用完删除，过期后不再计数。会话的沙箱用 sandboxes 里那一行占名额。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["expires_at", "timestamptz", "", "过了这个时间不再计数"]] },
-  { id: "files", d: "box", cn: "文件", desc: "Orvia 保存的文件：员工发来的附件（input）和智能体在 outputs/ 里做的成品（output）。同一个路径每次内容变化记一个新版本；最后一次用到后满保留天数自动删除。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次运行产生的", "runs"],
+  { id: "files", d: "box", cn: "文件", desc: "员工附件（input）和智能体成品（output）。同路径内容变化记新版本；超过保留天数自动删除。", cols: [
+    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["user_id", "uuid", "fk null", "", "users"], ["source", "text", "", "input / output"], ["path", "text", "", "沙箱里的路径，如 outputs/周报.pptx"], ["version", "integer", "", "和 conversation_id、path 一起唯一"],
     ["name", "text", "", ""], ["mime_type", "text", "", ""], ["size", "bigint", "", ""], ["sha256", "text", "", "内容没变就不记新版本"], ["delivered", "boolean", "", "交给过员工"],
     ["content", "bytea", "", "文件内容"], ["has_preview", "boolean", "null", "需要生成预览内容的文件（Office、xlsx）有没有生成好；为空表示还没生成，false 表示不能预览。PDF、图片、文本直接显示原文件，不用这一列"],
@@ -324,7 +324,7 @@ const TABLES = [
 ];
 
 const LAYOUT = [
-  ["tenants", "users", "external_identities", "user_tokens", "web_sessions"],
+  ["tenants", "users", "external_identities", "user_tokens", "web_sessions", "identity_providers", "sign_in_failures"],
   ["agents", "models", "model_services", "channels", "integration_status"],
   ["conversations", "messages", "events"],
   ["runs", "pending_actions", "audit_logs"],
@@ -335,7 +335,7 @@ const LAYOUT = [
 
 const FLOW = [
   ["conversations", "消息进来，找到或新建会话"],
-  ["runs", "记一次运行并排队，worker 取走执行"],
+  ["runs", "记一次 run 并排队，worker 取走执行"],
   ["messages", "读历史给模型，写入新的消息"],
   ["events", "把过程实时推给网页"],
   ["pending_actions", "有副作用的操作等发起人确认"],
