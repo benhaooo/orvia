@@ -1,4 +1,10 @@
-export type PlatformStatus = "connected" | "attention" | "error" | "off" | "not_configured" | "unavailable";
+export type PlatformStatus =
+  | "connected"
+  | "attention"
+  | "error"
+  | "off"
+  | "not_configured"
+  | "unavailable";
 
 export interface Bot {
   name: string;
@@ -67,12 +73,24 @@ export type Edition = "feishu" | "lark";
 
 export interface FeishuDetail {
   configured: boolean;
-  config: { appId: string; hasSecret: boolean; edition: Edition; agentId: string; enabled: boolean; updatedAt: string } | null;
+  config: {
+    appId: string;
+    hasSecret: boolean;
+    edition: Edition;
+    agentId: string;
+    enabled: boolean;
+    updatedAt: string;
+  } | null;
   bot: Bot | null;
   checks: Check[];
   stats: FeishuStats | null;
   skills: SkillGroup[];
-  setup: { redirectUrl: string; appScopes: Scope[]; userScopes: Scope[]; events: { kind: string; name: string; key: string }[] };
+  setup: {
+    redirectUrl: string;
+    appScopes: Scope[];
+    userScopes: Scope[];
+    events: { kind: string; name: string; key: string }[];
+  };
   agents: { id: string; name: string }[];
   /** 对应的飞书工具包连接器；未接入飞书前 id 为 null。 */
   pack: { id: string | null; enabled: boolean };

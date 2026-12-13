@@ -1,9 +1,10 @@
-import { PaneHeader } from "@/layout/PaneHeader";
 import type { Me } from "@/features/auth";
 import { PixelAvatar } from "@/features/persona";
+import { PaneHeader } from "@/layout/PaneHeader";
 import { Clock, Doc, Message } from "@/ui/icons";
-import { Composer } from "../composer/Composer";
+
 import { useCurrentAgent } from "../api";
+import { Composer } from "../composer/Composer";
 import { useChat } from "../store";
 
 const EXAMPLES = [
@@ -22,16 +23,34 @@ export function Home({ me }: { me: Me }) {
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center px-5 pb-10">
           <div className="fade-up text-center">
-            {agent && <PixelAvatar persona={agent.persona} view="full" size={120} animate className="mx-auto" />}
+            {agent && (
+              <PixelAvatar
+                persona={agent.persona}
+                view="full"
+                size={120}
+                animate
+                className="mx-auto"
+              />
+            )}
             <h1 className="mt-3 text-[28px] font-semibold tracking-tight">
               {greeting()}，{me.name}
             </h1>
             <p className="mt-2 text-[15px] text-muted">
-              {agent ? agent.description || `我是${agent.name}，有什么可以帮你？` : loaded ? "还没有可用的智能体，请联系管理员。" : " "}
+              {agent
+                ? agent.description || `我是${agent.name}，有什么可以帮你？`
+                : loaded
+                  ? "还没有可用的智能体，请联系管理员。"
+                  : " "}
             </p>
           </div>
           <div className="mt-8">
-            <Composer autoFocus disabled={!agent} attachments onSend={(t, files) => send(t, agent?.id, files)} footer={agent?.name} />
+            <Composer
+              autoFocus
+              disabled={!agent}
+              attachments
+              onSend={(t, files) => send(t, agent?.id, files)}
+              footer={agent?.name}
+            />
           </div>
           <ul className="mt-6 space-y-1">
             {EXAMPLES.map(({ icon: Icon, text }) => (

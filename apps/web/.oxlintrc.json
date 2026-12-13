@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "jsx-a11y", "import", "promise", "unicorn", "oxc"],
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
+  "options": { "typeAware": true, "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
+  "env": { "browser": true, "es2024": true },
+  "ignorePatterns": ["dist"],
+  "rules": {
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "no-console": ["error", { "allow": ["warn", "error"] }],
+    "typescript/consistent-type-imports": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "react/self-closing-comp": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "jsx-a11y/label-has-associated-control": [
+      "error",
+      { "controlComponents": ["Checkbox", "Switch", "Input", "Textarea", "Select"], "depth": 4 }
+    ],
+    "jsx-a11y/control-has-associated-label": ["error", { "depth": 8 }],
+
+    // React 17 起 JSX 不再需要引入 React。
+    "react/react-in-jsx-scope": "off",
+    // 返回类型由 TypeScript 检查；effect 里提前 `return;` 是惯用写法。
+    "typescript/consistent-return": "off",
+    // 接口数据进入前端时用 `as` 声明类型，是有意的边界。
+    "typescript/no-unsafe-type-assertion": "off",
+    // 由 TypeScript 检查；Vite 的 `?url` 等导入后缀在这里会误报。
+    "import/default": "off",
+    // CSS 等副作用导入是正常写法。
+    "import/no-unassigned-import": "off",
+    "promise/always-return": "off",
+    // 对话框和输入页进入后直接输入，是正确的交互。
+    "jsx-a11y/no-autofocus": "off",
+    // 要求在 map 里改原对象；不可变写法更清楚，省下的开销可以忽略。
+    "oxc/no-map-spread": "off"
+  }
+}

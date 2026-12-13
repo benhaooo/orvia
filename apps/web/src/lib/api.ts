@@ -7,7 +7,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown; cache?: RequestCache } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown; cache?: RequestCache } = {},
+): Promise<T> {
   const res = await fetch(path, {
     cache: init.cache,
     method: init.method ?? (init.body !== undefined ? "POST" : "GET"),

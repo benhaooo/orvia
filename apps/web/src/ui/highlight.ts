@@ -15,7 +15,22 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 
-for (const [name, lang] of Object.entries({ bash, csharp, css, diff, go, ini, javascript, json, markdown, python, sql, typescript, xml, yaml })) {
+for (const [name, lang] of Object.entries({
+  bash,
+  csharp,
+  css,
+  diff,
+  go,
+  ini,
+  javascript,
+  json,
+  markdown,
+  python,
+  sql,
+  typescript,
+  xml,
+  yaml,
+})) {
   hljs.registerLanguage(name, lang);
 }
 

@@ -34,7 +34,9 @@ export interface CubeTemplate {
 }
 
 /** 设置表单提交结构；apiKey 留空则保留已保存的密钥。 */
-export type SandboxInput = Omit<SandboxSettings, "hasKey" | "specs" | "template"> & { apiKey: string };
+export type SandboxInput = Omit<SandboxSettings, "hasKey" | "specs" | "template"> & {
+  apiKey: string;
+};
 
 export interface LiveSandbox {
   conversationId: string;
@@ -96,7 +98,14 @@ export interface SkillDetail extends Skill {
   fileList: { path: string; size: number }[];
   /** 开启了电脑能力的智能体列表；`all` 为 true 表示可使用所有已启用技能。 */
   agentList: { id: string; name: string; on: boolean; all: boolean }[];
-  recent: { runId: string; conversationId: string; title: string; user: string; agent: string; at: string }[];
+  recent: {
+    runId: string;
+    conversationId: string;
+    title: string;
+    user: string;
+    agent: string;
+    at: string;
+  }[];
 }
 
 export interface SkillFileContent {

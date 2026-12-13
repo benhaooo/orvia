@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+
 import { Spinner } from "@/ui/icons";
 
 export interface ViewerProps {
@@ -21,8 +22,24 @@ export function Waiting({ text }: { text: string }) {
   );
 }
 
-export function Notice({ tone = "faint", children }: { tone?: "faint" | "bad"; children: ReactNode }) {
-  return <p className={tone === "bad" ? "py-16 text-center text-sm text-bad" : "py-16 text-center text-sm text-faint"}>{children}</p>;
+export function Notice({
+  tone = "faint",
+  children,
+}: {
+  tone?: "faint" | "bad";
+  children: ReactNode;
+}) {
+  return (
+    <p
+      className={
+        tone === "bad"
+          ? "py-16 text-center text-sm text-bad"
+          : "py-16 text-center text-sm text-faint"
+      }
+    >
+      {children}
+    </p>
+  );
 }
 
 /** 预览头部右侧的位置，显示组件可以把自己的控件（例如 PDF 的页数和缩放）放进去 */

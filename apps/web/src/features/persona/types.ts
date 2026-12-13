@@ -33,7 +33,11 @@ export interface Character {
   };
   loafShift: number;
   /** 网格原点在画布上的位置，以及两种裁剪视图：full（包含道具与特效的完整范围）和 avatar（贴合角色的正方形区域）。 */
-  frame: { origin: Pt; full: [number, number, number, number]; avatar: [number, number, number, number] };
+  frame: {
+    origin: Pt;
+    full: [number, number, number, number];
+    avatar: [number, number, number, number];
+  };
 }
 
 export interface Persona {
@@ -41,6 +45,18 @@ export interface Persona {
   variant: string;
 }
 
-export type AvatarState = "idle" | "sleep" | "think" | "search" | "read" | "compute" | "send" | "sched" | "write" | "ask" | "happy" | "error";
+export type AvatarState =
+  | "idle"
+  | "sleep"
+  | "think"
+  | "search"
+  | "read"
+  | "compute"
+  | "send"
+  | "sched"
+  | "write"
+  | "ask"
+  | "happy"
+  | "error";
 
 export type Fidget = "blink" | "left" | "right" | "ear" | "swish" | "yawn";

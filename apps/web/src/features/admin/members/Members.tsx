@@ -1,8 +1,29 @@
 import { useState } from "react";
+
 import type { Me } from "@/features/auth";
 import { fmtTime } from "@/lib/format";
-import { Avatar, Badge, Button, Card, Empty, IconButton, Loading, Menu, MenuItem, Select, Switch, Table, Td, Th, Tr, confirmDialog, cx, toast } from "@/ui";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  Empty,
+  IconButton,
+  Loading,
+  Menu,
+  MenuItem,
+  Select,
+  Switch,
+  Table,
+  Td,
+  Th,
+  Tr,
+  confirmDialog,
+  cx,
+  toast,
+} from "@/ui";
 import { Lock, More, Plus, X } from "@/ui/icons";
+
 import { useMembers, useRemovePassword, useUpdateMember } from "../api";
 import { Page } from "../Page";
 import type { Member } from "../types";
@@ -32,16 +53,29 @@ export function Members({ me }: { me: Me }) {
 
   async function setActive(u: Member, active: boolean) {
     if (!active) {
-      const ok = await confirmDialog({ title: `停用「${u.name}」？`, body: "停用后对方不能登录网页，机器人也不再回应。之后可以随时恢复。", confirmLabel: "停用", danger: true });
+      const ok = await confirmDialog({
+        title: `停用「${u.name}」？`,
+        body: "停用后对方不能登录网页，机器人也不再回应。之后可以随时恢复。",
+        confirmLabel: "停用",
+        danger: true,
+      });
       if (!ok) return;
     }
     await update(u, { status: active ? "active" : "disabled" });
   }
 
   async function dropPassword(u: Member) {
-    const ok = await confirmDialog({ title: `取消「${u.name}」的账号密码登录？`, body: "之后只能用单点登录或飞书登录。", confirmLabel: "取消密码登录", danger: true });
+    const ok = await confirmDialog({
+      title: `取消「${u.name}」的账号密码登录？`,
+      body: "之后只能用单点登录或飞书登录。",
+      confirmLabel: "取消密码登录",
+      danger: true,
+    });
     if (!ok) return;
-    removePassword.mutate(u.id, { onSuccess: () => toast("已取消"), onError: (e) => toast(e.message, "error") });
+    removePassword.mutate(u.id, {
+      onSuccess: () => toast("已取消"),
+      onError: (e) => toast(e.message, "error"),
+    });
   }
 
   return (
@@ -49,7 +83,12 @@ export function Members({ me }: { me: Me }) {
       title="成员"
       desc="用单点登录或飞书第一次登录的人会自动加入；用账号密码登录的成员在这里添加。管理员可以配置智能体、查看审计和用量。"
       actions={
-        <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setAdding(true)}>
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<Plus className="h-3.5 w-3.5" />}
+          onClick={() => setAdding(true)}
+        >
           添加成员
         </Button>
       }
@@ -95,16 +134,31 @@ export function Members({ me }: { me: Me }) {
                     </Td>
                     {feishu && (
                       <Td>
-                        <Badge tone={u.authorized ? "ok" : "neutral"}>{u.authorized ? "已授权" : "未授权"}</Badge>
+                        <Badge tone={u.authorized ? "ok" : "neutral"}>
+                          {u.authorized ? "已授权" : "未授权"}
+                        </Badge>
                       </Td>
                     )}
                     <Td className="text-muted tabular-nums">{u.runs}</Td>
                     <Td className="text-muted tabular-nums">{fmtTime(u.lastActiveAt)}</Td>
                     <Td>
-                      <Select size="sm" aria-label="角色" value={u.role} options={[...ROLES]} disabled={self} onChange={(role) => void update(u, { role })} className="w-[104px]" />
+                      <Select
+                        size="sm"
+                        aria-label="角色"
+                        value={u.role}
+                        options={[...ROLES]}
+                        disabled={self}
+                        onChange={(role) => void update(u, { role })}
+                        className="w-[104px]"
+                      />
                     </Td>
                     <Td>
-                      <Switch label="启用" checked={u.status === "active"} disabled={self} onChange={(v) => void setActive(u, v)} />
+                      <Switch
+                        label="启用"
+                        checked={u.status === "active"}
+                        disabled={self}
+                        onChange={(v) => void setActive(u, v)}
+                      />
                     </Td>
                     <Td>
                       <Menu
@@ -115,11 +169,18 @@ export function Members({ me }: { me: Me }) {
                           </IconButton>
                         }
                       >
-                        <MenuItem icon={<Lock className="h-4 w-4" />} onSelect={() => setTimeout(() => setEditing(u))}>
+                        <MenuItem
+                          icon={<Lock className="h-4 w-4" />}
+                          onSelect={() => setTimeout(() => setEditing(u))}
+                        >
                           {u.hasPassword ? "修改邮箱和密码" : "设置账号密码登录"}
                         </MenuItem>
                         {u.hasPassword && (
-                          <MenuItem icon={<X className="h-4 w-4" />} danger onSelect={() => void dropPassword(u)}>
+                          <MenuItem
+                            icon={<X className="h-4 w-4" />}
+                            danger
+                            onSelect={() => void dropPassword(u)}
+                          >
                             取消密码登录
                           </MenuItem>
                         )}
@@ -133,7 +194,14 @@ export function Members({ me }: { me: Me }) {
         )}
       </Card>
       <AccountDialog open={adding} onOpenChange={setAdding} />
-      {editing && <AccountDialog key={editing.id} member={editing} open onOpenChange={(o) => !o && setEditing(null)} />}
+      {editing && (
+        <AccountDialog
+          key={editing.id}
+          member={editing}
+          open
+          onOpenChange={(o) => !o && setEditing(null)}
+        />
+      )}
     </Page>
   );
 }

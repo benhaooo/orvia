@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
+
 import { Button, Input, cx } from "@/ui";
+
 import { usePasswordLogin } from "./api";
 import { enter, nextPath } from "./session";
 
@@ -15,7 +17,17 @@ export function PasswordForm({ className }: { className?: string }) {
 
   return (
     <form onSubmit={submit} className={cx("space-y-3", className)}>
-      <Input className="h-11" type="email" name="email" autoComplete="username" placeholder="邮箱" aria-label="邮箱" value={email} onChange={(e) => setEmail(e.target.value)} required />
+      <Input
+        className="h-11"
+        type="email"
+        name="email"
+        autoComplete="username"
+        placeholder="邮箱"
+        aria-label="邮箱"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        required
+      />
       <Input
         className="h-11"
         type="password"
@@ -28,7 +40,12 @@ export function PasswordForm({ className }: { className?: string }) {
         required
       />
       {login.error && <p className="text-[13px] text-bad">{login.error.message}</p>}
-      <Button type="submit" variant="primary" className="h-12 w-full" loading={login.isPending || login.isSuccess}>
+      <Button
+        type="submit"
+        variant="primary"
+        className="h-12 w-full"
+        loading={login.isPending || login.isSuccess}
+      >
         登录
       </Button>
     </form>

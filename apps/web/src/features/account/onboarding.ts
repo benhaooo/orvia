@@ -1,5 +1,7 @@
 import { useEffect } from "react";
+
 import { navigate } from "@/app/router";
+
 import { useProfile } from "./api";
 
 const key = (userId: string) => `orvia:link-later:${userId}`;
@@ -28,7 +30,13 @@ let sent = false;
  */
 export function useLinkFirst(userId: string, path: string) {
   const { data } = useProfile();
-  const go = !!data && data.feishu.available && !data.feishu.linked && !skippedLink(userId) && path !== "/me" && !sent;
+  const go =
+    !!data &&
+    data.feishu.available &&
+    !data.feishu.linked &&
+    !skippedLink(userId) &&
+    path !== "/me" &&
+    !sent;
   useEffect(() => {
     if (!go) return;
     sent = true;

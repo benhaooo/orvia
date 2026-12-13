@@ -16,7 +16,13 @@ export function Segmented<T extends string | number>({
   "aria-label"?: string;
 }) {
   return (
-    <div role="group" aria-label={ariaLabel} className={cx("inline-flex max-w-full overflow-x-auto rounded-xl bg-sunken p-0.5 text-[13px]", className)}>
+    <fieldset
+      aria-label={ariaLabel}
+      className={cx(
+        "inline-flex max-w-full min-w-0 overflow-x-auto rounded-xl bg-sunken p-0.5 text-[13px]",
+        className,
+      )}
+    >
       {options.map((o) => (
         <button
           key={String(o.value)}
@@ -26,12 +32,14 @@ export function Segmented<T extends string | number>({
           onClick={() => onChange(o.value)}
           className={cx(
             "shrink-0 rounded-[10px] px-3 py-1 whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-60",
-            o.value === value ? "bg-panel font-medium text-fg shadow-soft" : "text-muted hover:text-fg",
+            o.value === value
+              ? "bg-panel font-medium text-fg shadow-soft"
+              : "text-muted hover:text-fg",
           )}
         >
           {o.label}
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }

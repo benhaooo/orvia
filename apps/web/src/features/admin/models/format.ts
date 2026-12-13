@@ -1,6 +1,7 @@
 import type { ModelEntry, ModelInput, Price } from "./types";
 
-export const tokensText = (n: number | null | undefined, fallback: number) => `${Math.round((n || fallback) / 1000)}K`;
+export const tokensText = (n: number | null | undefined, fallback: number) =>
+  `${Math.round((n || fallback) / 1000)}K`;
 
 export function priceText(p: Price | null) {
   if (!p) return "未填单价";

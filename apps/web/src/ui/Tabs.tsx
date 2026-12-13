@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { Tabs as T } from "radix-ui";
+import type { ReactNode } from "react";
 
 export function Tabs<V extends string>({
   value,
@@ -19,14 +19,19 @@ export function Tabs<V extends string>({
           <T.Trigger
             key={t.value}
             value={t.value}
-            className="relative -mb-px flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2.5 text-[14px] text-muted outline-none transition-colors hover:text-fg focus-visible:text-fg data-[state=active]:border-fg data-[state=active]:font-medium data-[state=active]:text-fg"
+            className="relative -mb-px flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2.5 text-[14px] text-muted transition-colors outline-none hover:text-fg focus-visible:text-fg data-[state=active]:border-fg data-[state=active]:font-medium data-[state=active]:text-fg"
           >
             {t.label}
           </T.Trigger>
         ))}
       </T.List>
       {tabs.map((t) => (
-        <T.Content key={t.value} value={t.value} forceMount={keepMounted || undefined} className="fade-up pt-6 outline-none data-[state=inactive]:hidden">
+        <T.Content
+          key={t.value}
+          value={t.value}
+          forceMount={keepMounted || undefined}
+          className="fade-up pt-6 outline-none data-[state=inactive]:hidden"
+        >
           {t.content}
         </T.Content>
       ))}

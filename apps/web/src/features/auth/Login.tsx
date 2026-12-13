@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
+
 import { Failed, cx } from "@/ui";
 import { Building, ChevronDown, Logo, Spinner } from "@/ui/icons";
+
 import { useSignInMethods } from "./api";
 import { FEISHU_BLUE, FeishuGlyph } from "./FeishuLogo";
 import { PasswordForm } from "./PasswordForm";
@@ -16,7 +18,8 @@ export function Login() {
   const local = params.has("local");
   const failure = params.get("error");
   // 仅在普通访问时自动跳转 SSO：刚退出登录时跳转会立刻重新登录，出错后跳转则会陷入死循环。
-  const redirect = data?.autoRedirect && !local && !failure && !params.has("signedout") ? data.providers[0] : null;
+  const redirect =
+    data?.autoRedirect && !local && !failure && !params.has("signedout") ? data.providers[0] : null;
 
   useEffect(() => {
     if (redirect) location.replace(startURL(redirect));
@@ -47,7 +50,11 @@ export function Login() {
   return (
     <Shell>
       <Heading eyebrow={data.company} title={TAGLINE} />
-      {failure && <p className="mt-6 rounded-xl bg-bad/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-bad">{failure}</p>}
+      {failure && (
+        <p className="mt-6 rounded-xl bg-bad/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-bad">
+          {failure}
+        </p>
+      )}
       {redirect ? (
         <div className="mt-10 space-y-5 text-center">
           <div className="flex items-center justify-center gap-2.5 text-sm text-muted">
@@ -85,7 +92,10 @@ function Methods({ data, expandPassword }: { data: SignInMethods; expandPassword
         ))}
       </div>
       {fold ? (
-        <Fold label={data.password === "admins" ? "管理员登录" : "账号密码登录"} open={expandPassword}>
+        <Fold
+          label={data.password === "admins" ? "管理员登录" : "账号密码登录"}
+          open={expandPassword}
+        >
           <PasswordForm />
         </Fold>
       ) : (
@@ -101,10 +111,18 @@ function Methods({ data, expandPassword }: { data: SignInMethods; expandPassword
 }
 
 function ProviderButton({ m, primary }: { m: SignInMethod; primary: boolean }) {
-  const base = "flex h-12 w-full items-center justify-center gap-2.5 rounded-xl text-[15px] font-medium transition";
+  const base =
+    "flex h-12 w-full items-center justify-center gap-2.5 rounded-xl text-[15px] font-medium transition";
   if (m.type === "feishu") {
     return (
-      <a href={startURL(m)} className={cx(base, "text-white shadow-[0_6px_20px_-8px_rgb(51_112_255/0.7)] hover:brightness-110")} style={{ background: FEISHU_BLUE }}>
+      <a
+        href={startURL(m)}
+        className={cx(
+          base,
+          "text-white shadow-[0_6px_20px_-8px_rgb(51_112_255/0.7)] hover:brightness-110",
+        )}
+        style={{ background: FEISHU_BLUE }}
+      >
         <svg viewBox="0 0 48 48" className="h-[18px] w-[18px]" aria-hidden>
           <FeishuGlyph />
         </svg>
@@ -113,14 +131,28 @@ function ProviderButton({ m, primary }: { m: SignInMethod; primary: boolean }) {
     );
   }
   return (
-    <a href={startURL(m)} className={cx(base, primary ? "bg-fg text-panel hover:bg-fg/85" : "border border-line bg-panel hover:bg-sunken")}>
+    <a
+      href={startURL(m)}
+      className={cx(
+        base,
+        primary ? "bg-fg text-panel hover:bg-fg/85" : "border border-line bg-panel hover:bg-sunken",
+      )}
+    >
       <Building className="h-[18px] w-[18px]" />
       {m.name}
     </a>
   );
 }
 
-function Fold({ label, open: initial, children }: { label: string; open: boolean; children: ReactNode }) {
+function Fold({
+  label,
+  open: initial,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(initial);
   return (
     <div className="mt-6">
@@ -130,7 +162,7 @@ function Fold({ label, open: initial, children }: { label: string; open: boolean
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="mx-auto flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] text-faint outline-none transition-colors hover:text-fg focus-visible:ring-4 focus-visible:ring-accent/15"
+          className="mx-auto flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] text-faint transition-colors outline-none hover:text-fg focus-visible:ring-4 focus-visible:ring-accent/15"
         >
           {label}
           <ChevronDown className="h-3.5 w-3.5" />
@@ -156,9 +188,13 @@ function Shell({ wide, children }: { wide?: boolean; children: ReactNode }) {
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 -top-48 h-[520px]"
-        style={{ background: "radial-gradient(45% 55% at 50% 40%, var(--accent-soft), transparent 70%)" }}
+        style={{
+          background: "radial-gradient(45% 55% at 50% 40%, var(--accent-soft), transparent 70%)",
+        }}
       />
-      <div className={cx("fade-up relative w-full", wide ? "max-w-[420px]" : "max-w-[340px]")}>{children}</div>
+      <div className={cx("fade-up relative w-full", wide ? "max-w-[420px]" : "max-w-[340px]")}>
+        {children}
+      </div>
       <span className="absolute bottom-6 text-[12px] tracking-wide text-faint">Orvia</span>
     </div>
   );

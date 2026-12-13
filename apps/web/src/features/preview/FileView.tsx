@@ -1,6 +1,8 @@
 import { useState, type ComponentType } from "react";
+
 import { Badge, Tooltip } from "@/ui";
 import { Download } from "@/ui/icons";
+
 import { fileUrl, usePreviewState } from "./api";
 import type { PreviewFile, PreviewKind } from "./types";
 import { Notice, ToolbarSlot, Waiting, type ViewerProps } from "./views/common";
@@ -40,7 +42,10 @@ export function FileView({ file }: { file: PreviewFile }) {
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-5 text-[12px] text-faint">
         {data && <Badge>{LABEL[data.kind]}</Badge>}
         <span className="min-w-0 flex-1 truncate">{file.name}</span>
-        <div ref={setSlot} className="flex shrink-0 items-center gap-0.5 border-r border-line pr-2 empty:hidden" />
+        <div
+          ref={setSlot}
+          className="flex shrink-0 items-center gap-0.5 border-r border-line pr-2 empty:hidden"
+        />
         <Tooltip content="下载">
           <a
             href={fileUrl(file.id)}
@@ -56,12 +61,18 @@ export function FileView({ file }: { file: PreviewFile }) {
         {isLoading ? (
           <Waiting text="正在打开…" />
         ) : error ? (
-          <Notice tone="bad">{(error as Error).message}</Notice>
+          <Notice tone="bad">{error.message}</Notice>
         ) : data?.status === "pending" ? (
           late ? (
             <Notice>预览还没生成好，请稍后再打开，或下载后查看</Notice>
           ) : (
-            <Waiting text={data.retry ? `上次转换没成功（${data.retry}），正在重试…` : "正在生成预览，通常十几秒…"} />
+            <Waiting
+              text={
+                data.retry
+                  ? `上次转换没成功（${data.retry}），正在重试…`
+                  : "正在生成预览，通常十几秒…"
+              }
+            />
           )
         ) : data?.status === "ready" ? (
           <Viewer kind={data.kind} file={file} />

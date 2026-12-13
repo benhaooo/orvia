@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+
 import type { AvatarState } from "@/features/persona";
+
 import type { Block } from "../blocks";
 
 type ReplyBlock = Extract<Block, { kind: "reply" }>;
@@ -21,7 +23,12 @@ const BY_TOOL: Record<string, AvatarState> = {
   manage_scheduled_task: "sched",
 };
 
-const BY_KIND: Record<string, AvatarState> = { search: "search", read: "read", send: "send", write: "compute" };
+const BY_KIND: Record<string, AvatarState> = {
+  search: "search",
+  read: "read",
+  send: "send",
+  write: "compute",
+};
 
 /** 依次按内置工具名、描述声明的 kind、连接器工具名中的动作词推断头像状态。 */
 export function toolState(name: string, kind?: string): AvatarState {
@@ -50,20 +57,18 @@ export function endState(b: ReplyBlock): AvatarState | null {
 }
 
 export function useReplyAvatar(b: ReplyBlock): { state: AvatarState; animate: boolean } {
+  // live 从 true 变为 false 的那一刻，短暂展示结束态。
+  const [wasLive, setWasLive] = useState(b.live);
   const [ended, setEnded] = useState<AvatarState | null>(null);
-  const wasLive = useRef(b.live);
+  if (wasLive !== b.live) {
+    setWasLive(b.live);
+    setEnded(wasLive ? endState(b) : null);
+  }
   useEffect(() => {
-    const finished = wasLive.current && !b.live;
-    wasLive.current = b.live;
-    if (b.live) setEnded(null);
-    if (!finished) return;
-    const s = endState(b);
-    if (!s) return;
-    setEnded(s);
-    const timer = setTimeout(() => setEnded(null), s === "error" ? 2400 : 1600);
+    if (!ended) return;
+    const timer = setTimeout(() => setEnded(null), ended === "error" ? 2400 : 1600);
     return () => clearTimeout(timer);
-    // 仅关心 live 从 true 变为 false 的瞬间，块内其余字段在触发时即时读取
-  }, [b.live]);
+  }, [ended]);
   if (b.live) return { state: liveState(b), animate: true };
   if (ended) return { state: ended, animate: true };
   return { state: "idle", animate: false };

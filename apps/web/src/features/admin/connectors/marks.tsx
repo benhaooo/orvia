@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { siAtlassian, siGithub, siLinear, siNotion, siSentry } from "simple-icons";
+
 import { FEISHU_BLUE, FeishuGlyph } from "@/features/auth";
 import { cx } from "@/ui";
 
@@ -26,7 +27,10 @@ const BRANDS: Record<string, Mark> = {
   sentry: { bg: `#${siSentry.hex}`, logo: siSentry.path },
   github: { bg: `#${siGithub.hex}`, logo: siGithub.path },
   // Simple Icons 未收录高德地图，手绘蓝底白色导航箭头。
-  amap: { bg: "linear-gradient(145deg, #3aa0ff, #1a6dff)", logo: "M3.5 10.6 20.5 3.5 13.4 20.5l-2.3-7.6z" },
+  amap: {
+    bg: "linear-gradient(145deg, #3aa0ff, #1a6dff)",
+    logo: "M3.5 10.6 20.5 3.5 13.4 20.5l-2.3-7.6z",
+  },
   // 飞书内置工具包图标。
   feishu: { bg: "#ffffff", fg: FEISHU_BLUE, art: { viewBox: "0 0 48 48", node: <FeishuGlyph /> } },
 };
@@ -68,14 +72,30 @@ export function ConnectorMark({
   const [broken, setBroken] = useState<string | null>(null);
   if (iconUrl && broken !== iconUrl)
     return (
-      <span className={cx("grid shrink-0 place-items-center overflow-hidden bg-panel shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]", size, muted && "opacity-50 grayscale")}>
-        <img src={iconUrl} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={() => setBroken(iconUrl)} />
+      <span
+        className={cx(
+          "grid shrink-0 place-items-center overflow-hidden bg-panel shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]",
+          size,
+          muted && "opacity-50 grayscale",
+        )}
+      >
+        <img
+          src={iconUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
+          onError={() => setBroken(iconUrl)}
+        />
       </span>
     );
   const m = markOf(template);
   return (
     <span
-      className={cx("grid shrink-0 place-items-center", size, muted ? "bg-sunken text-faint" : "shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]")}
+      className={cx(
+        "grid shrink-0 place-items-center",
+        size,
+        muted ? "bg-sunken text-faint" : "shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]",
+      )}
       style={muted ? undefined : { background: m.bg, color: m.fg ?? "#fff" }}
     >
       {m.art ? (
@@ -87,7 +107,16 @@ export function ConnectorMark({
           <path d={m.logo} />
         </svg>
       ) : (
-        <svg viewBox="0 0 24 24" className="h-[54%] w-[54%]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg
+          viewBox="0 0 24 24"
+          className="h-[54%] w-[54%]"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
           {m.glyph}
         </svg>
       )}

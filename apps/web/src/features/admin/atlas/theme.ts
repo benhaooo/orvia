@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+
 import type { Tone } from "./types";
 
 export interface Theme {
@@ -50,7 +51,8 @@ export function useTheme(): Theme {
   return theme;
 }
 
-export const toneColor = (t: Theme, tone: Tone) => ({ request: t.fg, call: t.accent, reply: t.ok, error: t.bad })[tone];
+export const toneColor = (t: Theme, tone: Tone) =>
+  ({ request: t.fg, call: t.accent, reply: t.ok, error: t.bad })[tone];
 
 const cache = new Map<string, [number, number, number]>();
 export function rgba(hex: string, a: number) {

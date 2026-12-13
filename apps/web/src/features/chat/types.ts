@@ -35,7 +35,14 @@ export interface ConversationFile {
   source: "input" | "output";
   mimeType: string;
   preview: PreviewKind;
-  versions: { id: string; version: number; size: number; delivered: boolean; runId: string | null; createdAt: string }[];
+  versions: {
+    id: string;
+    version: number;
+    size: number;
+    delivered: boolean;
+    runId: string | null;
+    createdAt: string;
+  }[];
 }
 
 export interface UiEvent {

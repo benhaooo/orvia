@@ -8,9 +8,12 @@ type P = { className?: string };
 const STROKE = 1.75;
 
 function icon(Icon: L.LucideIcon) {
-  const C = ({ className = "h-4 w-4" }: P) => <Icon className={className} strokeWidth={STROKE} aria-hidden />;
-  C.displayName = Icon.displayName;
-  return C;
+  return Object.assign(
+    ({ className = "h-4 w-4" }: P) => (
+      <Icon className={className} strokeWidth={STROKE} aria-hidden />
+    ),
+    { displayName: Icon.displayName },
+  );
 }
 
 export const Plus = icon(L.Plus);

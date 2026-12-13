@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
 import { AlertDialog as A } from "radix-ui";
+import { useEffect, useState, type ReactNode } from "react";
+
 import { Button } from "./Button";
 
 interface Request {
@@ -12,9 +13,9 @@ interface Request {
 
 let show: ((r: Request) => void) | null = null;
 
-/** 弹出自定义确认框并等待用户操作，确认后 resolve 为 true。需预先挂载 <ConfirmHost />。 */
+/** 弹出自定义确认框并等待用户操作，确认后 resolve 为 true。需预先挂载 <ConfirmHost />；未挂载时按取消处理。 */
 export function confirmDialog(opts: Omit<Request, "resolve">): Promise<boolean> {
-  return new Promise((resolve) => (show ? show({ ...opts, resolve }) : resolve(window.confirm(String(opts.title)))));
+  return new Promise((resolve) => (show ? show({ ...opts, resolve }) : resolve(false)));
 }
 
 export function ConfirmHost() {
@@ -37,7 +38,11 @@ export function ConfirmHost() {
         <A.Overlay className="overlay fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px] dark:bg-black/60" />
         <A.Content className="pop fixed top-1/2 left-1/2 z-50 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-panel p-5 shadow-float outline-none">
           <A.Title className="text-[16px] font-semibold tracking-tight">{req?.title}</A.Title>
-          <A.Description className={req?.body ? "mt-2 text-[14px] leading-relaxed text-muted" : "sr-only"}>{req?.body ?? req?.title}</A.Description>
+          <A.Description
+            className={req?.body ? "mt-2 text-[14px] leading-relaxed text-muted" : "sr-only"}
+          >
+            {req?.body ?? req?.title}
+          </A.Description>
           <div className="mt-5 flex justify-end gap-2">
             <A.Cancel asChild>
               <Button onClick={() => close(false)}>取消</Button>

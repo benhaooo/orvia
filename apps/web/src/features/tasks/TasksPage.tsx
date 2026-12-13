@@ -1,14 +1,28 @@
 import { useState } from "react";
+
 import { linkClick } from "@/app/router";
 import { PaneHeader } from "@/layout/PaneHeader";
 import { fmtWhen } from "@/lib/format";
-import { Badge, Button, Card, Empty, IconButton, Loading, Switch, confirmDialog, cx, toast } from "@/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  IconButton,
+  Loading,
+  Switch,
+  confirmDialog,
+  cx,
+  toast,
+} from "@/ui";
 import { Clock, Trash } from "@/ui/icons";
+
 import { useMyTasks, useTaskAction, type TaskAction } from "./api";
 import { targetText } from "./format";
 import type { ScheduledTask } from "./types";
 
-const EXAMPLE = "每个工作日早上 9 点，把 test 群前一天的讨论总结一下发给我：讨论了什么、定了什么、谁负责什么";
+const EXAMPLE =
+  "每个工作日早上 9 点，把 test 群前一天的讨论总结一下发给我：讨论了什么、定了什么、谁负责什么";
 
 export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> }) {
   const { data: tasks } = useMyTasks();
@@ -18,7 +32,12 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
   async function act(t: ScheduledTask, what: TaskAction) {
     if (
       what === "delete" &&
-      !(await confirmDialog({ title: `删除定时任务「${t.name}」？`, body: "删除后不再运行，已有的运行记录保留。", confirmLabel: "删除", danger: true }))
+      !(await confirmDialog({
+        title: `删除定时任务「${t.name}」？`,
+        body: "删除后不再运行，已有的运行记录保留。",
+        confirmLabel: "删除",
+        danger: true,
+      }))
     )
       return;
     setBusy(t.id + what);
@@ -36,7 +55,7 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
   return (
     <>
       <PaneHeader title="我的定时任务" meta={tasks && <Badge>{tasks.length}</Badge>} />
-      <div className="min-h-0 flex-1 page-scroll overflow-y-auto">
+      <div className="page-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[760px] px-5 py-8 md:px-8">
           <div className="rounded-2xl bg-sunken px-5 py-4">
             <div className="text-[15px] font-medium">在对话里告诉助手就能创建</div>
@@ -61,22 +80,34 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
                 <Card key={t.id} className={cx("p-5", !t.enabled && "opacity-70")}>
                   <div className="flex items-start gap-3.5">
                     <span
-                      className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-xl", t.enabled ? "bg-accent-soft text-accent" : "bg-sunken text-faint")}
+                      className={cx(
+                        "grid h-10 w-10 shrink-0 place-items-center rounded-xl",
+                        t.enabled ? "bg-accent-soft text-accent" : "bg-sunken text-faint",
+                      )}
                     >
                       <Clock className="h-5 w-5" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[15px] font-medium">{t.name}</span>
-                        <Badge tone={t.enabled ? "ok" : "neutral"}>{t.enabled ? "运行中" : "已暂停"}</Badge>
+                        <Badge tone={t.enabled ? "ok" : "neutral"}>
+                          {t.enabled ? "运行中" : "已暂停"}
+                        </Badge>
                         <span className="ml-auto">
-                          <Switch label={t.enabled ? "暂停" : "恢复"} checked={t.enabled} disabled={!!busy} onChange={() => void act(t, "toggle")} />
+                          <Switch
+                            label={t.enabled ? "暂停" : "恢复"}
+                            checked={t.enabled}
+                            disabled={!!busy}
+                            onChange={() => void act(t, "toggle")}
+                          />
                         </span>
                       </div>
                       <div className="mt-1 text-[14px] text-muted">
                         {t.schedule} · 发到{targetText(t.target)}
                       </div>
-                      <p className="mt-2 line-clamp-2 text-[13.5px] leading-relaxed text-faint">{t.prompt}</p>
+                      <p className="mt-2 line-clamp-2 text-[13.5px] leading-relaxed text-faint">
+                        {t.prompt}
+                      </p>
                       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-faint">
                         <span>下次：{t.enabled ? fmtWhen(t.nextRunAt) : "—"}</span>
                         <span>
@@ -84,7 +115,11 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
                           {t.lastStatus === "failed" && <span className="ml-1 text-bad">失败</span>}
                         </span>
                         {t.conversationId && (
-                          <a href={`/c/${t.conversationId}`} onClick={linkClick(`/c/${t.conversationId}`)} className="text-accent hover:underline">
+                          <a
+                            href={`/c/${t.conversationId}`}
+                            onClick={linkClick(`/c/${t.conversationId}`)}
+                            className="text-accent hover:underline"
+                          >
                             运行记录
                           </a>
                         )}
@@ -92,10 +127,20 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
                     </div>
                   </div>
                   <div className="mt-4 flex justify-end gap-2 border-t border-line pt-3">
-                    <IconButton label="删除" onClick={() => void act(t, "delete")} disabled={!!busy} className="mr-auto hover:text-bad">
+                    <IconButton
+                      label="删除"
+                      onClick={() => void act(t, "delete")}
+                      disabled={!!busy}
+                      className="mr-auto hover:text-bad"
+                    >
                       <Trash className="h-4 w-4" />
                     </IconButton>
-                    <Button size="sm" onClick={() => void act(t, "run")} loading={busy === t.id + "run"} disabled={!!busy}>
+                    <Button
+                      size="sm"
+                      onClick={() => void act(t, "run")}
+                      loading={busy === t.id + "run"}
+                      disabled={!!busy}
+                    >
                       立即运行
                     </Button>
                   </div>

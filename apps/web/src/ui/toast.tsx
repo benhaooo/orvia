@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
 import { Toast as T } from "radix-ui";
+import { useEffect, useState } from "react";
+
 import { cx } from "./cx";
 import { Check, X } from "./icons";
 
@@ -35,7 +36,16 @@ export function ToastHost() {
           onOpenChange={(open) => !open && setItems((xs) => xs.filter((x) => x.id !== t.id))}
           className="toast flex items-center gap-2.5 rounded-xl border border-line bg-panel py-2.5 pr-3 pl-3 text-[13.5px] shadow-float"
         >
-          <span className={cx("grid h-5 w-5 shrink-0 place-items-center rounded-full", t.tone === "error" ? "bg-bad/10 text-bad" : t.tone === "ok" ? "bg-ok/10 text-ok" : "bg-sunken text-muted")}>
+          <span
+            className={cx(
+              "grid h-5 w-5 shrink-0 place-items-center rounded-full",
+              t.tone === "error"
+                ? "bg-bad/10 text-bad"
+                : t.tone === "ok"
+                  ? "bg-ok/10 text-ok"
+                  : "bg-sunken text-muted",
+            )}
+          >
             {t.tone === "error" ? <X className="h-3 w-3" /> : <Check className="h-3 w-3" />}
           </span>
           <T.Description className="min-w-0 flex-1">{t.text}</T.Description>

@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
+
 import { FeishuGlyph } from "@/features/auth";
 import { Badge, cx } from "@/ui";
 import { Check, Globe, X } from "@/ui/icons";
+
 import type { Check as CheckT, PlatformStatus } from "./types";
 
 const STATUS: Record<PlatformStatus, { text: string; tone: "ok" | "warn" | "bad" | "neutral" }> = {
@@ -17,7 +19,14 @@ export function StatusBadge({ status }: { status: PlatformStatus }) {
   const s = STATUS[status];
   return (
     <Badge tone={s.tone}>
-      {s.tone !== "neutral" && <span className={cx("h-1.5 w-1.5 rounded-full", s.tone === "ok" ? "bg-ok" : s.tone === "warn" ? "bg-warn" : "bg-bad")} />}
+      {s.tone !== "neutral" && (
+        <span
+          className={cx(
+            "h-1.5 w-1.5 rounded-full",
+            s.tone === "ok" ? "bg-ok" : s.tone === "warn" ? "bg-warn" : "bg-bad",
+          )}
+        />
+      )}
       {s.text}
     </Badge>
   );
@@ -58,18 +67,42 @@ const LOGOS: Record<string, { bg: string; fg: string; viewBox: string; logo: Rea
   },
 };
 
-export function PlatformMark({ id, size = "h-11 w-11", muted }: { id: string; size?: string; muted?: boolean }) {
+export function PlatformMark({
+  id,
+  size = "h-11 w-11",
+  muted,
+}: {
+  id: string;
+  size?: string;
+  muted?: boolean;
+}) {
   if (id === "web")
     return (
-      <span className={cx("grid shrink-0 place-items-center rounded-[14px] bg-sunken text-muted", size)}>
+      <span
+        className={cx("grid shrink-0 place-items-center rounded-[14px] bg-sunken text-muted", size)}
+      >
         <Globe className="h-5 w-5" />
       </span>
     );
   const m = LOGOS[id];
-  if (!m) return <span className={cx("grid shrink-0 place-items-center rounded-[14px] bg-sunken font-semibold text-faint", size)}>{id.slice(0, 1)}</span>;
+  if (!m)
+    return (
+      <span
+        className={cx(
+          "grid shrink-0 place-items-center rounded-[14px] bg-sunken font-semibold text-faint",
+          size,
+        )}
+      >
+        {id.slice(0, 1)}
+      </span>
+    );
   return (
     <span
-      className={cx("grid shrink-0 place-items-center rounded-[14px] shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]", size, muted && "bg-sunken text-faint")}
+      className={cx(
+        "grid shrink-0 place-items-center rounded-[14px] shadow-[inset_0_0_0_1px_rgb(128_128_128/0.2)]",
+        size,
+        muted && "bg-sunken text-faint",
+      )}
       style={muted ? undefined : { background: m.bg, color: m.fg }}
     >
       <svg viewBox={m.viewBox} className="h-[56%] w-[56%]" aria-hidden>
@@ -109,14 +142,17 @@ function StateIcon({ state }: { state: CheckT["state"] }) {
         <X className="h-3 w-3" />
       </span>
     );
-  if (state === "warn") return <span className={cx(cls, "bg-warn/12 text-[12px] font-bold text-warn")}>!</span>;
+  if (state === "warn")
+    return <span className={cx(cls, "bg-warn/12 text-[12px] font-bold text-warn")}>!</span>;
   return <span className={cx(cls, "bg-sunken text-faint")}>–</span>;
 }
 
 export function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
-      <div className="text-[20px] leading-none font-semibold tracking-tight tabular-nums">{value}</div>
+      <div className="text-[20px] leading-none font-semibold tracking-tight tabular-nums">
+        {value}
+      </div>
       <div className="mt-1.5 truncate text-[12px] text-faint">{label}</div>
     </div>
   );

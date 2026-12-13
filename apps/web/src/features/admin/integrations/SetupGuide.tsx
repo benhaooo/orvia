@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+
 import { Card, CopyButton } from "@/ui";
 import { External } from "@/ui/icons";
+
 import type { Edition, FeishuDetail } from "./types";
 
 export function SetupGuide({ setup, edition }: { setup: FeishuDetail["setup"]; edition: Edition }) {
@@ -11,11 +13,20 @@ export function SetupGuide({ setup, edition }: { setup: FeishuDetail["setup"]; e
     <Card className="p-6">
       <ol className="space-y-7">
         <Step n={1} title="创建企业自建应用，添加「机器人」能力">
-          <a href={consoleUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline">
+          <a
+            href={consoleUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-accent hover:underline"
+          >
             打开开放平台 <External className="h-3.5 w-3.5" />
           </a>
         </Step>
-        <Step n={2} title="权限管理 · 应用身份权限" copy={setup.appScopes.map((s) => s.scope).join(",")}>
+        <Step
+          n={2}
+          title="权限管理 · 应用身份权限"
+          copy={setup.appScopes.map((s) => s.scope).join(",")}
+        >
           <ScopeList scopes={setup.appScopes} />
         </Step>
         <Step n={3} title="权限管理 · 用户身份权限" copy={userScopes.map((s) => s.scope).join(",")}>
@@ -32,22 +43,40 @@ export function SetupGuide({ setup, edition }: { setup: FeishuDetail["setup"]; e
               <li key={e.key} className="flex items-center gap-2">
                 <span className="w-9 shrink-0 text-faint">{e.kind}</span>
                 <span>{e.name}</span>
-                <code className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[12px]">{e.key}</code>
+                <code className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[12px]">
+                  {e.key}
+                </code>
               </li>
             ))}
           </ul>
         </Step>
-        <Step n={6} title="创建版本并发布">可用范围先选自己或测试的同事，确认没问题再扩大。</Step>
-        <Step n={7} title="回到这里，在「配置」里填 App ID 和 App Secret，测试连接后保存">保存后几秒内机器人上线，「运行状况」里能看到连接和事件是否正常。</Step>
+        <Step n={6} title="创建版本并发布">
+          可用范围先选自己或测试的同事，确认没问题再扩大。
+        </Step>
+        <Step n={7} title="回到这里，在「配置」里填 App ID 和 App Secret，测试连接后保存">
+          保存后几秒内机器人上线，「运行状况」里能看到连接和事件是否正常。
+        </Step>
       </ol>
     </Card>
   );
 }
 
-function Step({ n, title, copy, children }: { n: number; title: string; copy?: string; children: ReactNode }) {
+function Step({
+  n,
+  title,
+  copy,
+  children,
+}: {
+  n: number;
+  title: string;
+  copy?: string;
+  children: ReactNode;
+}) {
   return (
     <li className="flex gap-4">
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-fg text-[13px] font-semibold text-panel">{n}</span>
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-fg text-[13px] font-semibold text-panel">
+        {n}
+      </span>
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="flex items-center gap-2">
           <span className="text-[14.5px] font-medium">{title}</span>
@@ -64,7 +93,9 @@ function ScopeList({ scopes }: { scopes: FeishuDetail["setup"]["appScopes"] }) {
     <ul className="space-y-1">
       {scopes.map((s) => (
         <li key={s.scope} className="flex flex-wrap items-baseline gap-x-2">
-          <code className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[12px] text-fg">{s.scope}</code>
+          <code className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[12px] text-fg">
+            {s.scope}
+          </code>
           <span>{s.label}</span>
         </li>
       ))}

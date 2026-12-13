@@ -38,7 +38,18 @@ const PLANE: [number, number, string][] = [
   [1, 2, ART.fold],
 ];
 
-type Eyes = "open" | "blink" | "up" | "upRight" | "down" | "left" | "right" | "closed" | "happy" | "cross" | "wide";
+type Eyes =
+  | "open"
+  | "blink"
+  | "up"
+  | "upRight"
+  | "down"
+  | "left"
+  | "right"
+  | "closed"
+  | "happy"
+  | "cross"
+  | "wide";
 
 interface Pose {
   loaf: boolean;
@@ -58,7 +69,13 @@ export interface FrameOptions {
   shadow?: boolean;
 }
 
-export function frame(c: Character, palette: Record<string, string>, state: AvatarState, t: number, opts: FrameOptions = {}) {
+export function frame(
+  c: Character,
+  palette: Record<string, string>,
+  state: AvatarState,
+  t: number,
+  opts: FrameOptions = {},
+) {
   const { fidget = null, small = false, shadow = true } = opts;
   const px = new Map<string, string>();
   const [ox, oy] = c.frame.origin;
@@ -66,17 +83,34 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
   const ink = (role: keyof Character["roles"]) => palette[c.roles[role]];
   let dx = 0;
   let dy = 0;
-  const put = (x: number, y: number, color: string) => px.set(`${ox + dx + x},${oy + dy + y}`, color);
+  const put = (x: number, y: number, color: string) =>
+    px.set(`${ox + dx + x},${oy + dy + y}`, color);
   const fixed = (x: number, y: number, color: string) => px.set(`${ox + x},${oy + y}`, color);
   const sprite = (s: Sprite | undefined, shiftY = 0) =>
-    s?.rows.forEach((row, j) => [...row].forEach((ch, i) => ch !== "." && palette[ch] && put(s.at[0] + i, s.at[1] + j + shiftY, palette[ch])));
+    s?.rows.forEach((row, j) =>
+      Array.from(row).forEach(
+        (ch, i) => ch !== "." && palette[ch] && put(s.at[0] + i, s.at[1] + j + shiftY, palette[ch]),
+      ),
+    );
   const art = (rows: string[], inks: Record<string, string>, x: number, y: number, draw = fixed) =>
-    rows.forEach((row, j) => [...row].forEach((ch, i) => ch !== "." && draw(x + i, y + j, inks[ch])));
+    rows.forEach((row, j) =>
+      Array.from(row).forEach((ch, i) => ch !== "." && draw(x + i, y + j, inks[ch])),
+    );
   const rect = (x0: number, y0: number, x1: number, y1: number, color: string) => {
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) put(x, y, color);
   };
 
-  const p: Pose = { loaf: false, ears: "normal", eyes: "open", mouth: null, blush: false, tail: every(t, 8) ? "b" : "a", legs: true, armL: null, armR: null };
+  const p: Pose = {
+    loaf: false,
+    ears: "normal",
+    eyes: "open",
+    mouth: null,
+    blush: false,
+    tail: every(t, 8) ? "b" : "a",
+    legs: true,
+    armL: null,
+    armR: null,
+  };
   const after: (() => void)[] = [];
   const [fx, fy] = A.fx;
   const [hx, hy] = A.hold;
@@ -106,7 +140,9 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
         if (b >= 5 && b < 9) put(nx + 1, ny + 1, ART.glass);
         else if (b >= 9 && b < 13) rect(nx + 1, ny, nx + 2, ny + 1, ART.glass);
         else if (b >= 13 && b < 18) {
-          for (let x = nx + 1; x <= nx + 3; x++) for (let y = ny; y <= ny + 2; y++) if (x !== nx + 2 || y !== ny + 1) put(x, y, ART.glass);
+          for (let x = nx + 1; x <= nx + 3; x++)
+            for (let y = ny; y <= ny + 2; y++)
+              if (x !== nx + 2 || y !== ny + 1) put(x, y, ART.glass);
           put(nx + 1, ny, ART.white);
         }
       });
@@ -119,7 +155,14 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
         after.push(() => {
           if (k > 0) fixed(fx, fy - 2, ART.grey);
           if (k > 1) fixed(fx + 2, fy - 3, ART.grey);
-          if (k > 2) for (const [x, y] of [[4, -5], [5, -5], [4, -4], [5, -4]]) fixed(fx + x, fy + y, ART.grey);
+          if (k > 2)
+            for (const [x, y] of [
+              [4, -5],
+              [5, -5],
+              [4, -4],
+              [5, -4],
+            ])
+              fixed(fx + x, fy + y, ART.grey);
         });
       break;
     }
@@ -186,7 +229,14 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
       if (!small)
         after.push(() => {
           art(CLOCK, CLOCK_INK, fx + 1 + shake, fy - 6);
-          if (k < 6) for (const [x, y] of [[-1, -4], [-1, -2], [7, -4], [7, -2]]) fixed(fx + x, fy + y, ART.grey);
+          if (k < 6)
+            for (const [x, y] of [
+              [-1, -4],
+              [-1, -2],
+              [7, -4],
+              [7, -2],
+            ])
+              fixed(fx + x, fy + y, ART.grey);
         });
       break;
     }
@@ -202,7 +252,13 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
       break;
     }
     case "ask": {
-      Object.assign(p, { eyes: "wide", blush: true, ears: "perk", tail: "a", armL: every(t, 3) ? "wave" : "up" });
+      Object.assign(p, {
+        eyes: "wide",
+        blush: true,
+        ears: "perk",
+        tail: "a",
+        armL: every(t, 3) ? "wave" : "up",
+      });
       const k = t % 14;
       if (k === 9) p.loaf = true;
       if (k === 10 || k === 11) dy = -1;
@@ -211,11 +267,18 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
       break;
     }
     case "happy": {
-      Object.assign(p, { eyes: "happy", mouth: "open", blush: true, ears: "perk", tail: every(t, 2) ? "b" : "up" });
+      Object.assign(p, {
+        eyes: "happy",
+        mouth: "open",
+        blush: true,
+        ears: "perk",
+        tail: every(t, 2) ? "b" : "up",
+      });
       const k = t % 10;
       dy = [0, -1, -3, -4, -4, -3, -1, 0, 0, 0][k];
       if (k === 0 || k === 7) p.loaf = true;
-      if (!small) after.push(() => A.sparkles.forEach(([x, y], i) => sparkle(fixed, x, y, (t + i * 3) % 8)));
+      if (!small)
+        after.push(() => A.sparkles.forEach(([x, y], i) => sparkle(fixed, x, y, (t + i * 3) % 8)));
       break;
     }
     case "error": {
@@ -245,7 +308,14 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
   const [mx, my] = [A.mouth[0], A.mouth[1] + shift];
   if (p.mouth === "open") put(mx, my, ink("mouth"));
   if (p.mouth === "yawn") {
-    for (const [x, y] of [[-1, 0], [0, 0], [1, 0], [-1, 1], [1, 1]]) put(mx + x, my + y, ink("mouth"));
+    for (const [x, y] of [
+      [-1, 0],
+      [0, 0],
+      [1, 0],
+      [-1, 1],
+      [1, 1],
+    ])
+      put(mx + x, my + y, ink("mouth"));
     put(mx, my + 1, ink("blush"));
   }
   if (p.blush) for (const [x, y] of A.blush) put(x, y + shift, ink("blush"));
@@ -269,7 +339,13 @@ export function frame(c: Character, palette: Record<string, string>, state: Avat
 
 const every = (t: number, n: number) => Math.floor(t / n) % 2 === 1;
 
-function drawEyes(kind: Eyes, [[lx, ly], [rx, ry]]: Character["anchors"]["eyes"], shift: number, color: string, put: (x: number, y: number, c: string) => void) {
+function drawEyes(
+  kind: Eyes,
+  [[lx, ly], [rx, ry]]: Character["anchors"]["eyes"],
+  shift: number,
+  color: string,
+  put: (x: number, y: number, c: string) => void,
+) {
   const eyes: [number, number, boolean][] = [
     [lx, ly + shift, true],
     [rx, ry + shift, false],
@@ -332,10 +408,22 @@ function drawEyes(kind: Eyes, [[lx, ly], [rx, ry]]: Character["anchors"]["eyes"]
   }
 }
 
-function sparkle(draw: (x: number, y: number, c: string) => void, x: number, y: number, phase: number) {
+function sparkle(
+  draw: (x: number, y: number, c: string) => void,
+  x: number,
+  y: number,
+  phase: number,
+) {
   if (phase >= 6) return;
   draw(x, y, ART.mark);
-  if (phase === 2 || phase === 3) for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) draw(x + i, y + j, ART.mark);
+  if (phase === 2 || phase === 3)
+    for (const [i, j] of [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ])
+      draw(x + i, y + j, ART.mark);
 }
 
 export function runs(px: Map<string, string>) {
@@ -349,9 +437,10 @@ export function runs(px: Map<string, string>) {
   const out: { x: number; y: number; w: number; color: string }[] = [];
   for (const [y, row] of rows) {
     row.sort((a, b) => a[0] - b[0]);
-    for (let i = 0; i < row.length; ) {
+    for (let i = 0; i < row.length;) {
       let j = i;
-      while (j + 1 < row.length && row[j + 1][0] === row[j][0] + 1 && row[j + 1][1] === row[i][1]) j++;
+      while (j + 1 < row.length && row[j + 1][0] === row[j][0] + 1 && row[j + 1][1] === row[i][1])
+        j++;
       out.push({ x: row[i][0], y, w: j - i + 1, color: row[i][1] });
       i = j + 1;
     }

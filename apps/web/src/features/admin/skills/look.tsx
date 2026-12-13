@@ -1,5 +1,21 @@
 import { cx } from "@/ui";
-import { Calendar, Chart, Code, Doc, FilePdf, FileSheet, FileSlides, Image, Mail, Palette, Pen, Search, Sparkles, Translate } from "@/ui/icons";
+import {
+  Calendar,
+  Chart,
+  Code,
+  Doc,
+  FilePdf,
+  FileSheet,
+  FileSlides,
+  Image,
+  Mail,
+  Palette,
+  Pen,
+  Search,
+  Sparkles,
+  Translate,
+} from "@/ui/icons";
+
 import type { Skill, SkillProfile } from "../sandbox/types";
 
 export const CATEGORIES: { value: string; label: string }[] = [
@@ -41,9 +57,19 @@ const TINT: Record<string, string> = {
   other: "bg-stone-500/12 text-stone-600 dark:text-stone-300",
 };
 
-export function look(s: Pick<Skill, "name" | "description" | "profile">): SkillProfile & { pending: boolean } {
+export function look(
+  s: Pick<Skill, "name" | "description" | "profile">,
+): SkillProfile & { pending: boolean } {
   if (s.profile) return { ...s.profile, pending: false };
-  return { title: s.name, summary: s.description, details: s.description, category: "other", icon: "sparkles", examples: [], pending: true };
+  return {
+    title: s.name,
+    summary: s.description,
+    details: s.description,
+    category: "other",
+    icon: "sparkles",
+    examples: [],
+    pending: true,
+  };
 }
 
 const SIZES = {
@@ -53,10 +79,24 @@ const SIZES = {
   lg: ["h-11 w-11 rounded-xl", "h-5 w-5"],
 };
 
-export function SkillIcon({ icon, category, size = "md" }: { icon: string; category: string; size?: keyof typeof SIZES }) {
+export function SkillIcon({
+  icon,
+  category,
+  size = "md",
+}: {
+  icon: string;
+  category: string;
+  size?: keyof typeof SIZES;
+}) {
   const Icon = ICONS[icon] ?? Sparkles;
   return (
-    <span className={cx("grid shrink-0 place-items-center", TINT[category] ?? TINT.other, SIZES[size][0])}>
+    <span
+      className={cx(
+        "grid shrink-0 place-items-center",
+        TINT[category] ?? TINT.other,
+        SIZES[size][0],
+      )}
+    >
       <Icon className={SIZES[size][1]} />
     </span>
   );

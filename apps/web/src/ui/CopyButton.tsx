@@ -1,9 +1,18 @@
 import { useState } from "react";
+
 import { IconButton } from "./Button";
 import { Check, Copy } from "./icons";
 import { toast } from "./toast";
 
-export function CopyButton({ value, label = "复制", className }: { value: string; label?: string; className?: string }) {
+export function CopyButton({
+  value,
+  label = "复制",
+  className,
+}: {
+  value: string;
+  label?: string;
+  className?: string;
+}) {
   const [done, setDone] = useState(false);
   return (
     <IconButton

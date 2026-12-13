@@ -1,7 +1,23 @@
 import { targetText, type ScheduledTask } from "@/features/tasks";
 import { fmtWhen } from "@/lib/format";
-import { Badge, Card, Empty, IconButton, Loading, Switch, Table, Td, Th, Tooltip, Tr, confirmDialog, cx, toast } from "@/ui";
+import {
+  Badge,
+  Card,
+  Empty,
+  IconButton,
+  Loading,
+  Switch,
+  Table,
+  Td,
+  Th,
+  Tooltip,
+  Tr,
+  confirmDialog,
+  cx,
+  toast,
+} from "@/ui";
 import { Trash } from "@/ui/icons";
+
 import { useAdminTaskChange, useAdminTasks } from "../api";
 import { Page } from "../Page";
 
@@ -18,7 +34,12 @@ export function AdminTasks() {
     }
   }
   async function remove(t: ScheduledTask) {
-    const ok = await confirmDialog({ title: `删除「${t.ownerName}」的定时任务「${t.name}」？`, body: "删除后不再运行，已有的运行记录保留。", confirmLabel: "删除", danger: true });
+    const ok = await confirmDialog({
+      title: `删除「${t.ownerName}」的定时任务「${t.name}」？`,
+      body: "删除后不再运行，已有的运行记录保留。",
+      confirmLabel: "删除",
+      danger: true,
+    });
     if (!ok) return;
     try {
       await change.mutateAsync({ id: t.id, remove: true });
@@ -29,7 +50,10 @@ export function AdminTasks() {
   }
 
   return (
-    <Page title="定时任务" desc="员工在对话里创建的定时任务。每个任务以创建人的权限运行，结果发到飞书。">
+    <Page
+      title="定时任务"
+      desc="员工在对话里创建的定时任务。每个任务以创建人的权限运行，结果发到飞书。"
+    >
       <Card className="overflow-hidden">
         {!rows ? (
           <Loading />
@@ -60,7 +84,9 @@ export function AdminTasks() {
                   <Td className="whitespace-nowrap">{t.ownerName}</Td>
                   <Td className="whitespace-nowrap text-muted">
                     {t.schedule}
-                    <div className="text-xs text-faint">下次 {t.enabled ? fmtWhen(t.nextRunAt) : "—"}</div>
+                    <div className="text-xs text-faint">
+                      下次 {t.enabled ? fmtWhen(t.nextRunAt) : "—"}
+                    </div>
                   </Td>
                   <Td className="whitespace-nowrap">{targetText(t.target)}</Td>
                   <Td className="whitespace-nowrap text-muted">
@@ -72,10 +98,18 @@ export function AdminTasks() {
                     )}
                   </Td>
                   <Td>
-                    <Switch label="启用" checked={t.enabled} onChange={(v) => void setEnabled(t, v)} />
+                    <Switch
+                      label="启用"
+                      checked={t.enabled}
+                      onChange={(v) => void setEnabled(t, v)}
+                    />
                   </Td>
                   <Td className="text-right">
-                    <IconButton label="删除" onClick={() => void remove(t)} className="hover:text-bad">
+                    <IconButton
+                      label="删除"
+                      onClick={() => void remove(t)}
+                      className="hover:text-bad"
+                    >
                       <Trash className="h-4 w-4" />
                     </IconButton>
                   </Td>

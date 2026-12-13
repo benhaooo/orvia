@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+
 import { cx } from "@/ui";
+
 import { resolve, usePersonaLibrary } from "./api";
 import { useTick } from "./clock";
 import { frame, runs } from "./rig";
@@ -33,15 +35,35 @@ export function PixelAvatar({
   const [since, setSince] = useState({ state, at: tick });
   if (since.state !== state) setSince({ state, at: tick });
   const t = animate ? Math.max(0, tick - since.at) : 0;
-  const fidget = useFidget(animate && state === "idle", tick);
+  const fidget = animate && state === "idle" ? fidgetAt(since.at, t) : null;
 
-  const box = look ? (view === "full" ? look.character.frame.full : look.character.frame.avatar) : [0, 0, 16, view === "full" ? 12 : 16];
+  const box = look
+    ? view === "full"
+      ? look.character.frame.full
+      : look.character.frame.avatar
+    : [0, 0, 16, view === "full" ? 12 : 16];
   const height = Math.round((size * box[3]) / box[2]);
-  if (!look) return <span aria-hidden className={cx("inline-block shrink-0", className)} style={{ width: size, height }} />;
+  if (!look)
+    return (
+      <span
+        aria-hidden
+        className={cx("inline-block shrink-0", className)}
+        style={{ width: size, height }}
+      />
+    );
 
-  const pixels = runs(frame(look.character, look.palette, state, t, { fidget, small: view === "avatar" }));
+  const pixels = runs(
+    frame(look.character, look.palette, state, t, { fidget, small: view === "avatar" }),
+  );
   return (
-    <svg aria-hidden viewBox={box.join(" ")} width={size} height={height} shapeRendering="crispEdges" className={cx("shrink-0", className)}>
+    <svg
+      aria-hidden
+      viewBox={box.join(" ")}
+      width={size}
+      height={height}
+      shapeRendering="crispEdges"
+      className={cx("shrink-0", className)}
+    >
       {pixels.map((r) => (
         <rect key={`${r.x},${r.y}`} x={r.x} y={r.y} width={r.w} height={1} fill={r.color} />
       ))}
@@ -59,22 +81,27 @@ const FIDGETS: [Fidget, number][] = [
   ["yawn", 14],
 ];
 
-function useFidget(on: boolean, tick: number): Fidget | null {
-  const [current, setCurrent] = useState<{ kind: Fidget; until: number } | null>(null);
-  const next = useRef(0);
-  useEffect(() => {
-    if (!on) {
-      next.current = 0;
-      setCurrent(null);
-      return;
-    }
-    if (!next.current) next.current = tick + 8 + Math.floor(Math.random() * 30);
-    if (current && tick >= current.until) setCurrent(null);
-    else if (!current && tick >= next.current) {
-      const [kind, length] = FIDGETS[Math.floor(Math.random() * FIDGETS.length)];
-      setCurrent({ kind, until: tick + length });
-      next.current = tick + 25 + Math.floor(Math.random() * 30);
-    }
-  }, [on, tick, current]);
-  return on ? (current?.kind ?? null) : null;
+/**
+ * 待机 t 帧时正在做的小动作：第一次在 8–37 帧后，之后每次在上一次开始后 25–54 帧。
+ * 用进入待机的那一帧做种子，同一段待机里的安排固定，渲染多少次结果都一样。
+ */
+function fidgetAt(seed: number, t: number): Fidget | null {
+  const rand = mulberry32(seed);
+  let at = 8 + Math.floor(rand() * 30);
+  while (at <= t) {
+    const [kind, length] = FIDGETS[Math.floor(rand() * FIDGETS.length)];
+    if (t < at + length) return kind;
+    at += 25 + Math.floor(rand() * 30);
+  }
+  return null;
+}
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(a ^ (a >>> 15), a | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
 }

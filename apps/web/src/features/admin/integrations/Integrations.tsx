@@ -1,6 +1,7 @@
 import { linkClick } from "@/app/router";
 import { Avatar, Button, Card, CopyButton, Loading, cx } from "@/ui";
 import { Chevron } from "@/ui/icons";
+
 import { useIntegrations } from "../api";
 import { Page } from "../Page";
 import { FeishuPage } from "./FeishuPage";
@@ -16,7 +17,10 @@ function PlatformList() {
   const { data } = useIntegrations();
 
   return (
-    <Page title="接入" desc="员工从哪些平台使用智能体，每个平台带来哪些技能。连接、配置和健康状况都在这里。">
+    <Page
+      title="接入"
+      desc="员工从哪些平台使用智能体，每个平台带来哪些技能。连接、配置和健康状况都在这里。"
+    >
       {!data ? (
         <Loading />
       ) : (
@@ -34,7 +38,9 @@ function PlatformList() {
                   <span className="text-[15px] font-semibold">网页端</span>
                   <StatusBadge status="connected" />
                 </div>
-                <p className="mt-1 text-[13.5px] leading-relaxed text-muted">员工登录网页（登录方式在「登录方式」里设置），可以和任意智能体对话，也能看到在其他平台里的会话。</p>
+                <p className="mt-1 text-[13.5px] leading-relaxed text-muted">
+                  员工登录网页（登录方式在「登录方式」里设置），可以和任意智能体对话，也能看到在其他平台里的会话。
+                </p>
               </div>
             </div>
             <div className="mt-4 flex items-center gap-2 rounded-xl bg-sunken py-1.5 pr-1.5 pl-3.5">
@@ -62,7 +68,9 @@ function PlatformCard({ p }: { p: PlatformSummary }) {
         <PlatformMark id={p.id} muted={!p.available} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className={cx("text-[15px] font-semibold", !p.available && "text-muted")}>{p.name}</span>
+            <span className={cx("text-[15px] font-semibold", !p.available && "text-muted")}>
+              {p.name}
+            </span>
             <StatusBadge status={p.status} />
           </div>
           <p className="mt-1 text-[13.5px] leading-relaxed text-muted">{p.description}</p>

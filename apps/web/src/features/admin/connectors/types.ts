@@ -21,11 +21,22 @@ export interface Connector {
   toolsChanged: boolean;
   createdAt: string;
   updatedAt: string;
-  credential: { header?: string; valueHint?: string; hasClientSecret?: boolean; identityKey?: string };
+  credential: {
+    header?: string;
+    valueHint?: string;
+    hasClientSecret?: boolean;
+    identityKey?: string;
+  };
   oauth?: { clientId?: string; manual: boolean; authorizationEndpoint?: string };
   /** 管理员自定义的图标链接；为 null 时回退显示模板默认图标。 */
   iconUrl: string | null;
-  stats?: { toolCount: number; enabledTools: number; newTools: number; grants: number; calls7d: number };
+  stats?: {
+    toolCount: number;
+    enabledTools: number;
+    newTools: number;
+    grants: number;
+    calls7d: number;
+  };
 }
 
 export interface ConnectorTool {
@@ -33,7 +44,10 @@ export interface ConnectorTool {
   key: string;
   title: string;
   description: string;
-  inputSchema: { properties?: Record<string, { type?: string; description?: string }>; required?: string[] };
+  inputSchema: {
+    properties?: Record<string, { type?: string; description?: string }>;
+    required?: string[];
+  };
   readOnly: boolean;
   destructive: boolean;
   label: string;
@@ -46,7 +60,13 @@ export interface ConnectorTool {
 
 export interface ConnectorDetail extends Connector {
   tools: ConnectorTool[];
-  usage: { agents: { id: string; name: string; tools: number }[]; calls: number; errors: number; people: number; grants: number };
+  usage: {
+    agents: { id: string; name: string; tools: number }[];
+    calls: number;
+    errors: number;
+    people: number;
+    grants: number;
+  };
   redirectUri: string;
   identityHeader: string;
 }

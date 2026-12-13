@@ -1,10 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
 import { Tooltip, cx } from "@/ui";
 import { ArrowUp, Paperclip, Spinner, Stop, X } from "@/ui/icons";
 
 const MAX_HEIGHT = 240;
 const MAX_FILES = 10;
 const MAX_SIZE = 50 << 20;
+
+/** 待发送的附件。id 只用于列表渲染：同名文件可以重复添加。 */
+type Attached = { id: number; file: File };
+let nextId = 0;
+
+/** 让输入框高度跟着内容走，超过 MAX_HEIGHT 后改为内部滚动。 */
+function fit(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
+  el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
+}
 
 export function Composer({
   running = false,
@@ -26,7 +38,7 @@ export function Composer({
   attachments?: boolean;
 }) {
   const [text, setText] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<Attached[]>([]);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -35,23 +47,12 @@ export function Composer({
     const picked = Array.from(list);
     const big = picked.find((f) => f.size > MAX_SIZE);
     if (big) setError(`「${big.name}」超过 50 MB`);
-    setFiles((cur) => [...cur, ...picked.filter((f) => f.size <= MAX_SIZE)].slice(0, MAX_FILES));
+    const fresh = picked.filter((f) => f.size <= MAX_SIZE).map((file) => ({ id: nextId++, file }));
+    setFiles((cur) => [...cur, ...fresh].slice(0, MAX_FILES));
   }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (autoFocus) ref.current?.focus();
-  }, [autoFocus]);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
-    el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
-  }, [text]);
 
   async function submit() {
     const t = text.trim();
@@ -59,9 +60,13 @@ export function Composer({
     setBusy(true);
     setError(null);
     try {
-      await onSend(t, files);
+      await onSend(
+        t,
+        files.map((a) => a.file),
+      );
       setText("");
       setFiles([]);
+      if (ref.current) ref.current.style.height = "";
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -94,15 +99,18 @@ export function Composer({
     >
       {files.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2 px-1">
-          {files.map((f, i) => (
-            <span key={`${f.name}-${i}`} className="flex max-w-[240px] items-center gap-1.5 rounded-lg border border-line bg-panel py-1 pr-1 pl-2.5 text-[13px]">
+          {files.map(({ id, file: f }) => (
+            <span
+              key={id}
+              className="flex max-w-[240px] items-center gap-1.5 rounded-lg border border-line bg-panel py-1 pr-1 pl-2.5 text-[13px]"
+            >
               <Paperclip className="h-3.5 w-3.5 shrink-0 text-faint" />
               <span className="truncate">{f.name}</span>
               <button
                 type="button"
                 aria-label={`移除 ${f.name}`}
                 disabled={busy}
-                onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}
+                onClick={() => setFiles((cur) => cur.filter((a) => a.id !== id))}
                 className="rounded p-0.5 text-faint hover:bg-hover hover:text-fg"
               >
                 <X className="h-3.5 w-3.5" />
@@ -120,7 +128,16 @@ export function Composer({
       >
         {attachments && (
           <>
-            <input ref={picker} type="file" multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ""))} />
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                add(e.target.files);
+                e.target.value = "";
+              }}
+            />
             <Tooltip content="添加文件" side="top">
               <button
                 type="button"
@@ -145,7 +162,11 @@ export function Composer({
           rows={1}
           value={text}
           disabled={disabled}
-          onChange={(e) => setText(e.target.value)}
+          autoFocus={autoFocus}
+          onChange={(e) => {
+            setText(e.target.value);
+            fit(e.target);
+          }}
           onKeyDown={onKey}
           placeholder={running ? "可以继续补充，会接着一起处理" : placeholder}
           className="max-h-[240px] min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15.5px] leading-relaxed outline-none placeholder:text-faint"

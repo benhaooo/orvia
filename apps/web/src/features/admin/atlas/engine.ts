@@ -140,14 +140,27 @@ export class Engine {
     this.focus = focus;
   }
 
-  send(path: string[], color: string, opts: { size?: number; onArrive?: (nodeId: string, last: boolean) => void } = {}) {
+  send(
+    path: string[],
+    color: string,
+    opts: { size?: number; onArrive?: (nodeId: string, last: boolean) => void } = {},
+  ) {
     const curves: Curve[] = [];
     for (let i = 0; i < path.length - 1; i++) {
       const c = this.curve(path[i], path[i + 1]);
       if (!c) return;
       curves.push(c);
     }
-    if (curves.length) this.particles.push({ path, seg: 0, t: 0, curves, color, size: opts.size ?? 1, onArrive: opts.onArrive });
+    if (curves.length)
+      this.particles.push({
+        path,
+        seg: 0,
+        t: 0,
+        curves,
+        color,
+        size: opts.size ?? 1,
+        onArrive: opts.onArrive,
+      });
   }
 
   ripple(nodeId: string, color: string, strength = 1) {
@@ -174,8 +187,12 @@ export class Engine {
     const p0 = { x: a.x, y: a.y };
     const p1 = { x: b.x, y: b.y };
     const k = 0.5;
-    const c1 = this.vertical ? { x: p0.x, y: p0.y + (p1.y - p0.y) * k } : { x: p0.x + (p1.x - p0.x) * k, y: p0.y };
-    const c2 = this.vertical ? { x: p1.x, y: p1.y - (p1.y - p0.y) * k } : { x: p1.x - (p1.x - p0.x) * k, y: p1.y };
+    const c1 = this.vertical
+      ? { x: p0.x, y: p0.y + (p1.y - p0.y) * k }
+      : { x: p0.x + (p1.x - p0.x) * k, y: p0.y };
+    const c2 = this.vertical
+      ? { x: p1.x, y: p1.y - (p1.y - p0.y) * k }
+      : { x: p1.x - (p1.x - p0.x) * k, y: p1.y };
     let len = 0;
     let prev = p0;
     for (let i = 1; i <= 16; i++) {
@@ -273,7 +290,9 @@ export class Engine {
       ctx.setLineDash([]);
       return;
     }
-    ctx.strokeStyle = lit ? rgba(theme.accent, 0.55) : rgba(theme.dark ? theme.faint : theme.lineStrong, (0.55 + 0.45 * e.weight) * f);
+    ctx.strokeStyle = lit
+      ? rgba(theme.accent, 0.55)
+      : rgba(theme.dark ? theme.faint : theme.lineStrong, (0.55 + 0.45 * e.weight) * f);
     ctx.lineWidth = 1 + 2.2 * e.weight;
     ctx.stroke();
 
@@ -357,7 +376,14 @@ export class Engine {
     const k = (now - r.born) / RIPPLE_MS;
     const d = (1 - Math.pow(1 - k, 3)) * (8 + 10 * r.strength);
     ctx.beginPath();
-    if (n.hw && n.hh) ctx.roundRect(n.x - n.hw - d, n.y - n.hh - d, 2 * (n.hw + d), 2 * (n.hh + d), Math.min(n.hh, 16) + d);
+    if (n.hw && n.hh)
+      ctx.roundRect(
+        n.x - n.hw - d,
+        n.y - n.hh - d,
+        2 * (n.hw + d),
+        2 * (n.hh + d),
+        Math.min(n.hh, 16) + d,
+      );
     else ctx.arc(n.x, n.y, n.r + d, 0, Math.PI * 2);
     ctx.strokeStyle = rgba(r.color, (1 - k) * (1 - k) * 0.5);
     ctx.lineWidth = 1.25;

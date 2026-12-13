@@ -1,9 +1,11 @@
 import { useEffect } from "react";
+
 import { useLinkFirst } from "@/features/account";
 import { AdminApp } from "@/features/admin";
 import { Login, nextPath, useMe, type Me } from "@/features/auth";
 import { ChatApp, useChat } from "@/features/chat";
 import { Logo, Spinner } from "@/ui/icons";
+
 import { AppRail, MobileNav } from "./AppNav";
 import { navigate, usePath } from "./router";
 
@@ -45,7 +47,21 @@ function SignedIn({ me, path }: { me: Me; path: string }) {
       navigate("/", { replace: true });
       return null;
     }
-    return <AdminApp path={path} me={me} rail={<AppRail me={me} area="admin" />} mobileNav={<MobileNav me={me} area="admin" />} />;
+    return (
+      <AdminApp
+        path={path}
+        me={me}
+        rail={<AppRail me={me} area="admin" />}
+        mobileNav={<MobileNav me={me} area="admin" />}
+      />
+    );
   }
-  return <ChatApp me={me} path={path} rail={<AppRail me={me} area="chat" />} mobileNav={<MobileNav me={me} area="chat" />} />;
+  return (
+    <ChatApp
+      me={me}
+      path={path}
+      rail={<AppRail me={me} area="chat" />}
+      mobileNav={<MobileNav me={me} area="chat" />}
+    />
+  );
 }

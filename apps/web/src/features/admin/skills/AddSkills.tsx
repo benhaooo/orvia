@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Checkbox, Dialog, Failed, Field, Input, Loading, Segmented, cx, toast } from "@/ui";
+
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Dialog,
+  Failed,
+  Field,
+  Input,
+  Loading,
+  Segmented,
+  cx,
+  toast,
+} from "@/ui";
 import { Upload } from "@/ui/icons";
+
 import { useInstallSkills, usePreviewSkills, useRecommendedSkills, useUploadSkills } from "../api";
 import type { FoundSkill, RecommendedSkill, Skill } from "../sandbox/types";
 import { SkillIcon } from "./look";
@@ -10,7 +24,11 @@ export const OPEN = /^(mit|apache|bsd|isc|mpl|cc0|cc-by|unlicense)/i;
 
 export function LicenseBadge({ license }: { license: string }) {
   if (!license) return null;
-  return OPEN.test(license) ? <Badge>{license}</Badge> : <Badge tone="warn">许可证：{license.length > 24 ? license.slice(0, 24) + "…" : license}</Badge>;
+  return OPEN.test(license) ? (
+    <Badge>{license}</Badge>
+  ) : (
+    <Badge tone="warn">许可证：{license.length > 24 ? license.slice(0, 24) + "…" : license}</Badge>
+  );
 }
 
 export function sourceLink(s: Skill): string | null {
@@ -49,7 +67,7 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
     if (!f) return;
     if (!f.name.toLowerCase().endsWith(".zip")) return toast("请选择 .zip 文件", "error");
     if (f.size > 100 << 20) return toast("zip 最大 100 MB", "error");
-    upload.mutate(f, { onSuccess: done, onError: (err) => toast((err as Error).message, "error") });
+    upload.mutate(f, { onSuccess: done, onError: (err) => toast(err.message, "error") });
   };
   const chosen = (recommended ?? []).filter((r) => !r.installed && recPicked.has(key(r)));
 
@@ -60,6 +78,7 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
     const done: string[] = [];
     try {
       for (const [src, names] of bySource) {
+        // oxlint-disable-next-line no-await-in-loop -- 逐个来源安装，失败时能说清已经装好了几个。
         const list = await install.mutateAsync({ source: src, names });
         done.push(...list.map((f) => f.name));
       }
@@ -84,7 +103,9 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
     toast(`已安装 ${list.length} 个技能，正在生成中文介绍`);
     close();
   };
-  const restricted = (found ?? []).some((f) => picked.includes(f.name) && f.license && !OPEN.test(f.license));
+  const restricted = (found ?? []).some(
+    (f) => picked.includes(f.name) && f.license && !OPEN.test(f.license),
+  );
 
   return (
     <Dialog
@@ -102,7 +123,12 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
               variant="primary"
               disabled={picked.length === 0}
               loading={install.isPending}
-              onClick={() => install.mutate({ source, names: picked }, { onSuccess: done, onError: (e) => toast((e as Error).message, "error") })}
+              onClick={() =>
+                install.mutate(
+                  { source, names: picked },
+                  { onSuccess: done, onError: (e) => toast(e.message, "error") },
+                )
+              }
             >
               安装 {picked.length} 个
             </Button>
@@ -113,15 +139,32 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
               取消
             </Button>
             {mode === "recommended" ? (
-              <Button variant="primary" disabled={chosen.length === 0} loading={installing} onClick={installRecommended}>
+              <Button
+                variant="primary"
+                disabled={chosen.length === 0}
+                loading={installing}
+                onClick={installRecommended}
+              >
                 安装 {chosen.length} 个
               </Button>
             ) : mode === "github" ? (
-              <Button type="submit" form="skill-source" variant="primary" disabled={!source.trim()} loading={preview.isPending}>
+              <Button
+                type="submit"
+                form="skill-source"
+                variant="primary"
+                disabled={!source.trim()}
+                loading={preview.isPending}
+              >
                 查找技能
               </Button>
             ) : (
-              <Button variant="primary" icon={<Upload className="h-4 w-4" />} loading={upload.isPending} disabled={busy && !upload.isPending} onClick={() => file.current?.click()}>
+              <Button
+                variant="primary"
+                icon={<Upload className="h-4 w-4" />}
+                loading={upload.isPending}
+                disabled={busy && !upload.isPending}
+                onClick={() => file.current?.click()}
+              >
                 选择 zip 文件
               </Button>
             )}
@@ -171,8 +214,12 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
             >
               <span>
                 <Upload className="mx-auto mb-3 h-6 w-6 text-faint" />
-                <span className="block text-[13.5px]">{upload.isPending ? "正在上传并安装…" : "把 zip 拖到这里，或点一下选择文件"}</span>
-                <span className="mt-1 block text-[12.5px] text-muted">zip 里每个带 SKILL.md 的文件夹都会装成一个技能，最大 100 MB</span>
+                <span className="block text-[13.5px]">
+                  {upload.isPending ? "正在上传并安装…" : "把 zip 拖到这里，或点一下选择文件"}
+                </span>
+                <span className="mt-1 block text-[12.5px] text-muted">
+                  zip 里每个带 SKILL.md 的文件夹都会装成一个技能，最大 100 MB
+                </span>
               </span>
               <input
                 ref={file}
@@ -200,10 +247,18 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
                 });
               }}
             >
-              <Field label="来源" hint="例如 vercel-labs/agent-skills、https://github.com/owner/repo/tree/main/skills/xxx、https://skills.sh/owner/repo/skill">
-                <Input value={source} onChange={(e) => setSource(e.target.value)} placeholder="owner/repo 或链接" autoFocus />
+              <Field
+                label="来源"
+                hint="例如 vercel-labs/agent-skills、https://github.com/owner/repo/tree/main/skills/xxx、https://skills.sh/owner/repo/skill"
+              >
+                <Input
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                  placeholder="owner/repo 或链接"
+                  autoFocus
+                />
               </Field>
-              {preview.error && <p className="text-[13px] text-bad">{(preview.error as Error).message}</p>}
+              {preview.error && <p className="text-[13px] text-bad">{preview.error.message}</p>}
             </form>
           ) : (
             <div>
@@ -213,7 +268,9 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
                   <button
                     type="button"
                     className="ml-auto text-accent hover:underline"
-                    onClick={() => setPicked(picked.length === found.length ? [] : found.map((f) => f.name))}
+                    onClick={() =>
+                      setPicked(picked.length === found.length ? [] : found.map((f) => f.name))
+                    }
                   >
                     {picked.length === found.length ? "全不选" : "全选"}
                   </button>
@@ -223,21 +280,36 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
                 {found.map((f) => {
                   const on = picked.includes(f.name);
                   return (
-                    <label key={f.name} className="flex cursor-pointer items-start gap-3 rounded-xl border border-line px-3.5 py-3 hover:bg-sunken/60">
-                      <Checkbox checked={on} onChange={(v) => setPicked(v ? [...picked, f.name] : picked.filter((n) => n !== f.name))} className="mt-0.5" />
+                    <label
+                      key={f.name}
+                      className="flex cursor-pointer items-start gap-3 rounded-xl border border-line px-3.5 py-3 hover:bg-sunken/60"
+                    >
+                      <Checkbox
+                        checked={on}
+                        onChange={(v) =>
+                          setPicked(v ? [...picked, f.name] : picked.filter((n) => n !== f.name))
+                        }
+                        className="mt-0.5"
+                      />
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-[13.5px] font-medium">{f.name}</span>
                           {f.installed && <Badge>已安装，会覆盖</Badge>}
                           <LicenseBadge license={f.license} />
                         </span>
-                        <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted">{f.description || "（没有说明）"}</span>
+                        <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted">
+                          {f.description || "（没有说明）"}
+                        </span>
                       </span>
                     </label>
                   );
                 })}
               </div>
-              {restricted && <p className="mt-3 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">选中的技能里有非开源许可证，请先确认公司可以这样使用。</p>}
+              {restricted && (
+                <p className="mt-3 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">
+                  选中的技能里有非开源许可证，请先确认公司可以这样使用。
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -248,7 +320,15 @@ export function AddSkills({ open, onClose }: { open: boolean; onClose: () => voi
 
 const key = (r: RecommendedSkill) => `${r.source}#${r.name}`;
 
-function RecommendedList({ data, picked, setPicked }: { data?: RecommendedSkill[]; picked: Set<string>; setPicked: (s: Set<string>) => void }) {
+function RecommendedList({
+  data,
+  picked,
+  setPicked,
+}: {
+  data?: RecommendedSkill[];
+  picked: Set<string>;
+  setPicked: (s: Set<string>) => void;
+}) {
   if (!data) return <Loading />;
   return (
     <div className="space-y-2">
@@ -257,7 +337,10 @@ function RecommendedList({ data, picked, setPicked }: { data?: RecommendedSkill[
         return (
           <label
             key={key(r)}
-            className={cx("flex items-start gap-3 rounded-xl border border-line px-3.5 py-3", r.installed ? "opacity-60" : "cursor-pointer hover:bg-sunken/60")}
+            className={cx(
+              "flex items-start gap-3 rounded-xl border border-line px-3.5 py-3",
+              r.installed ? "opacity-60" : "cursor-pointer hover:bg-sunken/60",
+            )}
           >
             <Checkbox
               checked={on || r.installed}
@@ -276,7 +359,9 @@ function RecommendedList({ data, picked, setPicked }: { data?: RecommendedSkill[
                 <span className="text-[14px] font-medium">{r.profile.title}</span>
                 {r.installed && <Badge>已安装</Badge>}
               </span>
-              <span className="mt-0.5 block text-xs leading-relaxed text-muted">{r.profile.summary}</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-muted">
+                {r.profile.summary}
+              </span>
               <span className="mt-0.5 block text-[11px] text-faint">
                 来自 {r.source.split("/").slice(0, 2).join("/")} · {r.license}
               </span>

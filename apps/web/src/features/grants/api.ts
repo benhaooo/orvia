@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
 import { api } from "@/lib/api";
 
 export interface Grant {
@@ -12,7 +13,8 @@ export interface Grant {
 
 const key = ["me", "grants"] as const;
 
-export const useGrants = (enabled: boolean) => useQuery({ queryKey: key, queryFn: () => api<Grant[]>("/api/me/connectors"), enabled });
+export const useGrants = (enabled: boolean) =>
+  useQuery({ queryKey: key, queryFn: () => api<Grant[]>("/api/me/connectors"), enabled });
 
 export function useRevokeGrant() {
   const qc = useQueryClient();

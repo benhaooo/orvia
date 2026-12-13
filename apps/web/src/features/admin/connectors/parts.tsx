@@ -1,5 +1,7 @@
 import { useState } from "react";
+
 import { Badge, Checkbox, CopyButton, Field, Input, Select, cx } from "@/ui";
+
 import { AUTH_HINT, AUTH_LABEL, type AuthMode, type Connector, type Transport } from "./types";
 
 export function ConnectorStatus({ c }: { c: Pick<Connector, "enabled" | "status"> }) {
@@ -27,7 +29,13 @@ export const TRANSPORTS: { value: Transport; label: string; hint: string }[] = [
   { value: "sse", label: "SSE（旧版）", hint: "2024 年的 HTTP+SSE 传输" },
 ];
 
-export function AuthPicker({ value, onChange }: { value: AuthMode; onChange: (v: AuthMode) => void }) {
+export function AuthPicker({
+  value,
+  onChange,
+}: {
+  value: AuthMode;
+  onChange: (v: AuthMode) => void;
+}) {
   const modes: AuthMode[] = ["user_oauth", "identity", "shared", "none"];
   return (
     <div className="grid gap-2 sm:grid-cols-2">
@@ -38,7 +46,9 @@ export function AuthPicker({ value, onChange }: { value: AuthMode; onChange: (v:
           onClick={() => onChange(m)}
           className={cx(
             "rounded-xl border px-3.5 py-3 text-left transition",
-            value === m ? "border-accent/60 bg-accent-soft/50 ring-4 ring-accent/10" : "border-line hover:border-line-strong hover:bg-sunken/60",
+            value === m
+              ? "border-accent/60 bg-accent-soft/50 ring-4 ring-accent/10"
+              : "border-line hover:border-line-strong hover:bg-sunken/60",
           )}
         >
           <div className="text-sm font-medium">{AUTH_LABEL[m]}</div>
@@ -68,17 +78,37 @@ export function CredentialFields({
   clientSecret: string;
   hasClientSecret?: boolean;
   redirectUri?: string;
-  onChange: (patch: { header?: string; value?: string; clientId?: string; clientSecret?: string }) => void;
+  onChange: (patch: {
+    header?: string;
+    value?: string;
+    clientId?: string;
+    clientSecret?: string;
+  }) => void;
 }) {
   const [manual, setManual] = useState(!!clientId);
   if (auth === "shared")
     return (
       <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
         <Field label="请求头">
-          <Input value={header} onChange={(e) => onChange({ header: e.target.value })} placeholder="Authorization" className="font-mono text-[13px]" />
+          <Input
+            value={header}
+            onChange={(e) => onChange({ header: e.target.value })}
+            placeholder="Authorization"
+            className="font-mono text-[13px]"
+          />
         </Field>
-        <Field label="值" hint={valueHint ? `已保存（${valueHint}），留空保持不变` : "例如 Bearer 加上令牌"}>
-          <Input value={value} onChange={(e) => onChange({ value: e.target.value })} type="password" autoComplete="off" placeholder={valueHint ?? "Bearer …"} className="font-mono text-[13px]" />
+        <Field
+          label="值"
+          hint={valueHint ? `已保存（${valueHint}），留空保持不变` : "例如 Bearer 加上令牌"}
+        >
+          <Input
+            value={value}
+            onChange={(e) => onChange({ value: e.target.value })}
+            type="password"
+            autoComplete="off"
+            placeholder={valueHint ?? "Bearer …"}
+            className="font-mono text-[13px]"
+          />
         </Field>
       </div>
     );
@@ -99,10 +129,23 @@ export function CredentialFields({
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Client ID">
-                <Input value={clientId} onChange={(e) => onChange({ clientId: e.target.value })} className="font-mono text-[13px]" />
+                <Input
+                  value={clientId}
+                  onChange={(e) => onChange({ clientId: e.target.value })}
+                  className="font-mono text-[13px]"
+                />
               </Field>
-              <Field label="Client Secret" hint={hasClientSecret ? "已保存，留空保持不变" : "公开客户端可以不填"}>
-                <Input value={clientSecret} onChange={(e) => onChange({ clientSecret: e.target.value })} type="password" autoComplete="off" className="font-mono text-[13px]" />
+              <Field
+                label="Client Secret"
+                hint={hasClientSecret ? "已保存，留空保持不变" : "公开客户端可以不填"}
+              >
+                <Input
+                  value={clientSecret}
+                  onChange={(e) => onChange({ clientSecret: e.target.value })}
+                  type="password"
+                  autoComplete="off"
+                  className="font-mono text-[13px]"
+                />
               </Field>
             </div>
             {redirectUri && (
@@ -110,7 +153,9 @@ export function CredentialFields({
                 <div className="mb-1.5 text-[13px] font-medium">回调地址</div>
                 <p className="mb-1.5 text-xs text-faint">在对方系统登记应用时填这个地址</p>
                 <div className="flex items-center gap-2 rounded-xl bg-sunken py-1.5 pr-1.5 pl-3.5">
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{redirectUri}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">
+                    {redirectUri}
+                  </span>
                   <CopyButton value={redirectUri} />
                 </div>
               </div>
@@ -122,6 +167,19 @@ export function CredentialFields({
   return null;
 }
 
-export function TransportSelect({ value, onChange }: { value: Transport; onChange: (v: Transport) => void }) {
-  return <Select value={value} onChange={onChange} options={TRANSPORTS.map((t) => ({ value: t.value, label: t.label, hint: t.hint }))} className="w-full" />;
+export function TransportSelect({
+  value,
+  onChange,
+}: {
+  value: Transport;
+  onChange: (v: Transport) => void;
+}) {
+  return (
+    <Select
+      value={value}
+      onChange={onChange}
+      options={TRANSPORTS.map((t) => ({ value: t.value, label: t.label, hint: t.hint }))}
+      className="w-full"
+    />
+  );
 }

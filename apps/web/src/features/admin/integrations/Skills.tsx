@@ -1,11 +1,20 @@
 import { linkClick } from "@/app/router";
 import { Badge, Card, Switch, toast } from "@/ui";
 import { Chevron } from "@/ui/icons";
+
 import { useSaveAgent } from "../api";
 import type { Agent } from "../types";
 import type { SkillGroup } from "./types";
 
-export function Skills({ groups, agents, packId }: { groups: SkillGroup[]; agents: Agent[]; packId: string | null }) {
+export function Skills({
+  groups,
+  agents,
+  packId,
+}: {
+  groups: SkillGroup[];
+  agents: Agent[];
+  packId: string | null;
+}) {
   const saveAgent = useSaveAgent();
   async function toggle(agentId: string, tool: string, on: boolean) {
     const agent = agents.find((a) => a.id === agentId);
@@ -25,7 +34,11 @@ export function Skills({ groups, agents, packId }: { groups: SkillGroup[]; agent
       {packPage && (
         <p className="flex flex-wrap items-center gap-1 text-[13px] text-muted">
           飞书工具在连接器里统一管理：开关、给模型的补充说明。
-          <a href={packPage} onClick={linkClick(packPage)} className="inline-flex items-center text-accent hover:underline">
+          <a
+            href={packPage}
+            onClick={linkClick(packPage)}
+            className="inline-flex items-center text-accent hover:underline"
+          >
             去「连接器 → 飞书」
             <Chevron className="h-3.5 w-3.5" />
           </a>
@@ -51,7 +64,10 @@ export function Skills({ groups, agents, packId }: { groups: SkillGroup[]; agent
                   {t.userScopes.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {t.userScopes.map((s) => (
-                        <span key={s} className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-muted">
+                        <span
+                          key={s}
+                          className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-muted"
+                        >
                           {s}
                         </span>
                       ))}
@@ -60,13 +76,22 @@ export function Skills({ groups, agents, packId }: { groups: SkillGroup[]; agent
                 </div>
                 <div className="w-[88px] shrink-0 text-right">
                   <div className="text-[15px] font-semibold tabular-nums">{t.calls}</div>
-                  <div className="text-[11.5px] text-faint">近 30 天调用{t.errors ? ` · ${t.errors} 失败` : ""}</div>
+                  <div className="text-[11.5px] text-faint">
+                    近 30 天调用{t.errors ? ` · ${t.errors} 失败` : ""}
+                  </div>
                 </div>
                 <div className="flex w-[200px] shrink-0 flex-col gap-2">
                   {t.agents.map((a) => (
-                    <label key={a.id} className="flex items-center justify-between gap-3 text-[13px]">
+                    <label
+                      key={a.id}
+                      className="flex items-center justify-between gap-3 text-[13px]"
+                    >
                       <span className="truncate text-muted">{a.name}</span>
-                      <Switch label={`在「${a.name}」中启用${t.label}`} checked={a.enabled} onChange={(v) => void toggle(a.id, t.name, v)} />
+                      <Switch
+                        label={`在「${a.name}」中启用${t.label}`}
+                        checked={a.enabled}
+                        onChange={(v) => void toggle(a.id, t.name, v)}
+                      />
                     </label>
                   ))}
                 </div>
