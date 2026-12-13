@@ -112,16 +112,17 @@ var confirmStatus = map[string][2]string{
 func ConfirmCardObject(s ConfirmState) obj {
 	st := confirmStatus[s.Status]
 	elements := []any{md(s.Body)}
-	if s.Status == "pending" {
+	switch {
+	case s.Status == "pending":
 		elements = append(elements,
 			obj{"tag": "action", "actions": []any{
 				obj{"tag": "button", "text": obj{"tag": "plain_text", "content": "确认"}, "type": "primary", "value": obj{"orvia": "confirm", "id": s.ActionID}},
 				obj{"tag": "button", "text": obj{"tag": "plain_text", "content": "取消"}, "type": "default", "value": obj{"orvia": "cancel", "id": s.ActionID}},
 			}},
 			note("只有发起请求的人能确认；10 分钟内不处理会自动取消"))
-	} else if s.Detail != "" {
+	case s.Detail != "":
 		elements = append(elements, note(st[0]+"："+s.Detail))
-	} else {
+	default:
 		elements = append(elements, note(st[0]))
 	}
 	return card(elements, s.Title+" · "+st[0], st[1])

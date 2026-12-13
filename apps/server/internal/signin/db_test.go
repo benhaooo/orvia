@@ -97,8 +97,10 @@ func TestOIDCMemberLinking(t *testing.T) {
 	s, pool, tenant := testService(t)
 	ctx := context.Background()
 	q := query.New(pool)
-	p, err := q.CreateIdentityProvider(ctx, query.CreateIdentityProviderParams{TenantID: tenant, Name: "使用公司账号登录", Issuer: "https://id.example.com",
-		ClientID: "c", Scopes: "openid", Enabled: true, AutoCreate: false, AllowedDomains: []string{}})
+	p, err := q.CreateIdentityProvider(ctx, query.CreateIdentityProviderParams{
+		TenantID: tenant, Name: "使用公司账号登录", Issuer: "https://id.example.com",
+		ClientID: "c", Scopes: "openid", Enabled: true, AutoCreate: false, AllowedDomains: []string{},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

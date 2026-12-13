@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -229,14 +230,15 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 	res := RunResult{Messages: added, Aborted: ctx.Err() != nil}
 	for _, m := range added {
 		// 压缩摘要本身也是一次模型调用，需要计入本次运行的用量统计。
-		if (m.Role == RoleAssistant || m.Role == RoleCompaction) && m.Usage != nil {
-			res.Usage.Input += m.Usage.Input
-			res.Usage.Output += m.Usage.Output
-			res.Usage.CacheRead += m.Usage.CacheRead
-			res.Usage.CacheWrite += m.Usage.CacheWrite
-			res.Usage.TotalTokens += m.Usage.TotalTokens
-			res.Usage.Cost += m.Usage.Cost.Total
+		if (m.Role != RoleAssistant && m.Role != RoleCompaction) || m.Usage == nil {
+			continue
 		}
+		res.Usage.Input += m.Usage.Input
+		res.Usage.Output += m.Usage.Output
+		res.Usage.CacheRead += m.Usage.CacheRead
+		res.Usage.CacheWrite += m.Usage.CacheWrite
+		res.Usage.TotalTokens += m.Usage.TotalTokens
+		res.Usage.Cost += m.Usage.Cost.Total
 	}
 	if last >= 0 {
 		lm := added[last]
@@ -288,8 +290,10 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 			}
 		}
 		out[i] = msg
-		emit(Event{Type: "tool_end", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments, Output: text, Details: msg.Details,
-			IsError: msg.IsError, DurationMs: time.Since(start).Milliseconds()})
+		emit(Event{
+			Type: "tool_end", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments, Output: text, Details: msg.Details,
+			IsError: msg.IsError, DurationMs: time.Since(start).Milliseconds(),
+		})
 	}
 	if sequential {
 		for i := range calls {
@@ -299,11 +303,9 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 	}
 	var wg sync.WaitGroup
 	for i := range calls {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			run(i)
-		}()
+		})
 	}
 	wg.Wait()
 	return out
@@ -314,7 +316,7 @@ func call(ctx context.Context, t *Tool, c Block) (r Result, err error) {
 		return r, fmt.Errorf("Tool %s not found", c.Name)
 	}
 	if ctx.Err() != nil {
-		return r, fmt.Errorf("aborted")
+		return r, errors.New("aborted")
 	}
 	defer func() {
 		if p := recover(); p != nil {

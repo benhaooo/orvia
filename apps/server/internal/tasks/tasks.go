@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -72,7 +73,7 @@ var parser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cr
 func schedule(expr string) (cron.Schedule, error) {
 	f := strings.Fields(expr)
 	if len(f) != 5 {
-		return nil, fmt.Errorf("need 5 fields")
+		return nil, errors.New("need 5 fields")
 	}
 	// 兼容将周日写作 7 的 cron 写法，统一转为 0。
 	dow := strings.Split(f[4], ",")
@@ -102,7 +103,7 @@ func next(expr, tz string, after time.Time) time.Time {
 
 func Validate(expr string) ([]time.Time, error) {
 	if len(strings.Fields(expr)) != 5 {
-		return nil, fmt.Errorf("时间表需要是 5 段的 cron 表达式，例如「0 9 * * 1-5」表示工作日早上 9 点")
+		return nil, errors.New("时间表需要是 5 段的 cron 表达式，例如「0 9 * * 1-5」表示工作日早上 9 点")
 	}
 	s, err := schedule(expr)
 	if err != nil {
@@ -157,13 +158,17 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 	var t *Task
 	err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		conv, err := q.CreateConversation(ctx, query.CreateConversationParams{TenantID: in.TenantID, AgentID: in.AgentID, Kind: "scheduled",
-			UserID: &in.UserID, Title: &in.Name})
+		conv, err := q.CreateConversation(ctx, query.CreateConversationParams{
+			TenantID: in.TenantID, AgentID: in.AgentID, Kind: "scheduled",
+			UserID: &in.UserID, Title: &in.Name,
+		})
 		if err != nil {
 			return err
 		}
-		row, err := q.CreateTask(ctx, query.CreateTaskParams{TenantID: in.TenantID, UserID: in.UserID, AgentID: in.AgentID, Name: in.Name,
-			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone, Target: target, ConversationID: &conv.ID, NextRunAt: &nextRun})
+		row, err := q.CreateTask(ctx, query.CreateTaskParams{
+			TenantID: in.TenantID, UserID: in.UserID, AgentID: in.AgentID, Name: in.Name,
+			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone, Target: target, ConversationID: &conv.ID, NextRunAt: &nextRun,
+		})
 		t = taskOf(row)
 		return err
 	})
@@ -237,8 +242,10 @@ func (s *Service) startRun(ctx context.Context, tx pgx.Tx, t *Task) (string, err
 		return "", fmt.Errorf("task %s has no conversation", t.ID)
 	}
 	source, _ := json.Marshal(map[string]string{"type": "scheduled", "taskId": t.ID})
-	runID, err := query.New(tx).InsertRun(ctx, query.InsertRunParams{TenantID: t.TenantID, ConversationID: *t.ConversationID, AgentID: t.AgentID,
-		UserID: &t.UserID, Prompt: t.Prompt, Source: source})
+	runID, err := query.New(tx).InsertRun(ctx, query.InsertRunParams{
+		TenantID: t.TenantID, ConversationID: *t.ConversationID, AgentID: t.AgentID,
+		UserID: &t.UserID, Prompt: t.Prompt, Source: source,
+	})
 	if err != nil {
 		return "", err
 	}
@@ -317,9 +324,11 @@ type View struct {
 }
 
 func ViewOf(t *Task, owner string) View {
-	return View{ID: t.ID, Name: t.Name, Prompt: t.Prompt, Cron: t.Cron, Schedule: DescribeCron(t.Cron), Target: t.Target, Enabled: t.Enabled,
+	return View{
+		ID: t.ID, Name: t.Name, Prompt: t.Prompt, Cron: t.Cron, Schedule: DescribeCron(t.Cron), Target: t.Target, Enabled: t.Enabled,
 		NextRunAt: httpx.TimePtr(NextRun(t)), LastRunAt: httpx.TimePtr(t.LastRunAt), LastStatus: t.LastStatus, ConversationID: t.ConversationID,
-		CreatedAt: httpx.Time{Time: t.CreatedAt}, OwnerName: owner}
+		CreatedAt: httpx.Time{Time: t.CreatedAt}, OwnerName: owner,
+	}
 }
 
 var (
@@ -352,7 +361,7 @@ func DescribeCron(expr string) string {
 	}
 	if hourList.MatchString(h) && dom == "*" && dow == "*" {
 		var parts []string
-		for _, x := range strings.Split(h, ",") {
+		for x := range strings.SplitSeq(h, ",") {
 			parts = append(parts, pad(x)+":"+minute)
 		}
 		return "每天 " + strings.Join(parts, "、")
@@ -371,7 +380,7 @@ func DescribeCron(expr string) string {
 		return "工作日 " + at
 	case dom == "*" && dowList.MatchString(dow):
 		var ds []string
-		for _, d := range strings.Split(dow, ",") {
+		for d := range strings.SplitSeq(dow, ",") {
 			n, _ := strconv.Atoi(d)
 			ds = append(ds, names[n])
 		}

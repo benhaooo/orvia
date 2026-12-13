@@ -56,13 +56,15 @@ func audience(rawURL string) string {
 	return u.String()
 }
 
-func signIdentity(key string, connectorURL string, p Person, now time.Time) string {
+func signIdentity(key, connectorURL string, p Person, now time.Time) string {
 	jti := make([]byte, 12)
 	_, _ = rand.Read(jti)
-	c := identityClaims{Iss: "orvia", Aud: audience(connectorURL), Sub: p.UserID, Name: p.Name, Tenant: p.TenantID,
+	c := identityClaims{
+		Iss: "orvia", Aud: audience(connectorURL), Sub: p.UserID, Name: p.Name, Tenant: p.TenantID,
 		Email: p.Email, SSOIssuer: p.SSOIssuer, SSOSubject: p.SSOSubject,
 		FeishuAppID: p.FeishuAppID, FeishuOpenID: p.FeishuOpenID, FeishuUnion: p.FeishuUnion,
-		Iat: now.Unix(), Exp: now.Add(identityTTL).Unix(), Jti: hex.EncodeToString(jti)}
+		Iat: now.Unix(), Exp: now.Add(identityTTL).Unix(), Jti: hex.EncodeToString(jti),
+	}
 	enc := base64.RawURLEncoding
 	header := enc.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
 	body, _ := json.Marshal(c)

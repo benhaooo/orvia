@@ -88,8 +88,8 @@ func (m *googleModel) Stream(ctx context.Context, req Request, onDelta func(Delt
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if err := json.Unmarshal(data, &chunk); err != nil {
-			return nil
+		if json.Unmarshal(data, &chunk) != nil {
+			return nil //nolint:nilerr // 跳过解析不了的事件，不中断整个流。
 		}
 		if chunk.Error != nil {
 			return errors.New(chunk.Error.Message)

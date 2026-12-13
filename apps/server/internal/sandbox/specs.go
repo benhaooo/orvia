@@ -189,7 +189,9 @@ func (s *Service) ensureRow(ctx context.Context, tenantID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.Save(ctx, tenantID, Input{Enabled: st.Enabled, Network: st.Network, AllowDomains: st.AllowDomains,
-		MaxRunning: st.MaxRunning, IdleMinutes: st.IdleMinutes, KeepDays: st.KeepDays, MaxPaused: st.MaxPaused, FileDays: st.FileDays})
+	_, err = s.Save(ctx, tenantID, Input{
+		Enabled: st.Enabled, Network: st.Network, AllowDomains: st.AllowDomains,
+		MaxRunning: st.MaxRunning, IdleMinutes: st.IdleMinutes, KeepDays: st.KeepDays, MaxPaused: st.MaxPaused, FileDays: st.FileDays,
+	})
 	return err
 }

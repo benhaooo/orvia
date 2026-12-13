@@ -42,8 +42,10 @@ const Background = "background"
 const Preview = "preview"
 
 // UniqueWhileQueued 让同样参数的任务在排队或执行期间只有一个；已完成或已放弃的旧任务不会阻塞重新入队（例如技能被删后重装需要重新生成 profile）。
-var UniqueWhileQueued = river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending,
-	rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled}}
+var UniqueWhileQueued = river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
+	rivertype.JobStateAvailable, rivertype.JobStatePending,
+	rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled,
+}}
 
 // RunTimeout 限制单次执行的超时上限，包含最多 10 分钟的人工确认等待时间。
 const RunTimeout = 30 * time.Minute

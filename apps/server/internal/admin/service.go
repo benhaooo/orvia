@@ -279,8 +279,10 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 			return nil, err
 		}
 	}
-	a, err := s.q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
-		Tools: v.tools, ModelID: v.modelID, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns, Persona: v.persona})
+	a, err := s.q.CreateAgent(ctx, query.CreateAgentParams{
+		TenantID: tenantID, Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
+		Tools: v.tools, ModelID: v.modelID, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns, Persona: v.persona,
+	})
 	return &a, err
 }
 
@@ -317,9 +319,11 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 	if err := s.checkModel(ctx, tenantID, v); err != nil {
 		return nil, err
 	}
-	a, err := s.q.UpdateAgent(ctx, query.UpdateAgentParams{ID: id, TenantID: tenantID, Name: v.name, Description: v.description,
+	a, err := s.q.UpdateAgent(ctx, query.UpdateAgentParams{
+		ID: id, TenantID: tenantID, Name: v.name, Description: v.description,
 		SystemPrompt: v.systemPrompt, Tools: v.tools, MaxTurns: v.maxTurns, Persona: v.persona, SetModel: v.setModel, ModelID: v.modelID, SetSkills: v.setSkills, Skills: v.skills,
-		SetComputer: v.setComputer, Computer: v.computer})
+		SetComputer: v.setComputer, Computer: v.computer,
+	})
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound
 	}

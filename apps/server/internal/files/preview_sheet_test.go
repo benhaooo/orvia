@@ -48,8 +48,10 @@ func TestSheetValuesStylesMerges(t *testing.T) {
 		must(x.SetSheetName("Sheet1", "销售"))
 		must(x.SetCellValue("销售", "A1", "季度汇总"))
 		must(x.MergeCell("销售", "A1", "C1"))
-		head, err := x.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true, Color: "FFFFFF"},
-			Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1D6F42"}}, Alignment: &excelize.Alignment{Horizontal: "center"}})
+		head, err := x.NewStyle(&excelize.Style{
+			Font: &excelize.Font{Bold: true, Color: "FFFFFF"},
+			Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1D6F42"}}, Alignment: &excelize.Alignment{Horizontal: "center"},
+		})
 		must(err)
 		must(x.SetCellStyle("销售", "A1", "C1", head))
 		must(x.SetCellValue("销售", "A2", 3))

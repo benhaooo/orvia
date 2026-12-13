@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,16 +25,20 @@ func (m *scripted) Stream(_ context.Context, req Request, _ func(Delta)) Message
 		if req.Tools != nil {
 			panic("summary request has tools")
 		}
-		return Message{Role: RoleAssistant, Content: Content{{Type: "text", Text: "摘要：员工要一份报告，已查完资料。"}}, StopReason: StopDone,
-			Usage: &Usage{Input: 50, Output: 20, TotalTokens: 70}}
+		return Message{
+			Role: RoleAssistant, Content: Content{{Type: "text", Text: "摘要：员工要一份报告，已查完资料。"}}, StopReason: StopDone,
+			Usage: &Usage{Input: 50, Output: 20, TotalTokens: 70},
+		}
 	}
 	m.n++
 	return m.turn(m.n, req)
 }
 
 func toolTurn(id string, prompt int) Message {
-	return Message{Role: RoleAssistant, StopReason: StopToolUse, Usage: &Usage{Input: prompt, Output: 10, TotalTokens: prompt + 10},
-		Content: Content{{Type: "toolCall", ID: id, Name: "noop", Arguments: map[string]any{}}}}
+	return Message{
+		Role: RoleAssistant, StopReason: StopToolUse, Usage: &Usage{Input: prompt, Output: 10, TotalTokens: prompt + 10},
+		Content: Content{{Type: "toolCall", ID: id, Name: "noop", Arguments: map[string]any{}}},
+	}
 }
 
 func doneTurn(text string) Message {
@@ -65,9 +70,11 @@ func TestCompactsAtTheMark(t *testing.T) {
 	}}
 	var stored []Message
 	var events []string
-	res := Run(context.Background(), RunOptions{Model: m, Tools: []*Tool{noopTool}, Prompt: "做个报告。" + strings.Repeat("背景", 200), Room: testRoom, Seq: 10,
+	res := Run(context.Background(), RunOptions{
+		Model: m, Tools: []*Tool{noopTool}, Prompt: "做个报告。" + strings.Repeat("背景", 200), Room: testRoom, Seq: 10,
 		OnMessage: func(msg Message) { stored = append(stored, msg) },
-		OnEvent:   func(e Event) { events = append(events, e.Type) }})
+		OnEvent:   func(e Event) { events = append(events, e.Type) },
+	})
 
 	if res.Text != "报告好了" {
 		t.Fatalf("text = %q", res.Text)
@@ -156,7 +163,7 @@ func TestCompactingAgainKeepsTheEarlierSummary(t *testing.T) {
 
 func TestTrimImages(t *testing.T) {
 	var convo []Message
-	for i := 0; i < 21; i++ {
+	for range 21 {
 		convo = append(convo, Message{Role: RoleToolResult, Content: Content{{Type: "text", Text: "p.png"}, {Type: "image", Data: "AAAA", MimeType: "image/png"}}})
 	}
 	out, changed := trimImages(convo)
@@ -225,7 +232,7 @@ func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
 	seq := 0
 	add := func(m Message) { seq++; m.Seq = seq; stored = append(stored, m) }
 	add(UserMessage("看看这些图"))
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		id := fmt.Sprintf("v%d", i)
 		add(Message{Role: RoleAssistant, StopReason: StopToolUse, Content: Content{{Type: "toolCall", ID: id, Name: "view", Arguments: map[string]any{}}}})
 		add(Message{Role: RoleToolResult, ToolCallID: id, ToolName: "view", Content: Content{{Type: "text", Text: "p.png"}, {Type: "image", Data: "AAAA", MimeType: "image/png"}}})
@@ -241,7 +248,8 @@ func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
 		}
 		return doneTurn("好了")
 	}}
-	Run(context.Background(), RunOptions{Model: m, Tools: []*Tool{picture}, History: LoadHistory(stored), Seq: seq, Prompt: "再看一张",
+	Run(context.Background(), RunOptions{
+		Model: m, Tools: []*Tool{picture}, History: LoadHistory(stored), Seq: seq, Prompt: "再看一张",
 		OnMessage: func(msg Message) { stored = append(stored, msg.Stored()) },
 		OnRewrite: func(msg Message) {
 			for i := range stored {
@@ -249,7 +257,8 @@ func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
 					stored[i] = msg.Stored()
 				}
 			}
-		}})
+		},
+	})
 
 	sent := m.requests[len(m.requests)-1].Messages
 	images := 0
@@ -262,7 +271,7 @@ func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
 	next := LoadHistory(stored)
 	a, _ := json.Marshal(sent)
 	b, _ := json.Marshal(next[:len(sent)])
-	if string(a) != string(b) {
+	if !bytes.Equal(a, b) {
 		t.Fatal("the next run does not start from what was sent")
 	}
 }

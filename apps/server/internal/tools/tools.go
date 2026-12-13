@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"orvia/internal/actions"
@@ -145,12 +144,12 @@ func enum(desc string, values ...string) schema {
 
 func parse(args json.RawMessage, v any) error {
 	if err := json.Unmarshal(args, v); err != nil {
-		return fmt.Errorf("参数格式不正确：%v", err)
+		return fmt.Errorf("参数格式不正确：%w", err)
 	}
 	return nil
 }
 
-func fail(format string, a ...any) error { return errors.New(fmt.Sprintf(format, a...)) }
+func fail(format string, a ...any) error { return fmt.Errorf(format, a...) }
 
 func run[T any](fn func(ctx context.Context, p T) (agent.Result, error)) func(context.Context, json.RawMessage) (agent.Result, error) {
 	return func(ctx context.Context, args json.RawMessage) (agent.Result, error) {

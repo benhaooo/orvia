@@ -76,6 +76,8 @@ func viewImage(ctx context.Context, sbx *Sandbox, full, mimeType string, size in
 	if err != nil {
 		return agent.Result{}, friendly(err)
 	}
-	return agent.Result{Text: fmt.Sprintf("%s（%s%s）", full, sizeText(size), note),
-		Images: []agent.Image{{MimeType: readType, Data: base64.StdEncoding.EncodeToString(data)}}}, nil
+	return agent.Result{
+		Text:   fmt.Sprintf("%s（%s%s）", full, sizeText(size), note),
+		Images: []agent.Image{{MimeType: readType, Data: base64.StdEncoding.EncodeToString(data)}},
+	}, nil
 }

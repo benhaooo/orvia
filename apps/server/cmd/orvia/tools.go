@@ -88,8 +88,10 @@ func devSession(ctx context.Context, cfg *config.Config, args []string) error {
 		return err
 	}
 	token := crypto.RandomToken()
-	if err := q.CreateSession(ctx, query.CreateSessionParams{TenantID: tenantID, UserID: userID, TokenHash: crypto.SHA256Hex(token),
-		ExpiresAt: time.Now().Add(7 * 24 * time.Hour)}); err != nil {
+	if err := q.CreateSession(ctx, query.CreateSessionParams{
+		TenantID: tenantID, UserID: userID, TokenHash: crypto.SHA256Hex(token),
+		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
+	}); err != nil {
 		return err
 	}
 	fmt.Printf("orvia_sid=%s\n", token)

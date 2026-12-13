@@ -15,15 +15,13 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// Unavailable 表示配置导致模型不能用（没有默认模型、模型或服务已停用）。Msg 可以直接给员工看。
-type Unavailable struct{ Msg string }
+// UnavailableError 表示配置导致模型不能用（没有默认模型、模型或服务已停用）。Msg 可以直接给员工看。
+type UnavailableError struct{ Msg string }
 
-func (e *Unavailable) Error() string { return e.Msg }
+func (e *UnavailableError) Error() string { return e.Msg }
 
-func IsUnavailable(err error) (*Unavailable, bool) {
-	var u *Unavailable
-	ok := errors.As(err, &u)
-	return u, ok
+func IsUnavailable(err error) (*UnavailableError, bool) {
+	return errors.AsType[*UnavailableError](err)
 }
 
 // Resolve 返回模型的调用配置，密钥取自模型所属的服务。modelID 为 nil 时取默认模型。
@@ -31,22 +29,24 @@ func (s *Service) Resolve(ctx context.Context, tenantID string, modelID *string)
 	row, err := s.q.ResolveModel(ctx, query.ResolveModelParams{TenantID: tenantID, ModelID: modelID})
 	if db.NoRows(err) {
 		if modelID == nil {
-			return agent.ModelConfig{}, &Unavailable{Msg: "还没有配置默认模型，请联系管理员在后台「模型」页添加。"}
+			return agent.ModelConfig{}, &UnavailableError{Msg: "还没有配置默认模型，请联系管理员在后台「模型」页添加。"}
 		}
-		return agent.ModelConfig{}, &Unavailable{Msg: "这个智能体选的模型不存在了，请联系管理员。"}
+		return agent.ModelConfig{}, &UnavailableError{Msg: "这个智能体选的模型不存在了，请联系管理员。"}
 	}
 	if err != nil {
 		return agent.ModelConfig{}, err
 	}
 	if !row.Enabled || !row.ServiceEnabled {
-		return agent.ModelConfig{}, &Unavailable{Msg: fmt.Sprintf("模型「%s」已停用，请联系管理员。", row.Name)}
+		return agent.ModelConfig{}, &UnavailableError{Msg: fmt.Sprintf("模型「%s」已停用，请联系管理员。", row.Name)}
 	}
 	key, err := s.open(row.Credential)
 	if err != nil {
 		return agent.ModelConfig{}, err
 	}
-	cfg := agent.ModelConfig{API: row.Api, Provider: row.Provider, Model: row.Model, BaseURL: row.BaseUrl, APIKey: key, Vision: row.Vision,
-		ContextWindow: intOf(row.ContextWindow), CompactLimit: intOf(row.CompactLimit), MaxOutput: intOf(row.MaxOutput)}
+	cfg := agent.ModelConfig{
+		API: row.Api, Provider: row.Provider, Model: row.Model, BaseURL: row.BaseUrl, APIKey: key, Vision: row.Vision,
+		ContextWindow: intOf(row.ContextWindow), CompactLimit: intOf(row.CompactLimit), MaxOutput: intOf(row.MaxOutput),
+	}
 	if p := parsePrice(row.Price); p != nil {
 		cfg.Price = *p
 	}
@@ -150,17 +150,21 @@ func ImportEnv(ctx context.Context, q *query.Queries, box *crypto.Box, llm confi
 		base = preset.BaseURL
 	}
 	if base, err = cleanURL(base); err != nil {
-		slog.Warn("LLM_* not imported: set LLM_BASE_URL", "provider", llm.Provider)
+		slog.Warn("LLM_* not imported: set LLM_BASE_URL", "provider", llm.Provider, "err", err)
 		return nil
 	}
 	sealed := box.Encrypt(llm.APIKey)
-	sid, err := q.CreateModelService(ctx, query.CreateModelServiceParams{TenantID: tenantID, Name: preset.Name, Provider: preset.Provider,
-		Api: string(api), BaseUrl: base, Credential: &sealed})
+	sid, err := q.CreateModelService(ctx, query.CreateModelServiceParams{
+		TenantID: tenantID, Name: preset.Name, Provider: preset.Provider,
+		Api: string(api), BaseUrl: base, Credential: &sealed,
+	})
 	if err != nil {
 		return err
 	}
-	p := query.CreateModelParams{TenantID: tenantID, ServiceID: sid, Name: llm.Model, Model: llm.Model, Vision: llm.Vision,
-		ContextWindow: int32Of(llm.ContextWindow), CompactLimit: int32Of(llm.CompactLimit), MaxOutput: int32Of(llm.MaxTokens)}
+	p := query.CreateModelParams{
+		TenantID: tenantID, ServiceID: sid, Name: llm.Model, Model: llm.Model, Vision: llm.Vision,
+		ContextWindow: int32Of(llm.ContextWindow), CompactLimit: int32Of(llm.CompactLimit), MaxOutput: int32Of(llm.MaxTokens),
+	}
 	if known := preset.model(llm.Model); known != nil {
 		p.Name = known.Name
 		if p.ContextWindow == nil {

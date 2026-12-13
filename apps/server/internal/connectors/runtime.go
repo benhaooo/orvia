@@ -164,9 +164,11 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 
 			var act *actions.Action
 			if r.Confirm {
-				a, decision, err := deps.Actions.Request(ctx, actions.Request{TenantID: tc.TenantID, RunID: tc.RunID, UserID: tc.UserID,
+				a, decision, err := deps.Actions.Request(ctx, actions.Request{
+					TenantID: tc.TenantID, RunID: tc.RunID, UserID: tc.UserID,
 					Kind: "connector_tool", Payload: map[string]any{"connectorId": c.ID, "tool": r.Name, "args": args},
-					Shown: actions.Shown{Title: label, Body: confirmBody(c.Name, r.Label, meta, args)}, Present: tc.Confirm})
+					Shown: actions.Shown{Title: label, Body: confirmBody(c.Name, r.Label, meta, args)}, Present: tc.Confirm,
+				})
 				if err != nil {
 					return agent.Result{}, err
 				}

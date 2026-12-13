@@ -61,8 +61,10 @@ func (s *Service) oauthConfig(p query.IdentityProvider, op *oidcProvider) (*oaut
 			return nil, err
 		}
 	}
-	return &oauth2.Config{ClientID: p.ClientID, ClientSecret: secret, Endpoint: op.Endpoint(), RedirectURL: s.RedirectURL(),
-		Scopes: strings.Fields(p.Scopes)}, nil
+	return &oauth2.Config{
+		ClientID: p.ClientID, ClientSecret: secret, Endpoint: op.Endpoint(), RedirectURL: s.RedirectURL(),
+		Scopes: strings.Fields(p.Scopes),
+	}, nil
 }
 
 // flow 保存从 OIDC 发起到回调期间的浏览器状态，加密存放在限定于 OIDC 路径的 Cookie 中：
@@ -96,11 +98,15 @@ func (s *Service) Start(w http.ResponseWriter, r *http.Request, providerID, next
 	if err != nil {
 		return "", err
 	}
-	f := flow{Provider: p.ID, State: crypto.RandomToken(), Nonce: crypto.RandomToken(), Verifier: oauth2.GenerateVerifier(),
-		Next: auth.SafeNext(next), Expires: time.Now().Add(flowTTL)}
+	f := flow{
+		Provider: p.ID, State: crypto.RandomToken(), Nonce: crypto.RandomToken(), Verifier: oauth2.GenerateVerifier(),
+		Next: auth.SafeNext(next), Expires: time.Now().Add(flowTTL),
+	}
 	raw, _ := json.Marshal(f)
-	http.SetCookie(w, &http.Cookie{Name: flowCookie, Value: s.box.Encrypt(string(raw)), Path: flowPath, MaxAge: int(flowTTL.Seconds()),
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.publicURL, "https://")})
+	http.SetCookie(w, &http.Cookie{
+		Name: flowCookie, Value: s.box.Encrypt(string(raw)), Path: flowPath, MaxAge: int(flowTTL.Seconds()),
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.publicURL, "https://"),
+	})
 	return cfg.AuthCodeURL(f.State, oidc.Nonce(f.Nonce), oauth2.S256ChallengeOption(f.Verifier)), nil
 }
 

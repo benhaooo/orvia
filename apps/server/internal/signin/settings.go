@@ -46,8 +46,10 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (*Settings, err
 	if err != nil {
 		return nil, err
 	}
-	out := &Settings{Company: t.Name, MemberPassword: t.MemberPasswordLogin, AutoRedirect: t.SsoAutoRedirect, RedirectURL: s.RedirectURL(),
-		Feishu: s.Feishu(), Providers: []ProviderView{}}
+	out := &Settings{
+		Company: t.Name, MemberPassword: t.MemberPasswordLogin, AutoRedirect: t.SsoAutoRedirect, RedirectURL: s.RedirectURL(),
+		Feishu: s.Feishu(), Providers: []ProviderView{},
+	}
 	for _, p := range rows {
 		out.Providers = append(out.Providers, view(p))
 	}
@@ -55,8 +57,10 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (*Settings, err
 }
 
 func view(p query.IdentityProvider) ProviderView {
-	return ProviderView{ID: p.ID, Type: p.Type, Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, HasSecret: p.ClientSecret != nil,
-		Scopes: p.Scopes, Enabled: p.Enabled, AutoCreate: p.AutoCreate, AllowedDomains: p.AllowedDomains}
+	return ProviderView{
+		ID: p.ID, Type: p.Type, Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, HasSecret: p.ClientSecret != nil,
+		Scopes: p.Scopes, Enabled: p.Enabled, AutoCreate: p.AutoCreate, AllowedDomains: p.AllowedDomains,
+	}
 }
 
 type SettingsInput struct {
@@ -102,7 +106,7 @@ func validateProvider(in ProviderInput) (*provider, error) {
 		return nil, apperr.Invalidf("请填写登录按钮的文字（20 字以内）")
 	}
 	u, err := url.Parse(p.issuer)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLocal(u.Hostname()))) {
+	if err != nil || u.Host == "" || (u.Scheme != "https" && (u.Scheme != "http" || !isLocal(u.Hostname()))) {
 		return nil, apperr.Invalidf("Issuer 要是 https 地址")
 	}
 	if p.clientID == "" {
@@ -169,8 +173,10 @@ func (s *Service) CreateProvider(ctx context.Context, tenantID string, in Provid
 			return nil, err
 		}
 	}
-	row, err := s.q.CreateIdentityProvider(ctx, query.CreateIdentityProviderParams{TenantID: tenantID, Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
-		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains})
+	row, err := s.q.CreateIdentityProvider(ctx, query.CreateIdentityProviderParams{
+		TenantID: tenantID, Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
+		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -188,8 +194,10 @@ func (s *Service) UpdateProvider(ctx context.Context, tenantID, id string, in Pr
 			return nil, err
 		}
 	}
-	row, err := s.q.UpdateIdentityProvider(ctx, query.UpdateIdentityProviderParams{ID: id, TenantID: tenantID, Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
-		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains})
+	row, err := s.q.UpdateIdentityProvider(ctx, query.UpdateIdentityProviderParams{
+		ID: id, TenantID: tenantID, Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
+		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
+	})
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound
 	}

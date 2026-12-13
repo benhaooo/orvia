@@ -4,6 +4,7 @@ package atlas
 import (
 	"context"
 	"encoding/json"
+	"maps"
 
 	"orvia/internal/connectors"
 	"orvia/internal/platform/db"
@@ -94,9 +95,7 @@ func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Pict
 	for _, x := range tools.Catalog {
 		p.ToolLabels[x.Name] = x.Label
 	}
-	for k, v := range s.connectors.Labels(ctx, tenantID) {
-		p.ToolLabels[k] = v
-	}
+	maps.Copy(p.ToolLabels, s.connectors.Labels(ctx, tenantID))
 
 	stat := map[string]query.ToolStatsRow{}
 	var calls int32
@@ -133,8 +132,10 @@ func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Pict
 			names[j] = t.Name
 			connectorLabels[t.Name] = g.Name + " · " + t.Label
 		}
-		res := Resource{ID: "connector:" + g.ID, Label: g.Name, Description: "公司接入的连接器（MCP）", Icon: "database", Tools: names,
-			Identity: identityText[g.Auth]}
+		res := Resource{
+			ID: "connector:" + g.ID, Label: g.Name, Description: "公司接入的连接器（MCP）", Icon: "database", Tools: names,
+			Identity: identityText[g.Auth],
+		}
 		// 插在尚未接入的占位资源之前。
 		at := len(Resources) - 5 + i
 		if at > len(resources) || at < 0 {
@@ -158,8 +159,10 @@ func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Pict
 			errs += stat[x].Errors
 			ts[j] = map[string]any{"name": x, "label": toolLabel(x), "enabled": enabled[x], "calls": stat[x].Calls, "errors": stat[x].Errors}
 		}
-		m := map[string]any{"id": res.ID, "label": res.Label, "description": res.Description, "icon": res.Icon, "tools": res.Tools,
-			"connected": connected, "calls": c, "errors": errs, "toolStats": ts}
+		m := map[string]any{
+			"id": res.ID, "label": res.Label, "description": res.Description, "icon": res.Icon, "tools": res.Tools,
+			"connected": connected, "calls": c, "errors": errs, "toolStats": ts,
+		}
 		if res.Identity != "" {
 			m["identity"] = res.Identity
 		}

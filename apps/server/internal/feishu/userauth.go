@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -311,8 +312,10 @@ func (a *UserAuth) AccessToken(ctx context.Context, userID, appID string) (strin
 			return ErrNeedsAuthorization
 		}
 		c := a.columns(tok)
-		if err := q.UpdateUserToken(ctx, query.UpdateUserTokenParams{ID: row.ID, AccessToken: c.access, RefreshToken: c.refresh,
-			ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope}); err != nil {
+		if err := q.UpdateUserToken(ctx, query.UpdateUserTokenParams{
+			ID: row.ID, AccessToken: c.access, RefreshToken: c.refresh,
+			ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope,
+		}); err != nil {
 			return err
 		}
 		token = tok.AccessToken
@@ -378,8 +381,10 @@ func (a *UserAuth) columns(tok *tokenResponse) tokenColumns {
 
 func (a *UserAuth) save(ctx context.Context, tenantID, userID, appID string, tok *tokenResponse) error {
 	c := a.columns(tok)
-	return a.q.UpsertUserToken(ctx, query.UpsertUserTokenParams{TenantID: tenantID, UserID: userID, AppID: appID, AccessToken: c.access,
-		RefreshToken: c.refresh, ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope})
+	return a.q.UpsertUserToken(ctx, query.UpsertUserTokenParams{
+		TenantID: tenantID, UserID: userID, AppID: appID, AccessToken: c.access,
+		RefreshToken: c.refresh, ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope,
+	})
 }
 
 func (a *UserAuth) tokenRequest(ctx context.Context, appID string, params url.Values) (*tokenResponse, error) {
@@ -403,9 +408,9 @@ func (a *UserAuth) tokenRequest(ctx context.Context, appID string, params url.Va
 	var body tokenResponse
 	_ = json.Unmarshal(raw, &body)
 	if res.StatusCode >= 300 || body.Code != 0 || body.AccessToken == "" {
-		code := fmt.Sprint(body.Code)
+		code := strconv.Itoa(body.Code)
 		if body.Code == 0 {
-			code = fmt.Sprint(res.StatusCode)
+			code = strconv.Itoa(res.StatusCode)
 		}
 		desc := body.ErrorDescription
 		if desc == "" {
@@ -424,7 +429,7 @@ type userInfo struct {
 }
 
 func (a *UserAuth) userInfo(ctx context.Context, appID, accessToken string) (*userInfo, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.feishu.Hosts(appID).Open+"/open-apis/authen/v1/user_info", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.feishu.Hosts(appID).Open+"/open-apis/authen/v1/user_info", http.NoBody)
 	if err != nil {
 		return nil, err
 	}

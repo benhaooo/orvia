@@ -31,8 +31,10 @@ type Service struct {
 }
 
 func New(pool *db.Pool, box *crypto.Box, sessions *auth.Sessions, publicURL string) *Service {
-	return &Service{pool: pool, q: query.New(pool), box: box, sessions: sessions, publicURL: publicURL, Feishu: func() bool { return false },
-		discovery: map[string]cachedProvider{}}
+	return &Service{
+		pool: pool, q: query.New(pool), box: box, sessions: sessions, publicURL: publicURL, Feishu: func() bool { return false },
+		discovery: map[string]cachedProvider{},
+	}
 }
 
 // SetupCode 生成首次初始化所需的安装口令，防止服务暴露在公网时被陌生访问者抢注管理员。

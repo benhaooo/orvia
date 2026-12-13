@@ -107,7 +107,8 @@ func (c *Client) Create(ctx context.Context, o CreateOptions) (*Sandbox, error) 
 		return nil, err
 	}
 	sbx := &Sandbox{ID: res.SandboxID, token: res.EnvdAccessToken, c: c}
-	return sbx, sbx.ready(ctx)
+	err := sbx.ready(ctx)
+	return sbx, err
 }
 
 // ready 轮询等待沙箱内的 envd 就绪：沙箱创建或恢复刚返回后的约 1 秒内，代理尚未建立路由，会直接返回类似沙箱不存在的错误。
@@ -123,8 +124,7 @@ func (s *Sandbox) ready(ctx context.Context) error {
 			res.Body.Close()
 			return nil
 		}
-		var ee *envdError
-		if errors.As(err, &ee) {
+		if _, ok := errors.AsType[*envdError](err); ok {
 			return nil // 只要 envd 本身给出了 HTTP 响应，即说明路由已通
 		}
 		if time.Now().After(deadline) {
@@ -147,7 +147,8 @@ func (c *Client) Connect(ctx context.Context, id string, idle time.Duration) (*S
 		res.SandboxID = id
 	}
 	sbx := &Sandbox{ID: res.SandboxID, token: res.EnvdAccessToken, c: c}
-	return sbx, sbx.ready(ctx)
+	err := sbx.ready(ctx)
+	return sbx, err
 }
 
 func (c *Client) Kill(ctx context.Context, id string) error {
@@ -195,7 +196,7 @@ func (c *Client) Templates(ctx context.Context) ([]Template, error) {
 }
 
 func parseSpec(spec string) (cpu, memMB int) {
-	for _, kv := range strings.Split(spec, ",") {
+	for kv := range strings.SplitSeq(spec, ",") {
 		k, v, _ := strings.Cut(strings.TrimSpace(kv), "=")
 		switch k {
 		case "cpu":
@@ -293,7 +294,7 @@ func (s *Sandbox) envd(ctx context.Context, method, path string, body io.Reader)
 	}
 	req.Host = fmt.Sprintf("%d-%s.%s", envdPort, s.ID, s.c.ep.Domain)
 	req.Header.Set("E2b-Sandbox-Id", s.ID)
-	req.Header.Set("E2b-Sandbox-Port", fmt.Sprint(envdPort))
+	req.Header.Set("E2b-Sandbox-Port", strconv.Itoa(envdPort))
 	if s.token != "" {
 		req.Header.Set("X-Access-Token", s.token)
 	}

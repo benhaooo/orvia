@@ -84,8 +84,8 @@ func (m *openaiModel) Stream(ctx context.Context, req Request, onDelta func(Delt
 				} `json:"prompt_tokens_details"`
 			} `json:"usage"`
 		}
-		if err := json.Unmarshal(data, &chunk); err != nil {
-			return nil
+		if json.Unmarshal(data, &chunk) != nil {
+			return nil //nolint:nilerr // 跳过解析不了的事件，不中断整个流。
 		}
 		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
 			return errors.New(providerError(data))

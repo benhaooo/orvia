@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"sync"
@@ -21,8 +22,7 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("Feishu %d: %s", e.Code, e.Msg) }
 
 func Code(err error) int {
-	var fe *Error
-	if errors.As(err, &fe) {
+	if fe, ok := errors.AsType[*Error](err); ok {
 		return fe.Code
 	}
 	return 0
@@ -185,9 +185,7 @@ type Paged[T any] struct {
 func ListAll[T any](ctx context.Context, c *Client, call Call, limit int) ([]T, error) {
 	var all []T
 	q := url.Values{}
-	for k, v := range call.Query {
-		q[k] = v
-	}
+	maps.Copy(q, call.Query)
 	call.Query = q
 	for {
 		var page Paged[T]

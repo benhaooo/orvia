@@ -71,8 +71,10 @@ func (s *Service) List(ctx context.Context, tenantID string) (*Catalog, error) {
 	out := &Catalog{Services: make([]ServiceView, len(svcs)), Presets: Presets}
 	index := map[string]int{}
 	for i, v := range svcs {
-		out.Services[i] = ServiceView{ID: v.ID, Name: v.Name, Provider: v.Provider, API: Protocol(v.Api), BaseURL: v.BaseUrl, HasKey: v.HasKey,
-			Enabled: v.Enabled, Models: []ModelView{}}
+		out.Services[i] = ServiceView{
+			ID: v.ID, Name: v.Name, Provider: v.Provider, API: Protocol(v.Api), BaseURL: v.BaseUrl, HasKey: v.HasKey,
+			Enabled: v.Enabled, Models: []ModelView{},
+		}
 		index[v.ID] = i
 	}
 	for _, m := range rows {
@@ -80,9 +82,11 @@ func (s *Service) List(ctx context.Context, tenantID string) (*Catalog, error) {
 		if !ok {
 			continue
 		}
-		out.Services[i].Models = append(out.Services[i].Models, ModelView{ID: m.ID, ServiceID: m.ServiceID, Name: m.Name, Model: m.Model,
+		out.Services[i].Models = append(out.Services[i].Models, ModelView{
+			ID: m.ID, ServiceID: m.ServiceID, Name: m.Name, Model: m.Model,
 			Vision: m.Vision, ContextWindow: m.ContextWindow, CompactLimit: m.CompactLimit, MaxOutput: m.MaxOutput, Price: parsePrice(m.Price),
-			IsDefault: m.IsDefault, Enabled: m.Enabled, UsedBy: m.UsedBy})
+			IsDefault: m.IsDefault, Enabled: m.Enabled, UsedBy: m.UsedBy,
+		})
 	}
 	return out, nil
 }
@@ -132,8 +136,10 @@ func (s *Service) CreateService(ctx context.Context, tenantID string, in Service
 	if err := in.clean(); err != nil {
 		return "", err
 	}
-	id, err := s.q.CreateModelService(ctx, query.CreateModelServiceParams{TenantID: tenantID, Name: in.Name, Provider: in.Provider,
-		Api: string(in.API), BaseUrl: in.BaseURL, Credential: s.seal(in.APIKey)})
+	id, err := s.q.CreateModelService(ctx, query.CreateModelServiceParams{
+		TenantID: tenantID, Name: in.Name, Provider: in.Provider,
+		Api: string(in.API), BaseUrl: in.BaseURL, Credential: s.seal(in.APIKey),
+	})
 	if db.UniqueViolation(err) {
 		return "", apperr.Invalidf("已经有同名的模型服务")
 	}
@@ -168,8 +174,10 @@ func (s *Service) UpdateService(ctx context.Context, tenantID, id string, in Ser
 			return apperr.Invalidf("默认模型或智能体正在使用这个服务的模型，不能停用")
 		}
 	}
-	p := query.UpdateModelServiceParams{ID: id, TenantID: tenantID, Name: in.Name, Provider: in.Provider, Api: string(in.API),
-		BaseUrl: in.BaseURL, Enabled: enabled}
+	p := query.UpdateModelServiceParams{
+		ID: id, TenantID: tenantID, Name: in.Name, Provider: in.Provider, Api: string(in.API),
+		BaseUrl: in.BaseURL, Enabled: enabled,
+	}
 	switch {
 	case in.APIKey != "":
 		p.SetCredential, p.Credential = true, s.seal(in.APIKey)
@@ -273,8 +281,10 @@ func (s *Service) CreateModel(ctx context.Context, tenantID, serviceID string, i
 		} else if err != nil {
 			return err
 		}
-		if id, err = q.CreateModel(ctx, query.CreateModelParams{TenantID: tenantID, ServiceID: serviceID, Name: in.Name, Model: in.Model,
-			Vision: in.Vision, ContextWindow: in.ContextWindow, CompactLimit: in.CompactLimit, MaxOutput: in.MaxOutput, Price: price}); err != nil {
+		if id, err = q.CreateModel(ctx, query.CreateModelParams{
+			TenantID: tenantID, ServiceID: serviceID, Name: in.Name, Model: in.Model,
+			Vision: in.Vision, ContextWindow: in.ContextWindow, CompactLimit: in.CompactLimit, MaxOutput: in.MaxOutput, Price: price,
+		}); err != nil {
 			return err
 		}
 		_, err = q.ResolveModel(ctx, query.ResolveModelParams{TenantID: tenantID})
@@ -314,8 +324,10 @@ func (s *Service) UpdateModel(ctx context.Context, tenantID, id string, in Model
 			return apperr.Invalidf("这个模型是默认模型，或有智能体在用，不能停用")
 		}
 	}
-	err = s.q.UpdateModel(ctx, query.UpdateModelParams{ID: id, TenantID: tenantID, Name: in.Name, Model: in.Model, Vision: in.Vision,
-		ContextWindow: in.ContextWindow, CompactLimit: in.CompactLimit, MaxOutput: in.MaxOutput, Price: price, Enabled: enabled})
+	err = s.q.UpdateModel(ctx, query.UpdateModelParams{
+		ID: id, TenantID: tenantID, Name: in.Name, Model: in.Model, Vision: in.Vision,
+		ContextWindow: in.ContextWindow, CompactLimit: in.CompactLimit, MaxOutput: in.MaxOutput, Price: price, Enabled: enabled,
+	})
 	if db.UniqueViolation(err) {
 		return apperr.Invalidf("这个服务下已经有这个模型")
 	}

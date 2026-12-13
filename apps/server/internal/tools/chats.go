@@ -61,7 +61,8 @@ func listMyChats(c *Context, d *Deps) *agent.Tool {
 		Parameters:  object(schema{"query": str("Part of the group name to filter by")}),
 		Execute: run(func(ctx context.Context, p struct {
 			Query string `json:"query"`
-		}) (agent.Result, error) {
+		},
+		) (agent.Result, error) {
 			cl, err := client(c, d)
 			if err != nil {
 				return agent.Result{}, err
@@ -119,7 +120,8 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 			Hours float64 `json:"hours"`
 			Date  string  `json:"date"`
 			Limit int     `json:"limit"`
-		}) (agent.Result, error) {
+		},
+		) (agent.Result, error) {
 			if c.Feishu == nil {
 				return agent.Result{}, noFeishu(c, d)
 			}
@@ -277,8 +279,10 @@ func senderNames(ctx context.Context, c *Context, d *Deps, cl *feishu.Client, to
 				} `json:"items"`
 			} `json:"data"`
 		}
-		if err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/contact/v3/users/batch", UserToken: token,
-			Query: url.Values{"user_ids": batch, "user_id_type": {"open_id"}}}, &res); err != nil {
+		if err := cl.Do(ctx, feishu.Call{
+			Method: http.MethodGet, Path: "/open-apis/contact/v3/users/batch", UserToken: token,
+			Query: url.Values{"user_ids": batch, "user_id_type": {"open_id"}},
+		}, &res); err != nil {
 			break // 缺少通讯录权限时跳过查询，后续退化为显示成员 ID 尾号
 		}
 		for _, u := range res.Data.Items {

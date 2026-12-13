@@ -170,7 +170,8 @@ func (s *WebSink) Finish(ctx context.Context, end End) {
 	wait(ctx, s.done)
 }
 
-func (s *WebSink) Show(ctx context.Context, c feishu.ConfirmState) error   { return s.confirm(ctx, c) }
+func (s *WebSink) Show(ctx context.Context, c feishu.ConfirmState) error { return s.confirm(ctx, c) }
+
 func (s *WebSink) Update(ctx context.Context, c feishu.ConfirmState) error { return s.confirm(ctx, c) }
 
 func (s *WebSink) confirm(ctx context.Context, c feishu.ConfirmState) error {
@@ -213,8 +214,10 @@ type FeishuSink struct {
 }
 
 func NewFeishuSink(f *feishu.Service, appID, replyTo string) *FeishuSink {
-	return &FeishuSink{feishu: f, appID: appID, replyTo: replyTo, state: feishu.ReplyCardState{Streaming: true},
-		kick: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}), confirms: map[string]string{}}
+	return &FeishuSink{
+		feishu: f, appID: appID, replyTo: replyTo, state: feishu.ReplyCardState{Streaming: true},
+		kick: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}), confirms: map[string]string{},
+	}
 }
 
 func (s *FeishuSink) Start(ctx context.Context) {
@@ -357,8 +360,7 @@ type TeeSink []Sink
 func (t TeeSink) Start(ctx context.Context) {
 	var wg sync.WaitGroup
 	for _, s := range t {
-		wg.Add(1)
-		go func() { defer wg.Done(); s.Start(ctx) }()
+		wg.Go(func() { s.Start(ctx) })
 	}
 	wg.Wait()
 }
@@ -372,8 +374,7 @@ func (t TeeSink) Event(e agent.Event, describe Describe) {
 func (t TeeSink) Finish(ctx context.Context, end End) {
 	var wg sync.WaitGroup
 	for _, s := range t {
-		wg.Add(1)
-		go func() { defer wg.Done(); s.Finish(ctx, end) }()
+		wg.Go(func() { s.Finish(ctx, end) })
 	}
 	wg.Wait()
 }
@@ -407,9 +408,11 @@ func (s *ScheduledSink) Start(ctx context.Context) { s.Web.Start(ctx) }
 func (s *ScheduledSink) Event(e agent.Event, describe Describe) {
 	s.Web.Event(e, describe)
 }
+
 func (s *ScheduledSink) Show(ctx context.Context, c feishu.ConfirmState) error {
 	return s.Web.Show(ctx, c)
 }
+
 func (s *ScheduledSink) Update(ctx context.Context, c feishu.ConfirmState) error {
 	return s.Web.Update(ctx, c)
 }
@@ -454,7 +457,7 @@ func (s *ScheduledSink) Finish(ctx context.Context, end End) {
 		}
 	}
 	// 失败通知仅发给创建者本人，不发往群聊；若本来就是单聊投递给本人时失败，也不再重复通知。
-	if !ok && !end.Aborted && s.OwnerOpenID != "" && !(t.Type == "feishu_user" && t.ID == s.OwnerOpenID && deliveryFailed) {
+	if !ok && !end.Aborted && s.OwnerOpenID != "" && (t.Type != "feishu_user" || t.ID != s.OwnerOpenID || !deliveryFailed) {
 		if _, err := s.Feishu.Send(ctx, t.AppID, "open_id", s.OwnerOpenID, "interactive",
 			feishu.TaskResultCard(s.Name, why, "可以在网页的「定时任务」里查看运行记录", true)); err != nil {
 			slog.Warn("notify task owner", "task", s.Name, "err", err)

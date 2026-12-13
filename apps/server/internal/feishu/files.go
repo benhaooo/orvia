@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -124,8 +125,12 @@ func (s *Service) UploadFile(ctx context.Context, appID, name string, data []byt
 	if err != nil {
 		return "", err
 	}
-	fw.Write(data)
-	mw.Close()
+	if _, err := fw.Write(data); err != nil {
+		return "", err
+	}
+	if err := mw.Close(); err != nil {
+		return "", err
+	}
 	res, err := c.raw(ctx, http.MethodPost, "/open-apis/im/v1/files", nil, &body, mw.FormDataContentType())
 	if err != nil {
 		return "", err
@@ -156,8 +161,10 @@ func (s *Service) ReplyFile(ctx context.Context, appID, messageID, name string, 
 	if err != nil {
 		return err
 	}
-	return c.Do(ctx, Call{Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reply",
-		Body: map[string]string{"msg_type": "file", "content": FileContent(key)}}, nil)
+	return c.Do(ctx, Call{
+		Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reply",
+		Body: map[string]string{"msg_type": "file", "content": FileContent(key)},
+	}, nil)
 }
 
 func (s *Service) SendFile(ctx context.Context, appID, toType, toID, name string, data []byte) error {
@@ -247,13 +254,17 @@ func (s *Service) SaveToDrive(ctx context.Context, appID, userToken, name string
 	_ = mw.WriteField("file_name", name)
 	_ = mw.WriteField("parent_type", "explorer")
 	_ = mw.WriteField("parent_node", root.Data.Token)
-	_ = mw.WriteField("size", fmt.Sprint(len(data)))
+	_ = mw.WriteField("size", strconv.Itoa(len(data)))
 	fw, err := mw.CreateFormFile("file", name)
 	if err != nil {
 		return "", err
 	}
-	fw.Write(data)
-	mw.Close()
+	if _, err := fw.Write(data); err != nil {
+		return "", err
+	}
+	if err := mw.Close(); err != nil {
+		return "", err
+	}
 	res, err := c.rawAs(ctx, userToken, http.MethodPost, "/open-apis/drive/v1/files/upload_all", nil, &body, mw.FormDataContentType())
 	if err != nil {
 		return "", err
@@ -275,8 +286,10 @@ func (s *Service) SaveToDrive(ctx context.Context, appID, userToken, name string
 			} `json:"metas"`
 		} `json:"data"`
 	}
-	err = c.Do(ctx, Call{Method: http.MethodPost, Path: "/open-apis/drive/v1/metas/batch_query", UserToken: userToken,
-		Body: map[string]any{"request_docs": []map[string]string{{"doc_token": up.Data.FileToken, "doc_type": "file"}}, "with_url": true}}, &meta)
+	err = c.Do(ctx, Call{
+		Method: http.MethodPost, Path: "/open-apis/drive/v1/metas/batch_query", UserToken: userToken,
+		Body: map[string]any{"request_docs": []map[string]string{{"doc_token": up.Data.FileToken, "doc_type": "file"}}, "with_url": true},
+	}, &meta)
 	if err == nil && len(meta.Data.Metas) > 0 && meta.Data.Metas[0].URL != "" {
 		return meta.Data.Metas[0].URL, nil
 	}

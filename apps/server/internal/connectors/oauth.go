@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,7 @@ var oauthHTTP = &http.Client{Timeout: 20 * time.Second}
 const maxMetadataBytes = 1 << 20
 
 func getJSON(ctx context.Context, u string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody)
 	if err != nil {
 		return err
 	}
@@ -210,8 +211,10 @@ func pkce() (verifier, challenge string) {
 }
 
 func authorizeURL(cfg *oauthConfig, redirectURI, state, challenge string) string {
-	q := url.Values{"response_type": {"code"}, "client_id": {cfg.ClientID}, "redirect_uri": {redirectURI}, "state": {state},
-		"code_challenge": {challenge}, "code_challenge_method": {"S256"}}
+	q := url.Values{
+		"response_type": {"code"}, "client_id": {cfg.ClientID}, "redirect_uri": {redirectURI}, "state": {state},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"},
+	}
 	if cfg.Resource != "" {
 		q.Set("resource", cfg.Resource)
 	}
@@ -261,9 +264,11 @@ func tokenRequest(ctx context.Context, cfg *oauthConfig, clientSecret string, fo
 	var t tokenResponse
 	if strings.Contains(res.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		v, _ := url.ParseQuery(string(raw))
-		t = tokenResponse{AccessToken: v.Get("access_token"), TokenType: v.Get("token_type"), RefreshToken: v.Get("refresh_token"),
-			Scope: v.Get("scope"), Error: v.Get("error"), ErrorDescription: v.Get("error_description")}
-		fmt.Sscan(v.Get("expires_in"), &t.ExpiresIn)
+		t = tokenResponse{
+			AccessToken: v.Get("access_token"), TokenType: v.Get("token_type"), RefreshToken: v.Get("refresh_token"),
+			Scope: v.Get("scope"), Error: v.Get("error"), ErrorDescription: v.Get("error_description"),
+		}
+		t.ExpiresIn, _ = strconv.ParseInt(v.Get("expires_in"), 10, 64) // 缺省或格式不对时按 0 处理：不知道何时过期。
 	} else if err := json.Unmarshal(raw, &t); err != nil {
 		return nil, fmt.Errorf("token: HTTP %d", res.StatusCode)
 	}
@@ -377,8 +382,10 @@ func (s *Service) CompleteAuthorization(ctx context.Context, me *auth.User, code
 	if err != nil {
 		return "", err
 	}
-	tok, err := tokenRequest(ctx, cfg, secret, url.Values{"grant_type": {"authorization_code"}, "code": {code},
-		"redirect_uri": {s.RedirectURI()}, "code_verifier": {verifier}})
+	tok, err := tokenRequest(ctx, cfg, secret, url.Values{
+		"grant_type": {"authorization_code"}, "code": {code},
+		"redirect_uri": {s.RedirectURI()}, "code_verifier": {verifier},
+	})
 	if err != nil {
 		return "", err
 	}
@@ -389,8 +396,10 @@ func (s *Service) CompleteAuthorization(ctx context.Context, me *auth.User, code
 }
 
 func (s *Service) saveToken(ctx context.Context, q *query.Queries, connectorID, userID, tenantID string, tok *tokenResponse) error {
-	p := query.UpsertConnectorTokenParams{ConnectorID: connectorID, UserID: userID, TenantID: tenantID,
-		AccessToken: s.box.Encrypt(tok.AccessToken), Scope: tok.Scope}
+	p := query.UpsertConnectorTokenParams{
+		ConnectorID: connectorID, UserID: userID, TenantID: tenantID,
+		AccessToken: s.box.Encrypt(tok.AccessToken), Scope: tok.Scope,
+	}
 	if tok.RefreshToken != "" {
 		r := s.box.Encrypt(tok.RefreshToken)
 		p.RefreshToken = &r

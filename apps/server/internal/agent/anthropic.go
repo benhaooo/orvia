@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -79,8 +80,8 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if err := json.Unmarshal(data, &ev); err != nil {
-			return nil
+		if json.Unmarshal(data, &ev) != nil {
+			return nil //nolint:nilerr // 跳过解析不了的事件，不中断整个流。
 		}
 		switch ev.Type {
 		case "message_start":
@@ -187,9 +188,9 @@ func cacheTail(msgs []map[string]any) []map[string]any {
 		return msgs
 	}
 	blocks := msgs[len(msgs)-1]["content"].([]map[string]any)
-	for i := len(blocks) - 1; i >= 0; i-- {
-		if t := blocks[i]["type"]; t != "thinking" && t != "redacted_thinking" {
-			blocks[i]["cache_control"] = map[string]any{"type": "ephemeral"}
+	for _, block := range slices.Backward(blocks) {
+		if t := block["type"]; t != "thinking" && t != "redacted_thinking" {
+			block["cache_control"] = map[string]any{"type": "ephemeral"}
 			break
 		}
 	}

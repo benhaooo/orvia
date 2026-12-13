@@ -18,7 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	_ "time/tzdata" // 定时调度与时间戳固定使用 Asia/Shanghai，即使宿主系统缺少时区文件也能正常运行
+	// 定时调度与时间戳固定使用 Asia/Shanghai，即使宿主系统缺少时区文件也能正常运行。
+	_ "time/tzdata"
 
 	"github.com/riverqueue/river"
 
@@ -48,7 +49,9 @@ import (
 	"orvia/web"
 )
 
-func main() {
+func main() { os.Exit(run()) }
+
+func run() int {
 	level := slog.LevelInfo
 	if os.Getenv("LOG_LEVEL") == "debug" {
 		level = slog.LevelDebug
@@ -58,7 +61,7 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -81,8 +84,9 @@ func main() {
 	}
 	if err != nil {
 		slog.Error("orvia", "err", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func serve(ctx context.Context, cfg *config.Config) error {

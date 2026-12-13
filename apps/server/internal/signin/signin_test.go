@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,9 +64,7 @@ func (f *fakeIdP) sign(claims map[string]any) string {
 
 func (f *fakeIdP) claims(issuer string, extra map[string]any) map[string]any {
 	c := map[string]any{"iss": issuer, "aud": "client-1", "sub": "u-42", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": "n-1"}
-	for k, v := range extra {
-		c[k] = v
-	}
+	maps.Copy(c, extra)
 	return c
 }
 
@@ -148,8 +147,10 @@ func TestMayCreate(t *testing.T) {
 }
 
 func TestValidateProvider(t *testing.T) {
-	p, err := validateProvider(ProviderInput{Name: "使用公司账号登录", Issuer: "https://id.example.com/", ClientID: "c", Scopes: "profile email",
-		AllowedDomains: []string{" @Example.COM", "example.com", ""}})
+	p, err := validateProvider(ProviderInput{
+		Name: "使用公司账号登录", Issuer: "https://id.example.com/", ClientID: "c", Scopes: "profile email",
+		AllowedDomains: []string{" @Example.COM", "example.com", ""},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

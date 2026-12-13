@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -59,9 +60,7 @@ type Action struct {
 // Request 展示确认请求并等待决定、超时或 ctx 结束，最终状态为 confirmed、cancelled 或 expired。仅当返回 "confirmed" 时，调用方才应继续调用 Finish。
 func (s *Service) Request(ctx context.Context, r Request) (*Action, string, error) {
 	payload := map[string]any{}
-	for k, v := range r.Payload {
-		payload[k] = v
-	}
+	maps.Copy(payload, r.Payload)
 	payload["shown"] = r.Shown
 	raw, _ := json.Marshal(payload)
 	id, err := s.q.CreatePendingAction(ctx, query.CreatePendingActionParams{TenantID: r.TenantID, RunID: &r.RunID, UserID: r.UserID, Kind: r.Kind, Payload: raw})
@@ -163,8 +162,10 @@ func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operato
 	if decision == "confirmed" {
 		toast = "已确认"
 	}
-	return feishu.CardResponse{ToastType: "success", ToastContent: toast,
-		Card: feishu.ConfirmCardObject(feishu.ConfirmState{ActionID: actionID, Title: payload.Shown.Title, Body: payload.Shown.Body, Status: decision})}
+	return feishu.CardResponse{
+		ToastType: "success", ToastContent: toast,
+		Card: feishu.ConfirmCardObject(feishu.ConfirmState{ActionID: actionID, Title: payload.Shown.Title, Body: payload.Shown.Body, Status: decision}),
+	}
 }
 
 // DecideFromWeb 处理 Web 端确认按钮；若操作不属于该用户或已被处理，则返回 false。

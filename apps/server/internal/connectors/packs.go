@@ -47,9 +47,11 @@ func (s *Service) syncFeishuPack(ctx context.Context, tenantID string) error {
 		created := false
 		if db.NoRows(err) {
 			template := feishu.PackKind
-			c, err = q.CreatePackConnector(ctx, query.CreatePackConnectorParams{TenantID: tenantID, Slug: feishu.PackSlug, Name: feishu.PackName,
+			c, err = q.CreatePackConnector(ctx, query.CreatePackConnectorParams{
+				TenantID: tenantID, Slug: feishu.PackSlug, Name: feishu.PackName,
 				Description: "飞书的文档、群聊、消息和云空间，以员工本人的飞书身份使用。", Template: &template,
-				Instructions: feishu.PackInstructions, Kind: feishu.PackKind})
+				Instructions: feishu.PackInstructions, Kind: feishu.PackKind,
+			})
 			if db.NoRows(err) {
 				return nil // 并发的另一个 gateway 实例已先行创建
 			}
@@ -67,8 +69,10 @@ func (s *Service) syncFeishuPack(ctx context.Context, tenantID string) error {
 				schema, _ = json.Marshal(built.Parameters)
 			}
 			meta, _ := json.Marshal(t.Desc)
-			if err := q.UpsertPackTool(ctx, query.UpsertPackToolParams{ConnectorID: c.ID, Name: t.Name, Label: t.Label, Description: description,
-				InputSchema: schema, ReadOnly: t.ReadOnly, Confirm: t.Confirms, Meta: meta}); err != nil {
+			if err := q.UpsertPackTool(ctx, query.UpsertPackToolParams{
+				ConnectorID: c.ID, Name: t.Name, Label: t.Label, Description: description,
+				InputSchema: schema, ReadOnly: t.ReadOnly, Confirm: t.Confirms, Meta: meta,
+			}); err != nil {
 				return err
 			}
 		}

@@ -75,8 +75,10 @@ func (s *Service) claim(ctx context.Context, st Settings, seat *seat) (bool, err
 		case seat.conversationID == "":
 			seat.ephemeralID, err = q.ClaimEphemeral(ctx, query.ClaimEphemeralParams{TenantID: seat.tenantID, Seconds: int32(seat.ephemeral.Seconds())})
 		case seat.create != nil:
-			err = q.ClaimNewSandbox(ctx, query.ClaimNewSandboxParams{ConversationID: seat.conversationID, TenantID: seat.tenantID,
-				Template: seat.create.Template, Network: seat.create.key()})
+			err = q.ClaimNewSandbox(ctx, query.ClaimNewSandboxParams{
+				ConversationID: seat.conversationID, TenantID: seat.tenantID,
+				Template: seat.create.Template, Network: seat.create.key(),
+			})
 		default:
 			err = q.TouchSandbox(ctx, seat.conversationID)
 		}
