@@ -101,13 +101,14 @@ func (l *Listener) sync(ctx context.Context) {
 	}
 	l.mu.Lock()
 	for appID, s := range l.sockets {
-		if a := want[appID]; a == nil || a.AppSecret != s.secret || a.Edition != s.edition {
-			s.cancel()
-			s.ws.Close()
-			delete(l.sockets, appID)
-			l.status(ctx, appID, "idle", "")
-			slog.Info("long connection closed", "app", appID)
+		if a := want[appID]; a != nil && a.AppSecret == s.secret && a.Edition == s.edition {
+			continue
 		}
+		s.cancel()
+		s.ws.Close()
+		delete(l.sockets, appID)
+		l.status(ctx, appID, "idle", "")
+		slog.Info("long connection closed", "app", appID)
 	}
 	l.mu.Unlock()
 	for _, a := range want {

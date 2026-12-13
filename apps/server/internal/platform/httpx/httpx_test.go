@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func TestWriteErrorStatus(t *testing.T) {
 	}
 	for _, c := range cases {
 		w := httptest.NewRecorder()
-		WriteError(w, httptest.NewRequest("GET", "/api/x", nil), c.err)
+		WriteError(w, httptest.NewRequest(http.MethodGet, "/api/x", http.NoBody), c.err)
 		if w.Code != c.status || !strings.Contains(w.Body.String(), c.msg) {
 			t.Errorf("%v: got %d %s", c.err, w.Code, w.Body.String())
 		}

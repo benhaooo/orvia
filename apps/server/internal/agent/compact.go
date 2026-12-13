@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -97,8 +98,8 @@ func (c *compactor) due(system string, specs []ToolSpec, convo []Message) bool {
 // 计算下次请求预计占用的 token 数：优先采用上一次模型调用由提供商统计的输入 token 加上之后新增消息的估算值。
 // 若尚无统计记录则按字符估算；但刚完成压缩后返回 -1 表示未知，需等下次实际调用测出准确值，避免连续无效压缩。
 func (c *compactor) promptSize(system string, specs []ToolSpec, convo []Message) int {
-	for i := len(convo) - 1; i >= 0; i-- {
-		m := convo[i]
+	for i, m := range slices.Backward(convo) {
+
 		if m.Role != RoleAssistant || m.Usage == nil || m.Seq <= c.seq {
 			continue
 		}
@@ -165,8 +166,10 @@ func (c *compactor) compact(ctx context.Context, convo []Message, record func(Me
 	case summary == "":
 		return convo, errors.New("整理上下文失败：模型没有写出摘要")
 	}
-	marker := Message{Role: RoleCompaction, Content: Content{{Type: "text", Text: summary}}, API: am.API, Provider: am.Provider,
-		Model: am.Model, Usage: am.Usage, Timestamp: now()}
+	marker := Message{
+		Role: RoleCompaction, Content: Content{{Type: "text", Text: summary}}, API: am.API, Provider: am.Provider,
+		Model: am.Model, Usage: am.Usage, Timestamp: now(),
+	}
 	if len(tail) > 0 {
 		marker.KeepFrom = tail[0].Seq
 	}

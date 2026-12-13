@@ -36,7 +36,7 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 		if err != nil {
 			return err
 		}
-		agentID := ""
+		var agentID string
 		first, err := q.FirstAgent(ctx, tenantID)
 		switch {
 		case err == nil:
@@ -44,8 +44,10 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 		case db.NoRows(err):
 			tools, _ := json.Marshal(runs.DefaultTools)
 			look, _ := json.Marshal(persona.Default())
-			a, err := q.CreateAgent(ctx, query.CreateAgentParams{TenantID: tenantID, Name: "办公助手", Description: "回答问题、帮忙办事",
-				SystemPrompt: runs.DefaultSystemPrompt, Tools: tools, MaxTurns: agent.DefaultMaxTurns, Persona: look})
+			a, err := q.CreateAgent(ctx, query.CreateAgentParams{
+				TenantID: tenantID, Name: "办公助手", Description: "回答问题、帮忙办事",
+				SystemPrompt: runs.DefaultSystemPrompt, Tools: tools, MaxTurns: agent.DefaultMaxTurns, Persona: look,
+			})
 			if err != nil {
 				return err
 			}
@@ -75,8 +77,10 @@ func importFeishuApp(ctx context.Context, q *query.Queries, cfg *config.Config, 
 	ch, err := q.FeishuChannelByApp(ctx, f.AppID)
 	if db.NoRows(err) {
 		raw, _ := json.Marshal(settings)
-		return q.CreateChannel(ctx, query.CreateChannelParams{TenantID: tenantID, Type: "feishu", Name: "飞书机器人", AppID: f.AppID,
-			Secret: &secret, Settings: raw, AgentID: agentID, Enabled: true})
+		return q.CreateChannel(ctx, query.CreateChannelParams{
+			TenantID: tenantID, Type: "feishu", Name: "飞书机器人", AppID: f.AppID,
+			Secret: &secret, Settings: raw, AgentID: agentID, Enabled: true,
+		})
 	}
 	if err != nil || ch.Secret != nil {
 		return err

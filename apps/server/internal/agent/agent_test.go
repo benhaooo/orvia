@@ -256,7 +256,7 @@ func TestGoogleLoop(t *testing.T) {
 
 func TestProviderError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(401)
+		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = io.WriteString(w, `{"error":{"message":"bad key"}}`)
 	}))
 	defer srv.Close()
@@ -304,9 +304,11 @@ func TestPrepareHistory(t *testing.T) {
 	result := func(id string) Message { return Message{Role: RoleToolResult, ToolCallID: id} }
 	msgs := []Message{
 		{Role: RoleAssistant, Content: Content{{Type: "text", Text: "orphan"}}},
-		UserMessage("a"), call("1"), result("1"), {Role: RoleAssistant, Content: Content{{Type: "text", Text: "ok"}}, StopReason: StopDone},
+		UserMessage("a"), call("1"), result("1"),
+		{Role: RoleAssistant, Content: Content{{Type: "text", Text: "ok"}}, StopReason: StopDone},
 		UserMessage("b"), call("2"), // 工具执行中途崩溃：缺少 toolResult
-		UserMessage("c"), {Role: RoleAssistant, StopReason: StopError},
+		UserMessage("c"),
+		{Role: RoleAssistant, StopReason: StopError},
 		UserMessage("d"),
 	}
 	got := PrepareHistory(msgs)

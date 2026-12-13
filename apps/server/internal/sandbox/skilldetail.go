@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"sort"
 	"time"
@@ -86,7 +87,7 @@ func (s *Service) skillFiles(ctx context.Context, tenantID string, sk SkillInfo)
 	tr := tar.NewReader(zr)
 	for {
 		h, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -146,8 +147,10 @@ func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*Skil
 		return nil, err
 	}
 	for _, u := range uses {
-		d.Recent = append(d.Recent, SkillUse{RunID: u.RunID, ConversationID: u.ConversationID, Title: u.Title, User: u.UserName,
-			Agent: u.AgentName, At: u.CreatedAt})
+		d.Recent = append(d.Recent, SkillUse{
+			RunID: u.RunID, ConversationID: u.ConversationID, Title: u.Title, User: u.UserName,
+			Agent: u.AgentName, At: u.CreatedAt,
+		})
 	}
 	return d, nil
 }

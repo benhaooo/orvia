@@ -38,7 +38,6 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("PUT /api/admin/skills/by-name/{name}/agents", a(h.setSkillAgents))
 	mux.Handle("PUT /api/admin/skills/by-name/{name}/profile", a(h.setProfile))
 	mux.Handle("POST /api/admin/skills/by-name/{name}/profile/rewrite", a(h.rewriteProfile))
-
 }
 
 func (h *Handlers) overview(w http.ResponseWriter, r *http.Request, u *auth.User) error {

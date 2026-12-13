@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 )
@@ -60,9 +61,7 @@ func (b *Box) Decrypt(sealed string) (string, error) {
 
 func (b *Box) Sign(payload map[string]any, ttl time.Duration) string {
 	data := map[string]any{}
-	for k, v := range payload {
-		data[k] = v
-	}
+	maps.Copy(data, payload)
 	data["exp"] = time.Now().Add(ttl).Unix()
 	raw, _ := json.Marshal(data)
 	body := b64.EncodeToString(raw)

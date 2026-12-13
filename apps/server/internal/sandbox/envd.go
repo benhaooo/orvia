@@ -32,13 +32,12 @@ func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Dur
 	msg, _ := json.Marshal(map[string]any{"process": map[string]any{
 		"cmd": "/bin/bash", "args": []string{"-c", wrapped}, "envs": map[string]string{}, "cwd": dir,
 	}})
-	var body bytes.Buffer
-	writeEnvelope(&body, 0, msg)
+	body := bytes.NewReader(envelope(0, msg))
 
 	rctx, cancel := context.WithTimeout(ctx, timeout+30*time.Second)
 	defer cancel()
 	started := time.Now()
-	req, err := s.envd(rctx, http.MethodPost, "/process.Process/Start", &body)
+	req, err := s.envd(rctx, http.MethodPost, "/process.Process/Start", body)
 	if err != nil {
 		return Output{}, err
 	}
@@ -81,8 +80,8 @@ func (s *Sandbox) Run(ctx context.Context, command, dir string, timeout time.Dur
 				} `json:"end"`
 			} `json:"event"`
 		}
-		if err := json.Unmarshal(data, &ev); err != nil {
-			return nil
+		if json.Unmarshal(data, &ev) != nil {
+			return nil //nolint:nilerr // 跳过解析不了的事件，不中断整个流。
 		}
 		if d := ev.Event.Data; d != nil {
 			o, _ := base64.StdEncoding.DecodeString(d.Stdout)
@@ -154,8 +153,8 @@ func (c *capped) String() string {
 }
 
 func exitStatus(s string) (int, bool) {
-	if strings.HasPrefix(s, "exit status ") {
-		n, err := strconv.Atoi(strings.TrimPrefix(s, "exit status "))
+	if after, ok := strings.CutPrefix(s, "exit status "); ok {
+		n, err := strconv.Atoi(after)
 		return n, err == nil
 	}
 	if strings.HasPrefix(s, "signal: ") {
@@ -166,13 +165,12 @@ func exitStatus(s string) (int, bool) {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// writeEnvelope 按 Connect 流式协议封装单帧消息：1 字节 flags + 4 字节大端长度 + payload。
-func writeEnvelope(w io.Writer, flags byte, data []byte) {
-	var h [5]byte
-	h[0] = flags
-	binary.BigEndian.PutUint32(h[1:], uint32(len(data)))
-	w.Write(h[:])
-	w.Write(data)
+// envelope 按 Connect 流式协议封装单帧消息：1 字节 flags + 4 字节大端长度 + payload。
+func envelope(flags byte, data []byte) []byte {
+	out := make([]byte, 5, 5+len(data))
+	out[0] = flags
+	binary.BigEndian.PutUint32(out[1:], uint32(len(data)))
+	return append(out, data...)
 }
 
 func readEnvelopes(r io.Reader, fn func(flags byte, data []byte) error) error {
@@ -310,8 +308,12 @@ func (s *Sandbox) WriteFile(ctx context.Context, path string, data []byte) error
 	if err != nil {
 		return err
 	}
-	fw.Write(data)
-	mw.Close()
+	if _, err := fw.Write(data); err != nil {
+		return err
+	}
+	if err := mw.Close(); err != nil {
+		return err
+	}
 	req, err := s.envd(ctx, http.MethodPost, "/files?"+url.Values{"path": {path}}.Encode(), &body)
 	if err != nil {
 		return err

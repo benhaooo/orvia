@@ -20,8 +20,10 @@ func when(t *time.Time) string {
 }
 
 func actionsRequest(c *Context, kind string, payload map[string]any, title, body string) actions.Request {
-	return actions.Request{TenantID: c.TenantID, RunID: c.RunID, UserID: c.UserID, Kind: kind, Payload: payload,
-		Shown: actions.Shown{Title: title, Body: body}, Present: c.Confirm}
+	return actions.Request{
+		TenantID: c.TenantID, RunID: c.RunID, UserID: c.UserID, Kind: kind, Payload: payload,
+		Shown: actions.Shown{Title: title, Body: body}, Present: c.Confirm,
+	}
 }
 
 func createScheduledTask(c *Context, d *Deps) *agent.Tool {
@@ -45,7 +47,8 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			Cron        string `json:"cron"`
 			DeliverTo   string `json:"deliver_to"`
 			GroupName   string `json:"group_name"`
-		}) (agent.Result, error) {
+		},
+		) (agent.Result, error) {
 			f := c.Feishu
 			if f == nil || c.UserID == "" {
 				// 定时任务结果需投递到飞书，因此创建前要求用户已关联飞书账号。
@@ -175,7 +178,8 @@ func manageScheduledTask(c *Context, d *Deps) *agent.Tool {
 		Execute: run(func(ctx context.Context, p struct {
 			Name   string `json:"name"`
 			Action string `json:"action"`
-		}) (agent.Result, error) {
+		},
+		) (agent.Result, error) {
 			if c.UserID == "" {
 				return agent.Result{}, fail("需要登录")
 			}

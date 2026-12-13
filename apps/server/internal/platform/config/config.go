@@ -2,6 +2,7 @@ package config
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -78,7 +79,7 @@ func Load() (*Config, error) {
 	secret := env("SECRET_KEY", "")
 	if secret == "" {
 		if os.Getenv("NODE_ENV") == "production" || os.Getenv("APP_ENV") == "production" {
-			return nil, fmt.Errorf("missing environment variable SECRET_KEY")
+			return nil, errors.New("missing environment variable SECRET_KEY")
 		}
 		secret = devSecret
 	}

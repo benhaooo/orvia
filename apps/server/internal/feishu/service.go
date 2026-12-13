@@ -3,6 +3,7 @@ package feishu
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -176,7 +177,7 @@ func (s *Service) App(appID string) (*App, error) {
 	if a := s.registry[appID]; a != nil {
 		return a, nil
 	}
-	return nil, fmt.Errorf("Feishu app %s is not configured", appID)
+	return nil, fmt.Errorf("feishu app %s is not configured", appID)
 }
 
 func (s *Service) Hosts(appID string) Hosts {
@@ -196,7 +197,7 @@ func (s *Service) Client(appID string) (*Client, error) {
 	}
 	a := s.registry[appID]
 	if a == nil {
-		return nil, fmt.Errorf("Feishu app %s is not configured", appID)
+		return nil, fmt.Errorf("feishu app %s is not configured", appID)
 	}
 	c := NewClient(a.AppID, a.AppSecret, a.Edition)
 	s.clients[appID] = c
@@ -225,7 +226,7 @@ func botInfo(ctx context.Context, c *Client) (*Bot, error) {
 		return nil, err
 	}
 	if out.Bot == nil {
-		return nil, fmt.Errorf("应用没有开启机器人能力")
+		return nil, errors.New("应用没有开启机器人能力")
 	}
 	b := &Bot{Name: out.Bot.AppName, OpenID: out.Bot.OpenID}
 	if out.Bot.AvatarURL != "" {
@@ -268,8 +269,10 @@ func (s *Service) ReplyCard(ctx context.Context, appID, messageID, card string) 
 		return "", err
 	}
 	var out messageIDResponse
-	err = c.Do(ctx, Call{Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reply",
-		Body: map[string]string{"msg_type": "interactive", "content": card}}, &out)
+	err = c.Do(ctx, Call{
+		Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reply",
+		Body: map[string]string{"msg_type": "interactive", "content": card},
+	}, &out)
 	return out.Data.MessageID, err
 }
 
@@ -279,8 +282,10 @@ func (s *Service) Send(ctx context.Context, appID, toType, toID, msgType, conten
 		return "", err
 	}
 	var out messageIDResponse
-	err = c.Do(ctx, Call{Method: http.MethodPost, Path: "/open-apis/im/v1/messages", Query: url.Values{"receive_id_type": {toType}},
-		Body: map[string]string{"receive_id": toID, "msg_type": msgType, "content": content}}, &out)
+	err = c.Do(ctx, Call{
+		Method: http.MethodPost, Path: "/open-apis/im/v1/messages", Query: url.Values{"receive_id_type": {toType}},
+		Body: map[string]string{"receive_id": toID, "msg_type": msgType, "content": content},
+	}, &out)
 	return out.Data.MessageID, err
 }
 
@@ -303,8 +308,10 @@ func (s *Service) React(ctx context.Context, appID, messageID, emoji string) err
 	if err != nil {
 		return err
 	}
-	return c.Do(ctx, Call{Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reactions",
-		Body: map[string]any{"reaction_type": map[string]string{"emoji_type": emoji}}}, nil)
+	return c.Do(ctx, Call{
+		Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reactions",
+		Body: map[string]any{"reaction_type": map[string]string{"emoji_type": emoji}},
+	}, nil)
 }
 
 func (s *Service) BotChats(ctx context.Context, appID string) []Chat {
@@ -375,8 +382,10 @@ func (s *Service) ChatMembers(ctx context.Context, appID, chatID string) (member
 	if err == nil {
 		items, err = ListAll[struct {
 			MemberID string `json:"member_id"`
-		}](ctx, c, Call{Method: http.MethodGet, Path: "/open-apis/im/v1/chats/" + url.PathEscape(chatID) + "/members",
-			Query: url.Values{"member_id_type": {"open_id"}, "page_size": {"100"}}}, 0)
+		}](ctx, c, Call{
+			Method: http.MethodGet, Path: "/open-apis/im/v1/chats/" + url.PathEscape(chatID) + "/members",
+			Query: url.Values{"member_id_type": {"open_id"}, "page_size": {"100"}},
+		}, 0)
 	}
 	if err != nil {
 		slog.Warn("chat members", "chat", chatID, "err", err)

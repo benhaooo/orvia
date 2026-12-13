@@ -123,6 +123,7 @@ func originalType(kind PreviewKind, mime string) string {
 		return mime
 	case PreviewMarkdown, PreviewText:
 		return "text/plain; charset=utf-8"
+	case PreviewOffice, PreviewSheet, PreviewNone:
 	}
 	return ""
 }

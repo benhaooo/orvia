@@ -52,9 +52,7 @@ func TestClaimsAreOneStep(t *testing.T) {
 		if i >= 10 {
 			one = &seat{tenantID: tenant, ephemeral: time.Minute}
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			ok, err := s.claim(ctx, st, one)
 			if err != nil {
 				t.Error(err)
@@ -64,7 +62,7 @@ func TestClaimsAreOneStep(t *testing.T) {
 				won = append(won, one)
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if len(won) != 3 {

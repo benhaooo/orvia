@@ -2,11 +2,12 @@ package sandbox
 
 import (
 	"context"
-	"orvia/internal/files"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"orvia/internal/files"
 )
 
 // TestLive 针对真实沙箱服务运行集成测试；未设置 SANDBOX_LIVE_API 时自动跳过，用法示例：
@@ -18,13 +19,17 @@ func TestLive(t *testing.T) {
 	if api == "" {
 		t.Skip("SANDBOX_LIVE_API not set")
 	}
-	c := NewClient(Endpoint{APIURL: api, APIKey: os.Getenv("SANDBOX_LIVE_KEY"), ProxyURL: os.Getenv("SANDBOX_LIVE_PROXY"),
-		Domain: os.Getenv("SANDBOX_LIVE_DOMAIN")})
+	c := NewClient(Endpoint{
+		APIURL: api, APIKey: os.Getenv("SANDBOX_LIVE_KEY"), ProxyURL: os.Getenv("SANDBOX_LIVE_PROXY"),
+		Domain: os.Getenv("SANDBOX_LIVE_DOMAIN"),
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	start := time.Now()
-	sbx, err := c.Create(ctx, CreateOptions{Template: os.Getenv("SANDBOX_LIVE_TEMPLATE"), Idle: 3 * time.Minute,
-		Network: os.Getenv("SANDBOX_LIVE_NETWORK"), Metadata: map[string]string{"app": "orvia", "purpose": "live-test"}})
+	sbx, err := c.Create(ctx, CreateOptions{
+		Template: os.Getenv("SANDBOX_LIVE_TEMPLATE"), Idle: 3 * time.Minute,
+		Network: os.Getenv("SANDBOX_LIVE_NETWORK"), Metadata: map[string]string{"app": "orvia", "purpose": "live-test"},
+	})
 	if err != nil {
 		t.Fatal("create:", err)
 	}

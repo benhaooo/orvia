@@ -80,8 +80,7 @@ func (h *OAuthHandlers) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("oauth callback", "err", err)
 		msg := err.Error()
-		var ue *UserError
-		if !errors.As(err, &ue) {
+		if _, ok := errors.AsType[*UserError](err); !ok {
 			msg = "飞书没有通过这次授权，请稍后重试。"
 			if !strings.HasPrefix(err.Error(), "token:") {
 				msg = err.Error()

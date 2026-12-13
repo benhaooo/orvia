@@ -65,14 +65,18 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, erro
 	row, err := s.q.SandboxSettings(ctx, tenantID)
 	if db.NoRows(err) {
 		// 租户尚未保存过配置时，只要部署环境变量配置了沙箱服务地址就默认启用。
-		row = query.SandboxSetting{Enabled: s.def.APIURL != "", Network: NetworkOpen, AllowDomains: []string{}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7,
-			MaxPaused: 20, FileDays: 90}
+		row = query.SandboxSetting{
+			Enabled: s.def.APIURL != "", Network: NetworkOpen, AllowDomains: []string{}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7,
+			MaxPaused: 20, FileDays: 90,
+		}
 	} else if err != nil {
 		return Settings{}, err
 	}
-	st := Settings{Enabled: row.Enabled, APIURL: row.ApiUrl, ProxyURL: row.ProxyUrl, Domain: row.Domain, Template: row.Template,
+	st := Settings{
+		Enabled: row.Enabled, APIURL: row.ApiUrl, ProxyURL: row.ProxyUrl, Domain: row.Domain, Template: row.Template,
 		Network: row.Network, AllowDomains: row.AllowDomains, MaxRunning: int(row.MaxRunning), IdleMinutes: int(row.IdleMinutes),
-		KeepDays: int(row.KeepDays), MaxPaused: int(row.MaxPaused), FileDays: int(row.FileDays)}
+		KeepDays: int(row.KeepDays), MaxPaused: int(row.MaxPaused), FileDays: int(row.FileDays),
+	}
 	st.Specs = []Spec{}
 	if len(row.Specs) > 0 {
 		_ = json.Unmarshal(row.Specs, &st.Specs)
@@ -157,8 +161,11 @@ func (in *Input) clean() error {
 		name     string
 		fallback int
 	}{
-		{&in.MaxRunning, 1, 200, "同时运行上限", 2}, {&in.IdleMinutes, 1, 120, "空闲暂停时间", 10},
-		{&in.KeepDays, 1, 90, "销毁时间", 7}, {&in.MaxPaused, 0, 10000, "暂停保留数量", 20}, {&in.FileDays, 1, 3650, "文件保留天数", 90},
+		{&in.MaxRunning, 1, 200, "同时运行上限", 2},
+		{&in.IdleMinutes, 1, 120, "空闲暂停时间", 10},
+		{&in.KeepDays, 1, 90, "销毁时间", 7},
+		{&in.MaxPaused, 0, 10000, "暂停保留数量", 20},
+		{&in.FileDays, 1, 3650, "文件保留天数", 90},
 	}
 	for _, b := range bounds {
 		if *b.v < b.lo || *b.v > b.hi {
@@ -185,10 +192,12 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 		// 此时继续保存会意外丢掉原本存着的密钥，必须中止并返回错误。
 		return Settings{}, err
 	}
-	_, err := s.q.UpsertSandboxSettings(ctx, query.UpsertSandboxSettingsParams{TenantID: tenantID, Enabled: in.Enabled, ApiUrl: in.APIURL,
+	_, err := s.q.UpsertSandboxSettings(ctx, query.UpsertSandboxSettingsParams{
+		TenantID: tenantID, Enabled: in.Enabled, ApiUrl: in.APIURL,
 		ApiKey: key, ProxyUrl: in.ProxyURL, Domain: in.Domain, Template: in.Template, Network: in.Network, AllowDomains: in.AllowDomains,
 		MaxRunning: int32(in.MaxRunning), IdleMinutes: int32(in.IdleMinutes), KeepDays: int32(in.KeepDays), MaxPaused: int32(in.MaxPaused),
-		FileDays: int32(in.FileDays)})
+		FileDays: int32(in.FileDays),
+	})
 	if err != nil {
 		return Settings{}, err
 	}
@@ -219,8 +228,7 @@ func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
 	defer cancel()
 	if err := c.Ping(tctx); err != nil {
 		// 只返回状态码，不把任意外部地址的响应正文直接透传给前端。
-		var ae *apiError
-		if errors.As(err, &ae) {
+		if ae, ok := errors.AsType[*apiError](err); ok {
 			if ae.status == http.StatusUnauthorized || ae.status == http.StatusForbidden {
 				return apperr.Invalidf("沙箱服务拒绝了这个 API Key（%d）", ae.status)
 			}
@@ -280,9 +288,11 @@ func (s *Service) Overview(ctx context.Context, tenantID string) (*Overview, err
 		}
 	}
 	for _, r := range rows {
-		l := Live{ConversationID: r.ConversationID, SandboxID: r.SandboxID, Kind: r.Kind, Title: r.Title, User: r.LastUser,
+		l := Live{
+			ConversationID: r.ConversationID, SandboxID: r.SandboxID, Kind: r.Kind, Title: r.Title, User: r.LastUser,
 			CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, Deleted: r.ConversationDeletedAt != nil, State: "unknown",
-			Template: r.Template, Network: r.Network}
+			Template: r.Template, Network: r.Network,
+		}
 		if i, ok := states[r.SandboxID]; ok {
 			l.State, l.MemoryMB = i.State, i.MemoryMB
 		} else if out.Error == "" {
@@ -330,8 +340,10 @@ func (s *Service) Cleanup(ctx context.Context) error {
 			slog.Warn("sandbox cleanup: settings", "tenant", tenantID, "err", err)
 			continue
 		}
-		doomed, err := s.q.SandboxesToKill(ctx, query.SandboxesToKillParams{TenantID: tenantID, KeepDays: int32(st.KeepDays),
-			MaxPaused: int32(st.MaxPaused), IdleMinutes: int32(st.IdleMinutes)})
+		doomed, err := s.q.SandboxesToKill(ctx, query.SandboxesToKillParams{
+			TenantID: tenantID, KeepDays: int32(st.KeepDays),
+			MaxPaused: int32(st.MaxPaused), IdleMinutes: int32(st.IdleMinutes),
+		})
 		if err != nil {
 			slog.Warn("sandbox cleanup", "err", err)
 			continue
@@ -366,5 +378,5 @@ func friendly(err error) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return errors.New("沙箱没有及时响应")
 	}
-	return fmt.Errorf("沙箱出错：%v", err)
+	return fmt.Errorf("沙箱出错：%w", err)
 }

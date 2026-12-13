@@ -2,6 +2,7 @@ package conversations
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,7 +46,7 @@ func (s *Service) List(ctx context.Context, u *auth.User) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
-	all := append(own, groups...)
+	all := slices.Concat(own, groups)
 	if len(all) == 0 {
 		return []View{}, nil
 	}

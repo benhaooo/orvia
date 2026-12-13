@@ -181,8 +181,10 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 	if sbx == nil {
 		seat := &seat{tenantID: r.info.TenantID, conversationID: r.info.ConversationID, create: &want}
 		sbx, err = r.s.withRoom(ctx, r.st, seat, func() (*Sandbox, error) {
-			return c.Create(ctx, CreateOptions{Template: r.st.Template, Idle: r.st.idle(), Network: r.st.Network,
-				AllowDomains: r.st.AllowDomains, Metadata: map[string]string{"app": "orvia", "conversationId": r.info.ConversationID}})
+			return c.Create(ctx, CreateOptions{
+				Template: r.st.Template, Idle: r.st.idle(), Network: r.st.Network,
+				AllowDomains: r.st.AllowDomains, Metadata: map[string]string{"app": "orvia", "conversationId": r.info.ConversationID},
+			})
 		})
 		if err != nil {
 			return nil, friendly(err)

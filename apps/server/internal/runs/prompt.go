@@ -44,7 +44,7 @@ const stampNote = "消息开头方括号里是发送时间（北京时间），�
 const feishuFormat = "回复显示在飞书消息卡片里，可以用 Markdown 的加粗、列表、链接和代码块，不要用表格和标题。\n"
 
 // 追加到智能体 system prompt 末尾的场景说明（对话入口、排版规范及对象）。它在同一对话的历次运行中保持不变；群聊中的发言人和时间则随具体消息传入。
-func RunContext(kind string, userName string, task *TaskContext) string {
+func RunContext(kind, userName string, task *TaskContext) string {
 	if task != nil {
 		return fmt.Sprintf("\n\n这是定时任务「%s」的自动运行，由 %s 创建，以他的权限执行。没有人在实时对话："+
 			"不要提问、不要等确认，直接完成任务，最后输出要发出去的完整结果（只输出结果本身，不要说「好的」「以下是」之类的话）。"+

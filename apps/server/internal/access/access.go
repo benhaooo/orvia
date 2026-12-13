@@ -71,8 +71,10 @@ func (a *Access) Groups(ctx context.Context, u *auth.User) ([]Conversation, erro
 				title = &chat.Name
 			}
 			chatID := chat.ChatID
-			if err := a.q.EnsureGroupConversation(ctx, query.EnsureGroupConversationParams{TenantID: ch.TenantID, AgentID: ch.AgentID,
-				ChannelID: &ch.ID, ExternalID: &chatID, Title: title}); err != nil {
+			if err := a.q.EnsureGroupConversation(ctx, query.EnsureGroupConversationParams{
+				TenantID: ch.TenantID, AgentID: ch.AgentID,
+				ChannelID: &ch.ID, ExternalID: &chatID, Title: title,
+			}); err != nil {
 				return nil, err
 			}
 		}

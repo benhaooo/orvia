@@ -104,7 +104,13 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error 
 	if !got {
 		return river.JobSnooze(waitForTurn)
 	}
-	defer lock.UnlockConversation(context.WithoutCancel(ctx), pending.ConversationID)
+	defer func() {
+		if err := lock.UnlockConversation(context.WithoutCancel(ctx), pending.ConversationID); err != nil {
+			// 会话级锁跟着连接走：解锁失败时关掉这条连接，否则它回到连接池后锁一直不释放。
+			slog.Warn("unlock conversation", "conversation", pending.ConversationID, "err", err)
+			_ = conn.Conn().Close(context.WithoutCancel(ctx))
+		}
+	}()
 
 	// 实际执行的未必是当前 job 对应的 run：同一对话按创建时间从早到晚依次处理，当前 job 对应的消息可能已被更早的 run 合并处理；每条消息都有独立 job，因此不会漏掉任何排队消息。
 	for range 10 {
@@ -149,8 +155,10 @@ func (w *Worker) merge(ctx context.Context, lead *run) []*run {
 	slices.SortFunc(rows, func(a, b query.MergeQueuedRunsRow) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	out := make([]*run, 0, len(rows))
 	for _, row := range rows {
-		m := &run{RunRow: query.RunRow{ID: row.ID, TenantID: lead.TenantID, ConversationID: lead.ConversationID, AgentID: lead.AgentID,
-			UserID: lead.UserID, Status: "merged", Prompt: row.Prompt, Source: row.Source}}
+		m := &run{RunRow: query.RunRow{
+			ID: row.ID, TenantID: lead.TenantID, ConversationID: lead.ConversationID, AgentID: lead.AgentID,
+			UserID: lead.UserID, Status: "merged", Prompt: row.Prompt, Source: row.Source,
+		}}
 		_ = json.Unmarshal(row.Source, &m.Source)
 		w.webEvent(ctx, m, "run_merged", map[string]any{"into": lead.ID})
 		if m.Source.Type == "feishu" && m.Source.MessageID != "" {
@@ -230,10 +238,9 @@ func (w *Worker) execute(jobCtx context.Context, r *run) bool {
 	finishFailed := func(err error) {
 		failed(err)
 		msg := "服务出了点问题，请稍后再试。"
-		var ue *userError
 		if u, ok := models.IsUnavailable(err); ok {
 			msg = u.Msg
-		} else if errors.As(err, &ue) {
+		} else if ue, ok := errors.AsType[*userError](err); ok {
 			msg = ue.msg
 		}
 		sink.Finish(bg, End{Error: msg})
@@ -284,8 +291,10 @@ func (w *Worker) execute(jobCtx context.Context, r *run) bool {
 		}
 		toolNames = kept
 	}
-	tc := &tools.Context{TenantID: r.TenantID, RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
-		UserName: userName, Feishu: identity, Confirm: sink}
+	tc := &tools.Context{
+		TenantID: r.TenantID, RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
+		UserName: userName, Feishu: identity, Confirm: sink,
+	}
 	if r.UserID != nil {
 		tc.UserID = *r.UserID
 	}
@@ -297,8 +306,10 @@ func (w *Worker) execute(jobCtx context.Context, r *run) bool {
 	conn := w.Connectors.ForRun(ctx, tc, toolNames, task != nil, deps)
 	defer conn.Close()
 	toolset = append(toolset, conn.Tools...)
-	info := sandbox.RunInfo{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
-		OnOutputs: func(list []sandbox.LiveOutput) { w.webEvent(bg, r, "outputs", map[string]any{"files": list}) }}
+	info := sandbox.RunInfo{
+		TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
+		OnOutputs: func(list []sandbox.LiveOutput) { w.webEvent(bg, r, "outputs", map[string]any{"files": list}) },
+	}
 	// save_to_feishu 由 sandbox 包实现，但开关属于飞书工具包。是否挂上不看提问的人有没有关联飞书，群聊里换人发言工具列表才不变；
 	// 没关联的人用到时，AsUser 返回请他去关联的说明。
 	if conn.Granted["save_to_feishu"] {
@@ -333,10 +344,12 @@ func (w *Worker) execute(jobCtx context.Context, r *run) bool {
 		}
 		return Stamp(time.Now()) + text + w.attachments(ctx, m, box)
 	}
-	prompt := say(r)
+	// 排队时合并进来的消息接在后面，一起作为这次的提问。
+	parts := []string{say(r)}
 	for _, m := range w.merge(ctx, r) {
-		prompt += "\n\n" + say(m)
+		parts = append(parts, say(m))
 	}
+	prompt := strings.Join(parts, "\n\n")
 
 	res := agent.Run(ctx, agent.RunOptions{
 		MaxTurns: int(ag.MaxTurns),
@@ -362,8 +375,10 @@ func (w *Worker) execute(jobCtx context.Context, r *run) bool {
 				output := []rune(e.Output)
 				out := string(output[:min(len(output), 20_000)])
 				ms := int32(e.DurationMs)
-				if err := w.q.InsertAudit(bg, query.InsertAuditParams{TenantID: r.TenantID, RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID,
-					Tool: e.Name, Args: args, Output: &out, IsError: e.IsError, DurationMs: &ms}); err != nil {
+				if err := w.q.InsertAudit(bg, query.InsertAuditParams{
+					TenantID: r.TenantID, RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID,
+					Tool: e.Name, Args: args, Output: &out, IsError: e.IsError, DurationMs: &ms,
+				}); err != nil {
 					slog.Warn("audit", "err", err)
 				}
 			}
@@ -374,8 +389,10 @@ func (w *Worker) execute(jobCtx context.Context, r *run) bool {
 				userID = r.UserID
 			}
 			data, _ := json.Marshal(m.Stored())
-			if err := w.q.InsertMessage(bg, query.InsertMessageParams{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID,
-				Seq: int32(m.Seq), Role: m.Role, UserID: userID, Data: data}); err != nil {
+			if err := w.q.InsertMessage(bg, query.InsertMessageParams{
+				TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID,
+				Seq: int32(m.Seq), Role: m.Role, UserID: userID, Data: data,
+			}); err != nil {
 				slog.Error("save message", "run", r.ID, "err", err)
 			}
 		},
@@ -520,12 +537,14 @@ func (w *Worker) sinkFor(r *run, task *taskInfo) Sink {
 		return TeeSink{NewFeishuSink(w.Feishu, r.Source.AppID, r.Source.MessageID), web}
 	case r.Source.Type == "scheduled" && task != nil:
 		taskID := task.task.ID
-		return &ScheduledSink{Web: web, Feishu: w.Feishu, Name: task.task.Name, Target: task.task.Target, OwnerOpenID: task.ownerOpenID,
+		return &ScheduledSink{
+			Web: web, Feishu: w.Feishu, Name: task.task.Name, Target: task.task.Target, OwnerOpenID: task.ownerOpenID,
 			OwnerName: task.ownerName, OnDone: func(ok bool) {
 				if err := w.Tasks.RecordResult(context.Background(), taskID, ok); err != nil {
 					slog.Warn("record task result", "err", err)
 				}
-			}}
+			},
+		}
 	}
 	return web
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -59,7 +60,7 @@ func parse[T any](args json.RawMessage) (T, error) {
 		}
 	}
 	if err := json.Unmarshal(args, &v); err != nil {
-		return v, fmt.Errorf("参数格式不正确：%v", err)
+		return v, fmt.Errorf("参数格式不正确：%w", err)
 	}
 	return v, nil
 }
@@ -269,7 +270,7 @@ func (r *Run) view(ctx context.Context, args json.RawMessage) (agent.Result, err
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "%s 的内容（两层）：\n", full)
-		for _, line := range strings.Split(strings.TrimSpace(out.Stdout), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSpace(out.Stdout), "\n") {
 			f := strings.SplitN(line, " ", 3)
 			if len(f) < 3 {
 				continue
@@ -277,8 +278,7 @@ func (r *Run) view(ctx context.Context, args json.RawMessage) (agent.Result, err
 			if f[0] == "d" {
 				fmt.Fprintf(&b, "%s/\n", f[2])
 			} else {
-				var n int64
-				fmt.Sscan(f[1], &n)
+				n, _ := strconv.ParseInt(strings.TrimSpace(f[1]), 10, 64)
 				fmt.Fprintf(&b, "%s  (%s)\n", f[2], sizeText(n))
 			}
 		}
@@ -286,7 +286,7 @@ func (r *Run) view(ctx context.Context, args json.RawMessage) (agent.Result, err
 	}
 	var size int64
 	if len(k) > 1 {
-		fmt.Sscan(k[1], &size)
+		size, _ = strconv.ParseInt(k[1], 10, 64)
 	}
 	if mt, ok := imageTypes[strings.ToLower(path.Ext(full))]; ok {
 		if !r.info.Vision {

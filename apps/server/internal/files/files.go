@@ -98,9 +98,11 @@ func (s *Service) SaveOutput(ctx context.Context, sc Scope, rel string, data []b
 // insert 新增一个文件版本，并为需要生成预览内容的文件投递预览任务。版本号在最新值上加 1；同一路径并发写入撞上唯一键时重试。
 func (s *Service) insert(ctx context.Context, sc Scope, source, rel string, data []byte, delivered bool) (File, error) {
 	f := newFile(rel, data)
-	p := query.InsertFileParams{TenantID: sc.TenantID, ConversationID: sc.ConversationID, RunID: nilIfEmpty(sc.RunID),
+	p := query.InsertFileParams{
+		TenantID: sc.TenantID, ConversationID: sc.ConversationID, RunID: nilIfEmpty(sc.RunID),
 		UserID: nilIfEmpty(sc.UserID), Source: source, Path: rel, Name: f.Name, MimeType: f.MimeType, Size: f.Size,
-		Sha256: digest(data), Delivered: delivered, Content: data}
+		Sha256: digest(data), Delivered: delivered, Content: data,
+	}
 	for try := 0; ; try++ {
 		row, err := s.q.InsertFile(ctx, p)
 		if err == nil {

@@ -208,13 +208,17 @@ func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) 
 		t := lastEvent.In(shanghai)
 		checks = append(checks, check{"events", "事件订阅", "ok", fmt.Sprintf("最近一次收到事件：%d/%d/%d %02d:%02d:%02d", t.Year(), int(t.Month()), t.Day(), t.Hour(), t.Minute(), t.Second())})
 	}
-	checks = append(checks, check{"scopes", "员工授权范围", "ok",
-		fmt.Sprintf("按开启的飞书工具申请 %d 项权限。开放平台里要开通「接入指南」第 3 步列出的用户身份权限", len(scopes))})
+	checks = append(checks, check{
+		"scopes", "员工授权范围", "ok",
+		fmt.Sprintf("按开启的飞书工具申请 %d 项权限。开放平台里要开通「接入指南」第 3 步列出的用户身份权限", len(scopes)),
+	})
 
 	return &Detail{
 		Configured: true,
-		Config: map[string]any{"appId": ch.AppID, "hasSecret": hasSecret, "edition": h.edition(ch), "agentId": ch.AgentID,
-			"enabled": ch.Enabled, "updatedAt": httpx.Time{Time: ch.UpdatedAt}},
+		Config: map[string]any{
+			"appId": ch.AppID, "hasSecret": hasSecret, "edition": h.edition(ch), "agentId": ch.AgentID,
+			"enabled": ch.Enabled, "updatedAt": httpx.Time{Time: ch.UpdatedAt},
+		},
 		Bot: bot, Checks: checks, Stats: stats, Skills: sk, Setup: setup, Agents: agentList, Pack: pack,
 	}, nil
 }
@@ -243,8 +247,10 @@ func skills(agents []agentRow, enabled []string, usage map[string][2]int) []map[
 			if t.Name == "send_message" {
 				identity = "机器人"
 			}
-			ts = append(ts, map[string]any{"name": t.Name, "label": t.Label, "description": t.Description, "identity": identity, "sideEffect": t.Confirms,
-				"userScopes": t.Scopes, "on": slices.Contains(enabled, t.Name), "agents": as, "calls": usage[t.Name][0], "errors": usage[t.Name][1]})
+			ts = append(ts, map[string]any{
+				"name": t.Name, "label": t.Label, "description": t.Description, "identity": identity, "sideEffect": t.Confirms,
+				"userScopes": t.Scopes, "on": slices.Contains(enabled, t.Name), "agents": as, "calls": usage[t.Name][0], "errors": usage[t.Name][1],
+			})
 		}
 		out[i] = map[string]any{"id": g.ID, "name": g.Name, "description": g.Description, "tools": ts}
 	}
@@ -439,15 +445,19 @@ func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*D
 	}
 	rawSettings, _ := json.Marshal(settings)
 	if ch != nil {
-		err = h.q.UpdateFeishuChannel(ctx, query.UpdateFeishuChannelParams{ID: ch.ID, AppID: appID, Settings: rawSettings, AgentID: agentID,
-			Secret: sealed, Enabled: in.Enabled})
+		err = h.q.UpdateFeishuChannel(ctx, query.UpdateFeishuChannelParams{
+			ID: ch.ID, AppID: appID, Settings: rawSettings, AgentID: agentID,
+			Secret: sealed, Enabled: in.Enabled,
+		})
 	} else {
 		enabled := true
 		if in.Enabled != nil {
 			enabled = *in.Enabled
 		}
-		err = h.q.CreateChannel(ctx, query.CreateChannelParams{TenantID: tenantID, Type: "feishu", Name: "飞书机器人", AppID: appID,
-			Secret: sealed, Settings: rawSettings, AgentID: agentID, Enabled: enabled})
+		err = h.q.CreateChannel(ctx, query.CreateChannelParams{
+			TenantID: tenantID, Type: "feishu", Name: "飞书机器人", AppID: appID,
+			Secret: sealed, Settings: rawSettings, AgentID: agentID, Enabled: enabled,
+		})
 	}
 	if db.UniqueViolation(err) {
 		return nil, apperr.Invalidf("这个飞书应用已经被接入了")

@@ -86,8 +86,10 @@ func (s *Service) ephemeral(ctx context.Context, tenantID, purpose string, fn fu
 	c := st.client()
 	seat := &seat{tenantID: tenantID, ephemeral: ephemeralHold}
 	sbx, err := s.withRoom(ctx, st, seat, func() (*Sandbox, error) {
-		return c.Create(ctx, CreateOptions{Template: st.Template, Idle: 3 * time.Minute, Network: NetworkClosed,
-			Metadata: map[string]string{"app": "orvia", "purpose": purpose}})
+		return c.Create(ctx, CreateOptions{
+			Template: st.Template, Idle: 3 * time.Minute, Network: NetworkClosed,
+			Metadata: map[string]string{"app": "orvia", "purpose": purpose},
+		})
 	})
 	if errors.Is(err, ErrNoCapacity) {
 		return fmt.Errorf("%w：%w", files.ErrBusy, err)

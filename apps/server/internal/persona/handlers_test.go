@@ -9,7 +9,7 @@ import (
 func TestListRevalidates(t *testing.T) {
 	h := &Handlers{}
 	rec := httptest.NewRecorder()
-	if err := h.list(rec, httptest.NewRequest("GET", "/api/personas", nil), nil); err != nil {
+	if err := h.list(rec, httptest.NewRequest(http.MethodGet, "/api/personas", http.NoBody), nil); err != nil {
 		t.Fatal(err)
 	}
 	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
@@ -23,7 +23,7 @@ func TestListRevalidates(t *testing.T) {
 		t.Fatal("no etag")
 	}
 
-	req := httptest.NewRequest("GET", "/api/personas", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/personas", http.NoBody)
 	req.Header.Set("if-none-match", tag)
 	rec = httptest.NewRecorder()
 	if err := h.list(rec, req, nil); err != nil {

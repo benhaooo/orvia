@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -106,7 +107,7 @@ func TestConnectListCall(t *testing.T) {
 			}
 
 			_, err = connect(ctx, endpoint{URL: ts.URL, Transport: "auto", Timeout: 5 * time.Second})
-			if err != errUnauthorized {
+			if !errors.Is(err, errUnauthorized) {
 				t.Fatalf("without the header: %v", err)
 			}
 		})
@@ -124,8 +125,10 @@ func TestDiscoverAndRegister(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"resource": base + "/mcp", "authorization_servers": []string{base + "/auth"}})
 	})
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server/auth", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": base + "/auth", "authorization_endpoint": base + "/auth/authorize",
-			"token_endpoint": base + "/auth/token", "registration_endpoint": base + "/auth/register", "response_types_supported": []string{"code"}})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer": base + "/auth", "authorization_endpoint": base + "/auth/authorize",
+			"token_endpoint": base + "/auth/token", "registration_endpoint": base + "/auth/register", "response_types_supported": []string{"code"},
+		})
 	})
 	mux.HandleFunc("POST /auth/register", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
@@ -156,15 +159,15 @@ func TestConfirmBodyAndCleanError(t *testing.T) {
 	if !strings.Contains(body, "- name：A") || !strings.Contains(body, "- qty：2") {
 		t.Fatal(body)
 	}
-	msg := cleanError(errString(`Post "https://mcp.amap.com/mcp?key=abc": dial tcp`), "https://mcp.amap.com/mcp?key=abc")
+	msg := cleanError(testError(`Post "https://mcp.amap.com/mcp?key=abc": dial tcp`), "https://mcp.amap.com/mcp?key=abc")
 	if strings.Contains(msg, "abc") {
 		t.Fatal(msg)
 	}
 }
 
-type errString string
+type testError string
 
-func (e errString) Error() string { return string(e) }
+func (e testError) Error() string { return string(e) }
 
 func TestValidIconURL(t *testing.T) {
 	if v, err := validIconURL(" https://example.com/logo.png "); err != nil || *v != "https://example.com/logo.png" {

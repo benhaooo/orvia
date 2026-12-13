@@ -130,10 +130,12 @@ func hint(v string) string {
 }
 
 func (s *Service) view(c query.Connector, withKey bool) View {
-	v := View{ID: c.ID, Kind: c.Kind, Slug: c.Slug, Name: c.Name, Description: c.Description, Template: c.Template, URL: c.Url, Transport: c.Transport,
+	v := View{
+		ID: c.ID, Kind: c.Kind, Slug: c.Slug, Name: c.Name, Description: c.Description, Template: c.Template, URL: c.Url, Transport: c.Transport,
 		Auth: c.Auth, Instructions: c.Instructions, TimeoutSeconds: c.TimeoutSeconds, Enabled: c.Enabled,
 		Status: c.Status, StatusDetail: c.StatusDetail, CheckedAt: c.CheckedAt, ToolsChanged: c.ToolsChanged, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
-		IconURL: c.IconUrl}
+		IconURL: c.IconUrl,
+	}
 	if IsPack(&c) {
 		v.Status, v.StatusDetail = "ok", nil
 		if !s.packReady(c.TenantID) {
@@ -235,9 +237,11 @@ func (s *Service) Detail(ctx context.Context, tenantID, id string) (*Detail, err
 	}
 	keys := map[string]bool{}
 	for _, t := range rows {
-		d.Tools = append(d.Tools, ToolView{Name: t.Name, Key: t.Key, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema,
+		d.Tools = append(d.Tools, ToolView{
+			Name: t.Name, Key: t.Key, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema,
 			ReadOnly: t.ReadOnly, Destructive: t.Destructive, Label: t.Label, Note: t.Note, Enabled: t.Enabled, Confirm: t.Confirm,
-			IsNew: t.IsNew, Removed: t.RemovedAt != nil})
+			IsNew: t.IsNew, Removed: t.RemovedAt != nil,
+		})
 		keys[t.Key] = true
 	}
 	agents, err := s.q.Agents(ctx, tenantID)
@@ -490,9 +494,11 @@ func (s *Service) Create(ctx context.Context, tenantID string, in Input) (*View,
 	if t := trimmed(in.Template); t != "" {
 		template = &t
 	}
-	c, err := s.q.CreateConnector(ctx, query.CreateConnectorParams{TenantID: tenantID, Slug: slug, Name: r.name, Description: r.description,
+	c, err := s.q.CreateConnector(ctx, query.CreateConnectorParams{
+		TenantID: tenantID, Slug: slug, Name: r.name, Description: r.description,
 		Template: template, Url: r.url, Transport: r.transport, Auth: r.auth, Credential: s.seal(r.cred), Oauth: r.oauthJSON(),
-		Instructions: r.instructions, TimeoutSeconds: r.timeout, Enabled: r.enabled})
+		Instructions: r.instructions, TimeoutSeconds: r.timeout, Enabled: r.enabled,
+	})
 	if db.UniqueViolation(err) {
 		return nil, apperr.Invalidf("标识「%s」已经被别的连接器用了", slug)
 	}
@@ -508,8 +514,10 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 	if err != nil {
 		return nil, err
 	}
-	r := &row{name: c.Name, description: c.Description, url: c.Url, transport: c.Transport, auth: c.Auth, instructions: c.Instructions,
-		timeout: c.TimeoutSeconds, enabled: c.Enabled, cred: s.credential(c), iconURL: c.IconUrl}
+	r := &row{
+		name: c.Name, description: c.Description, url: c.Url, transport: c.Transport, auth: c.Auth, instructions: c.Instructions,
+		timeout: c.TimeoutSeconds, enabled: c.Enabled, cred: s.credential(c), iconURL: c.IconUrl,
+	}
 	if len(c.Oauth) > 0 {
 		_ = json.Unmarshal(c.Oauth, &r.oauth)
 	}
@@ -526,9 +534,11 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 	if IsPack(c) {
 		r.url, r.auth = c.Url, c.Auth
 	}
-	if _, err := s.q.UpdateConnector(ctx, query.UpdateConnectorParams{ID: c.ID, TenantID: tenantID, Name: r.name, Description: r.description,
+	if _, err := s.q.UpdateConnector(ctx, query.UpdateConnectorParams{
+		ID: c.ID, TenantID: tenantID, Name: r.name, Description: r.description,
 		Url: r.url, Transport: r.transport, Auth: r.auth, Credential: s.seal(r.cred), Oauth: r.oauthJSON(), Instructions: r.instructions,
-		TimeoutSeconds: r.timeout, Enabled: r.enabled, IconUrl: r.iconURL}); err != nil {
+		TimeoutSeconds: r.timeout, Enabled: r.enabled, IconUrl: r.iconURL,
+	}); err != nil {
 		return nil, err
 	}
 	if wasOAuth && r.auth != AuthUserOAuth {
@@ -591,8 +601,10 @@ func (s *Service) UpdateTools(ctx context.Context, tenantID, id string, updates 
 			if utf8.RuneCountInString(note) > 1000 {
 				return apperr.Invalidf("补充说明最多 1000 字")
 			}
-			if _, err := q.UpdateConnectorTool(ctx, query.UpdateConnectorToolParams{ConnectorID: c.ID, Name: u.Name, Enabled: u.Enabled,
-				Label: label, Note: note, Confirm: u.Confirm}); err != nil {
+			if _, err := q.UpdateConnectorTool(ctx, query.UpdateConnectorToolParams{
+				ConnectorID: c.ID, Name: u.Name, Enabled: u.Enabled,
+				Label: label, Note: note, Confirm: u.Confirm,
+			}); err != nil {
 				return err
 			}
 		}
@@ -674,8 +686,10 @@ func (s *Service) check(ctx context.Context, c *query.Connector, p Person, byPer
 		if !ok {
 			status, d = "error", &detail
 		}
-		if err := s.q.SetConnectorStatus(context.WithoutCancel(ctx), query.SetConnectorStatusParams{ID: c.ID, Status: status, Detail: d,
-			CheckedBy: checkedBy}); err != nil {
+		if err := s.q.SetConnectorStatus(context.WithoutCancel(ctx), query.SetConnectorStatusParams{
+			ID: c.ID, Status: status, Detail: d,
+			CheckedBy: checkedBy,
+		}); err != nil {
 			slog.Warn("connector status", "err", err)
 		}
 	}
@@ -690,8 +704,10 @@ func (s *Service) check(ctx context.Context, c *query.Connector, p Person, byPer
 		}
 	}
 	needsAuth := &atomic.Bool{}
-	sess, err := connect(ctx, endpoint{URL: c.Url, Transport: c.Transport, Header: s.headerFunc(c, p, needsAuth),
-		Timeout: time.Duration(c.TimeoutSeconds) * time.Second})
+	sess, err := connect(ctx, endpoint{
+		URL: c.Url, Transport: c.Transport, Header: s.headerFunc(c, p, needsAuth),
+		Timeout: time.Duration(c.TimeoutSeconds) * time.Second,
+	})
 	if err != nil {
 		if c.Auth == AuthUserOAuth && (errors.Is(err, errUnauthorized) || needsAuth.Load()) {
 			_, _ = s.q.DeleteConnectorToken(ctx, query.DeleteConnectorTokenParams{ConnectorID: c.ID, UserID: p.UserID})
@@ -789,9 +805,11 @@ func (s *Service) sync(ctx context.Context, c *query.Connector, list []*mcp.Tool
 				schema = json.RawMessage(`{"type":"object"}`)
 			}
 			meta, _ := json.Marshal(tooldesc.FromMeta(t.Meta))
-			r, err := q.UpsertConnectorTool(ctx, query.UpsertConnectorToolParams{ConnectorID: c.ID, Name: t.Name, Key: toolKey(c.Slug, t.Name),
+			r, err := q.UpsertConnectorTool(ctx, query.UpsertConnectorToolParams{
+				ConnectorID: c.ID, Name: t.Name, Key: toolKey(c.Slug, t.Name),
 				Title: title, Description: cutRunes(t.Description, 4000), InputSchema: schema, ReadOnly: readOnly, Destructive: destructive,
-				Label: cutRunes(label, 40), Confirm: !readOnly, Meta: meta})
+				Label: cutRunes(label, 40), Confirm: !readOnly, Meta: meta,
+			})
 			if err != nil {
 				return err
 			}

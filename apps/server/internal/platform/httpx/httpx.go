@@ -49,7 +49,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		he = &Error{http.StatusInternalServerError, "Internal server error"}
 	}
-	JSON(w, he.Status, map[string]any{"statusCode": he.Status, "message": he.Message, "error": http.StatusText(he.Status)})
+	_ = JSON(w, he.Status, map[string]any{"statusCode": he.Status, "message": he.Message, "error": http.StatusText(he.Status)}) // 响应已经开始写，出错也无处可报。
 }
 
 func JSON(w http.ResponseWriter, status int, v any) error {
@@ -72,7 +72,7 @@ func Decode(r *http.Request, v any) error {
 	if err != nil {
 		return BadRequest("请求读取失败")
 	}
-	if len(strings.TrimSpace(string(body))) == 0 {
+	if strings.TrimSpace(string(body)) == "" {
 		return nil
 	}
 	if err := json.Unmarshal(body, v); err != nil {

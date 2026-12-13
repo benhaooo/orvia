@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"time"
 
 	"orvia/internal/access"
@@ -104,7 +105,7 @@ func (h *Handlers) download(w http.ResponseWriter, r *http.Request, u *auth.User
 		disposition = "inline"
 	}
 	w.Header().Set("Content-Type", f.MimeType)
-	w.Header().Set("Content-Length", fmt.Sprint(len(f.Content)))
+	w.Header().Set("Content-Length", strconv.Itoa(len(f.Content)))
 	w.Header().Set("Content-Disposition", disposition+"; filename*=UTF-8''"+url.PathEscape(f.Name))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
@@ -218,7 +219,7 @@ func (h *Handlers) previewContent(w http.ResponseWriter, r *http.Request, u *aut
 		return err
 	}
 	w.Header().Set("Content-Type", c.Type)
-	w.Header().Set("Content-Length", fmt.Sprint(len(c.Body)))
+	w.Header().Set("Content-Length", strconv.Itoa(len(c.Body)))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox")
 	// 每个文件版本的 ID 不同、内容不变，浏览器可以缓存一天。

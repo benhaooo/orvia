@@ -31,7 +31,8 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 		Parameters:  object(schema{"timeZone": str("IANA time zone, default Asia/Shanghai")}),
 		Execute: run(func(_ context.Context, p struct {
 			TimeZone string `json:"timeZone"`
-		}) (agent.Result, error) {
+		},
+		) (agent.Result, error) {
 			tz := p.TimeZone
 			if tz == "" {
 				tz = "Asia/Shanghai"
@@ -152,7 +153,8 @@ func searchDocs(c *Context, d *Deps) *agent.Tool {
 			Mine  bool   `json:"mine"`
 			Sort  string `json:"sort"`
 			Limit int    `json:"limit"`
-		}) (agent.Result, error) {
+		},
+		) (agent.Result, error) {
 			cl, err := client(c, d)
 			if err != nil {
 				return agent.Result{}, err
@@ -185,8 +187,10 @@ func searchDocs(c *Context, d *Deps) *agent.Tool {
 				} `json:"data"`
 			}
 			_, err = AsUser(ctx, c, d, func(token string) (struct{}, error) {
-				return struct{}{}, cl.Do(ctx, feishu.Call{Method: http.MethodPost, Path: "/open-apis/search/v2/doc_wiki/search", UserToken: token,
-					Body: map[string]any{"query": p.Query, "page_size": limit, "doc_filter": filter, "wiki_filter": filter}}, &res)
+				return struct{}{}, cl.Do(ctx, feishu.Call{
+					Method: http.MethodPost, Path: "/open-apis/search/v2/doc_wiki/search", UserToken: token,
+					Body: map[string]any{"query": p.Query, "page_size": limit, "doc_filter": filter, "wiki_filter": filter},
+				}, &res)
 			})
 			if err != nil {
 				return agent.Result{}, err
@@ -237,7 +241,8 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 		Parameters:  object(schema{"url": str("Link to the Feishu doc or wiki page (as returned by search_docs or pasted by the user)")}, "url"),
 		Execute: run(func(ctx context.Context, p struct {
 			URL string `json:"url"`
-		}) (agent.Result, error) {
+		},
+		) (agent.Result, error) {
 			m := docURL.FindStringSubmatch(p.URL)
 			if m == nil {
 				return agent.Result{}, fail("看不懂这个链接，需要飞书文档或知识库页面的链接")
@@ -257,8 +262,10 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 							} `json:"node"`
 						} `json:"data"`
 					}
-					if err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/wiki/v2/spaces/get_node", UserToken: ut,
-						Query: url.Values{"token": {token}, "obj_type": {"wiki"}}}, &node); err != nil {
+					if err := cl.Do(ctx, feishu.Call{
+						Method: http.MethodGet, Path: "/open-apis/wiki/v2/spaces/get_node", UserToken: ut,
+						Query: url.Values{"token": {token}, "obj_type": {"wiki"}},
+					}, &node); err != nil {
 						return agent.Result{}, err
 					}
 					kind, token = node.Data.Node.ObjType, node.Data.Node.ObjToken
@@ -278,8 +285,10 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 						Content string `json:"content"`
 					} `json:"data"`
 				}
-				if err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/docx/v1/documents/" + url.PathEscape(token) + "/raw_content", UserToken: ut,
-					Query: url.Values{"lang": {"0"}}}, &raw); err != nil {
+				if err := cl.Do(ctx, feishu.Call{
+					Method: http.MethodGet, Path: "/open-apis/docx/v1/documents/" + url.PathEscape(token) + "/raw_content", UserToken: ut,
+					Query: url.Values{"lang": {"0"}},
+				}, &raw); err != nil {
 					return agent.Result{}, err
 				}
 				text := raw.Data.Content
@@ -312,7 +321,8 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 			To   string `json:"to"`
 			Name string `json:"name"`
 			Text string `json:"text"`
-		}) (agent.Result, error) {
+		},
+		) (agent.Result, error) {
 			if c.Feishu == nil || c.UserID == "" {
 				return agent.Result{}, noFeishu(c, d)
 			}
@@ -367,8 +377,10 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 							Users []person `json:"users"`
 						} `json:"data"`
 					}
-					err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/search/v1/user", UserToken: ut,
-						Query: url.Values{"query": {p.Name}, "page_size": {"10"}}}, &res)
+					err := cl.Do(ctx, feishu.Call{
+						Method: http.MethodGet, Path: "/open-apis/search/v1/user", UserToken: ut,
+						Query: url.Values{"query": {p.Name}, "page_size": {"10"}},
+					}, &res)
 					return res.Data.Users, err
 				})
 				if err != nil {

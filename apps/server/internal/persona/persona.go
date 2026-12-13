@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -73,7 +74,7 @@ func load() ([]character, json.RawMessage, error) {
 		list = append(list, entry{c, raw})
 	}
 	if len(list) == 0 {
-		return nil, nil, fmt.Errorf("persona: no characters")
+		return nil, nil, errors.New("persona: no characters")
 	}
 	slices.SortStableFunc(list, func(a, b entry) int { return cmp.Or(cmp.Compare(a.c.Order, b.c.Order), cmp.Compare(a.c.ID, b.c.ID)) })
 	cs := make([]character, len(list))

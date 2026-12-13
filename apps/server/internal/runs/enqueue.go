@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"orvia/internal/platform/apperr"
 	"regexp"
 	"strings"
 
@@ -16,6 +14,7 @@ import (
 	"orvia/internal/auth"
 	"orvia/internal/events"
 	"orvia/internal/feishu"
+	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
@@ -71,8 +70,10 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		// 单聊会话归属该用户本人（也可在网页端查看），群聊则归属所有群成员共有。
 		owner = &userID
 	}
-	conv, err := e.q.UpsertFeishuConversation(ctx, query.UpsertFeishuConversationParams{TenantID: ch.TenantID, AgentID: ch.AgentID,
-		ChannelID: &ch.ID, Kind: kind, ExternalID: &m.ChatID, UserID: owner})
+	conv, err := e.q.UpsertFeishuConversation(ctx, query.UpsertFeishuConversationParams{
+		TenantID: ch.TenantID, AgentID: ch.AgentID,
+		ChannelID: &ch.ID, Kind: kind, ExternalID: &m.ChatID, UserID: owner,
+	})
 	if err != nil {
 		return err
 	}
@@ -92,8 +93,10 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 			s := "unsupported message"
 			status, errMsg = "failed", &s
 		}
-		id, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{TenantID: ch.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
-			UserID: &userID, Prompt: m.Text, Source: source, ExternalMessageID: &m.MessageID, Status: status, Error: errMsg})
+		id, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{
+			TenantID: ch.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
+			UserID: &userID, Prompt: m.Text, Source: source, ExternalMessageID: &m.MessageID, Status: status, Error: errMsg,
+		})
 		if db.NoRows(err) {
 			return nil // 同一条飞书事件的重复投递，幂等忽略
 		}
@@ -130,7 +133,7 @@ var errDisabled = errors.New("member is disabled")
 
 const disabledText = "你的账号已停用，暂时不能使用。有问题请联系管理员。"
 
-var ErrScheduled = fmt.Errorf("这是定时任务的运行记录，不能在这里发消息")
+var ErrScheduled = errors.New("这是定时任务的运行记录，不能在这里发消息")
 
 // 处理网页端发送的消息：网页会话直接在网页运行并回复；若目标为飞书会话，机器人会先代发一条消息到飞书群/单聊，再按飞书消息流程回复，保证两端聊天记录一致。
 // 若会话不属于当前用户，返回空 runID。
@@ -163,11 +166,11 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 	var externalID *string
 	if conv.Kind != "web" {
 		if conv.ChannelID == nil || conv.ExternalID == nil {
-			return "", fmt.Errorf("这个飞书入口已停用")
+			return "", errors.New("这个飞书入口已停用")
 		}
 		ch, err := e.q.ChannelApp(ctx, *conv.ChannelID)
 		if err != nil || !ch.Enabled {
-			return "", fmt.Errorf("这个飞书入口已停用")
+			return "", errors.New("这个飞书入口已停用")
 		}
 		mirrored := "（来自网页）" + text
 		if conv.Kind == "feishu_group" {
@@ -187,8 +190,10 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
 		var err error
-		if runID, err = q.InsertRun(ctx, query.InsertRunParams{TenantID: conv.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
-			UserID: &u.ID, Prompt: text, Source: rawSource, ExternalMessageID: externalID}); err != nil {
+		if runID, err = q.InsertRun(ctx, query.InsertRunParams{
+			TenantID: conv.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
+			UserID: &u.ID, Prompt: text, Source: rawSource, ExternalMessageID: externalID,
+		}); err != nil {
 			return err
 		}
 		attached := make([]map[string]any, len(files))

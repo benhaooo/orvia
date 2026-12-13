@@ -30,18 +30,30 @@ type PackTool struct {
 }
 
 var Pack = []PackTool{
-	{Name: "search_docs", Label: "搜索文档", Description: "搜索云文档和知识库，可列出「我创建的」「最近编辑的」",
-		Scopes: []string{"search:docs:read"}, ReadOnly: true, Desc: tooldesc.Desc{Kind: tooldesc.KindSearch, Summary: "query"}},
-	{Name: "read_doc", Label: "读取文档", Description: "读取新版文档和知识库页面的正文",
-		Scopes: []string{"docx:document:readonly", "wiki:wiki:readonly"}, ReadOnly: true, Desc: tooldesc.Desc{Kind: tooldesc.KindRead, Summary: "url"}},
-	{Name: "list_my_chats", Label: "列出我的群聊", Description: "列出员工所在的飞书群",
-		Scopes: []string{"im:chat:readonly"}, ReadOnly: true, Desc: tooldesc.Desc{Kind: tooldesc.KindRead}},
-	{Name: "read_chat", Label: "读取聊天记录", Description: "读取员工所在群聊最近的消息；在群里提问时只能读当前这个群",
-		Scopes: []string{"im:message:readonly", "contact:user.base:readonly"}, ReadOnly: true, Desc: tooldesc.Desc{Kind: tooldesc.KindRead, Summary: "chat"}},
-	{Name: "send_message", Label: "发送消息", Description: "以机器人的名义给群或某个人发消息，发送前要发起人确认",
-		Scopes: []string{"contact:user:search"}, Confirms: true, Desc: tooldesc.Desc{Kind: tooldesc.KindSend, Summary: "name"}},
-	{Name: "save_to_feishu", Label: "存到云空间", Description: "把智能体在电脑上做好的文件存到员工自己的云空间（需要开启「电脑」）",
-		Scopes: []string{"drive:file:upload", "drive:drive.metadata:readonly"}, Computer: true, Desc: tooldesc.Desc{Kind: tooldesc.KindWrite, Summary: "paths"}},
+	{
+		Name: "search_docs", Label: "搜索文档", Description: "搜索云文档和知识库，可列出「我创建的」「最近编辑的」",
+		Scopes: []string{"search:docs:read"}, ReadOnly: true, Desc: tooldesc.Desc{Kind: tooldesc.KindSearch, Summary: "query"},
+	},
+	{
+		Name: "read_doc", Label: "读取文档", Description: "读取新版文档和知识库页面的正文",
+		Scopes: []string{"docx:document:readonly", "wiki:wiki:readonly"}, ReadOnly: true, Desc: tooldesc.Desc{Kind: tooldesc.KindRead, Summary: "url"},
+	},
+	{
+		Name: "list_my_chats", Label: "列出我的群聊", Description: "列出员工所在的飞书群",
+		Scopes: []string{"im:chat:readonly"}, ReadOnly: true, Desc: tooldesc.Desc{Kind: tooldesc.KindRead},
+	},
+	{
+		Name: "read_chat", Label: "读取聊天记录", Description: "读取员工所在群聊最近的消息；在群里提问时只能读当前这个群",
+		Scopes: []string{"im:message:readonly", "contact:user.base:readonly"}, ReadOnly: true, Desc: tooldesc.Desc{Kind: tooldesc.KindRead, Summary: "chat"},
+	},
+	{
+		Name: "send_message", Label: "发送消息", Description: "以机器人的名义给群或某个人发消息，发送前要发起人确认",
+		Scopes: []string{"contact:user:search"}, Confirms: true, Desc: tooldesc.Desc{Kind: tooldesc.KindSend, Summary: "name"},
+	},
+	{
+		Name: "save_to_feishu", Label: "存到云空间", Description: "把智能体在电脑上做好的文件存到员工自己的云空间（需要开启「电脑」）",
+		Scopes: []string{"drive:file:upload", "drive:drive.metadata:readonly"}, Computer: true, Desc: tooldesc.Desc{Kind: tooldesc.KindWrite, Summary: "paths"},
+	},
 }
 
 // 无论启用哪些工具都会请求的基础 scope，用于刷新令牌与识别授权员工身份。

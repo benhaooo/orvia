@@ -26,7 +26,7 @@ func TestLogoutChecksOrigin(t *testing.T) {
 	mux := http.NewServeMux()
 	New(nil, "https://orvia.example").Register(mux)
 
-	req := httptest.NewRequest(http.MethodPost, "https://orvia.example/api/auth/logout", nil)
+	req := httptest.NewRequest(http.MethodPost, "https://orvia.example/api/auth/logout", http.NoBody)
 	req.Header.Set("origin", "https://evil.example")
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -34,7 +34,7 @@ func TestLogoutChecksOrigin(t *testing.T) {
 		t.Fatalf("cross-site logout: %d", rec.Code)
 	}
 
-	req = httptest.NewRequest(http.MethodPost, "https://orvia.example/api/auth/logout", nil)
+	req = httptest.NewRequest(http.MethodPost, "https://orvia.example/api/auth/logout", http.NoBody)
 	req.Header.Set("origin", "https://orvia.example")
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

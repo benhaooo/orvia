@@ -41,8 +41,10 @@ func (m *cachedModel) Stream(context.Context, Request, func(Delta)) Message {
 	m.calls++
 	u := &Usage{Input: 10, Output: 2, CacheRead: 100, CacheWrite: 5, TotalTokens: 117}
 	if m.calls == 1 {
-		return Message{Role: RoleAssistant, Usage: u, StopReason: StopToolUse,
-			Content: Content{{Type: "toolCall", ID: "c", Name: "noop", Arguments: map[string]any{}}}}
+		return Message{
+			Role: RoleAssistant, Usage: u, StopReason: StopToolUse,
+			Content: Content{{Type: "toolCall", ID: "c", Name: "noop", Arguments: map[string]any{}}},
+		}
 	}
 	return Message{Role: RoleAssistant, Usage: u, StopReason: StopDone, Content: Content{{Type: "text", Text: "好了"}}}
 }
@@ -58,8 +60,10 @@ func TestRunUsageCountsCache(t *testing.T) {
 func TestToldToWrapUpNearTheEnd(t *testing.T) {
 	m := &toolLover{}
 	var stored []Message
-	Run(context.Background(), RunOptions{Model: m, Tools: []*Tool{{Name: "noop", Execute: func(context.Context, json.RawMessage) (Result, error) { return Text("ok", nil) }}},
-		Prompt: "做个表", MaxTurns: 12, OnMessage: func(msg Message) { stored = append(stored, msg) }})
+	Run(context.Background(), RunOptions{
+		Model: m, Tools: []*Tool{{Name: "noop", Execute: func(context.Context, json.RawMessage) (Result, error) { return Text("ok", nil) }}},
+		Prompt: "做个表", MaxTurns: 12, OnMessage: func(msg Message) { stored = append(stored, msg) },
+	})
 	told := 0
 	for i, msg := range stored {
 		if msg.Role == RoleToolResult && strings.Contains(msg.ResultText(), "只剩 5 步") {
@@ -83,7 +87,8 @@ func TestInboxJoinsBetweenSteps(t *testing.T) {
 	}}
 	asked := 0
 	var stored []Message
-	Run(context.Background(), RunOptions{Model: m, Tools: []*Tool{noopTool}, Prompt: "做个表", MaxTurns: 3,
+	Run(context.Background(), RunOptions{
+		Model: m, Tools: []*Tool{noopTool}, Prompt: "做个表", MaxTurns: 3,
 		OnMessage: func(msg Message) { stored = append(stored, msg) },
 		Inbox: func() []string {
 			asked++
@@ -91,7 +96,8 @@ func TestInboxJoinsBetweenSteps(t *testing.T) {
 				return []string{"对了，用表格"}
 			}
 			return nil
-		}})
+		},
+	})
 	// 仅在前两轮工具执行后检查收件箱；最终回复后及最后一轮不再检查。
 	if asked != 2 {
 		t.Fatalf("inbox asked %d times", asked)

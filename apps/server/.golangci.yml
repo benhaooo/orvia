@@ -1,0 +1,58 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - durationcheck
+    - errname
+    - errorlint
+    - exhaustive
+    - fatcontext
+    - gocritic
+    - misspell
+    - modernize
+    - nilerr
+    - noctx
+    - nolintlint
+    - perfsprint
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: true
+    gocritic:
+      enabled-tags: [diagnostic, performance, style]
+      disabled-checks:
+        # 为省一次拷贝把值改成指针，换来的性能可以忽略，代码却更难读。
+        - hugeParam
+        - rangeValCopy
+        # 命名返回值容易引出裸 return。
+        - unnamedResult
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    # 关闭只读资源、打印日志这类调用的错误照惯例不检查。
+    presets: [std-error-handling]
+    rules:
+      # 测试里的请求不需要 context。
+      - path: _test\.go
+        linters: [noctx]
+
+formatters:
+  enable:
+    - gofumpt
+    - gci
+  settings:
+    gofumpt:
+      # 模块名没有点号，不告诉 gofumpt 的话它会把 orvia/... 当成标准库，和 gci 的分组冲突。
+      module-path: orvia
+    gci:
+      sections: [standard, default, localmodule]

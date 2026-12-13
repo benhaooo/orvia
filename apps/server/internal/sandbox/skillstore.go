@@ -14,13 +14,13 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/jackc/pgx/v5"
+	"gopkg.in/yaml.v3"
 
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
@@ -74,9 +74,11 @@ func (s *Service) Skills(ctx context.Context, tenantID string) ([]SkillInfo, err
 
 func skillInfoOf(r query.TenantSkillsRow) SkillInfo {
 	t := r.UpdatedAt
-	sk := SkillInfo{ID: r.ID, Name: r.Name, Description: r.Description, License: r.License, Source: r.Source,
+	sk := SkillInfo{
+		ID: r.ID, Name: r.Name, Description: r.Description, License: r.License, Source: r.Source,
 		SourceURL: r.SourceUrl, Path: r.Path, Ref: r.Ref, Size: int(r.Size), Files: int(r.Files), Enabled: r.Enabled,
-		UpdatedAt: &t}
+		UpdatedAt: &t,
+	}
 	if len(r.Profile) > 0 {
 		var p Profile
 		if json.Unmarshal(r.Profile, &p) == nil {
@@ -87,12 +89,7 @@ func skillInfoOf(r query.TenantSkillsRow) SkillInfo {
 }
 
 func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 func (s *Service) SetSkillEnabled(ctx context.Context, tenantID, id string, enabled bool) error {
@@ -251,9 +248,11 @@ func (s *Service) save(ctx context.Context, tenantID, userID, source, sourceURL,
 		q := s.q.WithTx(tx)
 		names := make([]string, len(found))
 		for i, f := range found {
-			if _, err := q.UpsertSkill(ctx, query.UpsertSkillParams{TenantID: tenantID, Name: f.Name, Description: f.Description,
+			if _, err := q.UpsertSkill(ctx, query.UpsertSkillParams{
+				TenantID: tenantID, Name: f.Name, Description: f.Description,
 				License: f.License, Source: source, SourceUrl: sourceURL, Path: f.Path, Ref: ref, Archive: f.archive,
-				Size: int32(f.Size), Files: int32(f.Files), CreatedBy: nilIfEmpty(userID)}); err != nil {
+				Size: int32(f.Size), Files: int32(f.Files), CreatedBy: nilIfEmpty(userID),
+			}); err != nil {
 				return err
 			}
 			names[i] = f.Name
@@ -351,7 +350,7 @@ func (s *Service) fetch(ctx context.Context, src Source) ([]Found, string, error
 		ref = strings.Join(parts, "/")
 	}
 	u := fmt.Sprintf("https://codeload.github.com/%s/%s/tar.gz/%s", url.PathEscape(src.Owner), url.PathEscape(src.Repo), ref)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody)
 	if err != nil {
 		return nil, "", err
 	}
@@ -547,7 +546,7 @@ func frontMatter(md []byte) skillMeta {
 	}
 	if yaml.Unmarshal([]byte(head), &m) != nil {
 		// 部分技能的 description 里包含未加引号的 "key: value" 导致 YAML 解析失败，降级为按行简单解析。
-		for _, line := range strings.Split(head, "\n") {
+		for line := range strings.SplitSeq(head, "\n") {
 			k, v, _ := strings.Cut(line, ":")
 			v = strings.Trim(strings.TrimSpace(v), `"'`)
 			switch strings.TrimSpace(k) {

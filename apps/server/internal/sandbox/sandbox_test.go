@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -10,9 +11,9 @@ import (
 
 func TestEnvelopes(t *testing.T) {
 	var b bytes.Buffer
-	writeEnvelope(&b, 0, []byte(`{"event":{"data":{"stdout":"aGk="}}}`))
-	writeEnvelope(&b, 0, []byte(`{"event":{"end":{"exitCode":2,"status":"exit status 2"}}}`))
-	writeEnvelope(&b, 2, []byte(`{}`))
+	b.Write(envelope(0, []byte(`{"event":{"data":{"stdout":"aGk="}}}`)))
+	b.Write(envelope(0, []byte(`{"event":{"end":{"exitCode":2,"status":"exit status 2"}}}`)))
+	b.Write(envelope(2, []byte(`{}`)))
 	var got []string
 	err := readEnvelopes(&b, func(flags byte, data []byte) error {
 		if flags&2 != 0 {
@@ -21,16 +22,20 @@ func TestEnvelopes(t *testing.T) {
 		got = append(got, string(data))
 		return nil
 	})
-	if err != io.EOF || len(got) != 2 {
+	if !errors.Is(err, io.EOF) || len(got) != 2 {
 		t.Fatalf("got %v %v", got, err)
 	}
 }
 
 func TestResolve(t *testing.T) {
-	cases := map[string]string{"outputs/a.pptx": "/workspace/outputs/a.pptx", "/workspace/outputs/../x": "/workspace/x", " /tmp/a ": "/tmp/a"}
-	for in, want := range cases {
-		if got := resolve(in); got != want {
-			t.Errorf("resolve(%q) = %q", in, got)
+	cases := []struct{ in, want string }{
+		{"outputs/a.pptx", "/workspace/outputs/a.pptx"},
+		{"/workspace/outputs/../x", "/workspace/x"},
+		{" /tmp/a ", "/tmp/a"},
+	}
+	for _, c := range cases {
+		if got := resolve(c.in); got != c.want {
+			t.Errorf("resolve(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
