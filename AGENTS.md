@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件只写必须遵守的规则。所有文字遵守 [`docs/writing.md`](docs/writing.md) 的规范与术语；文档与代码不一致时以代码为准，并同步改正文档。
+本文件只写必须遵守的规则。所有文字遵守 [`docs/writing.md`](docs/writing.md) 的规范与术语。
 
 ## 前提
 
@@ -25,7 +25,7 @@
 - 业务错误用 `apperr` 返回，handler 不自行选择 HTTP 状态码。
 - `internal/platform` 不引用业务包；业务包组装放在 `cmd/orvia`。
 - 新迁移放在 `internal/platform/db/migrations`，文件名 `000N_说明.sql`（goose 格式）。
-- 改 `queries/` 或加迁移后运行 `make -C apps/server generate`，不手改 `internal/platform/db/query/`。
+- 改 `queries/` 或加迁移后运行 `make generate`，不手改 `internal/platform/db/query/`。
 
 ### 前端代码组织
 
@@ -89,12 +89,11 @@
 - 每个 bug 修复附带回归测试。
 - 涉及登录、鉴权、停用、合并成员、租户隔离的改动，补负例测试（例如停用成员无法登录、飞书消息或定时任务不启动 run、删密码后旧会话失效）。
 - 数据库测试通过 `dbtest.Pool(t)` 获取独立迁移库并在结束后删除。
-- 运行数据库测试用 `make test-db`（读取 `ORVIA_TEST_DATABASE_URL` 或 `.env.test`，角色需有建库删库权限，且勿指向存有数据的 Postgres）。
+- 无库单测用 `make test`，数据库测试用 `make test-db`（读取 `ORVIA_TEST_DATABASE_URL` 或 `.env.test`，角色需有建库删库权限，且勿指向存有数据的 Postgres）；均支持 `PKG=./internal/xxx RUN=TestName` 单跑。
 
-> **注意：** 未设置 `ORVIA_TEST_DATABASE_URL` 时，`go test` 和 `make check` 会跳过数据库测试并显示通过；`make test-db` 会直接失败。改动安全边界后必须运行 `make test-db` 并在改动说明中写明。
+> **注意：** 未设置 `ORVIA_TEST_DATABASE_URL` 时，`make check` 会跳过数据库测试并显示通过；`make test-db` 会直接失败。改动安全边界后必须运行 `make test-db` 并在改动说明中写明。
 
 ## 验证
 
-- 提交前运行 `make check`，全部通过且零告警（格式不对先运行 `make fmt`）。CI（`.github/workflows/check.yml`）在 PR 和 `main` 上运行 `make check` 与 `make test-db`。
-- `make check` 覆盖：Go（`golangci-lint`、`sqlc compile`、`sqlc diff`、`go test`）与前端（Oxfmt、Oxlint、类型检查与构建），配置在 `apps/server/.golangci.yml`、`apps/web/.oxlintrc.json`、`apps/web/.oxfmtrc.json`。
-- 例外行必须写原因：Go 用 `//nolint:<linter> // 原因`，前端用 `// oxlint-disable-next-line <rule> -- 原因`。
+- 提交前运行 `make check`（格式不对先运行 `make fmt`），要求全部通过且零告警；CI（`.github/workflows/check.yml`）在 PR 和 `main` 上运行 `make check` 与 `make test-db`。
+- 静态检查配置位于 `apps/server/.golangci.yml`、`apps/web/.oxlintrc.json`、`apps/web/.oxfmtrc.json`。例外行必须写明原因：Go 用 `//nolint:<linter> // 原因`，前端用 `// oxlint-disable-next-line <rule> -- 原因`。

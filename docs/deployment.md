@@ -4,7 +4,7 @@
 
 | 组件 | 说明 |
 | --- | --- |
-| `orvia` 二进制 | 内嵌前端的单文件（`make -C apps/server linux` 输出 `apps/server/bin/orvia-linux-amd64`） |
+| `orvia` 二进制 | 内嵌前端的单文件（`make build-linux` 输出 `apps/server/bin/orvia-linux-amd64`） |
 | Postgres ≥ 16 | 存业务数据、任务队列（River）与实时通知（LISTEN/NOTIFY） |
 | 模型服务 | OpenAI、Anthropic 或 Gemini 接口之一 |
 | 沙箱服务（可选） | E2B 接口（如 CubeSandbox），开启「电脑」时需要；模板构建见 [沙箱模板构建](sandbox-template.md) |
@@ -32,12 +32,11 @@
 1. 创建 Postgres 数据库和用户。
 2. 部署二进制文件和 `.env`，用进程管理工具（如 systemd）托管并配置自动重启。
 3. 验证健康检查：`curl <PUBLIC_URL>/healthz`。
-4. 获取安装口令（启动日志中的 `setupCode`，或运行 `orvia setup-code`）。
-5. 打开 `PUBLIC_URL`，填入安装口令创建初始管理员，再在后台配置模型、飞书、沙箱、连接器与技能。
+4. 获取安装口令（启动日志中的 `setupCode`，或运行 `orvia setup-code`），打开 `PUBLIC_URL` 创建初始管理员，再在后台配置模型、飞书、沙箱、连接器与技能。
 
 ## 升级
 
-1. 构建新二进制（`make -C apps/server linux`）。
+1. 构建新二进制（`make build-linux`）。
 2. 确认无进行中的 run（非 0 时等待结束）：
 
    ```sql

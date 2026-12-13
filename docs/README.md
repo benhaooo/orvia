@@ -12,7 +12,7 @@
 | [database.html](database.html) | 数据表结构与关联（浏览器打开） | 参考 |
 | [deployment.md](deployment.md) | 部署、配置、升级与回滚 | 步骤 |
 | [sandbox-template.md](sandbox-template.md) | 沙箱模板构建 | 步骤 |
-| [../apps/server/README.md](../apps/server/README.md) | 服务端命令、构建、数据库与模型协议 | 参考 |
+| [../apps/server/README.md](../apps/server/README.md) | 服务端 CLI 子命令、数据库补充与模型协议 | 参考 |
 
 ## 维护补充
 
