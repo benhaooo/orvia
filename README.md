@@ -61,6 +61,8 @@
 | --- | --- |
 | `pnpm build` | 构建带网页的程序 `apps/server/bin/orvia`。 |
 | `pnpm test` | 运行服务端测试。 |
+| `make check` | 提交前的全部检查：格式、静态检查、生成代码、测试、前端构建。 |
+| `make fmt` | 格式化 Go 和前端代码。 |
 
 其他命令（直接和模型对话、生成开发用的登录会话、查看安装口令）见 [apps/server/README.md](apps/server/README.md)。
 
