@@ -8,6 +8,7 @@
     "build": "tsc -p . && vite build",
     "typecheck": "tsc -p .",
     "lint": "oxlint",
+    "test": "vitest run",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check"
   },
@@ -34,6 +35,7 @@
     "oxlint-tsgolint": "^7.0.2009",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
   }
 }

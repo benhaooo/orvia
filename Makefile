@@ -4,8 +4,8 @@
 #   make generate     改 queries/ 或迁移后重新生成 sqlc 查询代码
 #   make fmt          格式化 Go 和前端代码
 #   make test         跑无库单测（可传 PKG=./internal/xxx RUN=TestName）
-#   make test-db      连测试库跑测试（读 ORVIA_TEST_DATABASE_URL 或 .env.test；同支持 PKG/RUN）
-#   make check        提交前全套检查（Go lint/sqlc/单测 + 前端格式/lint/构建）
+#   make test-db      连测试库跑测试（开 -race，读 ORVIA_TEST_DATABASE_URL 或 .env.test；同支持 PKG/RUN）
+#   make check        提交前全套检查（Go lint/sqlc/单测 + 前端格式/lint/单测/构建）
 #   make build        构建内嵌前端的本机二进制（apps/server/bin/orvia）
 #   make build-linux  构建 Linux amd64 二进制（apps/server/bin/orvia-linux-amd64）
 
@@ -43,7 +43,7 @@ test:
 test-db: export ORVIA_TEST_DATABASE_URL := $(ORVIA_TEST_DATABASE_URL)
 test-db:
 	@test -n "$$ORVIA_TEST_DATABASE_URL" || { echo "设置 ORVIA_TEST_DATABASE_URL，或写进 .env.test：一个 postgres:// 地址，角色要能建库和删库"; exit 1; }
-	cd $(SERVER) && go test -count=1 $(TEST_FLAGS) $(PKG)
+	cd $(SERVER) && go test -race -count=1 $(TEST_FLAGS) $(PKG)
 
 check: check-go check-web
 
@@ -56,6 +56,7 @@ check-go:
 check-web:
 	$(WEB) fmt:check
 	$(WEB) lint
+	$(WEB) test
 	$(WEB) build
 
 web-embed:

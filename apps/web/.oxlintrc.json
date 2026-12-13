@@ -18,6 +18,12 @@
       { "controlComponents": ["Checkbox", "Switch", "Input", "Textarea", "Select"], "depth": 4 }
     ],
     "jsx-a11y/control-has-associated-label": ["error", { "depth": 8 }],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [{ "group": ["@/features/*/**"], "message": "只能从 @/features/<模块> 导入。" }]
+      }
+    ],
 
     // React 17 起 JSX 不再需要引入 React。
     "react/react-in-jsx-scope": "off",
@@ -34,5 +40,20 @@
     "jsx-a11y/no-autofocus": "off",
     // 要求在 map 里改原对象；不可变写法更清楚，省下的开销可以忽略。
     "oxc/no-map-spread": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/ui/**", "src/layout/**", "src/lib/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["@/features", "@/features/**"], "message": "不引用 features/。" }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

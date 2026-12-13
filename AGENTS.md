@@ -24,7 +24,7 @@
 - 一个领域一个包，包内分三层：`handlers.go`（解析请求、调 service、写响应）、`service.go` 等（业务规则）、`query`（数据库访问，SQL 写在 `apps/server/queries/`，由 sqlc 生成）。
 - 业务错误用 `apperr` 返回，handler 不自行选择 HTTP 状态码。
 - `internal/platform` 不引用业务包；业务包组装放在 `cmd/orvia`。
-- 新迁移放在 `internal/platform/db/migrations`，文件名 `000N_说明.sql`（goose 格式）。
+- 新迁移放在 `internal/platform/db/migrations`，文件名 `000NN_说明.sql`（5 位编号，goose 格式）。
 - 改 `queries/` 或加迁移后运行 `make generate`，不手改 `internal/platform/db/query/`。
 
 ### 前端代码组织
@@ -38,7 +38,7 @@
 
 ### 文件大小
 
-- 一文件一职责（组件、输出端 sink、工具集成各占一文件）；超过 400 行时拆分（改到现有超长文件时一并拆分）。
+- 一文件一职责（组件、输出端 sink、工具集成各占一文件）；超过 400 行时拆分（新增职责或大改现有超长文件时拆分，小修不强行扩散改动范围）。
 
 ### 文档同步
 
@@ -89,7 +89,8 @@
 - 每个 bug 修复附带回归测试。
 - 涉及登录、鉴权、停用、合并成员、租户隔离的改动，补负例测试（例如停用成员无法登录、飞书消息或定时任务不启动 run、删密码后旧会话失效）。
 - 数据库测试通过 `dbtest.Pool(t)` 获取独立迁移库并在结束后删除。
-- 无库单测用 `make test`，数据库测试用 `make test-db`（读取 `ORVIA_TEST_DATABASE_URL` 或 `.env.test`，角色需有建库删库权限，且勿指向存有数据的 Postgres）；均支持 `PKG=./internal/xxx RUN=TestName` 单跑。
+- 无库单测用 `make test`，数据库测试用 `make test-db`（开 `-race`，读取 `ORVIA_TEST_DATABASE_URL` 或 `.env.test`，角色需有建库删库权限，且勿指向存有数据的 Postgres）；均支持 `PKG=./internal/xxx RUN=TestName` 单跑。
+- 前端核心纯逻辑单测使用 Vitest（`*.test.ts`），随 `make check` 运行。
 
 > **注意：** 未设置 `ORVIA_TEST_DATABASE_URL` 时，`make check` 会跳过数据库测试并显示通过；`make test-db` 会直接失败。改动安全边界后必须运行 `make test-db` 并在改动说明中写明。
 

@@ -5,6 +5,7 @@ linters:
   enable:
     - bodyclose
     - copyloopvar
+    - depguard
     - durationcheck
     - errname
     - errorlint
@@ -25,6 +26,17 @@ linters:
     - usetesting
     - wastedassign
   settings:
+    depguard:
+      rules:
+        platform:
+          list-mode: lax
+          files:
+            - "**/internal/platform/**/*.go"
+          allow:
+            - orvia/internal/platform
+          deny:
+            - pkg: orvia/internal
+              desc: "internal/platform 不引用业务包"
     exhaustive:
       default-signifies-exhaustive: true
     gocritic:
