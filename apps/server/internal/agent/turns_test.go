@@ -62,7 +62,7 @@ func TestToldToWrapUpNearTheEnd(t *testing.T) {
 	var stored []Message
 	Run(context.Background(), RunOptions{
 		Model: m, Tools: []*Tool{{Name: "noop", Execute: func(context.Context, json.RawMessage) (Result, error) { return Text("ok", nil) }}},
-		Prompt: "做个表", MaxTurns: 12, OnMessage: func(msg Message) { stored = append(stored, msg) },
+		Prompt: "做个表", MaxTurns: 12, OnMessage: func(msg Message) error { stored = append(stored, msg); return nil },
 	})
 	told := 0
 	for i, msg := range stored {
@@ -89,7 +89,7 @@ func TestInboxJoinsBetweenSteps(t *testing.T) {
 	var stored []Message
 	Run(context.Background(), RunOptions{
 		Model: m, Tools: []*Tool{noopTool}, Prompt: "做个表", MaxTurns: 3,
-		OnMessage: func(msg Message) { stored = append(stored, msg) },
+		OnMessage: func(msg Message) error { stored = append(stored, msg); return nil },
 		Inbox: func() []string {
 			asked++
 			if asked == 1 {

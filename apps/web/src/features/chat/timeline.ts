@@ -1,6 +1,4 @@
-import type { DeliveredFile, UiEvent } from "./types";
-
-type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
+import type { ConfirmStatus, DeliveredFile, LiveOutput, SourceType, UiEvent } from "./types";
 
 export type Item =
   | {
@@ -10,7 +8,7 @@ export type Item =
       text: string;
       name: string;
       userId: string | null;
-      via: "web" | "feishu" | "scheduled";
+      via: SourceType;
       at: string;
       files?: { id: string; name: string; size: number }[];
     }
@@ -22,7 +20,7 @@ export type Item =
       id: string;
       name: string;
       label: string;
-      args: any;
+      args: Record<string, unknown> | null;
       done: boolean;
       ok?: boolean;
       output?: string;
@@ -31,7 +29,6 @@ export type Item =
       toolKind?: string;
       /** 工具描述中指定的摘要参数值，用于活动栏展示。 */
       summary?: string;
-      /** 工具结果关联的引用文档（由支持该能力的连接器返回）。 */
     }
   | {
       kind: "confirm";
@@ -50,14 +47,8 @@ export interface Timeline {
   open: string[];
   lastId: number;
   runs: Record<string, { start?: string; end?: string }>;
+  liveOutputsByRun: Record<string, LiveOutput[]>;
   liveOutputs: LiveOutput[];
-}
-
-export interface LiveOutput {
-  path: string;
-  name: string;
-  size: number;
-  modified: string;
 }
 
 export const emptyTimeline = (): Timeline => ({
@@ -65,6 +56,7 @@ export const emptyTimeline = (): Timeline => ({
   open: [],
   lastId: 0,
   runs: {},
+  liveOutputsByRun: {},
   liveOutputs: [],
 });
 
@@ -73,8 +65,7 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
   const items = t.items.slice();
   let open = t.open;
   let runs = t.runs;
-  let liveOutputs = t.liveOutputs;
-  const d = ev.data ?? {};
+  let liveOutputsByRun = t.liveOutputsByRun;
   const last = items[items.length - 1];
 
   switch (ev.type) {
@@ -83,66 +74,73 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
         kind: "user",
         key: `e${ev.id}`,
         runId: ev.runId,
-        text: d.text,
-        name: d.name,
-        userId: d.userId ?? null,
-        via: d.via ?? "web",
+        text: ev.data.text,
+        name: ev.data.name,
+        userId: ev.data.userId,
+        via: ev.data.via,
         at: ev.at,
-        files: d.files,
+        files: ev.data.files,
       });
       if (ev.runId) open = [...open, ev.runId];
       break;
     case "text":
       if (last?.kind === "assistant" && last.runId === ev.runId)
-        items[items.length - 1] = { ...last, text: last.text + d.delta };
-      else items.push({ kind: "assistant", key: `e${ev.id}`, runId: ev.runId, text: d.delta });
+        items[items.length - 1] = { ...last, text: last.text + ev.data.delta };
+      else
+        items.push({ kind: "assistant", key: `e${ev.id}`, runId: ev.runId, text: ev.data.delta });
       break;
     case "tool_start":
       items.push({
         kind: "tool",
         key: `e${ev.id}`,
         runId: ev.runId,
-        id: d.id,
-        name: d.name,
-        label: d.label,
-        args: d.args,
+        id: ev.data.id,
+        name: ev.data.name,
+        label: ev.data.label,
+        args: ev.data.args,
         done: false,
-        toolKind: d.kind,
-        summary: d.summary,
+        toolKind: ev.data.kind,
+        summary: ev.data.summary,
       });
       break;
     case "tool_end": {
-      const i = findLastIndex(items, (x) => x.kind === "tool" && x.id === d.id);
+      const i = findLastIndex(
+        items,
+        (x) => x.kind === "tool" && x.runId === ev.runId && x.id === ev.data.id,
+      );
       if (i >= 0)
         items[i] = {
           ...(items[i] as Extract<Item, { kind: "tool" }>),
           done: true,
-          ok: d.ok,
-          output: d.output,
-          ms: d.ms,
+          ok: ev.data.ok,
+          output: ev.data.output,
+          ms: ev.data.ms,
         };
       break;
     }
     case "confirm": {
-      const i = findLastIndex(items, (x) => x.kind === "confirm" && x.actionId === d.actionId);
+      const i = findLastIndex(
+        items,
+        (x) => x.kind === "confirm" && x.actionId === ev.data.actionId,
+      );
       const item: Item = {
         kind: "confirm",
         key: i >= 0 ? items[i].key : `e${ev.id}`,
-        actionId: d.actionId,
-        title: d.title,
-        body: d.body,
-        status: d.status,
-        detail: d.detail,
+        actionId: ev.data.actionId,
+        title: ev.data.title,
+        body: ev.data.body,
+        status: ev.data.status,
+        detail: ev.data.detail,
       };
       if (i >= 0) items[i] = item;
       else items.push(item);
       break;
     }
     case "files":
-      items.push({ kind: "files", key: `e${ev.id}`, runId: ev.runId, files: d.files ?? [] });
+      items.push({ kind: "files", key: `e${ev.id}`, runId: ev.runId, files: ev.data.files ?? [] });
       break;
     case "outputs":
-      liveOutputs = d.files ?? [];
+      if (ev.runId) liveOutputsByRun = { ...liveOutputsByRun, [ev.runId]: ev.data.files ?? [] };
       break;
     case "run_start":
       if (ev.runId) {
@@ -162,21 +160,28 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
     }
     case "run_end":
       open = open.filter((r) => r !== ev.runId);
-      liveOutputs = [];
+      if (ev.runId && ev.runId in liveOutputsByRun) {
+        liveOutputsByRun = { ...liveOutputsByRun };
+        delete liveOutputsByRun[ev.runId];
+      }
       if (ev.runId) runs = { ...runs, [ev.runId]: { ...runs[ev.runId], end: ev.at } };
-      if (d.aborted)
+      if (ev.data.aborted)
         items.push({ kind: "notice", key: `e${ev.id}`, level: "info", text: "已停止" });
-      else if (d.error)
-        items.push({ kind: "notice", key: `e${ev.id}`, level: "error", text: d.error });
+      else if (ev.data.error)
+        items.push({ kind: "notice", key: `e${ev.id}`, level: "error", text: ev.data.error });
       // run 结束时仍未完成的工具调用视为被中断
       for (let i = 0; i < items.length; i++) {
         const x = items[i];
-        if (x.kind === "tool" && !x.done)
+        if (x.kind === "tool" && x.runId === ev.runId && !x.done)
           items[i] = { ...x, done: true, ok: false, output: x.output ?? "已中断" };
       }
       break;
   }
-  return { items, open, lastId: ev.id, runs, liveOutputs };
+  const liveOutputs =
+    liveOutputsByRun === t.liveOutputsByRun
+      ? t.liveOutputs
+      : Object.values(liveOutputsByRun).flat();
+  return { items, open, lastId: ev.id, runs, liveOutputsByRun, liveOutputs };
 }
 
 function findLastIndex<T>(xs: T[], f: (x: T) => boolean) {

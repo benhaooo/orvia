@@ -42,7 +42,7 @@ type Event struct {
 	Text       string
 	ToolCallID string
 	Name       string
-	Args       any
+	Args       map[string]any
 	Output     string
 	Details    any
 	IsError    bool
@@ -65,9 +65,9 @@ type RunOptions struct {
 	Inbox func() []string
 	// 按事件发生顺序串行调用，不会并发触发。
 	OnEvent   func(Event)
-	OnMessage func(Message)
+	OnMessage func(Message) error
 	// 当此前已通过 OnMessage 保存或作为历史加载的消息发生内容改写时（例如旧图片被清理）触发。调用方应同步替换持久化副本，确保下次运行与本次发送一致。
-	OnRewrite func(Message)
+	OnRewrite func(Message) error
 }
 
 type RunUsage struct {
@@ -105,16 +105,28 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		defer mu.Unlock()
 		o.OnEvent(e)
 	}
-	var added []Message
-	seq := o.Seq
-	record := func(m Message) Message {
-		seq++
-		m.Seq = seq
-		added = append(added, m)
+	var res RunResult
+	record := func(m *Message) error {
+		m.Seq = o.Seq + len(res.Messages) + 1
 		if o.OnMessage != nil {
-			o.OnMessage(m)
+			if err := o.OnMessage(*m); err != nil {
+				return fmt.Errorf("save %s message %d: %w", m.Role, m.Seq, err)
+			}
 		}
-		return m
+		res.Messages = append(res.Messages, *m)
+		if u := m.Usage; u != nil && (m.Role == RoleAssistant || m.Role == RoleCompaction) {
+			res.Usage.Input += u.Input
+			res.Usage.Output += u.Output
+			res.Usage.CacheRead += u.CacheRead
+			res.Usage.CacheWrite += u.CacheWrite
+			res.Usage.TotalTokens += u.TotalTokens
+			res.Usage.Cost += u.Cost.Total
+		}
+		return nil
+	}
+	failed := func(err error) RunResult {
+		res.Error = err.Error()
+		return res
 	}
 
 	tools := map[string]*Tool{}
@@ -124,23 +136,30 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		specs = append(specs, ToolSpec{Name: t.Name, Description: t.Description, Parameters: t.Parameters})
 	}
 
-	prompt := record(UserMessage(o.Prompt))
+	prompt := UserMessage(o.Prompt)
+	if err := record(&prompt); err != nil {
+		return failed(err)
+	}
 	convo := append(append([]Message{}, o.History...), prompt)
 
 	cmp := newCompactor(o.Model, o.Room, o.History)
 	compactions := 0
-	prepare := func() {
+	prepare := func() error {
 		if cmp.due(o.System, specs, convo) {
 			compactions++
 			id := fmt.Sprintf("compact-%d", compactions)
 			emit(Event{Type: "compact_start", ToolCallID: id, Name: "compact"})
 			start := time.Now()
-			next, err := cmp.compact(ctx, convo, record)
+			marker, tail, err := cmp.summary(ctx, convo)
 			e := Event{Type: "compact_end", ToolCallID: id, Name: "compact", DurationMs: time.Since(start).Milliseconds()}
 			if err != nil {
 				e.IsError, e.Output = true, err.Error()
 			} else {
-				convo = next
+				if err := record(&marker); err != nil {
+					return err
+				}
+				cmp.seq = marker.Seq
+				convo = withSummary(marker, tail)
 			}
 			emit(e)
 		}
@@ -148,24 +167,29 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			convo = trimmed
 			for _, i := range changed {
 				if o.OnRewrite != nil {
-					o.OnRewrite(convo[i])
+					if err := o.OnRewrite(convo[i]); err != nil {
+						return fmt.Errorf("rewrite message %d: %w", convo[i].Seq, err)
+					}
 				}
 			}
 		}
+		return nil
 	}
-	ask := func(extra []Message, onDelta func(Delta)) Message {
-		prepare()
+	ask := func(extra []Message, onDelta func(Delta)) (Message, error) {
+		if err := prepare(); err != nil {
+			return Message{}, err
+		}
 		msgs := append(append([]Message{}, convo...), extra...)
-		return o.Model.Stream(ctx, Request{System: o.System, Messages: msgs, Tools: specs}, onDelta)
+		return o.Model.Stream(ctx, Request{System: o.System, Messages: msgs, Tools: specs}, onDelta), nil
 	}
 
-	last := -1
+	var last Message
 	for turn := 0; turn < maxTurns; turn++ {
 		if ctx.Err() != nil {
 			break
 		}
 		text := ""
-		am := ask(nil, func(d Delta) {
+		am, err := ask(nil, func(d Delta) {
 			if d.Thinking {
 				emit(Event{Type: "thinking", Delta: d.Text})
 				return
@@ -173,9 +197,14 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			text += d.Text
 			emit(Event{Type: "text", Delta: d.Text, Text: text})
 		})
-		am = record(am)
+		if err != nil {
+			return failed(err)
+		}
+		if err := record(&am); err != nil {
+			return failed(err)
+		}
 		convo = append(convo, am)
-		last = len(added) - 1
+		last = am
 		if am.StopReason == StopError || am.StopReason == StopAborted {
 			break
 		}
@@ -191,23 +220,33 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			last.Content = append(last.Content, Block{Type: "text", Text: fmt.Sprintf(fewTurnsNote, left)})
 		}
 		for _, r := range results {
-			convo = append(convo, record(r))
+			if err := record(&r); err != nil {
+				return failed(err)
+			}
+			convo = append(convo, r)
 		}
 		if o.Inbox != nil && turn < maxTurns-1 && ctx.Err() == nil {
 			for _, text := range o.Inbox() {
-				convo = append(convo, record(UserMessage(text)))
+				m := UserMessage(text)
+				if err := record(&m); err != nil {
+					return failed(err)
+				}
+				convo = append(convo, m)
 			}
 		}
 		if turn == maxTurns-1 && ctx.Err() == nil {
 			// 步数耗尽时仍在调用工具：再追加一次模型调用要求立即停止并汇报进度，确保最终以助手回复而非工具结果收尾；此次即便返回工具调用也不会执行。
 			text := ""
-			am := ask([]Message{UserMessage(outOfTurns)}, func(d Delta) {
+			am, err := ask([]Message{UserMessage(outOfTurns)}, func(d Delta) {
 				if d.Thinking {
 					return
 				}
 				text += d.Text
 				emit(Event{Type: "text", Delta: d.Text, Text: text})
 			})
+			if err != nil {
+				return failed(err)
+			}
 			kept := Content{}
 			for _, b := range am.Content {
 				if b.Type != "toolCall" {
@@ -222,33 +261,17 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 				am.Content = append(am.Content, Block{Type: "text", Text: "这次能用的步骤用完了，事情还没做完。回复「继续」我接着做。"})
 				emit(Event{Type: "text", Delta: am.Text(), Text: am.Text()})
 			}
-			record(am)
-			last = len(added) - 1
+			if err := record(&am); err != nil {
+				return failed(err)
+			}
+			last = am
 		}
 	}
 
-	res := RunResult{Messages: added, Aborted: ctx.Err() != nil}
-	for _, m := range added {
-		// 压缩摘要本身也是一次模型调用，需要计入本次运行的用量统计。
-		if (m.Role != RoleAssistant && m.Role != RoleCompaction) || m.Usage == nil {
-			continue
-		}
-		res.Usage.Input += m.Usage.Input
-		res.Usage.Output += m.Usage.Output
-		res.Usage.CacheRead += m.Usage.CacheRead
-		res.Usage.CacheWrite += m.Usage.CacheWrite
-		res.Usage.TotalTokens += m.Usage.TotalTokens
-		res.Usage.Cost += m.Usage.Cost.Total
-	}
-	if last >= 0 {
-		lm := added[last]
-		res.Text = lm.Text()
-		if lm.StopReason == StopError {
-			res.Error = lm.ErrorMessage
-		}
-		if lm.StopReason == StopAborted {
-			res.Aborted = true
-		}
+	res.Aborted = ctx.Err() != nil || last.StopReason == StopAborted
+	res.Text = last.Text()
+	if last.StopReason == StopError {
+		res.Error = last.ErrorMessage
 	}
 	return res
 }

@@ -9,6 +9,10 @@
 - **确认与停止**：有副作用的工具先在入口弹确认，接入层写入 `pending_actions` 并在同一事务发送 `orvia_action` NOTIFY 唤醒 worker（最多等 10 分钟）。网页点停止时，接入层发 `orvia_abort` NOTIFY 中断当前 run 及该成员排队中的消息。
 - **实时推送**：飞书入口流式更新卡片；网页入口由 worker 写 `events` 并 NOTIFY 接入层，浏览器通过 SSE 接收，断线按事件 ID 续传。
 
+消息写入或改写失败时，agent 立即停止。worker 将 run 标记为 `failed`。启动失败或 worker 中断时，worker 在同一事务写入失败状态、`run_end` 和通知。
+
+收尾时，worker 先回收成品，再等待网页过程事件全部写入。随后，worker 在同一事务更新 run 和会话，写入 `files`（有成品时）、`run_end` 和通知。只有成功更新一条 `running` 记录并提交后，worker 才投递飞书卡片、成品和定时任务结果。网页按 `runId` 结束工具和清除正在制作的成品。
+
 ## 接入层与 worker 协作
 
 接入层和 worker 不直接通信，全部通过 Postgres 协调（任务队列与通知分别抽象为 `queue.Enqueuer`、`notify.Notifier`，便于将来替换中间件）：

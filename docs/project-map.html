@@ -366,7 +366,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/agent</span><span>调用循环、三种模型接口、历史整理</span></div>
           <div class="row"><span class="mono">internal/models</span><span>模型服务与模型管理、默认模型、解析调用配置</span></div>
           <div class="row"><span class="mono">internal/feishu</span><span>飞书客户端、卡片、长连接、员工授权、OAuth</span></div>
-          <div class="row"><span class="mono">internal/runs</span><span>入队（接入层）、执行与输出（worker）、提示词</span></div>
+          <div class="row"><span class="mono">internal/runs</span><span>接入层入队。worker 领取 run，组装工具并调用模型。生命周期事务提交后，各输出端投递结果。</span></div>
           <div class="row"><span class="mono">internal/tools</span><span>内置工具与工具目录</span></div>
           <div class="row"><span class="mono">internal/connectors</span><span>MCP 客户端、OAuth、身份透传、工具快照、原生工具包同步</span></div>
           <div class="row"><span class="mono">internal/sandbox</span><span>电脑沙箱客户端、工具、技能与名片、名额控制、Office 转 PDF、清理</span></div>

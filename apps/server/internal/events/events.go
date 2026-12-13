@@ -20,13 +20,13 @@ type UIEvent struct {
 }
 
 // Emit 持久化事件并通知该对话的订阅者；传入事务可保证两步仅在事务提交时同时生效。
-func Emit(ctx context.Context, db query.DBTX, tenantID, conversationID string, runID *string, typ string, data any) (int64, error) {
+func Emit(ctx context.Context, db query.DBTX, tenantID, conversationID string, runID *string, data Data) (int64, error) {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return 0, err
 	}
 	q := query.New(db)
-	id, err := q.InsertEvent(ctx, query.InsertEventParams{TenantID: tenantID, ConversationID: conversationID, RunID: runID, Type: typ, Data: raw})
+	id, err := q.InsertEvent(ctx, query.InsertEventParams{TenantID: tenantID, ConversationID: conversationID, RunID: runID, Type: data.eventType(), Data: raw})
 	if err != nil {
 		return 0, err
 	}

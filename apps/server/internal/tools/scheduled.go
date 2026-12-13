@@ -112,9 +112,9 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			if err != nil {
 				return agent.Result{}, err
 			}
-			if decision != "confirmed" {
+			if decision != actions.StatusConfirmed {
 				msg := "用户没有确认，没有创建。"
-				if decision == "cancelled" {
+				if decision == actions.StatusCancelled {
 					msg = "用户取消了，没有创建。"
 				}
 				return agent.Text(msg, map[string]any{"decision": decision})
@@ -122,11 +122,11 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			bg := context.WithoutCancel(ctx)
 			t, err := d.Tasks.Create(bg, tasks.CreateInput{TenantID: c.TenantID, UserID: c.UserID, AgentID: c.AgentID, Name: p.Name, Prompt: p.Instruction, Cron: p.Cron, Target: target})
 			if err != nil {
-				act.Finish(bg, "failed", err.Error())
+				act.Finish(bg, actions.StatusFailed, err.Error())
 				return agent.Result{}, err
 			}
 			nextRun := when(tasks.NextRun(t))
-			act.Finish(bg, "done", "已创建，下次运行："+nextRun)
+			act.Finish(bg, actions.StatusDone, "已创建，下次运行："+nextRun)
 			return agent.Text(fmt.Sprintf("已创建定时任务「%s」，%s运行，下次：%s。", p.Name, tasks.DescribeCron(p.Cron), nextRun), map[string]any{"taskId": t.ID})
 		}),
 	}

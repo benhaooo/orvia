@@ -3,6 +3,8 @@ package feishu
 import (
 	"encoding/json"
 	"unicode/utf8"
+
+	"orvia/internal/actions"
 )
 
 // 飞书交互卡片（JSON 1.0）。开启 update_multi 以便在发出后局部更新卡片内容。
@@ -90,22 +92,15 @@ func AuthCard(link string) string {
 	}, "需要你的授权", "blue"))
 }
 
-type ConfirmState struct {
-	ActionID string `json:"actionId"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	// 取值：pending | confirmed | cancelled | expired | done | failed
-	Status string `json:"status"`
-	Detail string `json:"detail,omitempty"`
-}
+type ConfirmState actions.ConfirmState
 
-var confirmStatus = map[string][2]string{
-	"pending":   {"等待确认", "orange"},
-	"confirmed": {"已确认，正在执行…", "blue"},
-	"cancelled": {"已取消", "grey"},
-	"expired":   {"已过期，没有执行", "grey"},
-	"done":      {"已完成", "green"},
-	"failed":    {"执行失败", "red"},
+var confirmStatus = map[actions.Status][2]string{
+	actions.StatusPending:   {"等待确认", "orange"},
+	actions.StatusConfirmed: {"已确认，正在执行…", "blue"},
+	actions.StatusCancelled: {"已取消", "grey"},
+	actions.StatusExpired:   {"已过期，没有执行", "grey"},
+	actions.StatusDone:      {"已完成", "green"},
+	actions.StatusFailed:    {"执行失败", "red"},
 }
 
 // 生成确认卡片，请发起人确认有副作用的操作；按钮点击通过 card.action.trigger 回调。
@@ -113,7 +108,7 @@ func ConfirmCardObject(s ConfirmState) obj {
 	st := confirmStatus[s.Status]
 	elements := []any{md(s.Body)}
 	switch {
-	case s.Status == "pending":
+	case s.Status == actions.StatusPending:
 		elements = append(elements,
 			obj{"tag": "action", "actions": []any{
 				obj{"tag": "button", "text": obj{"tag": "plain_text", "content": "确认"}, "type": "primary", "value": obj{"orvia": "confirm", "id": s.ActionID}},

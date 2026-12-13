@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/feishu"
 )
@@ -416,10 +417,13 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 				return agent.Result{}, err
 			}
 			switch decision {
-			case "cancelled":
+			case actions.StatusCancelled:
 				return agent.Text("用户取消了，消息没有发送。", map[string]any{"decision": decision})
-			case "expired":
+			case actions.StatusExpired:
 				return agent.Text("用户 10 分钟内没有确认，消息没有发送。", map[string]any{"decision": decision})
+			case actions.StatusConfirmed:
+			default:
+				return agent.Text("确认状态已变更，请重新发起操作。", map[string]any{"decision": decision})
 			}
 			messageID, err := d.Feishu.SendText(context.WithoutCancel(ctx), f.AppID, toType, toID, text)
 			if err != nil {
@@ -427,10 +431,10 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 				if feishu.Code(err) == 230002 {
 					why = "机器人不在这个群里"
 				}
-				act.Finish(context.WithoutCancel(ctx), "failed", why)
+				act.Finish(context.WithoutCancel(ctx), actions.StatusFailed, why)
 				return agent.Result{}, fmt.Errorf("发送失败：%s", why)
 			}
-			act.Finish(context.WithoutCancel(ctx), "done", "已发给"+label)
+			act.Finish(context.WithoutCancel(ctx), actions.StatusDone, "已发给"+label)
 			return agent.Text("用户确认后已发送给"+label+"。", map[string]any{"decision": decision, "messageId": messageID})
 		}),
 	}

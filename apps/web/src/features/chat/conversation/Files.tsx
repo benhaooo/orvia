@@ -18,8 +18,7 @@ import {
 } from "@/ui/icons";
 
 import { useConversationFiles, useSaveToFeishu } from "../api";
-import type { LiveOutput } from "../timeline";
-import type { ConversationFile, DeliveredFile } from "../types";
+import type { ConversationFile, DeliveredFile, LiveOutput } from "../types";
 
 export function fileSize(n: number) {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;

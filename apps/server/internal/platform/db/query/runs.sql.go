@@ -99,7 +99,7 @@ func (q *Queries) DecidePendingAction(ctx context.Context, arg DecidePendingActi
 	return result.RowsAffected(), nil
 }
 
-const failRun = `-- name: FailRun :exec
+const failRun = `-- name: FailRun :execrows
 update runs set status = 'failed', error = $2, finished_at = now() where id = $1 and status in ('queued', 'running')
 `
 
@@ -108,12 +108,15 @@ type FailRunParams struct {
 	Error *string `json:"error"`
 }
 
-func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) error {
-	_, err := q.db.Exec(ctx, failRun, arg.ID, arg.Error)
-	return err
+func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failRun, arg.ID, arg.Error)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const finishRun = `-- name: FinishRun :exec
+const finishRun = `-- name: FinishRun :execrows
 update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1 and status = 'running'
 `
 
@@ -124,14 +127,17 @@ type FinishRunParams struct {
 	Usage  json.RawMessage `json:"usage"`
 }
 
-func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) error {
-	_, err := q.db.Exec(ctx, finishRun,
+func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishRun,
 		arg.ID,
 		arg.Status,
 		arg.Error,
 		arg.Usage,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertAudit = `-- name: InsertAudit :exec
@@ -384,8 +390,8 @@ func (q *Queries) Run(ctx context.Context, id string) (RunRow, error) {
 	return i, err
 }
 
-const setPendingActionStatus = `-- name: SetPendingActionStatus :exec
-update pending_actions set status = $2 where id = $1
+const setPendingActionStatus = `-- name: SetPendingActionStatus :execrows
+update pending_actions set status = $2 where id = $1 and status = 'confirmed'
 `
 
 type SetPendingActionStatusParams struct {
@@ -393,9 +399,12 @@ type SetPendingActionStatusParams struct {
 	Status string `json:"status"`
 }
 
-func (q *Queries) SetPendingActionStatus(ctx context.Context, arg SetPendingActionStatusParams) error {
-	_, err := q.db.Exec(ctx, setPendingActionStatus, arg.ID, arg.Status)
-	return err
+func (q *Queries) SetPendingActionStatus(ctx context.Context, arg SetPendingActionStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPendingActionStatus, arg.ID, arg.Status)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const startRun = `-- name: StartRun :execrows
@@ -432,7 +441,7 @@ func (q *Queries) UnlockConversation(ctx context.Context, conversationID string)
 	return err
 }
 
-const updateMessageData = `-- name: UpdateMessageData :exec
+const updateMessageData = `-- name: UpdateMessageData :execrows
 update messages set data = $1 where conversation_id = $2 and seq = $3
 `
 
@@ -442,9 +451,12 @@ type UpdateMessageDataParams struct {
 	Seq            int32           `json:"seq"`
 }
 
-func (q *Queries) UpdateMessageData(ctx context.Context, arg UpdateMessageDataParams) error {
-	_, err := q.db.Exec(ctx, updateMessageData, arg.Data, arg.ConversationID, arg.Seq)
-	return err
+func (q *Queries) UpdateMessageData(ctx context.Context, arg UpdateMessageDataParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateMessageData, arg.Data, arg.ConversationID, arg.Seq)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const userRun = `-- name: UserRun :one

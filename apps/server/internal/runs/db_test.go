@@ -38,13 +38,13 @@ func TestStoppedRunDoesNotStart(t *testing.T) {
 		t.Fatalf("a stopped run started: %d %v", n, err)
 	}
 	msg := "x"
-	if err := q.FailRun(ctx, query.FailRunParams{ID: run, Error: &msg}); err != nil {
-		t.Fatal(err)
+	if n, err := q.FailRun(ctx, query.FailRunParams{ID: run, Error: &msg}); err != nil || n != 0 {
+		t.Fatalf("fail stopped run: rows=%d err=%v", n, err)
 	}
-	if err := q.FinishRun(ctx, query.FinishRunParams{ID: run, Status: "succeeded"}); err != nil {
-		t.Fatal(err)
+	if n, err := q.FinishRun(ctx, query.FinishRunParams{ID: run, Status: string(StatusSucceeded)}); err != nil || n != 0 {
+		t.Fatalf("finish stopped run: rows=%d err=%v", n, err)
 	}
-	if got := scalar(t, pool, `select status from runs where id = $1`, run); got != "aborted" {
+	if got := scalar(t, pool, `select status from runs where id = $1`, run); Status(got) != StatusAborted {
 		t.Fatalf("status of a stopped run changed to %s", got)
 	}
 }

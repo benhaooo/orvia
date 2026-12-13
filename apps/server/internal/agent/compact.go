@@ -139,10 +139,10 @@ func estimate(msgs []Message) int {
 	return n
 }
 
-func (c *compactor) compact(ctx context.Context, convo []Message, record func(Message) Message) ([]Message, error) {
+func (c *compactor) summary(ctx context.Context, convo []Message) (Message, []Message, error) {
 	j := c.tailStart(convo)
 	if j <= 0 {
-		return convo, errNothingToCompact
+		return Message{}, nil, errNothingToCompact
 	}
 	tail := append([]Message{}, convo[j:]...)
 	var earlier string
@@ -160,11 +160,11 @@ func (c *compactor) compact(ctx context.Context, convo []Message, record func(Me
 	summary := strings.TrimSpace(am.Text())
 	switch {
 	case am.StopReason == StopError:
-		return convo, fmt.Errorf("整理上下文失败：%s", am.ErrorMessage)
+		return Message{}, nil, fmt.Errorf("整理上下文失败：%s", am.ErrorMessage)
 	case am.StopReason == StopAborted || ctx.Err() != nil:
-		return convo, context.Canceled
+		return Message{}, nil, context.Canceled
 	case summary == "":
-		return convo, errors.New("整理上下文失败：模型没有写出摘要")
+		return Message{}, nil, errors.New("整理上下文失败：模型没有写出摘要")
 	}
 	marker := Message{
 		Role: RoleCompaction, Content: Content{{Type: "text", Text: summary}}, API: am.API, Provider: am.Provider,
@@ -173,9 +173,7 @@ func (c *compactor) compact(ctx context.Context, convo []Message, record func(Me
 	if len(tail) > 0 {
 		marker.KeepFrom = tail[0].Seq
 	}
-	marker = record(marker)
-	c.seq = marker.Seq
-	return withSummary(marker, tail), nil
+	return marker, tail, nil
 }
 
 func (c *compactor) tailStart(convo []Message) int {
