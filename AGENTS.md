@@ -98,3 +98,9 @@
 
 - 提交前运行 `make check`（格式不对先运行 `make fmt`），要求全部通过且零告警；CI（`.github/workflows/check.yml`）在 PR 和 `main` 上运行 `make check` 与 `make test-db`。
 - 静态检查配置位于 `apps/server/.golangci.yml`、`apps/web/.oxlintrc.json`、`apps/web/.oxfmtrc.json`。例外行必须写明原因：Go 用 `//nolint:<linter> // 原因`，前端用 `// oxlint-disable-next-line <rule> -- 原因`。
+
+## 分支与合并
+
+- 不直接向 `main` 提交或推送；在独立分支完成改动（前缀用 `feat/`、`fix/`、`chore/`）。
+- 推送分支后创建 PR，待 CI（`check`）通过后再合并。
+- 使用 Squash 合并（PR 标题即为最终提交说明，正文写清改动要点）；合并后删除远端与本地分支，切回最新 `main`。
