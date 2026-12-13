@@ -2,27 +2,14 @@ package admin
 
 import (
 	"context"
-	"os"
 	"testing"
 
-	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 )
 
-// TestKeepsAnAdminWithAPassword 依赖空测试库，需通过环境变量 ORVIA_TEST_DATABASE_URL 指定连接串。
 func TestKeepsAnAdminWithAPassword(t *testing.T) {
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
 	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := dbtest.Pool(t)
 	var tenant string
 	if err := pool.QueryRow(ctx, `insert into tenants (slug, name) values ('admins-' || gen_random_uuid(), 't') returning id`).Scan(&tenant); err != nil {
 		t.Fatal(err)

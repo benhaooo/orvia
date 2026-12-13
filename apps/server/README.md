@@ -33,7 +33,7 @@ go run ./cmd/orvia
 | --- | --- |
 | `make` | 构建网页，复制到 `web/static`，再编译出 `bin/orvia`。 |
 | `make linux` | 同上，编译 Linux amd64 版本：`bin/orvia-linux-amd64`。 |
-| `make test` | 运行测试。依赖数据库的测试需要 `ORVIA_TEST_DATABASE_URL`，见 [AGENTS.md](../../AGENTS.md) 的「测试」。 |
+| `make test` | 运行测试。依赖数据库的测试会跳过；在仓库根目录运行 `make test-db` 才会跑它们，见 [AGENTS.md](../../AGENTS.md) 的「测试」。 |
 | `make generate` | 改了 `queries/` 或加了迁移后，重新生成查询代码。 |
 
 ## 数据库

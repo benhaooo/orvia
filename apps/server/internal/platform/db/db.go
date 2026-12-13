@@ -2,12 +2,15 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"runtime/debug"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -84,6 +87,30 @@ func Migrate(ctx context.Context, pool *Pool) error {
 		return fmt.Errorf("migrate job queue: %w", err)
 	}
 	return nil
+}
+
+// SchemaDigest 标识 Migrate 建出的表结构：迁移文件或 River 的版本变了，它就变。
+// 测试用它判断迁移好的模板库还能不能用。
+func SchemaDigest() string {
+	h := sha256.New()
+	h.Write([]byte(baselineSQL))
+	_ = fs.WalkDir(migrations, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := migrations.ReadFile(path)
+		h.Write([]byte(path))
+		h.Write(data)
+		return err
+	})
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range info.Deps {
+			if dep.Path == "github.com/riverqueue/river/riverdriver/riverpgxv5" {
+				h.Write([]byte(dep.Version))
+			}
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
 func NoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

@@ -3,13 +3,13 @@ package models
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
 )
 
@@ -57,31 +57,17 @@ func TestEnvProtocol(t *testing.T) {
 	}
 }
 
-// 以下测试需要一个空库：设置 ORVIA_TEST_DATABASE_URL。
 func testService(t *testing.T) (*Service, *db.Pool) {
 	t.Helper()
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
-	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := dbtest.Pool(t)
 	return New(pool, crypto.New("test")), pool
 }
 
-// newTenant 建一个排在最后的租户，不影响其他包按「第一个租户」取数据的测试。
 func newTenant(t *testing.T, pool *db.Pool) string {
 	t.Helper()
 	var id string
-	err := pool.QueryRow(context.Background(), `insert into tenants (slug, name, created_at)
-		values ('models-' || gen_random_uuid(), '模型测试', now() + interval '100 years') returning id`).Scan(&id)
+	err := pool.QueryRow(context.Background(), `insert into tenants (slug, name)
+		values ('models-' || gen_random_uuid(), '模型测试') returning id`).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}
