@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,25 +13,13 @@ import (
 	"orvia/internal/feishu"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
-	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 )
 
 // 回归：回调以前只验 state 的签名。跳到授权服务器的地址被转发给别人后，别人用自己的账号同意，他的令牌会存到发起人名下。
-// 需要通过 ORVIA_TEST_DATABASE_URL 指定一个空数据库。
 func TestCallbackOnlyForInitiator(t *testing.T) {
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
 	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := dbtest.Pool(t)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

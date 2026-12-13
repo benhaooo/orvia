@@ -2,31 +2,19 @@ package connectors
 
 import (
 	"context"
-	"os"
 	"slices"
 	"testing"
 
-	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
 )
 
 // 回归：同一个事务里插入的工具 created_at 相同，以前它们之间的顺序没有保证。表小时 Postgres 走 key 上的索引，碰巧按名字排；
 // 表大了改成顺序扫描，顺序就取决于行在磁盘上的位置，而同步时无条件 update 会挪动行。工具顺序一变，每个会话的缓存都会失效一次。
-// 这里关掉索引扫描，模拟表大了之后的查询计划。需要通过 ORVIA_TEST_DATABASE_URL 指定一个空数据库。
+// 这里关掉索引扫描，模拟表大了之后的查询计划。
 func TestRunToolOrder(t *testing.T) {
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
 	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := dbtest.Pool(t)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

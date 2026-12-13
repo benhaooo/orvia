@@ -3,31 +3,12 @@ package runs
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 
 	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
 )
-
-// 以下测试需要一个空库：设置 ORVIA_TEST_DATABASE_URL。
-func testPool(t *testing.T) *db.Pool {
-	t.Helper()
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
-	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
-	return pool
-}
 
 func scalar(t *testing.T, pool *db.Pool, sql string, args ...any) string {
 	t.Helper()
@@ -39,7 +20,7 @@ func scalar(t *testing.T, pool *db.Pool, sql string, args ...any) string {
 }
 
 func TestStoppedRunDoesNotStart(t *testing.T) {
-	pool := testPool(t)
+	pool := dbtest.Pool(t)
 	ctx := context.Background()
 	q := query.New(pool)
 	tenant := scalar(t, pool, `insert into tenants (slug, name) values ('runs-' || gen_random_uuid(), 't') returning id`)
@@ -69,7 +50,7 @@ func TestStoppedRunDoesNotStart(t *testing.T) {
 }
 
 func TestDisabledMemberCannotMessageTheBot(t *testing.T) {
-	pool := testPool(t)
+	pool := dbtest.Pool(t)
 	ctx := context.Background()
 	tenant := scalar(t, pool, `insert into tenants (slug, name) values ('runs-' || gen_random_uuid(), 't') returning id`)
 	user := scalar(t, pool, `insert into users (tenant_id, name, role, status) values ($1, '甲', 'member', 'disabled') returning id`, tenant)

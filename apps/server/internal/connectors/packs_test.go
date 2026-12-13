@@ -3,33 +3,20 @@ package connectors
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"slices"
 	"testing"
 
 	"orvia/internal/feishu"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
-	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/tools"
 )
 
-// TestFeishuPack 需要通过 ORVIA_TEST_DATABASE_URL 指定一个空数据库。
 func TestFeishuPack(t *testing.T) {
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
 	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := dbtest.Pool(t)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -39,7 +26,7 @@ func TestFeishuPack(t *testing.T) {
 	var tenant, agent, member, other string
 	must(pool.QueryRow(ctx, `insert into tenants (slug, name) values ('pack-' || gen_random_uuid(), 't') returning id`).Scan(&tenant))
 	must(pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt, persona, tools) values ($1, 'a', 'p', '{}', '["current_time"]') returning id`, tenant).Scan(&agent))
-	_, err = pool.Exec(ctx, `insert into channels (tenant_id, type, name, app_id, settings, agent_id, enabled) values ($1, 'feishu', 'bot', 'cli_pack_' || gen_random_uuid(), '{}', $2, true)`, tenant, agent)
+	_, err := pool.Exec(ctx, `insert into channels (tenant_id, type, name, app_id, settings, agent_id, enabled) values ($1, 'feishu', 'bot', 'cli_pack_' || gen_random_uuid(), '{}', $2, true)`, tenant, agent)
 	must(err)
 	must(pool.QueryRow(ctx, `insert into users (tenant_id, name) values ($1, '甲') returning id`, tenant).Scan(&member))
 	must(pool.QueryRow(ctx, `insert into users (tenant_id, name) values ($1, '乙') returning id`, tenant).Scan(&other))

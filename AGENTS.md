@@ -156,12 +156,14 @@
   - 停用成员的飞书消息不启动 run。
   - 停用成员的定时任务不启动 run。
   - 成员删除密码后，服务端拒绝旧的登录会话。
-- 依赖数据库的测试需要一个空库。在 `ORVIA_TEST_DATABASE_URL` 中设置空库地址。
-- 每个包用一个新的空库。多个包共用一个库时，先跑的包会留下数据（例如 `admin` 建的管理员），后面的包会失败。
+- 依赖数据库的测试用 `dbtest.Pool(t)` 取库（`internal/platform/db/dbtest`）。每个测试拿到一个刚迁移好、只给它用的库，测试结束时删掉。
+- 运行数据库测试：`make test-db`。
+  - `ORVIA_TEST_DATABASE_URL` 设为一个 `postgres://` 地址，连哪个库都行，但角色要能建库和删库。
+  - 这个 Postgres 里会留一个迁移好的模板库 `orvia_test_tpl_…`，迁移变了会换成新的。不要用存着数据的 Postgres。
 
-> **注意：** 不设置 `ORVIA_TEST_DATABASE_URL` 时，数据库测试会跳过。`go test` 仍然显示通过，但这些测试没有运行。
+> **注意：** 不设置 `ORVIA_TEST_DATABASE_URL` 时，数据库测试会跳过，`go test` 和 `make check` 仍然显示通过。`make test-db` 在没设置时直接失败。
 
-- 改动安全边界后，在有数据库的环境中运行数据库测试。在改动说明中写明已运行。
+- 改动安全边界后，运行 `make test-db`。在改动说明中写明已运行。
 
 ## 验证
 
@@ -173,6 +175,6 @@
   - Go：`//nolint:<linter> // 原因`。
   - 前端：`// oxlint-disable-next-line <rule> -- 原因`。
 - 配置在 `apps/server/.golangci.yml` 和 `apps/web/.oxlintrc.json`、`apps/web/.oxfmtrc.json`。
-- 数据库测试：每个包一个新的空库，例如 `cd apps/server && ORVIA_TEST_DATABASE_URL=<空库地址> go test ./internal/signin/`。用到数据库的包：`models`、`signin`、`admin`、`connectors`、`sandbox`、`runs`、`tasks`。
+- 数据库测试：`make test-db`，见「测试」。
 - 重新生成 sqlc 代码：`make -C apps/server generate`
   - 不手动修改 `apps/server/internal/platform/db/query/` 中的文件。

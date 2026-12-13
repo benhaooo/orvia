@@ -2,30 +2,17 @@ package sandbox
 
 import (
 	"context"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"orvia/internal/platform/config"
-	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 )
 
-// TestClaimsAreOneStep 需要通过 ORVIA_TEST_DATABASE_URL 提供一个空数据库，未设置时跳过。
 func TestClaimsAreOneStep(t *testing.T) {
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
 	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 30)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := dbtest.Pool(t)
 	var tenant, agent string
 	must := func(err error) {
 		t.Helper()

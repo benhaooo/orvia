@@ -2,30 +2,18 @@ package tasks
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
 )
 
-// 需要一个空库：设置 ORVIA_TEST_DATABASE_URL。
 func TestDisabledOwnersTasksDoNotRun(t *testing.T) {
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
 	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := dbtest.Pool(t)
 	scalar := func(sql string, args ...any) string {
 		var v string
 		if err := pool.QueryRow(ctx, sql, args...).Scan(&v); err != nil {

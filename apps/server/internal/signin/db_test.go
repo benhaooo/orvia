@@ -2,30 +2,19 @@ package signin
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
 )
 
-// testService 依赖空测试库（应用按单租户前提运行），需设置环境变量 ORVIA_TEST_DATABASE_URL。
+// testService 返回服务和这个库里唯一的租户：应用按一个部署一个租户运行。
 func testService(t *testing.T) (*Service, *db.Pool, string) {
 	t.Helper()
-	url := os.Getenv("ORVIA_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set ORVIA_TEST_DATABASE_URL to an empty database")
-	}
 	ctx := context.Background()
-	pool, err := db.Open(ctx, url, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := dbtest.Pool(t)
 	var tenant string
 	if err := pool.QueryRow(ctx, `select id from tenants order by created_at limit 1`).Scan(&tenant); err != nil {
 		if err := pool.QueryRow(ctx, `insert into tenants (slug, name) values ('default', '默认企业') returning id`).Scan(&tenant); err != nil {
