@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"embed"
 	"encoding/hex"
 	"errors"
@@ -37,13 +36,10 @@ func Open(ctx context.Context, url string, maxConns int32) (*Pool, error) {
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
-//go:embed baseline.sql
-var baselineSQL string
-
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Migrate 执行业务库（Version 1 为基线表结构）与 River 队列的数据库迁移。
+// Migrate 执行业务库与 River 队列的数据库迁移。
 func Migrate(ctx context.Context, pool *Pool) error {
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer sqlDB.Close()
@@ -56,18 +52,7 @@ func Migrate(ctx context.Context, pool *Pool) error {
 	if err != nil {
 		return err
 	}
-	baseline := goose.NewGoMigration(1, &goose.GoFunc{RunTx: func(ctx context.Context, tx *sql.Tx) error {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `select to_regclass('public.tenants') is not null`).Scan(&exists); err != nil {
-			return err
-		}
-		if exists {
-			return nil
-		}
-		_, err := tx.ExecContext(ctx, baselineSQL)
-		return err
-	}}, nil)
-	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, sub, goose.WithGoMigrations(baseline), goose.WithSessionLocker(locker))
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, sub, goose.WithSessionLocker(locker))
 	if err != nil {
 		return err
 	}
@@ -93,7 +78,6 @@ func Migrate(ctx context.Context, pool *Pool) error {
 // 测试用它判断迁移好的模板库还能不能用。
 func SchemaDigest() string {
 	h := sha256.New()
-	h.Write([]byte(baselineSQL))
 	_ = fs.WalkDir(migrations, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err

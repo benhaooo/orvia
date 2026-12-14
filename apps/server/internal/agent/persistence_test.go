@@ -66,18 +66,18 @@ func TestCompactionWriteStopsRun(t *testing.T) {
 	}
 }
 
-func TestImageRewriteStopsRun(t *testing.T) {
+func TestImagePruneWriteStopsRun(t *testing.T) {
 	model := &scripted{turn: func(int, Request) Message { return doneTurn("完成") }}
 	var history []Message
 	for i := range imageLimit + 1 {
 		history = append(history, Message{Seq: i + 1, Role: RoleToolResult, Content: Content{{Type: "image", Data: "AAAA"}}})
 	}
 	writes := 0
-	res := Run(t.Context(), RunOptions{Model: model, History: history, Seq: len(history), OnRewrite: func(Message) error {
+	res := Run(t.Context(), RunOptions{Model: model, History: history, Seq: len(history), OnImagePrune: func(int) error {
 		writes++
-		return errors.New("rewrite failed")
+		return errors.New("watermark failed")
 	}})
-	if !strings.Contains(res.Error, "rewrite failed") || writes != 1 || len(model.requests) != 0 {
-		t.Fatalf("result=%+v rewrites=%d model calls=%d", res, writes, len(model.requests))
+	if !strings.Contains(res.Error, "watermark failed") || writes != 1 || len(model.requests) != 0 {
+		t.Fatalf("result=%+v writes=%d model calls=%d", res, writes, len(model.requests))
 	}
 }

@@ -112,17 +112,18 @@ type ConnectorTool struct {
 }
 
 type Conversation struct {
-	ID         string     `json:"id"`
-	TenantID   string     `json:"tenantId"`
-	AgentID    string     `json:"agentId"`
-	ChannelID  *string    `json:"channelId"`
-	Kind       string     `json:"kind"`
-	ExternalID *string    `json:"externalId"`
-	Title      *string    `json:"title"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	UserID     *string    `json:"userId"`
-	DeletedAt  *time.Time `json:"deletedAt"`
+	ID                   string     `json:"id"`
+	TenantID             string     `json:"tenantId"`
+	AgentID              string     `json:"agentId"`
+	ChannelID            *string    `json:"channelId"`
+	Kind                 string     `json:"kind"`
+	ExternalID           *string    `json:"externalId"`
+	Title                *string    `json:"title"`
+	CreatedAt            time.Time  `json:"createdAt"`
+	UpdatedAt            time.Time  `json:"updatedAt"`
+	UserID               *string    `json:"userId"`
+	DeletedAt            *time.Time `json:"deletedAt"`
+	ImagePrunedBeforeSeq int32      `json:"imagePrunedBeforeSeq"`
 }
 
 type ExternalIdentity struct {

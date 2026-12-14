@@ -146,7 +146,7 @@ func (m *Message) ResultText() string {
 	return strings.Join(parts, "\n")
 }
 
-// 返回用于落库保存的消息副本。图片会原样保留，以便下次运行发送完全一致的内容、延续提供商缓存（仅在图片过多或压缩时才移除，见 trimImages）。
+// 返回用于落库保存的消息副本。图片原样保留；清理旧图只前移会话的图片水位线，不改写存储的消息（见 trimImages）。
 // 若该保留消息头部临时拼入了压缩摘要，落库时会剔除该摘要块。
 func (m Message) Stored() Message {
 	if m.Compacted != 0 && len(m.Content) > 0 {

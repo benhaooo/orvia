@@ -179,7 +179,7 @@ button, input { font: inherit; color: inherit; }
 </div>
 
 <script>
-// The schema comes from apps/server/internal/platform/db (baseline.sql and migrations/). When a migration adds or
+// The schema comes from apps/server/internal/platform/db/migrations (00001_init.sql is the baseline). When a migration adds or
 // changes a table, a column or a reference, update TABLES (and LAYOUT for a new table) below to match.
 const DOMAINS = {
   org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书 / 单点登录身份，以及网页登录、登录方式和飞书授权。" },
@@ -250,13 +250,14 @@ const TABLES = [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["agent_id", "uuid", "fk", "由哪个智能体回答", "agents"],
     ["channel_id", "uuid", "fk null", "飞书会话才有", "channels"], ["kind", "text", "", "web / feishu_p2p / feishu_group / scheduled"],
     ["external_id", "text", "null", "飞书 chat_id；和 channel_id 一起唯一"], ["title", "text", "null", "标题"], ["user_id", "uuid", "fk null", "所有者；群聊为空", "users"],
-    ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", "最近活动，列表按它排序"], ["deleted_at", "timestamptz", "null", "删除时间（软删除）"]] },
+    ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", "最近活动，列表按它排序"], ["deleted_at", "timestamptz", "null", "删除时间（软删除）"],
+    ["image_pruned_before_seq", "integer", "", "图片水位线：seq 小于它的消息，图片发给模型前换成文字说明；只前移，0 表示没有清理过"]] },
   { id: "runs", d: "conv", cn: "run", desc: "一次 run：成员发消息到智能体回复结束。先排队（queued）。部分唯一索引 runs_one_running_per_conversation 限制每个租户的同一会话最多有一条 running 记录。进行中同一成员再发的消息并入当前 run（merged）。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
     ["user_id", "uuid", "fk null", "提问的人", "users"], ["status", "text", "", "queued / running / succeeded / failed / aborted / merged"], ["prompt", "text", "", "成员这句话"],
     ["source", "jsonb", "null", "入口、发言时的姓名、展示文字和网页附件摘要", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
     ["merged_into", "uuid", "fk null", "并入了哪次 run（status = merged 时）", "runs"], ["merged_after_seq", "integer", "null", "主 run 采纳消息时的序号，0 表示开跑前"], ["error", "text", "null", "内部错误"], ["user_error", "text", "null", "员工看到的失败提示"], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
-  { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序。含成员消息、模型回复、工具结果及整理上下文摘要（role = compaction）。清理旧图片时会原地改写移除图片数据。", cols: [
+  { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序。含成员消息、模型回复、工具结果及整理上下文摘要（role = compaction）。只追加不改写；清理旧图片只前移会话的 image_pruned_before_seq，原图保留在 data 中。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "成员消息的发言人", "users"],
     ["data", "jsonb", "", "消息内容、工具展示快照和耗时"], ["created_at", "timestamptz", "", ""]] },
