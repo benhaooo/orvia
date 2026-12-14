@@ -138,7 +138,7 @@ func (s *Service) view(c query.Connector, withKey bool) View {
 	}
 	if IsPack(&c) {
 		v.Status, v.StatusDetail = "ok", nil
-		if !s.packReady(c.TenantID) {
+		if !s.packReady() {
 			detail := "还没有接入飞书，到「接入」里接好飞书应用后这些工具才能用"
 			v.Status, v.StatusDetail = "error", &detail
 		}
@@ -166,8 +166,8 @@ func (s *Service) view(c query.Connector, withKey bool) View {
 	return v
 }
 
-func (s *Service) List(ctx context.Context, tenantID string) ([]View, error) {
-	rows, err := s.q.TenantConnectors(ctx, tenantID)
+func (s *Service) List(ctx context.Context) ([]View, error) {
+	rows, err := s.q.Connectors(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -217,16 +217,16 @@ type Detail struct {
 	IdentityHeader string     `json:"identityHeader"`
 }
 
-func (s *Service) get(ctx context.Context, tenantID, id string) (*query.Connector, error) {
-	c, err := s.q.TenantConnector(ctx, query.TenantConnectorParams{ID: id, TenantID: tenantID})
+func (s *Service) get(ctx context.Context, id string) (*query.Connector, error) {
+	c, err := s.q.ConnectorByID(ctx, id)
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound
 	}
 	return &c, err
 }
 
-func (s *Service) Detail(ctx context.Context, tenantID, id string) (*Detail, error) {
-	c, err := s.get(ctx, tenantID, id)
+func (s *Service) Detail(ctx context.Context, id string) (*Detail, error) {
+	c, err := s.get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +244,7 @@ func (s *Service) Detail(ctx context.Context, tenantID, id string) (*Detail, err
 		})
 		keys[t.Key] = true
 	}
-	agents, err := s.q.Agents(ctx, tenantID)
+	agents, err := s.q.Agents(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -262,12 +262,12 @@ func (s *Service) Detail(ctx context.Context, tenantID, id string) (*Detail, err
 			d.Usage.Agents = append(d.Usage.Agents, AgentUse{ID: a.ID, Name: a.Name, Tools: n})
 		}
 	}
-	u, err := s.q.ConnectorUsage(ctx, query.ConnectorUsageParams{TenantID: tenantID, Days: 7, ConnectorID: c.ID})
+	u, err := s.q.ConnectorUsage(ctx, query.ConnectorUsageParams{Days: 7, ConnectorID: c.ID})
 	if err != nil {
 		return nil, err
 	}
 	d.Usage.Calls, d.Usage.Errors, d.Usage.People = u.Calls, u.Errors, u.People
-	list, err := s.q.TenantConnectors(ctx, tenantID)
+	list, err := s.q.Connectors(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -481,7 +481,7 @@ func (r *row) oauthJSON() json.RawMessage {
 	return b
 }
 
-func (s *Service) Create(ctx context.Context, tenantID string, in Input) (*View, error) {
+func (s *Service) Create(ctx context.Context, in Input) (*View, error) {
 	slug := trimmed(in.Slug)
 	if !validSlug(slug) {
 		return nil, apperr.Invalidf("标识只能用小写字母、数字和下划线，以字母开头，2 到 24 个字符")
@@ -495,7 +495,7 @@ func (s *Service) Create(ctx context.Context, tenantID string, in Input) (*View,
 		template = &t
 	}
 	c, err := s.q.CreateConnector(ctx, query.CreateConnectorParams{
-		TenantID: tenantID, Slug: slug, Name: r.name, Description: r.description,
+		Slug: slug, Name: r.name, Description: r.description,
 		Template: template, Url: r.url, Transport: r.transport, Auth: r.auth, Credential: s.seal(r.cred), Oauth: r.oauthJSON(),
 		Instructions: r.instructions, TimeoutSeconds: r.timeout, Enabled: r.enabled,
 	})
@@ -509,8 +509,8 @@ func (s *Service) Create(ctx context.Context, tenantID string, in Input) (*View,
 	return &v, nil
 }
 
-func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*Detail, error) {
-	c, err := s.get(ctx, tenantID, id)
+func (s *Service) Update(ctx context.Context, id string, in Input) (*Detail, error) {
+	c, err := s.get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -535,7 +535,7 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 		r.url, r.auth = c.Url, c.Auth
 	}
 	if _, err := s.q.UpdateConnector(ctx, query.UpdateConnectorParams{
-		ID: c.ID, TenantID: tenantID, Name: r.name, Description: r.description,
+		ID: c.ID, Name: r.name, Description: r.description,
 		Url: r.url, Transport: r.transport, Auth: r.auth, Credential: s.seal(r.cred), Oauth: r.oauthJSON(), Instructions: r.instructions,
 		TimeoutSeconds: r.timeout, Enabled: r.enabled, IconUrl: r.iconURL,
 	}); err != nil {
@@ -546,11 +546,11 @@ func (s *Service) Update(ctx context.Context, tenantID, id string, in Input) (*D
 			return nil, err
 		}
 	}
-	return s.Detail(ctx, tenantID, id)
+	return s.Detail(ctx, id)
 }
 
-func (s *Service) Delete(ctx context.Context, tenantID, id string) error {
-	c, err := s.get(ctx, tenantID, id)
+func (s *Service) Delete(ctx context.Context, id string) error {
+	c, err := s.get(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -568,11 +568,11 @@ func (s *Service) Delete(ctx context.Context, tenantID, id string) error {
 			keys[i] = t.Key
 		}
 		if len(keys) > 0 {
-			if err := q.RemoveToolsFromAgents(ctx, query.RemoveToolsFromAgentsParams{TenantID: tenantID, Keys: keys}); err != nil {
+			if err := q.RemoveToolsFromAgents(ctx, keys); err != nil {
 				return err
 			}
 		}
-		_, err = q.DeleteConnector(ctx, query.DeleteConnectorParams{ID: c.ID, TenantID: tenantID})
+		_, err = q.DeleteConnector(ctx, c.ID)
 		return err
 	})
 }
@@ -585,8 +585,8 @@ type ToolUpdate struct {
 	Confirm bool   `json:"confirm"`
 }
 
-func (s *Service) UpdateTools(ctx context.Context, tenantID, id string, updates []ToolUpdate) (*Detail, error) {
-	c, err := s.get(ctx, tenantID, id)
+func (s *Service) UpdateTools(ctx context.Context, id string, updates []ToolUpdate) (*Detail, error) {
+	c, err := s.get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -616,7 +616,7 @@ func (s *Service) UpdateTools(ctx context.Context, tenantID, id string, updates 
 	if err != nil {
 		return nil, err
 	}
-	return s.Detail(ctx, tenantID, id)
+	return s.Detail(ctx, id)
 }
 
 type TestResult struct {
@@ -631,33 +631,35 @@ type TestResult struct {
 	Removed   int    `json:"removed"`
 }
 
-func (s *Service) PersonOf(ctx context.Context, tenantID, userID, name string) Person {
-	p := Person{UserID: userID, Name: name, TenantID: tenantID}
+func (s *Service) PersonOf(ctx context.Context, userID, name string) Person {
+	p := Person{UserID: userID, Name: name}
 	if x, err := s.q.PersonExtras(ctx, userID); err == nil {
 		if x.Email != nil {
 			p.Email = *x.Email
 		}
 		p.SSOIssuer, p.SSOSubject = x.SsoIssuer, x.SsoSubject
 	}
-	if id, err := s.q.IdentityForConnector(ctx, userID); err == nil {
-		p.FeishuAppID, p.FeishuOpenID = id.AppID, id.ExternalID
-		if id.UnionID != nil {
-			p.FeishuUnion = *id.UnionID
+	if app, err := s.feishu.Current(); err == nil {
+		if id, err := s.q.IdentityForConnector(ctx, query.IdentityForConnectorParams{UserID: userID, AppID: app.AppID}); err == nil {
+			p.FeishuAppID, p.FeishuOpenID = app.AppID, id.ExternalID
+			if id.UnionID != nil {
+				p.FeishuUnion = *id.UnionID
+			}
 		}
 	}
 	return p
 }
 
-func (s *Service) Test(ctx context.Context, tenantID, id string, me Person) (*TestResult, error) {
-	c, err := s.get(ctx, tenantID, id)
+func (s *Service) Test(ctx context.Context, id string, me Person) (*TestResult, error) {
+	c, err := s.get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if IsPack(c) {
-		if !s.packReady(tenantID) {
+		if !s.packReady() {
 			return &TestResult{Error: "还没有接入飞书"}, nil
 		}
-		if err := s.syncFeishuPack(ctx, tenantID); err != nil {
+		if err := s.syncFeishuPack(ctx); err != nil {
 			return nil, err
 		}
 		return &TestResult{OK: true, Server: "Orvia", Tools: len(feishu.Pack)}, nil
@@ -665,14 +667,10 @@ func (s *Service) Test(ctx context.Context, tenantID, id string, me Person) (*Te
 	return s.check(ctx, c, me, true)
 }
 
-// packReady 判断租户是否已接入内置工具包所依赖的外部平台。
-func (s *Service) packReady(tenantID string) bool {
-	for _, a := range s.feishu.Apps() {
-		if a.TenantID == tenantID {
-			return true
-		}
-	}
-	return false
+// packReady 判断是否已接入内置工具包所依赖的外部平台。
+func (s *Service) packReady() bool {
+	_, err := s.feishu.Current()
+	return err == nil
 }
 
 func (s *Service) check(ctx context.Context, c *query.Connector, p Person, byPerson bool) (*TestResult, error) {
@@ -884,8 +882,8 @@ type CatalogTool struct {
 	ReadOnly    bool   `json:"readOnly"`
 }
 
-func (s *Service) Catalog(ctx context.Context, tenantID string) ([]CatalogGroup, error) {
-	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
+func (s *Service) Catalog(ctx context.Context) ([]CatalogGroup, error) {
+	rows, err := s.q.AllConnectorTools(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -911,9 +909,9 @@ func (s *Service) Catalog(ctx context.Context, tenantID string) ([]CatalogGroup,
 }
 
 // Labels 返回连接器工具的展示名称（格式为「连接器 · 工具」），包含已移除工具以兼容历史记录展示。
-func (s *Service) Labels(ctx context.Context, tenantID string) map[string]string {
+func (s *Service) Labels(ctx context.Context) map[string]string {
 	out := map[string]string{}
-	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
+	rows, err := s.q.AllConnectorTools(ctx)
 	if err != nil {
 		slog.Warn("connector labels", "err", err)
 		return out
@@ -925,9 +923,9 @@ func (s *Service) Labels(ctx context.Context, tenantID string) map[string]string
 }
 
 // Descs 按模型可见的工具键名索引连接器与内置工具包的工具描述元数据（类别与摘要参数）。
-func (s *Service) Descs(ctx context.Context, tenantID string) map[string]tooldesc.Desc {
+func (s *Service) Descs(ctx context.Context) map[string]tooldesc.Desc {
 	out := map[string]tooldesc.Desc{}
-	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
+	rows, err := s.q.AllConnectorTools(ctx)
 	if err != nil {
 		slog.Warn("connector tool descriptions", "err", err)
 		return out
@@ -938,8 +936,8 @@ func (s *Service) Descs(ctx context.Context, tenantID string) map[string]tooldes
 	return out
 }
 
-func (s *Service) Known(ctx context.Context, tenantID string) (map[string]bool, error) {
-	rows, err := s.q.TenantConnectorTools(ctx, tenantID)
+func (s *Service) Known(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.q.AllConnectorTools(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -31,13 +31,13 @@ type Shown struct {
 
 type Request struct {
 	ToolCallID string
-	TenantID   string
-	RunID      string
-	UserID     string
-	Kind       string
-	Payload    map[string]any
-	Shown      Shown
-	Present    Presenter
+
+	RunID   string
+	UserID  string
+	Kind    string
+	Payload map[string]any
+	Shown   Shown
+	Present Presenter
 }
 
 type Service struct {
@@ -67,7 +67,7 @@ func (s *Service) Request(ctx context.Context, r Request) (*Action, Status, erro
 	if r.ToolCallID == "" {
 		r.ToolCallID = agent.ToolCallID(ctx)
 	}
-	id, err := s.q.CreatePendingAction(ctx, query.CreatePendingActionParams{TenantID: r.TenantID, RunID: &r.RunID, UserID: r.UserID, Kind: r.Kind, Payload: raw, ToolCallID: db.NilIfEmpty(r.ToolCallID)})
+	id, err := s.q.CreatePendingAction(ctx, query.CreatePendingActionParams{RunID: &r.RunID, UserID: r.UserID, Kind: r.Kind, Payload: raw, ToolCallID: db.NilIfEmpty(r.ToolCallID)})
 	if err != nil {
 		return nil, "", err
 	}
@@ -149,8 +149,8 @@ func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operato
 		Shown Shown `json:"shown"`
 	}
 	_ = json.Unmarshal(row.Payload, &payload)
-	ident, err := s.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: row.UserID, AppID: appID})
-	if err != nil || ident.ExternalID != operatorOpenID {
+	openID, err := s.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: row.UserID, AppID: appID})
+	if err != nil || openID != operatorOpenID {
 		return DecisionResult{ToastType: "warning", ToastContent: "只有发起请求的人可以确认"}
 	}
 	if active, err := s.q.UserActive(ctx, row.UserID); err != nil || !active {

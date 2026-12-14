@@ -26,27 +26,27 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 	}
 	e := runs.NewEnqueuer(f.pool, jobs, notify.New(f.pool), nil, access.New(f.pool, nil))
 	f.exec("update conversations set kind='web' where id=$1", f.conv)
-	file, err := files.New(f.pool, nil).Upload(ctx, files.Scope{TenantID: f.tenant, ConversationID: f.conv, UserID: f.user}, "说明.txt", []byte("abc"))
+	file, err := files.New(f.pool, nil).Upload(ctx, files.Scope{ConversationID: f.conv, UserID: f.user}, "说明.txt", []byte("abc"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	me := auth.User{ID: f.user, TenantID: f.tenant, Name: "小王"}
+	me := auth.User{ID: f.user, Name: "小王"}
 	id, err := e.EnqueueWeb(ctx, &me, f.conv, "", []string{file.ID})
 	if err != nil || id == "" {
 		t.Fatal(id, err)
 	}
 
-	f.exec("insert into channels(tenant_id,agent_id,type,name,app_id) values($1,$2,'feishu','机器人','cli_test')", f.tenant, f.agent)
-	f.exec("insert into external_identities(tenant_id,user_id,provider,app_id,external_id) values($1,$2,'feishu','cli_test','ou_test')", f.tenant, f.user)
+	f.exec("insert into channels(agent_id,type,name,app_id) values($1,'feishu','机器人','cli_test')", f.agent)
+	f.exec("insert into external_identities(user_id,provider,app_id,external_id) values($1,'feishu','cli_test','ou_test')", f.user)
 	inbound := feishu.Inbound{AppID: "cli_test", ChatID: "chat", ChatType: "p2p", MessageID: "message", OpenID: "ou_test", Text: "飞书消息"}
 	if err := e.EnqueueFeishu(ctx, inbound); err != nil {
 		t.Fatal(err)
 	}
-	feishuConv := f.id("select conversation_id from runs where tenant_id=$1 and external_message_id='message'", f.tenant)
+	feishuConv := f.id("select conversation_id from runs where external_message_id='message'")
 
 	svc := tasks.New(f.pool)
 	svc.Queue = jobs
-	task, err := svc.Create(ctx, tasks.CreateInput{TenantID: f.tenant, UserID: f.user, AgentID: f.agent, Name: "日报", Prompt: "写日报", Cron: "0 9 * * *"})
+	task, err := svc.Create(ctx, tasks.CreateInput{UserID: f.user, AgentID: f.agent, Name: "日报", Prompt: "写日报", Cron: "0 9 * * *"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 	f.exec("update users set name='新名字' where id=$1", f.user)
 	f.exec("truncate live_events")
 	for _, tc := range []struct{ conv, text, via string }{{f.conv, "", "web"}, {feishuConv, "飞书消息", "feishu"}, {*task.ConversationID, "写日报", "scheduled"}} {
-		snap, err := New(f.pool, nil).Timeline(ctx, f.tenant, tc.conv, 20, nil)
+		snap, err := New(f.pool, nil).Timeline(ctx, tc.conv, 20, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +94,7 @@ func TestActionAnchorAndDetail(t *testing.T) {
 	go hub.Run(ctx)
 	svc := actions.New(f.pool, hub)
 	for _, call := range []string{"", "b"} {
-		action, status, err := svc.Request(agent.WithToolCallID(ctx, "a"), actions.Request{ToolCallID: call, TenantID: f.tenant, RunID: id, UserID: f.user, Kind: "test", Shown: actions.Shown{Title: "允许"}, Present: acceptCard{svc, f.user}})
+		action, status, err := svc.Request(agent.WithToolCallID(ctx, "a"), actions.Request{ToolCallID: call, RunID: id, UserID: f.user, Kind: "test", Shown: actions.Shown{Title: "允许"}, Present: acceptCard{svc, f.user}})
 		if err != nil || status != actions.StatusConfirmed {
 			t.Fatal(err, status)
 		}

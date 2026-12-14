@@ -37,7 +37,7 @@ func (s *Service) Profile(ctx context.Context, u *auth.User) (*Profile, error) {
 	}
 	a.Feishu.Available = s.Feishu()
 	if a.Feishu.Available {
-		on, err := s.q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: u.TenantID, Kind: "feishu"})
+		on, err := s.q.EnabledPackTools(ctx, "feishu")
 		if err != nil {
 			return nil, err
 		}

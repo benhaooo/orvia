@@ -10,22 +10,18 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// testService 返回服务和这个库里唯一的租户：应用按一个部署一个租户运行。
-func testService(t *testing.T) (*Service, *db.Pool, string) {
+// testService 返回服务，库里已有初始化时写入的企业设置行。
+func testService(t *testing.T) (*Service, *db.Pool) {
 	t.Helper()
-	ctx := context.Background()
 	pool := dbtest.Pool(t)
-	var tenant string
-	if err := pool.QueryRow(ctx, `select id from tenants order by created_at limit 1`).Scan(&tenant); err != nil {
-		if err := pool.QueryRow(ctx, `insert into tenants (slug, name) values ('default', '默认企业') returning id`).Scan(&tenant); err != nil {
-			t.Fatal(err)
-		}
+	if err := query.New(pool).EnsureDeployment(context.Background(), "默认企业"); err != nil {
+		t.Fatal(err)
 	}
-	return New(pool, crypto.New("test"), nil, "http://orvia.test"), pool, tenant
+	return New(pool, crypto.New("test"), nil, "http://orvia.test"), pool
 }
 
 func TestSetupAndPasswordLogin(t *testing.T) {
-	s, pool, tenant := testService(t)
+	s, pool := testService(t)
 	ctx := context.Background()
 	m, err := s.Methods(ctx)
 	if err != nil || !m.Setup {
@@ -58,10 +54,10 @@ func TestSetupAndPasswordLogin(t *testing.T) {
 	// 普通成员受管理员开关限制，但管理员始终允许使用密码登录。
 	hash := crypto.HashPassword("member-pass")
 	email := "m@example.com"
-	if _, err := query.New(pool).CreateAccount(ctx, query.CreateAccountParams{TenantID: tenant, Name: "成员", Role: "member", Email: &email, PasswordHash: &hash}); err != nil {
+	if _, err := query.New(pool).CreateAccount(ctx, query.CreateAccountParams{Name: "成员", Role: "member", Email: &email, PasswordHash: &hash}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveSettings(ctx, tenant, SettingsInput{Company: "示例科技", MemberPassword: false}); err != nil {
+	if err := s.SaveSettings(ctx, SettingsInput{Company: "示例科技", MemberPassword: false}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Login(ctx, "m@example.com", "member-pass", "2.2.2.2"); err == nil {
@@ -83,18 +79,18 @@ func TestSetupAndPasswordLogin(t *testing.T) {
 }
 
 func TestOIDCMemberLinking(t *testing.T) {
-	s, pool, tenant := testService(t)
+	s, pool := testService(t)
 	ctx := context.Background()
 	q := query.New(pool)
 	p, err := q.CreateIdentityProvider(ctx, query.CreateIdentityProviderParams{
-		TenantID: tenant, Name: "使用公司账号登录", Issuer: "https://id.example.com",
+		Name: "使用公司账号登录", Issuer: "https://id.example.com",
 		ClientID: "c", Scopes: "openid", Enabled: true, AutoCreate: false, AllowedDomains: []string{},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	email := "link@example.com"
-	existing, err := q.CreateAccount(ctx, query.CreateAccountParams{TenantID: tenant, Name: "老成员", Role: "member", Email: &email})
+	existing, err := q.CreateAccount(ctx, query.CreateAccountParams{Name: "老成员", Role: "member", Email: &email})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +134,7 @@ func TestOIDCMemberLinking(t *testing.T) {
 }
 
 func TestMergeBotMadeMember(t *testing.T) {
-	_, pool, tenant := testService(t)
+	_, pool := testService(t)
 	ctx := context.Background()
 	q := query.New(pool)
 	must := func(err error) {
@@ -148,16 +144,16 @@ func TestMergeBotMadeMember(t *testing.T) {
 		}
 	}
 	email, hash := "merge-to@example.com", crypto.HashPassword("password-x")
-	to, err := q.CreateAccount(ctx, query.CreateAccountParams{TenantID: tenant, Name: "网页成员", Role: "member", Email: &email, PasswordHash: &hash})
+	to, err := q.CreateAccount(ctx, query.CreateAccountParams{Name: "网页成员", Role: "member", Email: &email, PasswordHash: &hash})
 	must(err)
 	var from, agent, conv string
-	must(pool.QueryRow(ctx, `insert into users (tenant_id, name, role) values ($1, '飞书来的', 'member') returning id`, tenant).Scan(&from))
-	must(pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt, persona) values ($1, 'a', '', '{}') returning id`, tenant).Scan(&agent))
-	must(pool.QueryRow(ctx, `insert into conversations (tenant_id, agent_id, kind, user_id) values ($1, $2, 'feishu_p2p', $3) returning id`, tenant, agent, from).Scan(&conv))
-	_, err = pool.Exec(ctx, `insert into external_identities (tenant_id, user_id, provider, app_id, external_id) values ($1, $2, 'feishu', 'cli_merge', 'ou_merge')`, tenant, from)
+	must(pool.QueryRow(ctx, `insert into users (name, role) values ('飞书来的', 'member') returning id`).Scan(&from))
+	must(pool.QueryRow(ctx, `insert into agents (name, system_prompt, persona) values ('a', '', '{}') returning id`).Scan(&agent))
+	must(pool.QueryRow(ctx, `insert into conversations (agent_id, kind, user_id) values ($1, 'feishu_p2p', $2) returning id`, agent, from).Scan(&conv))
+	_, err = pool.Exec(ctx, `insert into external_identities (user_id, provider, app_id, external_id) values ($1, 'feishu', 'cli_merge', 'ou_merge')`, from)
 	must(err)
 	for _, u := range []string{from, to} {
-		_, err = pool.Exec(ctx, `insert into user_tokens (tenant_id, user_id, provider, app_id, access_token, expires_at) values ($1, $2, 'feishu', 'cli_merge', $3, now())`, tenant, u, "token-of-"+u)
+		_, err = pool.Exec(ctx, `insert into user_tokens (user_id, provider, app_id, access_token, expires_at) values ($1, 'feishu', 'cli_merge', $2, now())`, u, "token-of-"+u)
 		must(err)
 	}
 

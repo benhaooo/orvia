@@ -57,7 +57,6 @@ type File struct {
 
 // Scope 指明文件属于哪个会话。RunID、UserID 可以为空。
 type Scope struct {
-	TenantID       string
 	ConversationID string
 	RunID          string
 	UserID         string
@@ -99,7 +98,7 @@ func (s *Service) SaveOutput(ctx context.Context, sc Scope, rel string, data []b
 func (s *Service) insert(ctx context.Context, sc Scope, source, rel string, data []byte) (File, error) {
 	f := newFile(rel, data)
 	p := query.InsertFileParams{
-		TenantID: sc.TenantID, ConversationID: sc.ConversationID, RunID: db.NilIfEmpty(sc.RunID),
+		ConversationID: sc.ConversationID, RunID: db.NilIfEmpty(sc.RunID),
 		UserID: db.NilIfEmpty(sc.UserID), Source: source, Path: rel, Name: f.Name, MimeType: f.MimeType, Size: f.Size,
 		Sha256: digest(data), Content: data,
 	}
@@ -107,7 +106,7 @@ func (s *Service) insert(ctx context.Context, sc Scope, source, rel string, data
 		row, err := s.q.InsertFile(ctx, p)
 		if err == nil {
 			f.ID, f.Version = row.ID, int(row.Version)
-			s.queuePreview(ctx, sc.TenantID, f, source)
+			s.queuePreview(ctx, f, source)
 			return f, nil
 		}
 		if !db.UniqueViolation(err) || try == 4 {
@@ -148,11 +147,11 @@ func (s *Service) Inputs(ctx context.Context, conversationID string, ids []strin
 func (s *Service) Touch(ctx context.Context, id string) error { return s.q.TouchFile(ctx, id) }
 
 // DeleteExpired 删除最后一次使用后超过 days 天的文件，预览随之删除。
-func (s *Service) DeleteExpired(ctx context.Context, tenantID string, days int) (int64, error) {
-	return s.q.DeleteExpiredFiles(ctx, query.DeleteExpiredFilesParams{TenantID: tenantID, Days: int32(days)})
+func (s *Service) DeleteExpired(ctx context.Context, days int) (int64, error) {
+	return s.q.DeleteExpiredFiles(ctx, int32(days))
 }
 
-func (s *Service) Stats(ctx context.Context, tenantID string) (count int, bytes int64, err error) {
-	st, err := s.q.TenantFileStats(ctx, tenantID)
+func (s *Service) Stats(ctx context.Context) (count int, bytes int64, err error) {
+	st, err := s.q.FileStats(ctx)
 	return int(st.Files), st.Bytes, err
 }

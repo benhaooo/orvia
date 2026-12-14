@@ -35,13 +35,12 @@ func TestCallbackOnlyForInitiator(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	var tenant, owner, other, connector string
-	must(pool.QueryRow(ctx, `insert into tenants (slug, name) values ('cb-' || gen_random_uuid(), 't') returning id`).Scan(&tenant))
-	must(pool.QueryRow(ctx, `insert into users (tenant_id, name) values ($1, '张三') returning id`, tenant).Scan(&owner))
-	must(pool.QueryRow(ctx, `insert into users (tenant_id, name) values ($1, '李四') returning id`, tenant).Scan(&other))
+	var owner, other, connector string
+	must(pool.QueryRow(ctx, `insert into users (name) values ('张三') returning id`).Scan(&owner))
+	must(pool.QueryRow(ctx, `insert into users (name) values ('李四') returning id`).Scan(&other))
 	oauth, _ := json.Marshal(oauthConfig{AuthorizationEndpoint: srv.URL + "/authorize", TokenEndpoint: srv.URL + "/token", ClientID: "orvia", Manual: true})
-	must(pool.QueryRow(ctx, `insert into connectors (tenant_id, slug, name, url, auth, oauth) values ($1, 'crm', 'CRM', $2, 'user_oauth', $3) returning id`,
-		tenant, srv.URL+"/mcp", oauth).Scan(&connector))
+	must(pool.QueryRow(ctx, `insert into connectors (slug, name, url, auth, oauth) values ('crm', 'CRM', $1, 'user_oauth', $2) returning id`,
+		srv.URL+"/mcp", oauth).Scan(&connector))
 
 	box := crypto.New("test")
 	s := New(pool, box, feishu.NewService(pool, box, &config.Config{}), "http://orvia.test")
@@ -52,7 +51,7 @@ func TestCallbackOnlyForInitiator(t *testing.T) {
 		return n
 	}
 
-	for name, me := range map[string]*auth.User{"not signed in": nil, "someone else": {ID: other, TenantID: tenant}} {
+	for name, me := range map[string]*auth.User{"not signed in": nil, "someone else": {ID: other}} {
 		if _, err := s.CompleteAuthorization(ctx, me, "code", state); err == nil {
 			t.Errorf("%s: callback accepted", name)
 		}
@@ -61,7 +60,7 @@ func TestCallbackOnlyForInitiator(t *testing.T) {
 		t.Fatalf("refused callbacks still exchanged %d codes and saved %d tokens", n, saved())
 	}
 
-	if _, err := s.CompleteAuthorization(ctx, &auth.User{ID: owner, TenantID: tenant}, "code", state); err != nil {
+	if _, err := s.CompleteAuthorization(ctx, &auth.User{ID: owner}, "code", state); err != nil {
 		t.Fatal(err)
 	}
 	var holder string

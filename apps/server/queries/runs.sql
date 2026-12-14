@@ -1,19 +1,19 @@
 -- name: InsertRun :one
-insert into runs (tenant_id, conversation_id, agent_id, user_id, prompt, source, external_message_id)
-values ($1, $2, $3, $4, $5, $6, $7) returning id;
+insert into runs (conversation_id, agent_id, user_id, prompt, source, external_message_id)
+values ($1, $2, $3, $4, $5, $6) returning id;
 
 -- name: InsertFeishuRun :one
 -- 飞书事件重投会携带相同的 message_id，此时忽略冲突不重复插入。
-insert into runs (tenant_id, conversation_id, agent_id, user_id, prompt, source, external_message_id, status, error)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+insert into runs (conversation_id, agent_id, user_id, prompt, source, external_message_id, status, error)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 on conflict (external_message_id) do nothing
 returning id;
 
 -- name: Run :one
-select id, tenant_id, conversation_id, agent_id, user_id, status, prompt, source from runs where id = $1;
+select id, conversation_id, agent_id, user_id, status, prompt, source from runs where id = $1;
 
 -- name: UserRun :one
-select tenant_id, conversation_id, status, merged_into from runs where id = $1 and user_id = $2;
+select conversation_id, status, merged_into from runs where id = $1 and user_id = $2;
 
 -- name: AbortQueuedRun :execrows
 update runs set status = 'aborted', finished_at = now() where id = $1 and status = 'queued';
@@ -44,7 +44,7 @@ limit 1;
 -- name: MergeQueuedRuns :many
 -- 将同一用户在当前对话中排队的消息合并进正在执行的 run（定时任务触发的 run 不参与合并）。
 update runs set status = 'merged', merged_into = @lead_id, merged_after_seq = @after_seq::int, started_at = now(), finished_at = now()
-where tenant_id = @tenant_id and conversation_id = @conversation_id and status = 'queued' and user_id = @user_id and id <> @lead_id
+where conversation_id = @conversation_id and status = 'queued' and user_id = @user_id and id <> @lead_id
   and source ->> 'type' <> 'scheduled'
 returning id, prompt, source, created_at;
 
@@ -57,17 +57,17 @@ select seq, data from messages where conversation_id = $1 and seq >= @from_seq::
 -- name: AdvanceImagePrunedBefore :execrows
 -- 图片水位线只前移，不会后退。
 update conversations set image_pruned_before_seq = greatest(image_pruned_before_seq, @before_seq::int)
-where tenant_id = @tenant_id and id = @id;
+where id = @id;
 
 -- name: InsertMessage :exec
-insert into messages (tenant_id, conversation_id, run_id, seq, role, user_id, data) values ($1, $2, $3, $4, $5, $6, $7);
+insert into messages (conversation_id, run_id, seq, role, user_id, data) values ($1, $2, $3, $4, $5, $6);
 
 -- name: InsertAudit :exec
-insert into audit_logs (tenant_id, run_id, user_id, agent_id, tool, args, output, is_error, duration_ms)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+insert into audit_logs (run_id, user_id, agent_id, tool, args, output, is_error, duration_ms)
+values ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: CreatePendingAction :one
-insert into pending_actions (tenant_id, run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5, $6) returning id;
+insert into pending_actions (run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5) returning id;
 
 -- name: PendingAction :one
 select user_id, status, payload from pending_actions where id = $1;

@@ -24,8 +24,8 @@ const sheetPDF = `pdf:calc_pdf_Export:{"SinglePageSheets":{"type":"boolean","val
 var spreadsheets = map[string]bool{".xlsx": true, ".xls": true, ".ods": true}
 
 // CanConvert 实现 files.Converter。
-func (s *Service) CanConvert(ctx context.Context, tenantID string) (bool, error) {
-	st, err := s.Settings(ctx, tenantID)
+func (s *Service) CanConvert(ctx context.Context) (bool, error) {
+	st, err := s.Settings(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -33,7 +33,7 @@ func (s *Service) CanConvert(ctx context.Context, tenantID string) (bool, error)
 }
 
 // ConvertToPDF 实现 files.Converter：在一次性沙箱里用 LibreOffice 把 Office 文件转成 PDF。
-func (s *Service) ConvertToPDF(ctx context.Context, tenantID, name string, data []byte) ([]byte, error) {
+func (s *Service) ConvertToPDF(ctx context.Context, name string, data []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	ext := strings.ToLower(path.Ext(name))
@@ -48,7 +48,7 @@ func (s *Service) ConvertToPDF(ctx context.Context, tenantID, name string, data 
 		shellQuote(target), dir, shellQuote(src), shellQuote(out), shellQuote(out))
 
 	var pdf []byte
-	err := s.ephemeral(ctx, tenantID, "convert", func(sbx *Sandbox) error {
+	err := s.ephemeral(ctx, "convert", func(sbx *Sandbox) error {
 		if err := sbx.WriteFile(ctx, src, data); err != nil {
 			return friendly(err)
 		}
@@ -75,8 +75,8 @@ func (s *Service) ConvertToPDF(ctx context.Context, tenantID, name string, data 
 
 // ephemeral 开一台断网的一次性沙箱执行 fn，结束后删除沙箱、归还名额。fn 返回的错误原样返回。
 // 不复用会话沙箱：那样会和模型的命令抢资源，还要等会话锁。
-func (s *Service) ephemeral(ctx context.Context, tenantID, purpose string, fn func(*Sandbox) error) error {
-	st, err := s.Settings(ctx, tenantID)
+func (s *Service) ephemeral(ctx context.Context, purpose string, fn func(*Sandbox) error) error {
+	st, err := s.Settings(ctx)
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func (s *Service) ephemeral(ctx context.Context, tenantID, purpose string, fn fu
 		return files.ErrNoConverter
 	}
 	c := st.client()
-	seat := &seat{tenantID: tenantID, ephemeral: ephemeralHold}
+	seat := &seat{ephemeral: ephemeralHold}
 	sbx, err := s.withRoom(ctx, st, seat, func() (*Sandbox, error) {
 		return c.Create(ctx, CreateOptions{
 			Template: st.Template, Idle: 3 * time.Minute, Network: NetworkClosed,

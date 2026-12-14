@@ -51,11 +51,10 @@ func (q *Queries) ConnectionStatus(ctx context.Context, appID string) (Connectio
 }
 
 const createIdentity = `-- name: CreateIdentity :exec
-insert into external_identities (tenant_id, user_id, provider, app_id, external_id, union_id) values ($1, $2, 'feishu', $3, $4, $5)
+insert into external_identities (user_id, provider, app_id, external_id, union_id) values ($1, 'feishu', $2, $3, $4)
 `
 
 type CreateIdentityParams struct {
-	TenantID   string  `json:"tenantId"`
 	UserID     string  `json:"userId"`
 	AppID      string  `json:"appId"`
 	ExternalID string  `json:"externalId"`
@@ -64,7 +63,6 @@ type CreateIdentityParams struct {
 
 func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) error {
 	_, err := q.db.Exec(ctx, createIdentity,
-		arg.TenantID,
 		arg.UserID,
 		arg.AppID,
 		arg.ExternalID,
@@ -102,34 +100,28 @@ func (q *Queries) DeleteUserToken(ctx context.Context, arg DeleteUserTokenParams
 }
 
 const enabledFeishuChannel = `-- name: EnabledFeishuChannel :one
-select id, tenant_id, agent_id from channels where type = 'feishu' and app_id = $1 and enabled
+select id, agent_id from channels where type = 'feishu' and app_id = $1 and enabled
 `
 
 type EnabledFeishuChannelRow struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-	AgentID  string `json:"agentId"`
+	ID      string `json:"id"`
+	AgentID string `json:"agentId"`
 }
 
 func (q *Queries) EnabledFeishuChannel(ctx context.Context, appID string) (EnabledFeishuChannelRow, error) {
 	row := q.db.QueryRow(ctx, enabledFeishuChannel, appID)
 	var i EnabledFeishuChannelRow
-	err := row.Scan(&i.ID, &i.TenantID, &i.AgentID)
+	err := row.Scan(&i.ID, &i.AgentID)
 	return i, err
 }
 
 const enabledPackTools = `-- name: EnabledPackTools :many
 select t.name from connector_tools t join connectors c on c.id = t.connector_id
-where c.tenant_id = $1 and c.kind = $2 and c.enabled and t.enabled and t.removed_at is null
+where c.kind = $1 and c.enabled and t.enabled and t.removed_at is null
 `
 
-type EnabledPackToolsParams struct {
-	TenantID string `json:"tenantId"`
-	Kind     string `json:"kind"`
-}
-
-func (q *Queries) EnabledPackTools(ctx context.Context, arg EnabledPackToolsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, enabledPackTools, arg.TenantID, arg.Kind)
+func (q *Queries) EnabledPackTools(ctx context.Context, kind string) ([]string, error) {
+	rows, err := q.db.Query(ctx, enabledPackTools, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -165,57 +157,6 @@ func (q *Queries) FeishuChannelByApp(ctx context.Context, appID string) (FeishuC
 	return i, err
 }
 
-const feishuChannels = `-- name: FeishuChannels :many
-select id, tenant_id, app_id, secret, settings, enabled from channels where type = 'feishu'
-`
-
-type FeishuChannelsRow struct {
-	ID       string          `json:"id"`
-	TenantID string          `json:"tenantId"`
-	AppID    string          `json:"appId"`
-	Secret   *string         `json:"secret"`
-	Settings json.RawMessage `json:"settings"`
-	Enabled  bool            `json:"enabled"`
-}
-
-func (q *Queries) FeishuChannels(ctx context.Context) ([]FeishuChannelsRow, error) {
-	rows, err := q.db.Query(ctx, feishuChannels)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []FeishuChannelsRow{}
-	for rows.Next() {
-		var i FeishuChannelsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.AppID,
-			&i.Secret,
-			&i.Settings,
-			&i.Enabled,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const firstFeishuAppID = `-- name: FirstFeishuAppID :one
-select app_id from channels where tenant_id = $1 and type = 'feishu' order by created_at limit 1
-`
-
-func (q *Queries) FirstFeishuAppID(ctx context.Context, tenantID string) (string, error) {
-	row := q.db.QueryRow(ctx, firstFeishuAppID, tenantID)
-	var app_id string
-	err := row.Scan(&app_id)
-	return app_id, err
-}
-
 const hasUserToken = `-- name: HasUserToken :one
 select exists (select 1 from user_tokens where user_id = $1 and provider = 'feishu' and app_id = $2)::bool
 `
@@ -233,7 +174,7 @@ func (q *Queries) HasUserToken(ctx context.Context, arg HasUserTokenParams) (boo
 }
 
 const identityByOpenID = `-- name: IdentityByOpenID :one
-select e.user_id, e.tenant_id, u.name, u.status
+select e.user_id, u.name, u.status
 from external_identities e join users u on u.id = e.user_id
 where e.provider = 'feishu' and e.app_id = $1 and e.external_id = $2
 `
@@ -244,26 +185,20 @@ type IdentityByOpenIDParams struct {
 }
 
 type IdentityByOpenIDRow struct {
-	UserID   string `json:"userId"`
-	TenantID string `json:"tenantId"`
-	Name     string `json:"name"`
-	Status   string `json:"status"`
+	UserID string `json:"userId"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
 }
 
 func (q *Queries) IdentityByOpenID(ctx context.Context, arg IdentityByOpenIDParams) (IdentityByOpenIDRow, error) {
 	row := q.db.QueryRow(ctx, identityByOpenID, arg.AppID, arg.ExternalID)
 	var i IdentityByOpenIDRow
-	err := row.Scan(
-		&i.UserID,
-		&i.TenantID,
-		&i.Name,
-		&i.Status,
-	)
+	err := row.Scan(&i.UserID, &i.Name, &i.Status)
 	return i, err
 }
 
 const identityOfUser = `-- name: IdentityOfUser :one
-select external_id, tenant_id from external_identities where user_id = $1 and provider = 'feishu' and app_id = $2
+select external_id from external_identities where user_id = $1 and provider = 'feishu' and app_id = $2
 `
 
 type IdentityOfUserParams struct {
@@ -271,16 +206,11 @@ type IdentityOfUserParams struct {
 	AppID  string `json:"appId"`
 }
 
-type IdentityOfUserRow struct {
-	ExternalID string `json:"externalId"`
-	TenantID   string `json:"tenantId"`
-}
-
-func (q *Queries) IdentityOfUser(ctx context.Context, arg IdentityOfUserParams) (IdentityOfUserRow, error) {
+func (q *Queries) IdentityOfUser(ctx context.Context, arg IdentityOfUserParams) (string, error) {
 	row := q.db.QueryRow(ctx, identityOfUser, arg.UserID, arg.AppID)
-	var i IdentityOfUserRow
-	err := row.Scan(&i.ExternalID, &i.TenantID)
-	return i, err
+	var external_id string
+	err := row.Scan(&external_id)
+	return external_id, err
 }
 
 const knownNames = `-- name: KnownNames :many
@@ -364,21 +294,16 @@ func (q *Queries) MarkConnectionEvent(ctx context.Context, appID string) error {
 }
 
 const packConnector = `-- name: PackConnector :one
-select id, enabled from connectors where tenant_id = $1 and kind = $2
+select id, enabled from connectors where kind = $1
 `
-
-type PackConnectorParams struct {
-	TenantID string `json:"tenantId"`
-	Kind     string `json:"kind"`
-}
 
 type PackConnectorRow struct {
 	ID      string `json:"id"`
 	Enabled bool   `json:"enabled"`
 }
 
-func (q *Queries) PackConnector(ctx context.Context, arg PackConnectorParams) (PackConnectorRow, error) {
-	row := q.db.QueryRow(ctx, packConnector, arg.TenantID, arg.Kind)
+func (q *Queries) PackConnector(ctx context.Context, kind string) (PackConnectorRow, error) {
+	row := q.db.QueryRow(ctx, packConnector, kind)
 	var i PackConnectorRow
 	err := row.Scan(&i.ID, &i.Enabled)
 	return i, err
@@ -396,20 +321,6 @@ type RefreshConnectionStatusParams struct {
 func (q *Queries) RefreshConnectionStatus(ctx context.Context, arg RefreshConnectionStatusParams) error {
 	_, err := q.db.Exec(ctx, refreshConnectionStatus, arg.AppID, arg.State)
 	return err
-}
-
-const tenantForApp = `-- name: TenantForApp :one
-select coalesce(
-  (select c.tenant_id from channels c where c.type = 'feishu' and c.app_id = $1),
-  (select t.id from tenants t order by t.created_at limit 1)
-)::uuid as tenant_id
-`
-
-func (q *Queries) TenantForApp(ctx context.Context, appID string) (string, error) {
-	row := q.db.QueryRow(ctx, tenantForApp, appID)
-	var tenant_id string
-	err := row.Scan(&tenant_id)
-	return tenant_id, err
 }
 
 const updateUserToken = `-- name: UpdateUserToken :exec
@@ -439,15 +350,14 @@ func (q *Queries) UpdateUserToken(ctx context.Context, arg UpdateUserTokenParams
 }
 
 const upsertUserToken = `-- name: UpsertUserToken :exec
-insert into user_tokens (tenant_id, user_id, provider, app_id, access_token, refresh_token, expires_at, refresh_expires_at, scope, updated_at)
-values ($1, $2, 'feishu', $3, $4, $5, $6, $7, $8, now())
+insert into user_tokens (user_id, provider, app_id, access_token, refresh_token, expires_at, refresh_expires_at, scope, updated_at)
+values ($1, 'feishu', $2, $3, $4, $5, $6, $7, now())
 on conflict (user_id, provider, app_id) do update set
   access_token = excluded.access_token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at,
   refresh_expires_at = excluded.refresh_expires_at, scope = excluded.scope, updated_at = now()
 `
 
 type UpsertUserTokenParams struct {
-	TenantID         string     `json:"tenantId"`
 	UserID           string     `json:"userId"`
 	AppID            string     `json:"appId"`
 	AccessToken      string     `json:"accessToken"`
@@ -459,7 +369,6 @@ type UpsertUserTokenParams struct {
 
 func (q *Queries) UpsertUserToken(ctx context.Context, arg UpsertUserTokenParams) error {
 	_, err := q.db.Exec(ctx, upsertUserToken,
-		arg.TenantID,
 		arg.UserID,
 		arg.AppID,
 		arg.AccessToken,
@@ -469,17 +378,6 @@ func (q *Queries) UpsertUserToken(ctx context.Context, arg UpsertUserTokenParams
 		arg.Scope,
 	)
 	return err
-}
-
-const userTenant = `-- name: UserTenant :one
-select tenant_id from users where id = $1
-`
-
-func (q *Queries) UserTenant(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRow(ctx, userTenant, id)
-	var tenant_id string
-	err := row.Scan(&tenant_id)
-	return tenant_id, err
 }
 
 const writeConnectionStatus = `-- name: WriteConnectionStatus :exec

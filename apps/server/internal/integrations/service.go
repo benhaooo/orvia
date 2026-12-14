@@ -49,8 +49,8 @@ type channel struct {
 	Settings feishu.ChannelSettings
 }
 
-func (h *Service) channel(ctx context.Context, tenantID string) (*channel, error) {
-	row, err := h.q.TenantFeishuChannel(ctx, tenantID)
+func (h *Service) channel(ctx context.Context) (*channel, error) {
+	row, err := h.q.FeishuChannel(ctx)
 	if db.NoRows(err) {
 		return nil, nil
 	}
@@ -69,14 +69,14 @@ func (h *Service) edition(c *channel) string {
 	return h.config.Edition()
 }
 
-func (h *Service) List(ctx context.Context, tenantID string) (map[string]any, error) {
-	ch, err := h.channel(ctx, tenantID)
+func (h *Service) List(ctx context.Context) (map[string]any, error) {
+	ch, err := h.channel(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var detail *Detail
 	if ch != nil {
-		if detail, err = h.Feishu(ctx, tenantID); err != nil {
+		if detail, err = h.Feishu(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -120,12 +120,12 @@ type agentRow struct {
 	Tools []string `json:"tools"`
 }
 
-func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) {
-	ch, err := h.channel(ctx, tenantID)
+func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
+	ch, err := h.channel(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.q.Agents(ctx, tenantID)
+	rows, err := h.q.Agents(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -138,12 +138,12 @@ func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) 
 	for i, a := range agents {
 		agentList[i] = map[string]any{"id": a.ID, "name": a.Name}
 	}
-	enabled, err := h.q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: tenantID, Kind: feishu.PackKind})
+	enabled, err := h.q.EnabledPackTools(ctx, feishu.PackKind)
 	if err != nil {
 		return nil, err
 	}
 	pack := map[string]any{"id": nil, "enabled": false}
-	if pc, err := h.q.PackConnector(ctx, query.PackConnectorParams{TenantID: tenantID, Kind: feishu.PackKind}); err == nil {
+	if pc, err := h.q.PackConnector(ctx, feishu.PackKind); err == nil {
 		pack = map[string]any{"id": pc.ID, "enabled": pc.Enabled}
 	} else {
 		// 工具包尚未创建时默认视为全部工具开启，与首次同步后的初始状态保持一致。
@@ -171,7 +171,7 @@ func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) 
 	if err != nil {
 		return nil, err
 	}
-	st, err := h.q.FeishuStats(ctx, query.FeishuStatsParams{AppID: ch.AppID, TenantID: tenantID})
+	st, err := h.q.FeishuStats(ctx, ch.AppID)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func (h *Service) Feishu(ctx context.Context, tenantID string) (*Detail, error) 
 			stats["groups"] = len(h.feishu.BotChats(ctx, ch.AppID))
 		}
 	}
-	usages, err := h.q.ToolStats(ctx, query.ToolStatsParams{TenantID: tenantID, Days: 30})
+	usages, err := h.q.ToolStats(ctx, 30)
 	if err != nil {
 		return nil, err
 	}
@@ -347,8 +347,8 @@ type TestResult struct {
 }
 
 // Test 仅校验飞书应用凭证而不落库；同一 AppID 未传 AppSecret 时回退使用已保存的密钥。
-func (h *Service) Test(ctx context.Context, tenantID string, in ConfigInput) (*TestResult, error) {
-	ch, err := h.channel(ctx, tenantID)
+func (h *Service) Test(ctx context.Context, in ConfigInput) (*TestResult, error) {
+	ch, err := h.channel(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -381,9 +381,9 @@ func (h *Service) Test(ctx context.Context, tenantID string, in ConfigInput) (*T
 
 var appIDPattern = regexp.MustCompile(`(?i)^cli_[a-z0-9]+$`)
 
-// Save 创建或更新租户的飞书应用配置；保存前先校验凭证有效性，保存后广播通知各进程重载。
-func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*Detail, error) {
-	ch, err := h.channel(ctx, tenantID)
+// Save 创建或更新飞书应用配置；保存前先校验凭证有效性，保存后广播通知各进程重载。
+func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
+	ch, err := h.channel(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -394,6 +394,22 @@ func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*D
 	if !appIDPattern.MatchString(appID) {
 		return nil, apperr.Invalidf("App ID 的格式不对，应该以 cli_ 开头")
 	}
+	agentID := in.AgentID
+	if agentID == "" && ch != nil {
+		agentID = ch.AgentID
+	}
+	if agentID == "" {
+		return nil, apperr.Invalidf("请选择由哪个智能体回复飞书消息")
+	}
+	if !httpx.IsUUID(agentID) {
+		return nil, apperr.Invalidf("智能体不存在")
+	}
+	if _, err := h.q.AgentRef(ctx, agentID); db.NoRows(err) {
+		return nil, apperr.Invalidf("智能体不存在")
+	} else if err != nil {
+		return nil, err
+	}
+
 	edition := in.Edition
 	if edition == "" {
 		edition = "feishu"
@@ -407,7 +423,7 @@ func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*D
 		oldEdition = ch.Settings.Edition
 	}
 	if ch == nil || appID != ch.AppID || secret != "" || edition != oldEdition {
-		t, err := h.Test(ctx, tenantID, ConfigInput{AppID: appID, AppSecret: secret, Edition: edition})
+		t, err := h.Test(ctx, ConfigInput{AppID: appID, AppSecret: secret, Edition: edition})
 		if err != nil {
 			return nil, err
 		}
@@ -416,27 +432,6 @@ func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*D
 		}
 	}
 	settings := feishu.ChannelSettings{Edition: edition}
-
-	agentID := in.AgentID
-	if agentID == "" && ch != nil {
-		agentID = ch.AgentID
-	}
-	if agentID != "" {
-		found := false
-		if httpx.IsUUID(agentID) {
-			_, err := h.q.TenantAgent(ctx, query.TenantAgentParams{ID: agentID, TenantID: tenantID})
-			found = err == nil
-		}
-		if !found {
-			return nil, apperr.Invalidf("智能体不存在")
-		}
-	} else {
-		first, err := h.q.FirstAgent(ctx, tenantID)
-		if err != nil {
-			return nil, err
-		}
-		agentID = first.ID
-	}
 
 	var sealed *string
 	if secret != "" {
@@ -455,7 +450,7 @@ func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*D
 			enabled = *in.Enabled
 		}
 		err = h.q.CreateChannel(ctx, query.CreateChannelParams{
-			TenantID: tenantID, Type: "feishu", Name: "飞书机器人", AppID: appID,
+			Type: "feishu", Name: "飞书机器人", AppID: appID,
 			Secret: sealed, Settings: rawSettings, AgentID: agentID, Enabled: enabled,
 		})
 	}
@@ -474,5 +469,5 @@ func (h *Service) Save(ctx context.Context, tenantID string, in ConfigInput) (*D
 	if err := h.feishu.Reload(ctx); err != nil {
 		return nil, err
 	}
-	return h.Feishu(ctx, tenantID)
+	return h.Feishu(ctx)
 }

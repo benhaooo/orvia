@@ -20,18 +20,17 @@ import (
 )
 
 type timelineFixture struct {
-	t                         *testing.T
-	pool                      *db.Pool
-	tenant, agent, user, conv string
+	t                 *testing.T
+	pool              *db.Pool
+	agent, user, conv string
 }
 
 func fixture(t *testing.T) *timelineFixture {
 	t.Helper()
 	f := &timelineFixture{t: t, pool: dbtest.Pool(t)}
-	f.tenant = f.id("insert into tenants(slug,name) values('test','企业') returning id")
-	f.user = f.id("insert into users(tenant_id,name) values($1,'小王') returning id", f.tenant)
-	f.agent = f.id("insert into agents(tenant_id,name,system_prompt,persona) values($1,'智能体','','{}') returning id", f.tenant)
-	f.conv = f.id("insert into conversations(tenant_id,agent_id,user_id,kind) values($1,$2,$3,'feishu_p2p') returning id", f.tenant, f.agent, f.user)
+	f.user = f.id("insert into users(name) values('小王') returning id")
+	f.agent = f.id("insert into agents(name,system_prompt,persona) values('智能体','','{}') returning id")
+	f.conv = f.id("insert into conversations(agent_id,user_id,kind) values($1,$2,'feishu_p2p') returning id", f.agent, f.user)
 	return f
 }
 
@@ -53,17 +52,17 @@ func (f *timelineFixture) exec(sql string, args ...any) {
 
 func (f *timelineFixture) run(prompt string, status runs.Status, src string) string {
 	f.t.Helper()
-	return f.id(`insert into runs(tenant_id,conversation_id,agent_id,user_id,prompt,status,source) values($1,$2,$3,$4,$5,$6,$7) returning id`, f.tenant, f.conv, f.agent, f.user, prompt, status, src)
+	return f.id(`insert into runs(conversation_id,agent_id,user_id,prompt,status,source) values($1,$2,$3,$4,$5,$6) returning id`, f.conv, f.agent, f.user, prompt, status, src)
 }
 
 func (f *timelineFixture) message(id string, seq int, role, data string) {
 	f.t.Helper()
-	f.exec(`insert into messages(tenant_id,conversation_id,run_id,seq,role,data) values($1,$2,$3,$4,$5,$6)`, f.tenant, f.conv, id, seq, role, data)
+	f.exec(`insert into messages(conversation_id,run_id,seq,role,data) values($1,$2,$3,$4,$5)`, f.conv, id, seq, role, data)
 }
 
 func (f *timelineFixture) page(limit int, before *string) TimelineSnapshot {
 	f.t.Helper()
-	s, err := New(f.pool, nil).Timeline(f.t.Context(), f.tenant, f.conv, limit, before)
+	s, err := New(f.pool, nil).Timeline(f.t.Context(), f.conv, limit, before)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -88,8 +87,8 @@ func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	f.message(lead, 6, "user", `{"content":[{"type":"text","text":"internal merged input"}]}`)
 	f.message(lead, 7, "compaction", `{"toolCallId":"compact-1","durationMs":80,"content":[{"type":"text","text":"hidden summary"}]}`)
 	f.message(lead, 8, "assistant", `{"content":[{"type":"text","text":"完成"}]}`)
-	f.exec(`insert into pending_actions(tenant_id,run_id,user_id,kind,payload,status,tool_call_id,detail) values($1,$2,$3,'send','{"shown":{"title":"发送","body":"内容"}}','done','call','已发送')`, f.tenant, lead, f.user)
-	f.exec(`insert into files(tenant_id,conversation_id,run_id,source,path,version,name,mime_type,size,sha256,delivered,content) values($1,$2,$3,'output','outputs/m.pdf',1,'m.pdf','application/pdf',1,'x',true,'x')`, f.tenant, f.conv, lead)
+	f.exec(`insert into pending_actions(run_id,user_id,kind,payload,status,tool_call_id,detail) values($1,$2,'send','{"shown":{"title":"发送","body":"内容"}}','done','call','已发送')`, lead, f.user)
+	f.exec(`insert into files(conversation_id,run_id,source,path,version,name,mime_type,size,sha256,delivered,content) values($1,$2,'output','outputs/m.pdf',1,'m.pdf','application/pdf',1,'x',true,'x')`, f.conv, lead)
 	f.run("停止", runs.StatusAborted, feishu)
 	failed := f.run("失败", runs.StatusFailed, feishu)
 	f.exec("update runs set error='internal secret', user_error='模型忙，请再试一次。' where id=$1", failed)
@@ -149,7 +148,7 @@ func TestTimelineLiveTail(t *testing.T) {
 	id := f.run("查看", runs.StatusRunning, `{"type":"web"}`)
 	f.message(id, 1, "assistant", `{"content":[{"type":"text","text":"已保存"},{"type":"toolCall","id":"t","name":"test"}]}`)
 	emit := func(typ, data string) {
-		f.exec("insert into live_events(tenant_id,conversation_id,run_id,type,data) values($1,$2,$3,$4,$5)", f.tenant, f.conv, id, typ, data)
+		f.exec("insert into live_events(conversation_id,run_id,type,data) values($1,$2,$3,$4)", f.conv, id, typ, data)
 	}
 	emit("text", `{"seq":1,"delta":"已保存"}`)
 	emit("tool_start", `{"id":"t","name":"test"}`)
@@ -186,7 +185,7 @@ func TestTimelineAccessAndStreamResync(t *testing.T) {
 	h.Register(mux)
 	request := func(user, path string) *httptest.ResponseRecorder {
 		res := httptest.NewRecorder()
-		if err := h.Sessions.Create(ctx, res, user, f.tenant); err != nil {
+		if err := h.Sessions.Create(ctx, res, user); err != nil {
 			t.Fatal(err)
 		}
 		req := httptest.NewRequestWithContext(ctx, "GET", "/api/conversations/"+f.conv+path, nil)
@@ -195,7 +194,7 @@ func TestTimelineAccessAndStreamResync(t *testing.T) {
 		mux.ServeHTTP(res, req)
 		return res
 	}
-	other := f.id("insert into users(tenant_id,name) values($1,'另一成员') returning id", f.tenant)
+	other := f.id("insert into users(name) values('另一成员') returning id")
 	if res := request(other, "/timeline"); res.Code != 404 {
 		t.Fatal(res.Code)
 	}

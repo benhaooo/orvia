@@ -11,6 +11,29 @@ import (
 	"time"
 )
 
+const activeConversation = `-- name: ActiveConversation :one
+select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1 and deleted_at is null
+`
+
+func (q *Queries) ActiveConversation(ctx context.Context, id string) (Conversation, error) {
+	row := q.db.QueryRow(ctx, activeConversation, id)
+	var i Conversation
+	err := row.Scan(
+		&i.ID,
+		&i.AgentID,
+		&i.ChannelID,
+		&i.Kind,
+		&i.ExternalID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.UserID,
+		&i.DeletedAt,
+		&i.ImagePrunedBeforeSeq,
+	)
+	return i, err
+}
+
 const busyConversations = `-- name: BusyConversations :many
 select distinct conversation_id from runs where conversation_id = any($1::uuid[]) and status in ('queued', 'running')
 `
@@ -35,32 +58,8 @@ func (q *Queries) BusyConversations(ctx context.Context, ids []string) ([]string
 	return items, nil
 }
 
-const cleanupTenants = `-- name: CleanupTenants :many
-select id from tenants
-`
-
-func (q *Queries) CleanupTenants(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, cleanupTenants)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const conversation = `-- name: Conversation :one
-select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1
+select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1
 `
 
 func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, error) {
@@ -68,7 +67,6 @@ func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, er
 	var i Conversation
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.AgentID,
 		&i.ChannelID,
 		&i.Kind,
@@ -84,20 +82,18 @@ func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, er
 }
 
 const createConversation = `-- name: CreateConversation :one
-insert into conversations (tenant_id, agent_id, kind, user_id, title) values ($1, $2, $3, $4, $5) returning id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq
+insert into conversations (agent_id, kind, user_id, title) values ($1, $2, $3, $4) returning id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq
 `
 
 type CreateConversationParams struct {
-	TenantID string  `json:"tenantId"`
-	AgentID  string  `json:"agentId"`
-	Kind     string  `json:"kind"`
-	UserID   *string `json:"userId"`
-	Title    *string `json:"title"`
+	AgentID string  `json:"agentId"`
+	Kind    string  `json:"kind"`
+	UserID  *string `json:"userId"`
+	Title   *string `json:"title"`
 }
 
 func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversationParams) (Conversation, error) {
 	row := q.db.QueryRow(ctx, createConversation,
-		arg.TenantID,
 		arg.AgentID,
 		arg.Kind,
 		arg.UserID,
@@ -106,7 +102,6 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 	var i Conversation
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.AgentID,
 		&i.ChannelID,
 		&i.Kind,
@@ -131,43 +126,37 @@ func (q *Queries) DeleteConversation(ctx context.Context, id string) error {
 }
 
 const deleteExpiredLiveEvents = `-- name: DeleteExpiredLiveEvents :execrows
-delete from live_events where tenant_id = $1 and created_at < now() - interval '1 hour'
+delete from live_events where created_at < now() - interval '1 hour'
 `
 
-func (q *Queries) DeleteExpiredLiveEvents(ctx context.Context, tenantID string) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredLiveEvents, tenantID)
+func (q *Queries) DeleteExpiredLiveEvents(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredLiveEvents)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const enabledTenantFeishuChannels = `-- name: EnabledTenantFeishuChannels :many
-select id, tenant_id, agent_id, app_id from channels where tenant_id = $1 and type = 'feishu' and enabled
+const enabledFeishuChannels = `-- name: EnabledFeishuChannels :many
+select id, agent_id, app_id from channels where type = 'feishu' and enabled
 `
 
-type EnabledTenantFeishuChannelsRow struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-	AgentID  string `json:"agentId"`
-	AppID    string `json:"appId"`
+type EnabledFeishuChannelsRow struct {
+	ID      string `json:"id"`
+	AgentID string `json:"agentId"`
+	AppID   string `json:"appId"`
 }
 
-func (q *Queries) EnabledTenantFeishuChannels(ctx context.Context, tenantID string) ([]EnabledTenantFeishuChannelsRow, error) {
-	rows, err := q.db.Query(ctx, enabledTenantFeishuChannels, tenantID)
+func (q *Queries) EnabledFeishuChannels(ctx context.Context) ([]EnabledFeishuChannelsRow, error) {
+	rows, err := q.db.Query(ctx, enabledFeishuChannels)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []EnabledTenantFeishuChannelsRow{}
+	items := []EnabledFeishuChannelsRow{}
 	for rows.Next() {
-		var i EnabledTenantFeishuChannelsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.AgentID,
-			&i.AppID,
-		); err != nil {
+		var i EnabledFeishuChannelsRow
+		if err := rows.Scan(&i.ID, &i.AgentID, &i.AppID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -179,13 +168,12 @@ func (q *Queries) EnabledTenantFeishuChannels(ctx context.Context, tenantID stri
 }
 
 const ensureGroupConversation = `-- name: EnsureGroupConversation :exec
-insert into conversations (tenant_id, agent_id, channel_id, kind, external_id, title, updated_at)
-values ($1, $2, $3, 'feishu_group', $4, $5, to_timestamp(0))
+insert into conversations (agent_id, channel_id, kind, external_id, title, updated_at)
+values ($1, $2, 'feishu_group', $3, $4, to_timestamp(0))
 on conflict (channel_id, external_id) do nothing
 `
 
 type EnsureGroupConversationParams struct {
-	TenantID   string  `json:"tenantId"`
 	AgentID    string  `json:"agentId"`
 	ChannelID  *string `json:"channelId"`
 	ExternalID *string `json:"externalId"`
@@ -195,7 +183,6 @@ type EnsureGroupConversationParams struct {
 // 将 updated_at 设为 epoch（1970-01-01），使尚未产生对话的群排在有活跃记录的群之后。
 func (q *Queries) EnsureGroupConversation(ctx context.Context, arg EnsureGroupConversationParams) error {
 	_, err := q.db.Exec(ctx, ensureGroupConversation,
-		arg.TenantID,
 		arg.AgentID,
 		arg.ChannelID,
 		arg.ExternalID,
@@ -205,11 +192,10 @@ func (q *Queries) EnsureGroupConversation(ctx context.Context, arg EnsureGroupCo
 }
 
 const eventsAfter = `-- name: EventsAfter :many
-select id, type, run_id, data, created_at from live_events where tenant_id = $1 and conversation_id = $2 and id > $3 order by id
+select id, type, run_id, data, created_at from live_events where conversation_id = $1 and id > $2 order by id
 `
 
 type EventsAfterParams struct {
-	TenantID       string `json:"tenantId"`
 	ConversationID string `json:"conversationId"`
 	ID             int64  `json:"id"`
 }
@@ -223,7 +209,7 @@ type EventsAfterRow struct {
 }
 
 func (q *Queries) EventsAfter(ctx context.Context, arg EventsAfterParams) ([]EventsAfterRow, error) {
-	rows, err := q.db.Query(ctx, eventsAfter, arg.TenantID, arg.ConversationID, arg.ID)
+	rows, err := q.db.Query(ctx, eventsAfter, arg.ConversationID, arg.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -249,11 +235,11 @@ func (q *Queries) EventsAfter(ctx context.Context, arg EventsAfterParams) ([]Eve
 }
 
 const groupConversations = `-- name: GroupConversations :many
-select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where tenant_id = $1 and kind = 'feishu_group' and deleted_at is null
+select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where kind = 'feishu_group' and deleted_at is null
 `
 
-func (q *Queries) GroupConversations(ctx context.Context, tenantID string) ([]Conversation, error) {
-	rows, err := q.db.Query(ctx, groupConversations, tenantID)
+func (q *Queries) GroupConversations(ctx context.Context) ([]Conversation, error) {
+	rows, err := q.db.Query(ctx, groupConversations)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +249,6 @@ func (q *Queries) GroupConversations(ctx context.Context, tenantID string) ([]Co
 		var i Conversation
 		if err := rows.Scan(
 			&i.ID,
-			&i.TenantID,
 			&i.AgentID,
 			&i.ChannelID,
 			&i.Kind,
@@ -309,17 +294,16 @@ func (q *Queries) GroupMember(ctx context.Context, arg GroupMemberParams) (Group
 }
 
 const hasLiveCursor = `-- name: HasLiveCursor :one
-select exists(select 1 from live_events where tenant_id = $1 and conversation_id = $2 and id = $3)
+select exists(select 1 from live_events where conversation_id = $1 and id = $2)
 `
 
 type HasLiveCursorParams struct {
-	TenantID       string `json:"tenantId"`
 	ConversationID string `json:"conversationId"`
 	ID             int64  `json:"id"`
 }
 
 func (q *Queries) HasLiveCursor(ctx context.Context, arg HasLiveCursorParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasLiveCursor, arg.TenantID, arg.ConversationID, arg.ID)
+	row := q.db.QueryRow(ctx, hasLiveCursor, arg.ConversationID, arg.ID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -342,11 +326,10 @@ func (q *Queries) HasRunInConversation(ctx context.Context, arg HasRunInConversa
 }
 
 const insertEvent = `-- name: InsertEvent :one
-insert into live_events (tenant_id, conversation_id, run_id, type, data) values ($1, $2, $3, $4, $5) returning id
+insert into live_events (conversation_id, run_id, type, data) values ($1, $2, $3, $4) returning id
 `
 
 type InsertEventParams struct {
-	TenantID       string          `json:"tenantId"`
 	ConversationID string          `json:"conversationId"`
 	RunID          *string         `json:"runId"`
 	Type           string          `json:"type"`
@@ -355,7 +338,6 @@ type InsertEventParams struct {
 
 func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error) {
 	row := q.db.QueryRow(ctx, insertEvent,
-		arg.TenantID,
 		arg.ConversationID,
 		arg.RunID,
 		arg.Type,
@@ -367,28 +349,22 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64
 }
 
 const latestLiveEventID = `-- name: LatestLiveEventID :one
-select coalesce(max(id), 0)::bigint from live_events where tenant_id = $1 and conversation_id = $2
+select coalesce(max(id), 0)::bigint from live_events where conversation_id = $1
 `
 
-type LatestLiveEventIDParams struct {
-	TenantID       string `json:"tenantId"`
-	ConversationID string `json:"conversationId"`
-}
-
-func (q *Queries) LatestLiveEventID(ctx context.Context, arg LatestLiveEventIDParams) (int64, error) {
-	row := q.db.QueryRow(ctx, latestLiveEventID, arg.TenantID, arg.ConversationID)
+func (q *Queries) LatestLiveEventID(ctx context.Context, conversationID string) (int64, error) {
+	row := q.db.QueryRow(ctx, latestLiveEventID, conversationID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
 }
 
 const liveEventsForRuns = `-- name: LiveEventsForRuns :many
-select run_id, type, data, id from live_events where tenant_id = $1 and conversation_id = $2
-and run_id = any($3::uuid[]) and type in ('text','tool_start','outputs') order by id
+select run_id, type, data, id from live_events where conversation_id = $1
+and run_id = any($2::uuid[]) and type in ('text','tool_start','outputs') order by id
 `
 
 type LiveEventsForRunsParams struct {
-	TenantID       string   `json:"tenantId"`
 	ConversationID string   `json:"conversationId"`
 	Ids            []string `json:"ids"`
 }
@@ -401,7 +377,7 @@ type LiveEventsForRunsRow struct {
 }
 
 func (q *Queries) LiveEventsForRuns(ctx context.Context, arg LiveEventsForRunsParams) ([]LiveEventsForRunsRow, error) {
-	rows, err := q.db.Query(ctx, liveEventsForRuns, arg.TenantID, arg.ConversationID, arg.Ids)
+	rows, err := q.db.Query(ctx, liveEventsForRuns, arg.ConversationID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -450,7 +426,7 @@ func (q *Queries) Notify(ctx context.Context, arg NotifyParams) error {
 }
 
 const ownConversations = `-- name: OwnConversations :many
-select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations
+select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations
 where user_id = $1 and kind in ('web', 'feishu_p2p', 'scheduled') and deleted_at is null
 order by updated_at desc limit 200
 `
@@ -466,7 +442,6 @@ func (q *Queries) OwnConversations(ctx context.Context, userID *string) ([]Conve
 		var i Conversation
 		if err := rows.Scan(
 			&i.ID,
-			&i.TenantID,
 			&i.AgentID,
 			&i.ChannelID,
 			&i.Kind,
@@ -518,35 +493,6 @@ func (q *Queries) SetConversationTitle(ctx context.Context, arg SetConversationT
 	return err
 }
 
-const tenantConversation = `-- name: TenantConversation :one
-select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1 and tenant_id = $2 and deleted_at is null
-`
-
-type TenantConversationParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) TenantConversation(ctx context.Context, arg TenantConversationParams) (Conversation, error) {
-	row := q.db.QueryRow(ctx, tenantConversation, arg.ID, arg.TenantID)
-	var i Conversation
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.AgentID,
-		&i.ChannelID,
-		&i.Kind,
-		&i.ExternalID,
-		&i.Title,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.UserID,
-		&i.DeletedAt,
-		&i.ImagePrunedBeforeSeq,
-	)
-	return i, err
-}
-
 const touchConversation = `-- name: TouchConversation :exec
 update conversations set updated_at = now() where id = $1
 `
@@ -557,13 +503,12 @@ func (q *Queries) TouchConversation(ctx context.Context, id string) error {
 }
 
 const upsertFeishuConversation = `-- name: UpsertFeishuConversation :one
-insert into conversations (tenant_id, agent_id, channel_id, kind, external_id, user_id) values ($1, $2, $3, $4, $5, $6)
+insert into conversations (agent_id, channel_id, kind, external_id, user_id) values ($1, $2, $3, $4, $5)
 on conflict (channel_id, external_id) do update set updated_at = now()
 returning id, agent_id, title
 `
 
 type UpsertFeishuConversationParams struct {
-	TenantID   string  `json:"tenantId"`
 	AgentID    string  `json:"agentId"`
 	ChannelID  *string `json:"channelId"`
 	Kind       string  `json:"kind"`
@@ -579,7 +524,6 @@ type UpsertFeishuConversationRow struct {
 
 func (q *Queries) UpsertFeishuConversation(ctx context.Context, arg UpsertFeishuConversationParams) (UpsertFeishuConversationRow, error) {
 	row := q.db.QueryRow(ctx, upsertFeishuConversation,
-		arg.TenantID,
 		arg.AgentID,
 		arg.ChannelID,
 		arg.Kind,

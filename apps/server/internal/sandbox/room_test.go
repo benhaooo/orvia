@@ -13,18 +13,17 @@ import (
 func TestClaimsAreOneStep(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.Pool(t)
-	var tenant, agent string
+	var agent string
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	must(pool.QueryRow(ctx, `insert into tenants (slug, name) values ('room-test-' || gen_random_uuid(), 'room test') returning id`).Scan(&tenant))
-	must(pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt, persona) values ($1, 'a', '', '{}') returning id`, tenant).Scan(&agent))
+	must(pool.QueryRow(ctx, `insert into agents (name, system_prompt, persona) values ('a', '', '{}') returning id`).Scan(&agent))
 	convs := make([]string, 12)
 	for i := range convs {
-		must(pool.QueryRow(ctx, `insert into conversations (tenant_id, agent_id, kind) values ($1, $2, 'web') returning id`, tenant, agent).Scan(&convs[i]))
+		must(pool.QueryRow(ctx, `insert into conversations (agent_id, kind) values ($1, 'web') returning id`, agent).Scan(&convs[i]))
 	}
 
 	s := New(pool, nil, config.Sandbox{})
@@ -35,9 +34,9 @@ func TestClaimsAreOneStep(t *testing.T) {
 	var mu sync.Mutex
 	var won []*seat
 	for i := range convs {
-		one := &seat{tenantID: tenant, conversationID: convs[i], create: m}
+		one := &seat{conversationID: convs[i], create: m}
 		if i >= 10 {
-			one = &seat{tenantID: tenant, ephemeral: time.Minute}
+			one = &seat{ephemeral: time.Minute}
 		}
 		wg.Go(func() {
 			ok, err := s.claim(ctx, st, one)
@@ -65,22 +64,22 @@ func TestClaimsAreOneStep(t *testing.T) {
 			waiting = append(waiting, c)
 		}
 	}
-	if ok, _ := s.claim(ctx, st, &seat{tenantID: tenant, conversationID: waiting[0], create: m}); ok {
+	if ok, _ := s.claim(ctx, st, &seat{conversationID: waiting[0], create: m}); ok {
 		t.Fatal("a fourth place")
 	}
 
 	s.giveBack(ctx, won[0], ErrNoCapacity)
-	if ok, err := s.claim(ctx, st, &seat{tenantID: tenant, conversationID: waiting[0], create: m}); !ok || err != nil {
+	if ok, err := s.claim(ctx, st, &seat{conversationID: waiting[0], create: m}); !ok || err != nil {
 		t.Fatalf("no room after a place was given back: %v", err)
 	}
 
-	if _, err := pool.Exec(ctx, `update sandboxes set last_used_at = now() - interval '4 minutes' where tenant_id = $1 and sandbox_id = ''`, tenant); err != nil {
+	if _, err := pool.Exec(ctx, `update sandboxes set last_used_at = now() - interval '4 minutes' where sandbox_id = ''`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `delete from sandbox_ephemeral where tenant_id = $1`, tenant); err != nil {
+	if _, err := pool.Exec(ctx, `delete from sandbox_ephemeral`); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.claim(ctx, st, &seat{tenantID: tenant, conversationID: waiting[1], create: m}); !ok || err != nil {
+	if ok, err := s.claim(ctx, st, &seat{conversationID: waiting[1], create: m}); !ok || err != nil {
 		t.Fatalf("stale places still count: %v", err)
 	}
 }

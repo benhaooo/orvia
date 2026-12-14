@@ -36,7 +36,7 @@ type webJob struct {
 	ack  chan error
 }
 
-func NewWebSink(pool *db.Pool, tenantID, convID, runID string) *WebSink {
+func NewWebSink(pool *db.Pool, convID, runID string) *WebSink {
 	writer, stop := context.WithCancel(context.Background())
 	s := &WebSink{cancel: stop, jobs: make(chan webJob, 1024), done: make(chan struct{})}
 	go func() {
@@ -48,7 +48,7 @@ func NewWebSink(pool *db.Pool, tenantID, convID, runID string) *WebSink {
 			}
 			ctx, cancel := context.WithTimeout(writer, 10*time.Second)
 			err := db.Tx(ctx, pool, func(tx pgx.Tx) error {
-				_, err := events.Emit(ctx, tx, tenantID, convID, &runID, j.data)
+				_, err := events.Emit(ctx, tx, convID, &runID, j.data)
 				return err
 			})
 			cancel()

@@ -40,9 +40,9 @@ func (w *CheckWorker) Work(ctx context.Context, _ *river.Job[CheckArgs]) error {
 	for i := range list {
 		c := &list[i]
 		// 员工授权模式的连接器使用上次测试者的授权凭据进行检查，其余模式以系统身份签名。
-		p := Person{UserID: "orvia-check", Name: "Orvia 每日检查", TenantID: c.TenantID}
+		p := Person{UserID: "orvia-check", Name: "Orvia 每日检查"}
 		if c.CheckedBy != nil {
-			p = s.PersonOf(ctx, c.TenantID, *c.CheckedBy, "")
+			p = s.PersonOf(ctx, *c.CheckedBy, "")
 		}
 		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		res, err := s.check(cctx, c, p, false)

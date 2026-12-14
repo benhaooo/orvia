@@ -17,9 +17,9 @@ const IdentityHeader = "X-Orvia-Identity"
 const identityTTL = 5 * time.Minute
 
 type Person struct {
-	UserID       string
-	Name         string
-	TenantID     string
+	UserID string
+	Name   string
+
 	Email        string
 	SSOIssuer    string
 	SSOSubject   string
@@ -29,12 +29,11 @@ type Person struct {
 }
 
 type identityClaims struct {
-	Iss    string `json:"iss"`
-	Aud    string `json:"aud"`
-	Sub    string `json:"sub"`
-	Name   string `json:"name"`
-	Tenant string `json:"tenant"`
-	Email  string `json:"email,omitempty"`
+	Iss   string `json:"iss"`
+	Aud   string `json:"aud"`
+	Sub   string `json:"sub"`
+	Name  string `json:"name"`
+	Email string `json:"email,omitempty"`
 	// 企业单点登录身份（OIDC iss 与 sub），供共用同一套 SSO 的外部系统关联用户。
 	SSOIssuer    string `json:"sso_iss,omitempty"`
 	SSOSubject   string `json:"sso_sub,omitempty"`
@@ -60,7 +59,7 @@ func signIdentity(key, connectorURL string, p Person, now time.Time) string {
 	jti := make([]byte, 12)
 	_, _ = rand.Read(jti)
 	c := identityClaims{
-		Iss: "orvia", Aud: audience(connectorURL), Sub: p.UserID, Name: p.Name, Tenant: p.TenantID,
+		Iss: "orvia", Aud: audience(connectorURL), Sub: p.UserID, Name: p.Name,
 		Email: p.Email, SSOIssuer: p.SSOIssuer, SSOSubject: p.SSOSubject,
 		FeishuAppID: p.FeishuAppID, FeishuOpenID: p.FeishuOpenID, FeishuUnion: p.FeishuUnion,
 		Iat: now.Unix(), Exp: now.Add(identityTTL).Unix(), Jti: hex.EncodeToString(jti),

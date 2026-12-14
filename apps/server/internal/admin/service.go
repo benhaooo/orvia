@@ -31,8 +31,8 @@ func New(pool *db.Pool, cs *connectors.Service, ms *models.Service) *Service {
 }
 
 // label 将工具标识映射为面向用户的展示名称（内置工具直接取名称，连接器工具格式为「连接器 · 工具」）。
-func (s *Service) label(ctx context.Context, tenantID string) func(string) string {
-	labels := s.connectors.Labels(ctx, tenantID)
+func (s *Service) label(ctx context.Context) func(string) string {
+	labels := s.connectors.Labels(ctx)
 	return func(name string) string {
 		if l, ok := labels[name]; ok {
 			return l
@@ -49,8 +49,8 @@ type ToolCatalog struct {
 	Connectors []connectors.CatalogGroup `json:"connectors"`
 }
 
-func (s *Service) Tools(ctx context.Context, tenantID string) (*ToolCatalog, error) {
-	groups, err := s.connectors.Catalog(ctx, tenantID)
+func (s *Service) Tools(ctx context.Context) (*ToolCatalog, error) {
+	groups, err := s.connectors.Catalog(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -62,12 +62,12 @@ type ToolStat struct {
 	Label string `json:"label"`
 }
 
-func (s *Service) ToolStats(ctx context.Context, tenantID string, days int) ([]ToolStat, error) {
-	rows, err := s.q.ToolStats(ctx, query.ToolStatsParams{TenantID: tenantID, Days: int32(days)})
+func (s *Service) ToolStats(ctx context.Context, days int) ([]ToolStat, error) {
+	rows, err := s.q.ToolStats(ctx, int32(days))
 	if err != nil {
 		return nil, err
 	}
-	label := s.label(ctx, tenantID)
+	label := s.label(ctx)
 	out := make([]ToolStat, len(rows))
 	for i, r := range rows {
 		out[i] = ToolStat{r, label(r.Tool)}
@@ -90,40 +90,40 @@ type Overview struct {
 	ByConnector json.RawMessage `json:"byConnector"`
 }
 
-func (s *Service) Overview(ctx context.Context, tenantID string, days int) (*Overview, error) {
+func (s *Service) Overview(ctx context.Context, days int) (*Overview, error) {
 	o := &Overview{Days: days}
-	totals, err := s.q.OverviewTotals(ctx, query.OverviewTotalsParams{TenantID: tenantID, Days: int32(days)})
+	totals, err := s.q.OverviewTotals(ctx, int32(days))
 	if err != nil {
 		return nil, err
 	}
-	toolTotals, err := s.q.OverviewToolTotals(ctx, query.OverviewToolTotalsParams{TenantID: tenantID, Days: int32(days)})
+	toolTotals, err := s.q.OverviewToolTotals(ctx, int32(days))
 	if err != nil {
 		return nil, err
 	}
 	o.Totals.OverviewTotalsRow, o.Totals.ToolCalls, o.Totals.ToolErrors = totals, toolTotals.Calls, toolTotals.Errors
-	if o.Daily, err = s.q.OverviewDaily(ctx, query.OverviewDailyParams{TenantID: tenantID, Days: int32(days)}); err != nil {
+	if o.Daily, err = s.q.OverviewDaily(ctx, int32(days)); err != nil {
 		return nil, err
 	}
-	if o.ByAgent, err = s.q.OverviewByAgent(ctx, query.OverviewByAgentParams{TenantID: tenantID, Days: int32(days)}); err != nil {
+	if o.ByAgent, err = s.q.OverviewByAgent(ctx, int32(days)); err != nil {
 		return nil, err
 	}
-	if o.ByUser, err = s.q.OverviewByUser(ctx, query.OverviewByUserParams{TenantID: tenantID, Days: int32(days)}); err != nil {
+	if o.ByUser, err = s.q.OverviewByUser(ctx, int32(days)); err != nil {
 		return nil, err
 	}
-	if o.ByTool, err = s.ToolStats(ctx, tenantID, days); err != nil {
+	if o.ByTool, err = s.ToolStats(ctx, days); err != nil {
 		return nil, err
 	}
-	if o.BySource, err = s.q.OverviewBySource(ctx, query.OverviewBySourceParams{TenantID: tenantID, Days: int32(days)}); err != nil {
+	if o.BySource, err = s.q.OverviewBySource(ctx, int32(days)); err != nil {
 		return nil, err
 	}
-	if o.ByConnector, err = s.q.OverviewConnectors(ctx, query.OverviewConnectorsParams{TenantID: tenantID, Days: int32(days)}); err != nil {
+	if o.ByConnector, err = s.q.OverviewConnectors(ctx, int32(days)); err != nil {
 		return nil, err
 	}
 	return o, nil
 }
 
-func (s *Service) Agents(ctx context.Context, tenantID string) ([]query.Agent, error) {
-	return s.q.Agents(ctx, tenantID)
+func (s *Service) Agents(ctx context.Context) ([]query.Agent, error) {
+	return s.q.Agents(ctx)
 }
 
 // AgentInput 同时用于创建与部分更新；更新时未传入的字段保持原值不变。
@@ -251,8 +251,8 @@ func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) 
 	return v, nil
 }
 
-func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInput) (*query.Agent, error) {
-	known, err := s.connectors.Known(ctx, tenantID)
+func (s *Service) CreateAgent(ctx context.Context, in AgentInput) (*query.Agent, error) {
+	known, err := s.connectors.Known(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +260,7 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkModel(ctx, tenantID, v); err != nil {
+	if err := s.checkModel(ctx, v); err != nil {
 		return nil, err
 	}
 	desc := ""
@@ -275,26 +275,26 @@ func (s *Service) CreateAgent(ctx context.Context, tenantID string, in AgentInpu
 		maxTurns = *v.maxTurns
 	}
 	if v.persona == nil {
-		if v.persona, err = s.nextPersona(ctx, tenantID); err != nil {
+		if v.persona, err = s.nextPersona(ctx); err != nil {
 			return nil, err
 		}
 	}
 	a, err := s.q.CreateAgent(ctx, query.CreateAgentParams{
-		TenantID: tenantID, Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
+		Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
 		Tools: v.tools, ModelID: v.modelID, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns, Persona: v.persona,
 	})
 	return &a, err
 }
 
-func (s *Service) checkModel(ctx context.Context, tenantID string, v *agentValues) error {
+func (s *Service) checkModel(ctx context.Context, v *agentValues) error {
 	if v.modelID == nil {
 		return nil
 	}
-	return s.models.Usable(ctx, tenantID, *v.modelID)
+	return s.models.Usable(ctx, *v.modelID)
 }
 
-func (s *Service) nextPersona(ctx context.Context, tenantID string) (json.RawMessage, error) {
-	agents, err := s.q.Agents(ctx, tenantID)
+func (s *Service) nextPersona(ctx context.Context) (json.RawMessage, error) {
+	agents, err := s.q.Agents(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -307,8 +307,8 @@ func (s *Service) nextPersona(ctx context.Context, tenantID string) (json.RawMes
 	return json.Marshal(persona.Next(used))
 }
 
-func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in AgentInput) (*query.Agent, error) {
-	known, err := s.connectors.Known(ctx, tenantID)
+func (s *Service) UpdateAgent(ctx context.Context, id string, in AgentInput) (*query.Agent, error) {
+	known, err := s.connectors.Known(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -316,11 +316,11 @@ func (s *Service) UpdateAgent(ctx context.Context, tenantID, id string, in Agent
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkModel(ctx, tenantID, v); err != nil {
+	if err := s.checkModel(ctx, v); err != nil {
 		return nil, err
 	}
 	a, err := s.q.UpdateAgent(ctx, query.UpdateAgentParams{
-		ID: id, TenantID: tenantID, Name: v.name, Description: v.description,
+		ID: id, Name: v.name, Description: v.description,
 		SystemPrompt: v.systemPrompt, Tools: v.tools, MaxTurns: v.maxTurns, Persona: v.persona, SetModel: v.setModel, ModelID: v.modelID, SetSkills: v.setSkills, Skills: v.skills,
 		SetComputer: v.setComputer, Computer: v.computer,
 	})
@@ -338,8 +338,8 @@ type AuditFilter struct {
 	Limit     int
 }
 
-func (s *Service) Audit(ctx context.Context, tenantID string, f AuditFilter) ([]map[string]any, error) {
-	p := query.AuditLogParams{TenantID: tenantID, Before: f.Before, RowLimit: int32(f.Limit)}
+func (s *Service) Audit(ctx context.Context, f AuditFilter) ([]map[string]any, error) {
+	p := query.AuditLogParams{Before: f.Before, RowLimit: int32(f.Limit)}
 	if f.Tool != "" {
 		p.Tool = &f.Tool
 	}
@@ -355,7 +355,7 @@ func (s *Service) Audit(ctx context.Context, tenantID string, f AuditFilter) ([]
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, err
 	}
-	label := s.label(ctx, tenantID)
+	label := s.label(ctx)
 	for _, r := range rows {
 		name, _ := r["tool"].(string)
 		r["toolLabel"] = label(name)

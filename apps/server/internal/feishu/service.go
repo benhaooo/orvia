@@ -23,7 +23,6 @@ type App struct {
 	AppSecret string
 	Edition   string
 	ChannelID string
-	TenantID  string
 	Enabled   bool
 }
 
@@ -39,16 +38,16 @@ type Chat struct {
 	Name   string
 }
 
-// 维护租户飞书应用的配置与 API 客户端缓存；应用配置持久化在 channels 表中，管理员修改后通过 notify.Channels 通知各进程重载。
+// 维护本部署唯一的飞书应用（channels 中 type = 'feishu' 最多一行）及其 API 客户端缓存；管理员修改后通过 notify.Channels 通知各进程重载。
 type Service struct {
 	q   *query.Queries
 	box *crypto.Box
 	cfg *config.Config
 
 	mu        sync.RWMutex
-	registry  map[string]*App
-	clients   map[string]*Client
-	botIDs    map[string]string
+	app       *App
+	client    *Client
+	botID     string
 	listeners []func()
 
 	cacheMu       sync.Mutex
@@ -65,7 +64,6 @@ type cached[T any] struct {
 func NewService(pool *db.Pool, box *crypto.Box, cfg *config.Config) *Service {
 	return &Service{
 		q: query.New(pool), box: box, cfg: cfg,
-		registry: map[string]*App{}, clients: map[string]*Client{}, botIDs: map[string]string{},
 		contactDenied: map[string]time.Time{}, members: map[string]cached[map[string]bool]{}, chats: map[string]cached[[]Chat]{},
 	}
 }
@@ -95,42 +93,15 @@ func (s *Service) Start(ctx context.Context, hub *notify.Hub) {
 }
 
 func (s *Service) Reload(ctx context.Context) error {
-	rows, err := s.q.FeishuChannels(ctx)
+	next, err := s.load(ctx)
 	if err != nil {
 		return err
 	}
-	next := map[string]*App{}
-	for _, r := range rows {
-		a := App{ChannelID: r.ID, TenantID: r.TenantID, AppID: r.AppID, Enabled: r.Enabled}
-		var settings ChannelSettings
-		_ = json.Unmarshal(r.Settings, &settings)
-		switch {
-		case r.Secret != nil:
-			if a.AppSecret, err = s.box.Decrypt(*r.Secret); err != nil {
-				slog.Error("cannot decrypt the Feishu app secret (was SECRET_KEY changed?)", "app", a.AppID)
-				continue
-			}
-		case a.AppID == s.cfg.Feishu.AppID:
-			a.AppSecret = s.cfg.Feishu.AppSecret
-		}
-		if a.AppSecret == "" {
-			continue
-		}
-		a.Edition = settings.Edition
-		if a.Edition == "" {
-			a.Edition = s.cfg.Edition()
-		}
-		next[a.AppID] = &a
-	}
-
 	s.mu.Lock()
-	for appID, old := range s.registry {
-		if now := next[appID]; now == nil || now.AppSecret != old.AppSecret || now.Edition != old.Edition {
-			delete(s.clients, appID)
-			delete(s.botIDs, appID)
-		}
+	if old := s.app; old == nil || next == nil || next.AppID != old.AppID || next.AppSecret != old.AppSecret || next.Edition != old.Edition {
+		s.client, s.botID = nil, ""
 	}
-	s.registry = next
+	s.app = next
 	listeners := append([]func(){}, s.listeners...)
 	s.mu.Unlock()
 	for _, fn := range listeners {
@@ -145,45 +116,63 @@ func (s *Service) OnChange(fn func()) {
 	s.mu.Unlock()
 }
 
-func (s *Service) Apps() []*App {
+// load 读取库中的飞书应用；未接入或密钥不可用时返回 nil。
+func (s *Service) load(ctx context.Context) (*App, error) {
+	r, err := s.q.FeishuChannel(ctx)
+	if db.NoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a := App{ChannelID: r.ID, AppID: r.AppID, Enabled: r.Enabled}
+	var settings ChannelSettings
+	_ = json.Unmarshal(r.Settings, &settings)
+	switch {
+	case r.Secret != nil:
+		secret, derr := s.box.Decrypt(*r.Secret)
+		if derr != nil {
+			slog.Error("cannot decrypt the Feishu app secret (was SECRET_KEY changed?)", "app", a.AppID)
+			return nil, nil //nolint:nilerr // 解不开时按未接入处理，不让重载失败，否则接入层启动会一直重试
+		}
+		a.AppSecret = secret
+	case a.AppID == s.cfg.Feishu.AppID:
+		a.AppSecret = s.cfg.Feishu.AppSecret
+	}
+	if a.AppSecret == "" {
+		return nil, nil
+	}
+	a.Edition = settings.Edition
+	if a.Edition == "" {
+		a.Edition = s.cfg.Edition()
+	}
+	return &a, nil
+}
+
+var ErrNotConfigured = errors.New("企业没有接入飞书")
+
+// Current 返回已启用的飞书应用；未接入或已停用时返回 ErrNotConfigured。
+func (s *Service) Current() (*App, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var out []*App
-	for _, a := range s.registry {
-		if a.Enabled {
-			out = append(out, a)
-		}
+	if s.app == nil || !s.app.Enabled {
+		return nil, ErrNotConfigured
 	}
-	return out
+	return s.app, nil
 }
 
-func (s *Service) FirstApp() *App {
-	apps := s.Apps()
-	if len(apps) == 0 {
-		return nil
-	}
-	first := apps[0]
-	for _, a := range apps[1:] {
-		if a.AppID < first.AppID {
-			first = a
-		}
-	}
-	return first
-}
-
+// App 返回 app_id 与已接入应用一致的配置（不论是否启用），用于核对回调、事件与授权 state 中携带的应用。
 func (s *Service) App(appID string) (*App, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if a := s.registry[appID]; a != nil {
-		return a, nil
+	if s.app != nil && s.app.AppID == appID {
+		return s.app, nil
 	}
 	return nil, fmt.Errorf("feishu app %s is not configured", appID)
 }
 
 func (s *Service) Hosts(appID string) Hosts {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if a := s.registry[appID]; a != nil {
+	if a, err := s.App(appID); err == nil {
 		return HostsFor(a.Edition)
 	}
 	return HostsFor("feishu")
@@ -192,16 +181,13 @@ func (s *Service) Hosts(appID string) Hosts {
 func (s *Service) Client(appID string) (*Client, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c := s.clients[appID]; c != nil {
-		return c, nil
-	}
-	a := s.registry[appID]
-	if a == nil {
+	if s.app == nil || s.app.AppID != appID {
 		return nil, fmt.Errorf("feishu app %s is not configured", appID)
 	}
-	c := NewClient(a.AppID, a.AppSecret, a.Edition)
-	s.clients[appID] = c
-	return c, nil
+	if s.client == nil {
+		s.client = NewClient(s.app.AppID, s.app.AppSecret, s.app.Edition)
+	}
+	return s.client, nil
 }
 
 type Bot struct {
@@ -237,7 +223,10 @@ func botInfo(ctx context.Context, c *Client) (*Bot, error) {
 
 func (s *Service) BotOpenID(ctx context.Context, appID string) (string, error) {
 	s.mu.RLock()
-	id := s.botIDs[appID]
+	id := ""
+	if s.app != nil && s.app.AppID == appID {
+		id = s.botID
+	}
 	s.mu.RUnlock()
 	if id != "" {
 		return id, nil
@@ -252,7 +241,9 @@ func (s *Service) BotOpenID(ctx context.Context, appID string) (string, error) {
 	}
 	slog.Info("bot info", "bot", b.Name, "app", appID, "openId", b.OpenID)
 	s.mu.Lock()
-	s.botIDs[appID] = b.OpenID
+	if s.app != nil && s.app.AppID == appID {
+		s.botID = b.OpenID
+	}
 	s.mu.Unlock()
 	return b.OpenID, nil
 }

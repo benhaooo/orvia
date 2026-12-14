@@ -1,18 +1,17 @@
 -- +goose Up
 
-create table tenants (
-    id uuid primary key default gen_random_uuid(),
-    slug text not null unique,
+-- 一个部署对应一家企业，企业级设置只有这一行（初始化时写入）。
+create table deployment (
+    id boolean primary key default true check (id),
     name text not null,
     created_at timestamptz not null default now(),
     member_password_login boolean not null default true,
-    -- 仅当租户恰好配置了唯一一种单点登录或 IM 登录方式时生效。
+    -- 仅当恰好配置了唯一一种单点登录或 IM 登录方式时生效。
     sso_auto_redirect boolean not null default false
 );
 
 create table users (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     name text not null,
     avatar_url text,
     -- active | disabled
@@ -24,12 +23,11 @@ create table users (
     -- PHC 格式的 argon2id 哈希（$argon2id$v=19$m=…,t=…,p=…$salt$hash）；null 表示未启用密码登录。
     password_hash text
 );
-create unique index users_email on users (tenant_id, lower(email)) where email is not null;
+create unique index users_email on users (lower(email)) where email is not null;
 
 -- 模型服务的密钥只发给该服务的 base_url；智能体只引用模型。
 create table model_services (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     name text not null,
     -- 预设标识（internal/models/catalog.go）：deepseek | openai | anthropic | google | qwen | doubao | custom。决定各家接口的特殊处理。
     provider text not null,
@@ -41,12 +39,11 @@ create table model_services (
     enabled boolean not null default true,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
-    unique (tenant_id, name)
+    unique (name)
 );
 
 create table models (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     service_id uuid not null references model_services(id) on delete restrict,
     name text not null,
     -- 发给服务商的模型名。
@@ -64,11 +61,10 @@ create table models (
     updated_at timestamptz not null default now(),
     unique (service_id, model)
 );
-create unique index models_one_default on models (tenant_id) where is_default;
+create unique index models_one_default on models ((true)) where is_default;
 
 create table agents (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     name text not null,
     description text not null default '',
     system_prompt text not null,
@@ -77,7 +73,7 @@ create table agents (
     updated_at timestamptz not null default now(),
     -- 允许使用的技能名列表；null 表示可使用所有已启用技能。
     skills jsonb,
-    -- 电脑配置：{spec, network, allowDomains}；字段为空或 null 时沿用租户默认配置。
+    -- 电脑配置：{spec, network, allowDomains}；字段为空或 null 时沿用沙箱默认配置。
     computer jsonb,
     max_turns integer not null default 60,
     -- 形象：引用角色库（internal/persona/characters）中的像素角色及配色，如 {"character": "cat", "variant": "orange"}。
@@ -88,7 +84,6 @@ create table agents (
 
 create table channels (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     type text not null,
     name text not null,
     app_id text not null,
@@ -99,11 +94,11 @@ create table channels (
     settings jsonb not null default '{}',
     updated_at timestamptz not null default now()
 );
-create unique index channels_app on channels (type, app_id);
+-- 每种接入（目前只有 feishu）最多一个应用。
+create unique index channels_type on channels (type);
 
 create table conversations (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     agent_id uuid not null references agents(id),
     channel_id uuid references channels(id),
     -- web | feishu_p2p | feishu_group | scheduled
@@ -122,7 +117,6 @@ create index conversations_user on conversations (user_id, updated_at);
 
 create table runs (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     conversation_id uuid not null references conversations(id),
     agent_id uuid not null references agents(id),
     user_id uuid references users(id),
@@ -144,14 +138,13 @@ create table runs (
     user_error text
 );
 create index runs_conversation on runs (conversation_id, created_at);
-create unique index runs_one_running_per_conversation on runs (tenant_id, conversation_id) where status = 'running';
+create unique index runs_one_running_per_conversation on runs (conversation_id) where status = 'running';
 create index runs_merged_into on runs (merged_into) where merged_into is not null;
-create index runs_timeline on runs (tenant_id, conversation_id, created_at, id) where merged_into is null;
+create index runs_timeline on runs (conversation_id, created_at, id) where merged_into is null;
 
 -- 只追加，不改写：清理旧图片靠 conversations.image_pruned_before_seq。
 create table messages (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     conversation_id uuid not null references conversations(id),
     run_id uuid references runs(id),
     seq integer not null,
@@ -166,7 +159,6 @@ create index messages_run_seq on messages (run_id, seq);
 
 create table audit_logs (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     run_id uuid references runs(id),
     user_id uuid references users(id),
     agent_id uuid references agents(id),
@@ -177,11 +169,10 @@ create table audit_logs (
     duration_ms integer,
     created_at timestamptz not null default now()
 );
-create index audit_logs_tenant_time on audit_logs (tenant_id, created_at);
+create index audit_logs_time on audit_logs (created_at);
 
 create table external_identities (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     user_id uuid not null references users(id),
     -- feishu | oidc。oidc 时 app_id 为 identity_providers.id，external_id 为 sub。
     provider text not null,
@@ -194,7 +185,6 @@ create unique index external_identities_key on external_identities (provider, ap
 
 create table pending_actions (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     run_id uuid references runs(id),
     user_id uuid not null references users(id),
     kind text not null,
@@ -210,7 +200,6 @@ create index pending_actions_run_created on pending_actions (run_id, created_at)
 
 create table user_tokens (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     user_id uuid not null references users(id),
     provider text not null,
     app_id text not null,
@@ -226,7 +215,6 @@ create unique index user_tokens_key on user_tokens (user_id, provider, app_id);
 
 create table web_sessions (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     user_id uuid not null references users(id),
     token_hash text not null unique,
     expires_at timestamptz not null,
@@ -235,7 +223,6 @@ create table web_sessions (
 
 create unlogged table live_events (
     id bigserial primary key,
-    tenant_id uuid not null references tenants(id),
     conversation_id uuid not null references conversations(id),
     run_id uuid,
     type text not null,
@@ -248,7 +235,6 @@ create index live_events_created_at on live_events (created_at);
 
 create table scheduled_tasks (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     user_id uuid not null references users(id),
     agent_id uuid not null references agents(id),
     name text not null,
@@ -284,7 +270,6 @@ create table integration_status (
 
 create table connectors (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     -- 模型可见工具名的前缀（slug__tool），创建后不可更改。
     slug text not null,
     name text not null,
@@ -316,7 +301,7 @@ create table connectors (
     -- mcp，或原生工具包名称（如 feishu）。原生工具包的工具在 connector_tools 中 key 直接为裸工具名。
     kind text not null default 'mcp'
 );
-create unique index connectors_slug on connectors (tenant_id, slug);
+create unique index connectors_slug on connectors (slug);
 
 create table connector_tools (
     connector_id uuid not null references connectors(id) on delete cascade,
@@ -346,7 +331,6 @@ create index connector_tools_key on connector_tools (key);
 create table connector_tokens (
     connector_id uuid not null references connectors(id) on delete cascade,
     user_id uuid not null references users(id),
-    tenant_id uuid not null references tenants(id),
     access_token text not null,
     refresh_token text,
     expires_at timestamptz,
@@ -358,7 +342,8 @@ create table connector_tokens (
 create index connector_tokens_user on connector_tokens (user_id);
 
 create table sandbox_settings (
-    tenant_id uuid primary key references tenants(id) on delete cascade,
+    -- 单行设置。
+    id boolean primary key default true check (id),
     enabled boolean not null default false,
     -- 兼容 E2B 的控制面 API、访问沙箱内 envd 的代理地址、路由域名及默认模板。
     api_url text not null default '',
@@ -384,7 +369,6 @@ create table sandbox_settings (
 -- 每个会话对应的沙箱。已销毁的沙箱保留记录（标记 killed_at），直到被新沙箱替换。
 create table sandboxes (
     conversation_id uuid primary key references conversations(id) on delete cascade,
-    tenant_id uuid not null references tenants(id) on delete cascade,
     sandbox_id text not null,
     created_at timestamptz not null default now(),
     last_used_at timestamptz not null default now(),
@@ -393,20 +377,18 @@ create table sandboxes (
     template text not null default '',
     network text not null default ''
 );
-create index sandboxes_live on sandboxes (tenant_id, last_used_at) where killed_at is null;
+create index sandboxes_live on sandboxes (last_used_at) where killed_at is null;
 
--- 不属于会话的沙箱（如文件预览）在租户运行额度中占用的名额，释放或过期后回收；会话沙箱通过 sandboxes 行占额。
+-- 不属于会话的沙箱（如文件预览）在运行额度中占用的名额，释放或过期后回收；会话沙箱通过 sandboxes 行占额。
 create table sandbox_ephemeral (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id) on delete cascade,
     expires_at timestamptz not null
 );
-create index sandbox_ephemeral_tenant on sandbox_ephemeral (tenant_id, expires_at);
+create index sandbox_ephemeral_expiry on sandbox_ephemeral (expires_at);
 
 -- 文件库：附件（input）与智能体在 outputs/ 中生成的成品（output）；同一路径每次变更生成新版本。
 create table files (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id) on delete cascade,
     conversation_id uuid not null references conversations(id) on delete cascade,
     run_id uuid references runs(id) on delete set null,
     user_id uuid references users(id) on delete set null,
@@ -427,14 +409,13 @@ create table files (
     has_preview boolean,
     unique (conversation_id, path, version)
 );
-create index files_expiry on files (tenant_id, last_used_at);
+create index files_expiry on files (last_used_at);
 create index files_delivered_run on files (run_id) where delivered;
 
 -- 预览内容按预览方式生成（internal/files）：Office 文件存 LibreOffice 转出的 PDF，xlsx 存解析出的表格 JSON（结构见 internal/files/preview_sheet.go）。
 -- PDF、图片、文本直接显示原文件，不在这里存。行随 files 级联删除，不需要单独清理。
 create table file_previews (
     file_id uuid primary key references files(id) on delete cascade,
-    tenant_id uuid not null references tenants(id) on delete cascade,
     -- application/pdf 或 application/json
     content_type text not null,
     body bytea not null
@@ -442,7 +423,6 @@ create table file_previews (
 
 create table skills (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id) on delete cascade,
     -- 取自 SKILL.md。
     name text not null,
     description text not null,
@@ -463,13 +443,12 @@ create table skills (
     updated_at timestamptz not null default now(),
     -- 名片：中文名称、功能简介、分组与图标及员工常见提问示例。安装后由模型生成（推荐技能自带预设），管理员可编辑；生成前为 null。
     profile jsonb,
-    unique (tenant_id, name)
+    unique (name)
 );
 
 -- 管理台目前只编辑一个 OIDC 身份源，表结构与路由按多个设计。
 create table identity_providers (
     id uuid primary key default gen_random_uuid(),
-    tenant_id uuid not null references tenants(id),
     type text not null default 'oidc',
     name text not null,
     issuer text not null,

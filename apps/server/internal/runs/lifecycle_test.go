@@ -13,8 +13,11 @@ import (
 
 	"orvia/internal/agent"
 	"orvia/internal/connectors"
+	"orvia/internal/feishu"
 	"orvia/internal/files"
 	"orvia/internal/models"
+	"orvia/internal/platform/config"
+	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
@@ -26,12 +29,13 @@ import (
 func queuedRun(t *testing.T) (*Worker, *run) {
 	t.Helper()
 	pool := dbtest.Pool(t)
-	tenant := scalar(t, pool, `insert into tenants(slug,name) values ('test','test') returning id`)
-	ag := scalar(t, pool, `insert into agents(tenant_id,name,system_prompt,persona,tools) values ($1,'a','p','{}','["current_time"]') returning id`, tenant)
-	conv := scalar(t, pool, `insert into conversations(tenant_id,agent_id,kind) values ($1,$2,'web') returning id`, tenant, ag)
-	w := &Worker{Pool: pool, Notify: notify.New(pool), Models: models.New(pool, nil), Connectors: connectors.New(pool, nil, nil, ""), Sandbox: &sandbox.Service{}}
+	ag := scalar(t, pool, `insert into agents(name,system_prompt,persona,tools) values ('a','p','{}','["current_time"]') returning id`)
+	conv := scalar(t, pool, `insert into conversations(agent_id,kind) values ($1,'web') returning id`, ag)
+	box := crypto.New("test")
+	fs := feishu.NewService(pool, box, &config.Config{})
+	w := &Worker{Pool: pool, Notify: notify.New(pool), Models: models.New(pool, nil), Connectors: connectors.New(pool, box, fs, ""), Sandbox: &sandbox.Service{}, Feishu: fs}
 	w.Listen()
-	id, err := w.q.InsertRun(t.Context(), query.InsertRunParams{TenantID: tenant, ConversationID: conv, AgentID: ag, Prompt: "你好", Source: []byte(`{"type":"web"}`)})
+	id, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: conv, AgentID: ag, Prompt: "你好", Source: []byte(`{"type":"web"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +65,10 @@ func assertState(t *testing.T, w *Worker, r *run, want Status, ends int) {
 	}
 }
 
-func addDefaultModel(t *testing.T, w *Worker, r *run, url string) {
+func addDefaultModel(t *testing.T, w *Worker, url string) {
 	t.Helper()
-	svc := scalar(t, w.Pool, `insert into model_services(tenant_id,name,provider,api,base_url) values ($1,'test','custom','openai',$2) returning id`, r.TenantID, url)
-	execSQL(t, w.Pool, `insert into models(tenant_id,service_id,name,model,is_default) values ($1,$2,'test','test',true)`, r.TenantID, svc)
+	svc := scalar(t, w.Pool, `insert into model_services(name,provider,api,base_url) values ('test','custom','openai',$1) returning id`, url)
+	execSQL(t, w.Pool, `insert into models(service_id,name,model,is_default) values ($1,'test','test',true)`, svc)
 }
 
 func TestWorkerFailsOnMessageWrite(t *testing.T) {
@@ -89,7 +93,7 @@ func TestWorkerFailsOnMessageWrite(t *testing.T) {
 				_, _ = fmt.Fprintf(rw, "data: {\"choices\":[{\"delta\":%s,\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", tc.reply, reason)
 			}))
 			defer server.Close()
-			addDefaultModel(t, w, r, server.URL)
+			addDefaultModel(t, w, server.URL)
 			if tc.role == agent.RoleUser {
 				execSQL(t, w.Pool, `alter table messages add constraint reject_message check (role <> 'user')`)
 			} else {
@@ -120,16 +124,16 @@ func TestFailureBeforeModel(t *testing.T) {
 			case "load conversation":
 				execSQL(t, w.Pool, `alter table conversations rename column kind to hidden_kind`)
 			case "load history":
-				addDefaultModel(t, w, r, "http://example.invalid")
-				execSQL(t, w.Pool, `insert into messages(tenant_id,conversation_id,seq,role,data) values($1,$2,1,'user','[]')`, r.TenantID, r.ConversationID)
+				addDefaultModel(t, w, "http://example.invalid")
+				execSQL(t, w.Pool, `insert into messages(conversation_id,seq,role,data) values($1,1,'user','[]')`, r.ConversationID)
 			case "missing agent":
 				r.AgentID = scalar(t, w.Pool, `select gen_random_uuid()::text`)
 			case "start conflict":
-				execSQL(t, w.Pool, `insert into runs(tenant_id,conversation_id,agent_id,status,prompt,source) values($1,$2,$3,'running','hi','{}')`, r.TenantID, r.ConversationID, r.AgentID)
+				execSQL(t, w.Pool, `insert into runs(conversation_id,agent_id,status,prompt,source) values($1,$2,'running','hi','{}')`, r.ConversationID, r.AgentID)
 			case "panic":
 				w.Models = nil
 			case "disabled member":
-				id := scalar(t, w.Pool, `insert into users(tenant_id,name,status) values($1,'甲','disabled') returning id`, r.TenantID)
+				id := scalar(t, w.Pool, `insert into users(name,status) values('甲','disabled') returning id`)
 				r.UserID = &id
 			}
 			handled, err := w.execute(t.Context(), r)
@@ -157,7 +161,7 @@ func TestFinishCommitsBeforeDelivery(t *testing.T) {
 	if ok, err := w.start(ctx, r); err != nil || !ok {
 		t.Fatalf("start: %v %v", ok, err)
 	}
-	web := NewWebSink(w.Pool, r.TenantID, r.ConversationID, r.ID)
+	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
 	web.Event(agent.Event{Type: "text", Delta: "完成"}, nil)
 	calls := 0
 	sink := &deliveryProbe{web, func() {
@@ -167,8 +171,8 @@ func TestFinishCommitsBeforeDelivery(t *testing.T) {
 			t.Fatalf("events=%s", got)
 		}
 	}}
-	fileID := scalar(t, w.Pool, `insert into files (tenant_id,conversation_id,run_id,source,path,version,name,mime_type,size,sha256,content)
- values($1,$2,$3,'output','outputs/r',1,'报告','text/plain',1,'digest','1') returning id`, r.TenantID, r.ConversationID, r.ID)
+	fileID := scalar(t, w.Pool, `insert into files (conversation_id,run_id,source,path,version,name,mime_type,size,sha256,content)
+ values($1,$2,'output','outputs/r',1,'报告','text/plain',1,'digest','1') returning id`, r.ConversationID, r.ID)
 	delivered := []files.File{{ID: fileID, Name: "报告"}}
 	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (type <> 'run_end')`)
 	if err := w.finish(ctx, r, sink, agent.RunResult{}, delivered); err == nil {
@@ -199,7 +203,7 @@ func TestOneRunningPerConversation(t *testing.T) {
 	if ok, err := w.start(t.Context(), r); err != nil || !ok {
 		t.Fatalf("start: %v %v", ok, err)
 	}
-	_, err := w.Pool.Exec(t.Context(), `insert into runs(tenant_id,conversation_id,agent_id,status,prompt,source) values($1,$2,$3,'running','hi','{}')`, r.TenantID, r.ConversationID, r.AgentID)
+	_, err := w.Pool.Exec(t.Context(), `insert into runs(conversation_id,agent_id,status,prompt,source) values($1,$2,'running','hi','{}')`, r.ConversationID, r.AgentID)
 	if !db.UniqueViolation(err) {
 		t.Fatalf("second running run: %v", err)
 	}

@@ -33,7 +33,7 @@ func TestToolKey(t *testing.T) {
 }
 
 func TestIdentityToken(t *testing.T) {
-	tok := signIdentity("k3y", "https://erp.example.com/mcp?x=1", Person{UserID: "u1", Name: "张三", TenantID: "t1", FeishuOpenID: "ou_1"}, time.Unix(1000, 0))
+	tok := signIdentity("k3y", "https://erp.example.com/mcp?x=1", Person{UserID: "u1", Name: "张三", FeishuOpenID: "ou_1"}, time.Unix(1000, 0))
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
 		t.Fatalf("not a JWT: %s", tok)

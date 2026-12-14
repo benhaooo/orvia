@@ -10,12 +10,12 @@ import (
 )
 
 const adminLock = `-- name: AdminLock :exec
-select pg_advisory_xact_lock(hashtext('orvia:admins:' || $1::text))
+select pg_advisory_xact_lock(hashtext('orvia:admins'))
 `
 
 // 在创建首个管理员或移除管理员登录方式时加锁，防止并发请求同时绕过校验。
-func (q *Queries) AdminLock(ctx context.Context, tenantID string) error {
-	_, err := q.db.Exec(ctx, adminLock, tenantID)
+func (q *Queries) AdminLock(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, adminLock)
 	return err
 }
 
@@ -45,12 +45,11 @@ func (q *Queries) CountSignInFailures(ctx context.Context, arg CountSignInFailur
 }
 
 const createAccount = `-- name: CreateAccount :one
-insert into users (tenant_id, name, role, email, password_hash) values ($1, $2, $3, $4, $5)
+insert into users (name, role, email, password_hash) values ($1, $2, $3, $4)
 returning id
 `
 
 type CreateAccountParams struct {
-	TenantID     string  `json:"tenantId"`
 	Name         string  `json:"name"`
 	Role         string  `json:"role"`
 	Email        *string `json:"email"`
@@ -59,7 +58,6 @@ type CreateAccountParams struct {
 
 func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (string, error) {
 	row := q.db.QueryRow(ctx, createAccount,
-		arg.TenantID,
 		arg.Name,
 		arg.Role,
 		arg.Email,
@@ -71,13 +69,12 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (s
 }
 
 const createIdentityProvider = `-- name: CreateIdentityProvider :one
-insert into identity_providers (tenant_id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
-values ($1, 'oidc', $2, $3, $4, $5, $6, $7, $8, $9::text[])
-returning id, tenant_id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at
+insert into identity_providers (type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
+values ('oidc', $1, $2, $3, $4, $5, $6, $7, $8::text[])
+returning id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at
 `
 
 type CreateIdentityProviderParams struct {
-	TenantID       string   `json:"tenantId"`
 	Name           string   `json:"name"`
 	Issuer         string   `json:"issuer"`
 	ClientID       string   `json:"clientId"`
@@ -90,7 +87,6 @@ type CreateIdentityProviderParams struct {
 
 func (q *Queries) CreateIdentityProvider(ctx context.Context, arg CreateIdentityProviderParams) (IdentityProvider, error) {
 	row := q.db.QueryRow(ctx, createIdentityProvider,
-		arg.TenantID,
 		arg.Name,
 		arg.Issuer,
 		arg.ClientID,
@@ -103,7 +99,6 @@ func (q *Queries) CreateIdentityProvider(ctx context.Context, arg CreateIdentity
 	var i IdentityProvider
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Type,
 		&i.Name,
 		&i.Issuer,
@@ -147,16 +142,11 @@ func (q *Queries) DeleteFeishuTokens(ctx context.Context, userID string) error {
 }
 
 const deleteIdentityProvider = `-- name: DeleteIdentityProvider :execrows
-delete from identity_providers where id = $1 and tenant_id = $2
+delete from identity_providers where id = $1
 `
 
-type DeleteIdentityProviderParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) DeleteIdentityProvider(ctx context.Context, arg DeleteIdentityProviderParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteIdentityProvider, arg.ID, arg.TenantID)
+func (q *Queries) DeleteIdentityProvider(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIdentityProvider, id)
 	if err != nil {
 		return 0, err
 	}
@@ -181,12 +171,31 @@ func (q *Queries) DeleteProviderIdentities(ctx context.Context, providerID strin
 	return err
 }
 
-const hasAdmin = `-- name: HasAdmin :one
-select exists (select 1 from users where tenant_id = $1 and role = 'admin')::bool
+const deployment = `-- name: Deployment :one
+
+select name, member_password_login, sso_auto_redirect from deployment
 `
 
-func (q *Queries) HasAdmin(ctx context.Context, tenantID string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasAdmin, tenantID)
+type DeploymentRow struct {
+	Name                string `json:"name"`
+	MemberPasswordLogin bool   `json:"memberPasswordLogin"`
+	SsoAutoRedirect     bool   `json:"ssoAutoRedirect"`
+}
+
+// 登录与认证：首次初始化设置、邮箱密码登录、OIDC 提供方及企业登录配置。
+func (q *Queries) Deployment(ctx context.Context) (DeploymentRow, error) {
+	row := q.db.QueryRow(ctx, deployment)
+	var i DeploymentRow
+	err := row.Scan(&i.Name, &i.MemberPasswordLogin, &i.SsoAutoRedirect)
+	return i, err
+}
+
+const hasAdmin = `-- name: HasAdmin :one
+select exists (select 1 from users where role = 'admin')::bool
+`
+
+func (q *Queries) HasAdmin(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAdmin)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -216,7 +225,7 @@ func (q *Queries) IdentityByExternal(ctx context.Context, arg IdentityByExternal
 }
 
 const identityProvider = `-- name: IdentityProvider :one
-select id, tenant_id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at from identity_providers where id = $1
+select id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at from identity_providers where id = $1
 `
 
 func (q *Queries) IdentityProvider(ctx context.Context, id string) (IdentityProvider, error) {
@@ -224,7 +233,6 @@ func (q *Queries) IdentityProvider(ctx context.Context, id string) (IdentityProv
 	var i IdentityProvider
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Type,
 		&i.Name,
 		&i.Issuer,
@@ -241,11 +249,11 @@ func (q *Queries) IdentityProvider(ctx context.Context, id string) (IdentityProv
 }
 
 const identityProviders = `-- name: IdentityProviders :many
-select id, tenant_id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at from identity_providers where tenant_id = $1 order by created_at
+select id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at from identity_providers order by created_at
 `
 
-func (q *Queries) IdentityProviders(ctx context.Context, tenantID string) ([]IdentityProvider, error) {
-	rows, err := q.db.Query(ctx, identityProviders, tenantID)
+func (q *Queries) IdentityProviders(ctx context.Context) ([]IdentityProvider, error) {
+	rows, err := q.db.Query(ctx, identityProviders)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +263,6 @@ func (q *Queries) IdentityProviders(ctx context.Context, tenantID string) ([]Ide
 		var i IdentityProvider
 		if err := rows.Scan(
 			&i.ID,
-			&i.TenantID,
 			&i.Type,
 			&i.Name,
 			&i.Issuer,
@@ -293,11 +300,10 @@ func (q *Queries) IsBotMadeMember(ctx context.Context, id string) (bool, error) 
 }
 
 const linkIdentity = `-- name: LinkIdentity :exec
-insert into external_identities (tenant_id, user_id, provider, app_id, external_id) values ($1, $2, $3, $4, $5)
+insert into external_identities (user_id, provider, app_id, external_id) values ($1, $2, $3, $4)
 `
 
 type LinkIdentityParams struct {
-	TenantID   string `json:"tenantId"`
 	UserID     string `json:"userId"`
 	Provider   string `json:"provider"`
 	AppID      string `json:"appId"`
@@ -306,7 +312,6 @@ type LinkIdentityParams struct {
 
 func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) error {
 	_, err := q.db.Exec(ctx, linkIdentity,
-		arg.TenantID,
 		arg.UserID,
 		arg.Provider,
 		arg.AppID,
@@ -516,12 +521,12 @@ func (q *Queries) MoveUserTokens(ctx context.Context, arg MoveUserTokensParams) 
 }
 
 const passwordAdmins = `-- name: PasswordAdmins :one
-select count(*)::int from users where tenant_id = $1 and role = 'admin' and status = 'active' and password_hash is not null
+select count(*)::int from users where role = 'admin' and status = 'active' and password_hash is not null
 `
 
 // 统计可始终通过密码登录的活跃管理员数：保证 SSO 故障时仍保留管理员兜底入口。
-func (q *Queries) PasswordAdmins(ctx context.Context, tenantID string) (int32, error) {
-	row := q.db.QueryRow(ctx, passwordAdmins, tenantID)
+func (q *Queries) PasswordAdmins(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, passwordAdmins)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -575,47 +580,40 @@ func (q *Queries) SetAvatarIfEmpty(ctx context.Context, arg SetAvatarIfEmptyPara
 	return err
 }
 
-const setSignInSettings = `-- name: SetSignInSettings :exec
-update tenants set member_password_login = $2, sso_auto_redirect = $3 where id = $1
+const setDeploymentName = `-- name: SetDeploymentName :exec
+update deployment set name = $1
 `
 
-type SetSignInSettingsParams struct {
-	ID                  string `json:"id"`
-	MemberPasswordLogin bool   `json:"memberPasswordLogin"`
-	SsoAutoRedirect     bool   `json:"ssoAutoRedirect"`
-}
-
-func (q *Queries) SetSignInSettings(ctx context.Context, arg SetSignInSettingsParams) error {
-	_, err := q.db.Exec(ctx, setSignInSettings, arg.ID, arg.MemberPasswordLogin, arg.SsoAutoRedirect)
+func (q *Queries) SetDeploymentName(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, setDeploymentName, name)
 	return err
 }
 
-const setTenantName = `-- name: SetTenantName :exec
-update tenants set name = $2 where id = $1
+const setSignInSettings = `-- name: SetSignInSettings :exec
+update deployment set member_password_login = $1, sso_auto_redirect = $2
 `
 
-type SetTenantNameParams struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+type SetSignInSettingsParams struct {
+	MemberPasswordLogin bool `json:"memberPasswordLogin"`
+	SsoAutoRedirect     bool `json:"ssoAutoRedirect"`
 }
 
-func (q *Queries) SetTenantName(ctx context.Context, arg SetTenantNameParams) error {
-	_, err := q.db.Exec(ctx, setTenantName, arg.ID, arg.Name)
+func (q *Queries) SetSignInSettings(ctx context.Context, arg SetSignInSettingsParams) error {
+	_, err := q.db.Exec(ctx, setSignInSettings, arg.MemberPasswordLogin, arg.SsoAutoRedirect)
 	return err
 }
 
 const setUserEmail = `-- name: SetUserEmail :execrows
-update users set email = $1 where id = $2 and tenant_id = $3
+update users set email = $1 where id = $2
 `
 
 type SetUserEmailParams struct {
-	Email    *string `json:"email"`
-	ID       string  `json:"id"`
-	TenantID string  `json:"tenantId"`
+	Email *string `json:"email"`
+	ID    string  `json:"id"`
 }
 
 func (q *Queries) SetUserEmail(ctx context.Context, arg SetUserEmailParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setUserEmail, arg.Email, arg.ID, arg.TenantID)
+	result, err := q.db.Exec(ctx, setUserEmail, arg.Email, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -623,71 +621,28 @@ func (q *Queries) SetUserEmail(ctx context.Context, arg SetUserEmailParams) (int
 }
 
 const setUserPassword = `-- name: SetUserPassword :execrows
-update users set password_hash = $1 where id = $2 and tenant_id = $3
+update users set password_hash = $1 where id = $2
 `
 
 type SetUserPasswordParams struct {
 	PasswordHash *string `json:"passwordHash"`
 	ID           string  `json:"id"`
-	TenantID     string  `json:"tenantId"`
 }
 
 func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setUserPassword, arg.PasswordHash, arg.ID, arg.TenantID)
+	result, err := q.db.Exec(ctx, setUserPassword, arg.PasswordHash, arg.ID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const signInTenant = `-- name: SignInTenant :one
-
-select id, name, member_password_login, sso_auto_redirect from tenants order by created_at limit 1
-`
-
-type SignInTenantRow struct {
-	ID                  string `json:"id"`
-	Name                string `json:"name"`
-	MemberPasswordLogin bool   `json:"memberPasswordLogin"`
-	SsoAutoRedirect     bool   `json:"ssoAutoRedirect"`
-}
-
-// 登录与认证：首次初始化设置、邮箱密码登录、OIDC 提供方及租户登录配置。
-func (q *Queries) SignInTenant(ctx context.Context) (SignInTenantRow, error) {
-	row := q.db.QueryRow(ctx, signInTenant)
-	var i SignInTenantRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.MemberPasswordLogin,
-		&i.SsoAutoRedirect,
-	)
-	return i, err
-}
-
-const tenantSettings = `-- name: TenantSettings :one
-select name, member_password_login, sso_auto_redirect from tenants where id = $1
-`
-
-type TenantSettingsRow struct {
-	Name                string `json:"name"`
-	MemberPasswordLogin bool   `json:"memberPasswordLogin"`
-	SsoAutoRedirect     bool   `json:"ssoAutoRedirect"`
-}
-
-func (q *Queries) TenantSettings(ctx context.Context, id string) (TenantSettingsRow, error) {
-	row := q.db.QueryRow(ctx, tenantSettings, id)
-	var i TenantSettingsRow
-	err := row.Scan(&i.Name, &i.MemberPasswordLogin, &i.SsoAutoRedirect)
-	return i, err
-}
-
 const updateIdentityProvider = `-- name: UpdateIdentityProvider :one
 update identity_providers set name = $1, issuer = $2, client_id = $3,
   client_secret = coalesce($4, client_secret), scopes = $5, enabled = $6,
   auto_create = $7, allowed_domains = $8::text[], updated_at = now()
-where id = $9 and tenant_id = $10
-returning id, tenant_id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at
+where id = $9
+returning id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at
 `
 
 type UpdateIdentityProviderParams struct {
@@ -700,7 +655,6 @@ type UpdateIdentityProviderParams struct {
 	AutoCreate     bool     `json:"autoCreate"`
 	AllowedDomains []string `json:"allowedDomains"`
 	ID             string   `json:"id"`
-	TenantID       string   `json:"tenantId"`
 }
 
 // client_secret 为 null 时保留库中原有密钥：管理后台前端不会回显或回传该密钥。
@@ -715,12 +669,10 @@ func (q *Queries) UpdateIdentityProvider(ctx context.Context, arg UpdateIdentity
 		arg.AutoCreate,
 		arg.AllowedDomains,
 		arg.ID,
-		arg.TenantID,
 	)
 	var i IdentityProvider
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Type,
 		&i.Name,
 		&i.Issuer,
@@ -737,28 +689,21 @@ func (q *Queries) UpdateIdentityProvider(ctx context.Context, arg UpdateIdentity
 }
 
 const userByEmail = `-- name: UserByEmail :one
-select id, tenant_id, role, status, password_hash from users where tenant_id = $1 and lower(email) = lower($2::text)
+select id, role, status, password_hash from users where lower(email) = lower($1::text)
 `
-
-type UserByEmailParams struct {
-	TenantID string `json:"tenantId"`
-	Email    string `json:"email"`
-}
 
 type UserByEmailRow struct {
 	ID           string  `json:"id"`
-	TenantID     string  `json:"tenantId"`
 	Role         string  `json:"role"`
 	Status       string  `json:"status"`
 	PasswordHash *string `json:"passwordHash"`
 }
 
-func (q *Queries) UserByEmail(ctx context.Context, arg UserByEmailParams) (UserByEmailRow, error) {
-	row := q.db.QueryRow(ctx, userByEmail, arg.TenantID, arg.Email)
+func (q *Queries) UserByEmail(ctx context.Context, email string) (UserByEmailRow, error) {
+	row := q.db.QueryRow(ctx, userByEmail, email)
 	var i UserByEmailRow
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Role,
 		&i.Status,
 		&i.PasswordHash,

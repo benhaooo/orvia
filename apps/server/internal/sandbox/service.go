@@ -32,7 +32,7 @@ type Service struct {
 	box  *crypto.Box
 	def  config.Sandbox
 
-	Describe func(ctx context.Context, tenantID, system, prompt string) (string, error)
+	Describe func(ctx context.Context, system, prompt string) (string, error)
 	Jobs     Jobs
 	// Files 是文件库：开机时从这里取附件和成品放进沙箱，运行结束后把成品存回去。
 	Files *files.Service
@@ -61,10 +61,10 @@ type Settings struct {
 	apiKey string
 }
 
-func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, error) {
-	row, err := s.q.SandboxSettings(ctx, tenantID)
+func (s *Service) Settings(ctx context.Context) (Settings, error) {
+	row, err := s.q.SandboxSettings(ctx)
 	if db.NoRows(err) {
-		// 租户尚未保存过配置时，只要部署环境变量配置了沙箱服务地址就默认启用。
+		// 尚未保存过配置时，只要部署环境变量配置了沙箱服务地址就默认启用。
 		row = query.SandboxSetting{
 			Enabled: s.def.APIURL != "", Network: NetworkOpen, AllowDomains: []string{}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7,
 			MaxPaused: 20, FileDays: 90,
@@ -85,10 +85,10 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (Settings, erro
 		if k, err := s.box.Decrypt(*row.ApiKey); err == nil {
 			st.apiKey = k
 		} else {
-			slog.Warn("sandbox api key cannot be decrypted (SECRET_KEY changed?)", "tenant", tenantID)
+			slog.Warn("sandbox api key cannot be decrypted (SECRET_KEY changed?)")
 		}
 	}
-	// 默认部署配置必须整套使用，不能拆开混用：把默认部署的 proxy、domain 或 key 配到租户自定义的服务地址上既无法工作，也会有密钥泄露风险。
+	// 默认部署配置必须整套使用，不能拆开混用：把默认部署的 proxy、domain 或 key 配到自定义的服务地址上既无法工作，也会有密钥泄露风险。
 	if st.APIURL == "" {
 		st.APIURL, st.apiKey, st.ProxyURL, st.Domain = s.def.APIURL, s.def.APIKey, s.def.ProxyURL, s.def.Domain
 		if st.Template == "" {
@@ -175,7 +175,7 @@ func (in *Input) clean() error {
 	return nil
 }
 
-func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings, error) {
+func (s *Service) Save(ctx context.Context, in Input) (Settings, error) {
 	if err := in.clean(); err != nil {
 		return Settings{}, err
 	}
@@ -183,7 +183,7 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 	if k := strings.TrimSpace(in.APIKey); k != "" {
 		sealed := s.box.Encrypt(k)
 		key = &sealed
-	} else if row, err := s.q.SandboxSettings(ctx, tenantID); err == nil {
+	} else if row, err := s.q.SandboxSettings(ctx); err == nil {
 		// 已存储的密钥只绑定原先的服务地址；若修改了 APIURL 且未提供新密钥，则不沿用旧密钥。
 		if row.ApiUrl == in.APIURL {
 			key = row.ApiKey
@@ -193,7 +193,7 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 		return Settings{}, err
 	}
 	_, err := s.q.UpsertSandboxSettings(ctx, query.UpsertSandboxSettingsParams{
-		TenantID: tenantID, Enabled: in.Enabled, ApiUrl: in.APIURL,
+		Enabled: in.Enabled, ApiUrl: in.APIURL,
 		ApiKey: key, ProxyUrl: in.ProxyURL, Domain: in.Domain, Template: in.Template, Network: in.Network, AllowDomains: in.AllowDomains,
 		MaxRunning: int32(in.MaxRunning), IdleMinutes: int32(in.IdleMinutes), KeepDays: int32(in.KeepDays), MaxPaused: int32(in.MaxPaused),
 		FileDays: int32(in.FileDays),
@@ -201,11 +201,11 @@ func (s *Service) Save(ctx context.Context, tenantID string, in Input) (Settings
 	if err != nil {
 		return Settings{}, err
 	}
-	return s.Settings(ctx, tenantID)
+	return s.Settings(ctx)
 }
 
-func (s *Service) Test(ctx context.Context, tenantID string, in Input) error {
-	cur, err := s.Settings(ctx, tenantID)
+func (s *Service) Test(ctx context.Context, in Input) error {
+	cur, err := s.Settings(ctx)
 	if err != nil {
 		return err
 	}
@@ -265,12 +265,12 @@ type Overview struct {
 	Error     string   `json:"error,omitempty"`
 }
 
-func (s *Service) Overview(ctx context.Context, tenantID string) (*Overview, error) {
-	st, err := s.Settings(ctx, tenantID)
+func (s *Service) Overview(ctx context.Context) (*Overview, error) {
+	st, err := s.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.LiveSandboxes(ctx, tenantID)
+	rows, err := s.q.LiveSandboxes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -300,21 +300,21 @@ func (s *Service) Overview(ctx context.Context, tenantID string) (*Overview, err
 		}
 		out.Sandboxes = append(out.Sandboxes, l)
 	}
-	if n, bytes, err := s.Files.Stats(ctx, tenantID); err == nil {
+	if n, bytes, err := s.Files.Stats(ctx); err == nil {
 		out.Files, out.FileBytes = n, bytes
 	}
 	return out, nil
 }
 
-func (s *Service) Destroy(ctx context.Context, tenantID, conversationID string) error {
+func (s *Service) Destroy(ctx context.Context, conversationID string) error {
 	row, err := s.q.ConversationSandbox(ctx, conversationID)
-	if db.NoRows(err) || (err == nil && row.TenantID != tenantID) {
+	if db.NoRows(err) {
 		return apperr.ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	st, err := s.Settings(ctx, tenantID)
+	st, err := s.Settings(ctx)
 	if err != nil {
 		return err
 	}
@@ -327,46 +327,39 @@ func (s *Service) Destroy(ctx context.Context, tenantID, conversationID string) 
 }
 
 func (s *Service) Cleanup(ctx context.Context) error {
-	tenants, err := s.q.SandboxTenants(ctx)
-	if err != nil {
-		return err
-	}
 	if err := s.q.DeleteExpiredEphemeral(ctx); err != nil {
 		slog.Warn("sandbox cleanup: ephemeral", "err", err)
 	}
-	for _, tenantID := range tenants {
-		st, err := s.Settings(ctx, tenantID)
-		if err != nil {
-			slog.Warn("sandbox cleanup: settings", "tenant", tenantID, "err", err)
-			continue
-		}
-		doomed, err := s.q.SandboxesToKill(ctx, query.SandboxesToKillParams{
-			TenantID: tenantID, KeepDays: int32(st.KeepDays),
-			MaxPaused: int32(st.MaxPaused), IdleMinutes: int32(st.IdleMinutes),
-		})
-		if err != nil {
-			slog.Warn("sandbox cleanup", "err", err)
-			continue
-		}
-		c := st.client()
-		for _, d := range doomed {
-			// 尚未拿到 sandbox_id 的占位记录在沙箱服务端没有对应实例，无需调用 Kill。
-			if st.APIURL != "" && d.SandboxID != "" {
-				kctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-				err := c.Kill(kctx, d.SandboxID)
-				cancel()
-				if err != nil && !errors.Is(err, ErrGone) {
-					slog.Warn("kill sandbox", "sandbox", d.SandboxID, "err", err)
-					continue
-				}
+	// 即使已关闭沙箱，也要清理残留的沙箱与过期文件。
+	st, err := s.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	doomed, err := s.q.SandboxesToKill(ctx, query.SandboxesToKillParams{
+		KeepDays:  int32(st.KeepDays),
+		MaxPaused: int32(st.MaxPaused), IdleMinutes: int32(st.IdleMinutes),
+	})
+	if err != nil {
+		return err
+	}
+	c := st.client()
+	for _, d := range doomed {
+		// 尚未拿到 sandbox_id 的占位记录在沙箱服务端没有对应实例，无需调用 Kill。
+		if st.APIURL != "" && d.SandboxID != "" {
+			kctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			err := c.Kill(kctx, d.SandboxID)
+			cancel()
+			if err != nil && !errors.Is(err, ErrGone) {
+				slog.Warn("kill sandbox", "sandbox", d.SandboxID, "err", err)
+				continue
 			}
-			_ = s.q.KillSandboxRow(ctx, d.ConversationID)
 		}
-		if n, err := s.Files.DeleteExpired(ctx, tenantID, st.FileDays); err != nil {
-			slog.Warn("delete expired files", "err", err)
-		} else if n > 0 || len(doomed) > 0 {
-			slog.Info("sandbox cleanup", "tenant", tenantID, "sandboxes", len(doomed), "files", n)
-		}
+		_ = s.q.KillSandboxRow(ctx, d.ConversationID)
+	}
+	if n, err := s.Files.DeleteExpired(ctx, st.FileDays); err != nil {
+		slog.Warn("delete expired files", "err", err)
+	} else if n > 0 || len(doomed) > 0 {
+		slog.Info("sandbox cleanup", "sandboxes", len(doomed), "files", n)
 	}
 	return nil
 }

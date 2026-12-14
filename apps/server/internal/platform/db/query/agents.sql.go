@@ -11,7 +11,7 @@ import (
 )
 
 const agentByID = `-- name: AgentByID :one
-select id, tenant_id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id from agents where id = $1
+select id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id from agents where id = $1
 `
 
 func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
@@ -19,7 +19,6 @@ func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
 	var i Agent
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,
@@ -35,8 +34,24 @@ func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
 	return i, err
 }
 
+const agentRef = `-- name: AgentRef :one
+select id, name from agents where id = $1
+`
+
+type AgentRefRow struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (q *Queries) AgentRef(ctx context.Context, id string) (AgentRefRow, error) {
+	row := q.db.QueryRow(ctx, agentRef, id)
+	var i AgentRefRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
 const agentSummaries = `-- name: AgentSummaries :many
-select id, name, description, persona from agents where tenant_id = $1 order by created_at
+select id, name, description, persona from agents order by created_at
 `
 
 type AgentSummariesRow struct {
@@ -46,8 +61,8 @@ type AgentSummariesRow struct {
 	Persona     json.RawMessage `json:"persona"`
 }
 
-func (q *Queries) AgentSummaries(ctx context.Context, tenantID string) ([]AgentSummariesRow, error) {
-	rows, err := q.db.Query(ctx, agentSummaries, tenantID)
+func (q *Queries) AgentSummaries(ctx context.Context) ([]AgentSummariesRow, error) {
+	rows, err := q.db.Query(ctx, agentSummaries)
 	if err != nil {
 		return nil, err
 	}
@@ -72,11 +87,11 @@ func (q *Queries) AgentSummaries(ctx context.Context, tenantID string) ([]AgentS
 }
 
 const agents = `-- name: Agents :many
-select id, tenant_id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id from agents where tenant_id = $1 order by created_at
+select id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id from agents order by created_at
 `
 
-func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) {
-	rows, err := q.db.Query(ctx, agents, tenantID)
+func (q *Queries) Agents(ctx context.Context) ([]Agent, error) {
+	rows, err := q.db.Query(ctx, agents)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +101,6 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 		var i Agent
 		if err := rows.Scan(
 			&i.ID,
-			&i.TenantID,
 			&i.Name,
 			&i.Description,
 			&i.SystemPrompt,
@@ -110,12 +124,11 @@ func (q *Queries) Agents(ctx context.Context, tenantID string) ([]Agent, error) 
 }
 
 const createAgent = `-- name: CreateAgent :one
-insert into agents (tenant_id, name, description, system_prompt, tools, model_id, skills, computer, max_turns, persona)
-values ($1, $2, $3, $4, $5, $10, $6, $7, $8, $9) returning id, tenant_id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id
+insert into agents (name, description, system_prompt, tools, model_id, skills, computer, max_turns, persona)
+values ($1, $2, $3, $4, $9, $5, $6, $7, $8) returning id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id
 `
 
 type CreateAgentParams struct {
-	TenantID     string          `json:"tenantId"`
 	Name         string          `json:"name"`
 	Description  string          `json:"description"`
 	SystemPrompt string          `json:"systemPrompt"`
@@ -129,7 +142,6 @@ type CreateAgentParams struct {
 
 func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent, error) {
 	row := q.db.QueryRow(ctx, createAgent,
-		arg.TenantID,
 		arg.Name,
 		arg.Description,
 		arg.SystemPrompt,
@@ -143,7 +155,6 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 	var i Agent
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,
@@ -159,41 +170,15 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 	return i, err
 }
 
-const firstAgent = `-- name: FirstAgent :one
-select id, name from agents where tenant_id = $1 order by created_at limit 1
+const hasAgents = `-- name: HasAgents :one
+select exists (select 1 from agents)::bool
 `
 
-type FirstAgentRow struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-func (q *Queries) FirstAgent(ctx context.Context, tenantID string) (FirstAgentRow, error) {
-	row := q.db.QueryRow(ctx, firstAgent, tenantID)
-	var i FirstAgentRow
-	err := row.Scan(&i.ID, &i.Name)
-	return i, err
-}
-
-const tenantAgent = `-- name: TenantAgent :one
-select id, name from agents where id = $1 and tenant_id = $2
-`
-
-type TenantAgentParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-type TenantAgentRow struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-func (q *Queries) TenantAgent(ctx context.Context, arg TenantAgentParams) (TenantAgentRow, error) {
-	row := q.db.QueryRow(ctx, tenantAgent, arg.ID, arg.TenantID)
-	var i TenantAgentRow
-	err := row.Scan(&i.ID, &i.Name)
-	return i, err
+func (q *Queries) HasAgents(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAgents)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const updateAgent = `-- name: UpdateAgent :one
@@ -208,8 +193,8 @@ update agents set
   skills = case when $9::bool then $10::jsonb else skills end,
   computer = case when $11::bool then $12::jsonb else computer end,
   updated_at = now()
-where id = $13 and tenant_id = $14
-returning id, tenant_id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id
+where id = $13
+returning id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id
 `
 
 type UpdateAgentParams struct {
@@ -226,7 +211,6 @@ type UpdateAgentParams struct {
 	SetComputer  bool            `json:"setComputer"`
 	Computer     json.RawMessage `json:"computer"`
 	ID           string          `json:"id"`
-	TenantID     string          `json:"tenantId"`
 }
 
 // 为 null 的字段保留原值；仅当 set_model / set_skills / set_computer 为 true 时，才替换 model_id、skills、computer（允许置为 null）。
@@ -245,12 +229,10 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		arg.SetComputer,
 		arg.Computer,
 		arg.ID,
-		arg.TenantID,
 	)
 	var i Agent
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,

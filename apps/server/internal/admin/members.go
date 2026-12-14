@@ -15,26 +15,26 @@ import (
 	"orvia/internal/signin"
 )
 
-func (s *Service) Members(ctx context.Context, tenantID string) (json.RawMessage, error) {
-	return s.q.Members(ctx, tenantID)
+func (s *Service) Members(ctx context.Context) (json.RawMessage, error) {
+	return s.q.Members(ctx)
 }
 
 // keepAdminWayIn 执行可能削弱管理员登录能力的变更，若会导致失去最后一位可用密码登录的活跃管理员则回滚：
 // 密码登录是 SSO 或飞书故障时的兜底后台入口。若原本就不存在密码管理员（如 dev-session 创建的账号），则放行变更。
-func (s *Service) keepAdminWayIn(ctx context.Context, tenantID string, change func(q *query.Queries) error) error {
+func (s *Service) keepAdminWayIn(ctx context.Context, change func(q *query.Queries) error) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		if err := q.AdminLock(ctx, tenantID); err != nil {
+		if err := q.AdminLock(ctx); err != nil {
 			return err
 		}
-		before, err := q.PasswordAdmins(ctx, tenantID)
+		before, err := q.PasswordAdmins(ctx)
 		if err != nil {
 			return err
 		}
 		if err := change(q); err != nil {
 			return err
 		}
-		after, err := q.PasswordAdmins(ctx, tenantID)
+		after, err := q.PasswordAdmins(ctx)
 		if err != nil {
 			return err
 		}
@@ -46,7 +46,7 @@ func (s *Service) keepAdminWayIn(ctx context.Context, tenantID string, change fu
 }
 
 // UpdateMember 修改其他成员的角色或状态（不允许修改自己）。停用时同时退出他的全部登录、停用他的定时任务。
-func (s *Service) UpdateMember(ctx context.Context, tenantID, meID, id string, role, status *string) error {
+func (s *Service) UpdateMember(ctx context.Context, meID, id string, role, status *string) error {
 	if id == meID {
 		return apperr.Invalidf("不能修改自己的角色和状态")
 	}
@@ -56,8 +56,8 @@ func (s *Service) UpdateMember(ctx context.Context, tenantID, meID, id string, r
 	if status != nil && *status != "active" && *status != "disabled" {
 		return apperr.Invalidf("Bad Request")
 	}
-	return s.keepAdminWayIn(ctx, tenantID, func(q *query.Queries) error {
-		n, err := q.UpdateMember(ctx, query.UpdateMemberParams{ID: id, TenantID: tenantID, Role: role, Status: status})
+	return s.keepAdminWayIn(ctx, func(q *query.Queries) error {
+		n, err := q.UpdateMember(ctx, query.UpdateMemberParams{ID: id, Role: role, Status: status})
 		if err == nil && n == 0 {
 			return apperr.ErrNotFound
 		}
@@ -79,7 +79,7 @@ type AccountInput struct {
 	Role     string `json:"role"`
 }
 
-func (s *Service) CreateAccount(ctx context.Context, tenantID string, in AccountInput) (string, error) {
+func (s *Service) CreateAccount(ctx context.Context, in AccountInput) (string, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || utf8.RuneCountInString(name) > 50 {
 		return "", apperr.Invalidf("请填写名字（50 字以内）")
@@ -95,7 +95,7 @@ func (s *Service) CreateAccount(ctx context.Context, tenantID string, in Account
 		return "", err
 	}
 	hash := crypto.HashPassword(in.Password)
-	id, err := s.q.CreateAccount(ctx, query.CreateAccountParams{TenantID: tenantID, Name: name, Role: in.Role, Email: &email, PasswordHash: &hash})
+	id, err := s.q.CreateAccount(ctx, query.CreateAccountParams{Name: name, Role: in.Role, Email: &email, PasswordHash: &hash})
 	if db.UniqueViolation(err) {
 		return "", apperr.Invalidf("这个邮箱已经被别的成员使用了")
 	}
@@ -103,7 +103,7 @@ func (s *Service) CreateAccount(ctx context.Context, tenantID string, in Account
 }
 
 // SetAccount 更新成员的登录邮箱，仅在传入非空 password 时更新密码（为空则保留原密码），并返回密码是否变更以便调用方失效旧会话。
-func (s *Service) SetAccount(ctx context.Context, tenantID, id, emailIn, password string) (passwordChanged bool, err error) {
+func (s *Service) SetAccount(ctx context.Context, id, emailIn, password string) (passwordChanged bool, err error) {
 	email, err := signin.NormalizeEmail(emailIn)
 	if err != nil {
 		return false, err
@@ -118,7 +118,7 @@ func (s *Service) SetAccount(ctx context.Context, tenantID, id, emailIn, passwor
 	}
 	err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		n, err := q.SetUserEmail(ctx, query.SetUserEmailParams{ID: id, TenantID: tenantID, Email: &email})
+		n, err := q.SetUserEmail(ctx, query.SetUserEmailParams{ID: id, Email: &email})
 		if db.UniqueViolation(err) {
 			return apperr.Invalidf("这个邮箱已经被别的成员使用了")
 		}
@@ -131,16 +131,16 @@ func (s *Service) SetAccount(ctx context.Context, tenantID, id, emailIn, passwor
 		if hash == nil {
 			return nil
 		}
-		_, err = q.SetUserPassword(ctx, query.SetUserPasswordParams{ID: id, TenantID: tenantID, PasswordHash: hash})
+		_, err = q.SetUserPassword(ctx, query.SetUserPasswordParams{ID: id, PasswordHash: hash})
 		return err
 	})
 	return hash != nil, err
 }
 
 // RemovePassword 清除成员的密码登录凭证；清除后仍可通过 SSO 或飞书继续登录。
-func (s *Service) RemovePassword(ctx context.Context, tenantID, id string) error {
-	return s.keepAdminWayIn(ctx, tenantID, func(q *query.Queries) error {
-		n, err := q.SetUserPassword(ctx, query.SetUserPasswordParams{ID: id, TenantID: tenantID, PasswordHash: nil})
+func (s *Service) RemovePassword(ctx context.Context, id string) error {
+	return s.keepAdminWayIn(ctx, func(q *query.Queries) error {
+		n, err := q.SetUserPassword(ctx, query.SetUserPasswordParams{ID: id, PasswordHash: nil})
 		if err == nil && n == 0 {
 			return apperr.ErrNotFound
 		}

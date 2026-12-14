@@ -13,69 +13,57 @@ import (
 
 const activeSandboxes = `-- name: ActiveSandboxes :one
 select ((select count(*) from sandboxes s
-  where s.tenant_id = $1 and s.killed_at is null and s.conversation_id <> $2
-    and s.last_used_at > now() - make_interval(mins => $3::int)
+  where s.killed_at is null and s.conversation_id <> $1
+    and s.last_used_at > now() - make_interval(mins => $2::int)
     and (s.sandbox_id <> '' or s.last_used_at > now() - interval '3 minutes'))
-  + (select count(*) from sandbox_ephemeral e where e.tenant_id = $1 and e.expires_at > now()))::int
+  + (select count(*) from sandbox_ephemeral e where e.expires_at > now()))::int
 `
 
 type ActiveSandboxesParams struct {
-	TenantID       string `json:"tenantId"`
 	ConversationID string `json:"conversationId"`
 	IdleMinutes    int32  `json:"idleMinutes"`
 }
 
 // 统计并发上限内已占用的名额：空闲窗口期内仍在运行的对话沙箱（排除当前对话）加上临时预览实例。若创建时占位但进程异常退出导致超过 3 分钟仍未拿到 sandbox_id，则不再计入。
 func (q *Queries) ActiveSandboxes(ctx context.Context, arg ActiveSandboxesParams) (int32, error) {
-	row := q.db.QueryRow(ctx, activeSandboxes, arg.TenantID, arg.ConversationID, arg.IdleMinutes)
+	row := q.db.QueryRow(ctx, activeSandboxes, arg.ConversationID, arg.IdleMinutes)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
 }
 
 const claimEphemeral = `-- name: ClaimEphemeral :one
-insert into sandbox_ephemeral (tenant_id, expires_at) values ($1, now() + make_interval(secs => $2::int))
+insert into sandbox_ephemeral (expires_at) values (now() + make_interval(secs => $1::int))
 returning id
 `
 
-type ClaimEphemeralParams struct {
-	TenantID string `json:"tenantId"`
-	Seconds  int32  `json:"seconds"`
-}
-
-func (q *Queries) ClaimEphemeral(ctx context.Context, arg ClaimEphemeralParams) (string, error) {
-	row := q.db.QueryRow(ctx, claimEphemeral, arg.TenantID, arg.Seconds)
+func (q *Queries) ClaimEphemeral(ctx context.Context, seconds int32) (string, error) {
+	row := q.db.QueryRow(ctx, claimEphemeral, seconds)
 	var id string
 	err := row.Scan(&id)
 	return id, err
 }
 
 const claimNewSandbox = `-- name: ClaimNewSandbox :exec
-insert into sandboxes (conversation_id, tenant_id, sandbox_id, template, network) values ($1, $2, '', $3, $4)
+insert into sandboxes (conversation_id, sandbox_id, template, network) values ($1, '', $2, $3)
 on conflict (conversation_id) do update set sandbox_id = '', template = excluded.template, network = excluded.network,
   created_at = now(), last_used_at = now(), killed_at = null
 `
 
 type ClaimNewSandboxParams struct {
 	ConversationID string `json:"conversationId"`
-	TenantID       string `json:"tenantId"`
 	Template       string `json:"template"`
 	Network        string `json:"network"`
 }
 
 // 为正在创建的沙箱占位：在沙箱服务返回真实 ID 前，先写入 sandbox_id 为空的记录。
 func (q *Queries) ClaimNewSandbox(ctx context.Context, arg ClaimNewSandboxParams) error {
-	_, err := q.db.Exec(ctx, claimNewSandbox,
-		arg.ConversationID,
-		arg.TenantID,
-		arg.Template,
-		arg.Network,
-	)
+	_, err := q.db.Exec(ctx, claimNewSandbox, arg.ConversationID, arg.Template, arg.Network)
 	return err
 }
 
 const conversationSandbox = `-- name: ConversationSandbox :one
-select conversation_id, tenant_id, sandbox_id, created_at, last_used_at, killed_at, template, network from sandboxes where conversation_id = $1
+select conversation_id, sandbox_id, created_at, last_used_at, killed_at, template, network from sandboxes where conversation_id = $1
 `
 
 func (q *Queries) ConversationSandbox(ctx context.Context, conversationID string) (Sandbox, error) {
@@ -83,7 +71,6 @@ func (q *Queries) ConversationSandbox(ctx context.Context, conversationID string
 	var i Sandbox
 	err := row.Scan(
 		&i.ConversationID,
-		&i.TenantID,
 		&i.SandboxID,
 		&i.CreatedAt,
 		&i.LastUsedAt,
@@ -113,16 +100,15 @@ func (q *Queries) KillSandboxRow(ctx context.Context, conversationID string) err
 }
 
 const liveSandboxes = `-- name: LiveSandboxes :many
-select s.conversation_id, s.tenant_id, s.sandbox_id, s.created_at, s.last_used_at, s.killed_at, s.template, s.network, c.kind, c.title, c.deleted_at as conversation_deleted_at,
+select s.conversation_id, s.sandbox_id, s.created_at, s.last_used_at, s.killed_at, s.template, s.network, c.kind, c.title, c.deleted_at as conversation_deleted_at,
   coalesce((select u.name from runs r join users u on u.id = r.user_id where r.conversation_id = s.conversation_id
    order by r.created_at desc limit 1), '')::text as last_user
 from sandboxes s join conversations c on c.id = s.conversation_id
-where s.tenant_id = $1 and s.killed_at is null and s.sandbox_id <> '' order by s.last_used_at desc
+where s.killed_at is null and s.sandbox_id <> '' order by s.last_used_at desc
 `
 
 type LiveSandboxesRow struct {
 	ConversationID        string     `json:"conversationId"`
-	TenantID              string     `json:"tenantId"`
 	SandboxID             string     `json:"sandboxId"`
 	CreatedAt             time.Time  `json:"createdAt"`
 	LastUsedAt            time.Time  `json:"lastUsedAt"`
@@ -135,8 +121,8 @@ type LiveSandboxesRow struct {
 	LastUser              string     `json:"lastUser"`
 }
 
-func (q *Queries) LiveSandboxes(ctx context.Context, tenantID string) ([]LiveSandboxesRow, error) {
-	rows, err := q.db.Query(ctx, liveSandboxes, tenantID)
+func (q *Queries) LiveSandboxes(ctx context.Context) ([]LiveSandboxesRow, error) {
+	rows, err := q.db.Query(ctx, liveSandboxes)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +132,6 @@ func (q *Queries) LiveSandboxes(ctx context.Context, tenantID string) ([]LiveSan
 		var i LiveSandboxesRow
 		if err := rows.Scan(
 			&i.ConversationID,
-			&i.TenantID,
 			&i.SandboxID,
 			&i.CreatedAt,
 			&i.LastUsedAt,
@@ -169,12 +154,12 @@ func (q *Queries) LiveSandboxes(ctx context.Context, tenantID string) ([]LiveSan
 }
 
 const lockSandboxRoom = `-- name: LockSandboxRoom :exec
-select pg_advisory_xact_lock(hashtextextended('sandbox-room:' || $1::text, 0))
+select pg_advisory_xact_lock(hashtextextended('sandbox-room', 0))
 `
 
 // 事务级锁，持续至事务结束，确保跨进程统计运行中沙箱数与占用名额为原子操作。
-func (q *Queries) LockSandboxRoom(ctx context.Context, tenantID string) error {
-	_, err := q.db.Exec(ctx, lockSandboxRoom, tenantID)
+func (q *Queries) LockSandboxRoom(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockSandboxRoom)
 	return err
 }
 
@@ -203,14 +188,14 @@ func (q *Queries) RestoreSandboxUse(ctx context.Context, arg RestoreSandboxUsePa
 }
 
 const sandboxSettings = `-- name: SandboxSettings :one
-select tenant_id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains, max_running, idle_minutes, keep_days, max_paused, file_days, updated_at, specs from sandbox_settings where tenant_id = $1
+select id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains, max_running, idle_minutes, keep_days, max_paused, file_days, updated_at, specs from sandbox_settings
 `
 
-func (q *Queries) SandboxSettings(ctx context.Context, tenantID string) (SandboxSetting, error) {
-	row := q.db.QueryRow(ctx, sandboxSettings, tenantID)
+func (q *Queries) SandboxSettings(ctx context.Context) (SandboxSetting, error) {
+	row := q.db.QueryRow(ctx, sandboxSettings)
 	var i SandboxSetting
 	err := row.Scan(
-		&i.TenantID,
+		&i.ID,
 		&i.Enabled,
 		&i.ApiUrl,
 		&i.ApiKey,
@@ -230,50 +215,22 @@ func (q *Queries) SandboxSettings(ctx context.Context, tenantID string) (Sandbox
 	return i, err
 }
 
-const sandboxTenants = `-- name: SandboxTenants :many
-select tenant_id from sandboxes where killed_at is null
-union
-select distinct tenant_id from files
-`
-
-// 返回仍有未销毁沙箱或保留文件的租户：供清理任务遍历，无论该租户是否保存过沙箱配置（也包含关闭沙箱功能后的租户）。
-func (q *Queries) SandboxTenants(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, sandboxTenants)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var tenant_id string
-		if err := rows.Scan(&tenant_id); err != nil {
-			return nil, err
-		}
-		items = append(items, tenant_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const sandboxesToKill = `-- name: SandboxesToKill :many
 select s.conversation_id, s.sandbox_id from sandboxes s join conversations c on c.id = s.conversation_id
-where s.tenant_id = $1 and s.killed_at is null and (
+where s.killed_at is null and (
   c.deleted_at is not null
   or (s.sandbox_id = '' and s.last_used_at < now() - interval '3 minutes')
-  or s.last_used_at < now() - make_interval(days => $2::int)
-  or ($3::int > 0 and s.last_used_at < now() - make_interval(mins => $4::int) and s.conversation_id in (
-    select p.conversation_id from sandboxes p where p.tenant_id = $1 and p.killed_at is null
-      and p.last_used_at < now() - make_interval(mins => $4::int)
-    order by p.last_used_at desc offset $3::int)))
+  or s.last_used_at < now() - make_interval(days => $1::int)
+  or ($2::int > 0 and s.last_used_at < now() - make_interval(mins => $3::int) and s.conversation_id in (
+    select p.conversation_id from sandboxes p where p.killed_at is null
+      and p.last_used_at < now() - make_interval(mins => $3::int)
+    order by p.last_used_at desc offset $2::int)))
 `
 
 type SandboxesToKillParams struct {
-	TenantID    string `json:"tenantId"`
-	KeepDays    int32  `json:"keepDays"`
-	MaxPaused   int32  `json:"maxPaused"`
-	IdleMinutes int32  `json:"idleMinutes"`
+	KeepDays    int32 `json:"keepDays"`
+	MaxPaused   int32 `json:"maxPaused"`
+	IdleMinutes int32 `json:"idleMinutes"`
 }
 
 type SandboxesToKillRow struct {
@@ -283,12 +240,7 @@ type SandboxesToKillRow struct {
 
 // 筛选待清理的沙箱：所属对话已删除、超过 3 分钟未拿到 sandbox_id 的异常占位、超过 keep_days 未使用，或超出 max_paused 暂停上限（按最久未使用淘汰）。
 func (q *Queries) SandboxesToKill(ctx context.Context, arg SandboxesToKillParams) ([]SandboxesToKillRow, error) {
-	rows, err := q.db.Query(ctx, sandboxesToKill,
-		arg.TenantID,
-		arg.KeepDays,
-		arg.MaxPaused,
-		arg.IdleMinutes,
-	)
+	rows, err := q.db.Query(ctx, sandboxesToKill, arg.KeepDays, arg.MaxPaused, arg.IdleMinutes)
 	if err != nil {
 		return nil, err
 	}
@@ -322,18 +274,17 @@ func (q *Queries) SetSandboxID(ctx context.Context, arg SetSandboxIDParams) erro
 }
 
 const setSandboxSpecs = `-- name: SetSandboxSpecs :execrows
-update sandbox_settings set specs = $1, template = $2, updated_at = now() where tenant_id = $3
+update sandbox_settings set specs = $1, template = $2, updated_at = now()
 `
 
 type SetSandboxSpecsParams struct {
 	Specs    json.RawMessage `json:"specs"`
 	Template string          `json:"template"`
-	TenantID string          `json:"tenantId"`
 }
 
 // 要求配置行已存在（调用前 service 会先保存当前配置）。
 func (q *Queries) SetSandboxSpecs(ctx context.Context, arg SetSandboxSpecsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setSandboxSpecs, arg.Specs, arg.Template, arg.TenantID)
+	result, err := q.db.Exec(ctx, setSandboxSpecs, arg.Specs, arg.Template)
 	if err != nil {
 		return 0, err
 	}
@@ -350,19 +301,18 @@ func (q *Queries) TouchSandbox(ctx context.Context, conversationID string) error
 }
 
 const upsertSandboxSettings = `-- name: UpsertSandboxSettings :one
-insert into sandbox_settings (tenant_id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains,
+insert into sandbox_settings (enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains,
   max_running, idle_minutes, keep_days, max_paused, file_days, updated_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-  $10, $11, $12, $13, $14, now())
-on conflict (tenant_id) do update set enabled = excluded.enabled, api_url = excluded.api_url, api_key = excluded.api_key,
+values ($1, $2, $3, $4, $5, $6, $7, $8,
+  $9, $10, $11, $12, $13, now())
+on conflict (id) do update set enabled = excluded.enabled, api_url = excluded.api_url, api_key = excluded.api_key,
   proxy_url = excluded.proxy_url, domain = excluded.domain, network = excluded.network,
   allow_domains = excluded.allow_domains, max_running = excluded.max_running, idle_minutes = excluded.idle_minutes,
   keep_days = excluded.keep_days, max_paused = excluded.max_paused, file_days = excluded.file_days, updated_at = now()
-returning tenant_id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains, max_running, idle_minutes, keep_days, max_paused, file_days, updated_at, specs
+returning id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains, max_running, idle_minutes, keep_days, max_paused, file_days, updated_at, specs
 `
 
 type UpsertSandboxSettingsParams struct {
-	TenantID     string   `json:"tenantId"`
 	Enabled      bool     `json:"enabled"`
 	ApiUrl       string   `json:"apiUrl"`
 	ApiKey       *string  `json:"apiKey"`
@@ -381,7 +331,6 @@ type UpsertSandboxSettingsParams struct {
 // template（默认规格）仅在首次保存时写入；后续变更由 SetSandboxSpecs 负责更新。
 func (q *Queries) UpsertSandboxSettings(ctx context.Context, arg UpsertSandboxSettingsParams) (SandboxSetting, error) {
 	row := q.db.QueryRow(ctx, upsertSandboxSettings,
-		arg.TenantID,
 		arg.Enabled,
 		arg.ApiUrl,
 		arg.ApiKey,
@@ -398,7 +347,7 @@ func (q *Queries) UpsertSandboxSettings(ctx context.Context, arg UpsertSandboxSe
 	)
 	var i SandboxSetting
 	err := row.Scan(
-		&i.TenantID,
+		&i.ID,
 		&i.Enabled,
 		&i.ApiUrl,
 		&i.ApiKey,

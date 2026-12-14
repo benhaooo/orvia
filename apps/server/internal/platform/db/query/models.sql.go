@@ -11,22 +11,21 @@ import (
 )
 
 const clearDefaultModel = `-- name: ClearDefaultModel :exec
-update models set is_default = false where tenant_id = $1 and is_default
+update models set is_default = false where is_default
 `
 
-func (q *Queries) ClearDefaultModel(ctx context.Context, tenantID string) error {
-	_, err := q.db.Exec(ctx, clearDefaultModel, tenantID)
+func (q *Queries) ClearDefaultModel(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearDefaultModel)
 	return err
 }
 
 const createModel = `-- name: CreateModel :one
-insert into models (tenant_id, service_id, name, model, vision, context_window, compact_limit, max_output, price)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+insert into models (service_id, name, model, vision, context_window, compact_limit, max_output, price)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 returning id
 `
 
 type CreateModelParams struct {
-	TenantID      string          `json:"tenantId"`
 	ServiceID     string          `json:"serviceId"`
 	Name          string          `json:"name"`
 	Model         string          `json:"model"`
@@ -39,7 +38,6 @@ type CreateModelParams struct {
 
 func (q *Queries) CreateModel(ctx context.Context, arg CreateModelParams) (string, error) {
 	row := q.db.QueryRow(ctx, createModel,
-		arg.TenantID,
 		arg.ServiceID,
 		arg.Name,
 		arg.Model,
@@ -55,12 +53,11 @@ func (q *Queries) CreateModel(ctx context.Context, arg CreateModelParams) (strin
 }
 
 const createModelService = `-- name: CreateModelService :one
-insert into model_services (tenant_id, name, provider, api, base_url, credential)
-values ($1, $2, $3, $4, $5, $6) returning id
+insert into model_services (name, provider, api, base_url, credential)
+values ($1, $2, $3, $4, $5) returning id
 `
 
 type CreateModelServiceParams struct {
-	TenantID   string  `json:"tenantId"`
 	Name       string  `json:"name"`
 	Provider   string  `json:"provider"`
 	Api        string  `json:"api"`
@@ -70,7 +67,6 @@ type CreateModelServiceParams struct {
 
 func (q *Queries) CreateModelService(ctx context.Context, arg CreateModelServiceParams) (string, error) {
 	row := q.db.QueryRow(ctx, createModelService,
-		arg.TenantID,
 		arg.Name,
 		arg.Provider,
 		arg.Api,
@@ -83,16 +79,11 @@ func (q *Queries) CreateModelService(ctx context.Context, arg CreateModelService
 }
 
 const deleteModel = `-- name: DeleteModel :execrows
-delete from models where id = $1 and tenant_id = $2
+delete from models where id = $1
 `
 
-type DeleteModelParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) DeleteModel(ctx context.Context, arg DeleteModelParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteModel, arg.ID, arg.TenantID)
+func (q *Queries) DeleteModel(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteModel, id)
 	if err != nil {
 		return 0, err
 	}
@@ -100,16 +91,11 @@ func (q *Queries) DeleteModel(ctx context.Context, arg DeleteModelParams) (int64
 }
 
 const deleteModelService = `-- name: DeleteModelService :execrows
-delete from model_services where id = $1 and tenant_id = $2
+delete from model_services where id = $1
 `
 
-type DeleteModelServiceParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) DeleteModelService(ctx context.Context, arg DeleteModelServiceParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteModelService, arg.ID, arg.TenantID)
+func (q *Queries) DeleteModelService(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteModelService, id)
 	if err != nil {
 		return 0, err
 	}
@@ -126,14 +112,39 @@ func (q *Queries) DeleteServiceModels(ctx context.Context, serviceID string) err
 }
 
 const hasModelServices = `-- name: HasModelServices :one
-select exists (select 1 from model_services where tenant_id = $1)::bool
+select exists (select 1 from model_services)::bool
 `
 
-func (q *Queries) HasModelServices(ctx context.Context, tenantID string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasModelServices, tenantID)
+func (q *Queries) HasModelServices(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasModelServices)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const modelByID = `-- name: ModelByID :one
+select id, service_id, name, model, vision, context_window, compact_limit, max_output, price, is_default, enabled, created_at, updated_at from models where id = $1
+`
+
+func (q *Queries) ModelByID(ctx context.Context, id string) (Model, error) {
+	row := q.db.QueryRow(ctx, modelByID, id)
+	var i Model
+	err := row.Scan(
+		&i.ID,
+		&i.ServiceID,
+		&i.Name,
+		&i.Model,
+		&i.Vision,
+		&i.ContextWindow,
+		&i.CompactLimit,
+		&i.MaxOutput,
+		&i.Price,
+		&i.IsDefault,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const modelInUse = `-- name: ModelInUse :one
@@ -150,7 +161,7 @@ func (q *Queries) ModelInUse(ctx context.Context, id string) (bool, error) {
 const modelList = `-- name: ModelList :many
 select m.id, m.service_id, m.name, m.model, m.vision, m.context_window, m.compact_limit, m.max_output, m.price, m.is_default, m.enabled,
   (select count(*) from agents a where a.model_id = m.id)::int as used_by
-from models m where m.tenant_id = $1 order by m.created_at
+from models m order by m.created_at
 `
 
 type ModelListRow struct {
@@ -168,8 +179,8 @@ type ModelListRow struct {
 	UsedBy        int32           `json:"usedBy"`
 }
 
-func (q *Queries) ModelList(ctx context.Context, tenantID string) ([]ModelListRow, error) {
-	rows, err := q.db.Query(ctx, modelList, tenantID)
+func (q *Queries) ModelList(ctx context.Context) ([]ModelListRow, error) {
+	rows, err := q.db.Query(ctx, modelList)
 	if err != nil {
 		return nil, err
 	}
@@ -202,20 +213,14 @@ func (q *Queries) ModelList(ctx context.Context, tenantID string) ([]ModelListRo
 }
 
 const modelService = `-- name: ModelService :one
-select id, tenant_id, name, provider, api, base_url, credential, enabled, created_at, updated_at from model_services where id = $1 and tenant_id = $2
+select id, name, provider, api, base_url, credential, enabled, created_at, updated_at from model_services where id = $1
 `
 
-type ModelServiceParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) ModelService(ctx context.Context, arg ModelServiceParams) (ModelService, error) {
-	row := q.db.QueryRow(ctx, modelService, arg.ID, arg.TenantID)
+func (q *Queries) ModelService(ctx context.Context, id string) (ModelService, error) {
+	row := q.db.QueryRow(ctx, modelService, id)
 	var i ModelService
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Name,
 		&i.Provider,
 		&i.Api,
@@ -230,7 +235,7 @@ func (q *Queries) ModelService(ctx context.Context, arg ModelServiceParams) (Mod
 
 const modelServices = `-- name: ModelServices :many
 select id, name, provider, api, base_url, (credential is not null)::bool as has_key, enabled
-from model_services where tenant_id = $1 order by created_at
+from model_services order by created_at
 `
 
 type ModelServicesRow struct {
@@ -244,8 +249,8 @@ type ModelServicesRow struct {
 }
 
 // 不返回 credential：密钥只在 ResolveModel 和测试连接时解密使用。
-func (q *Queries) ModelServices(ctx context.Context, tenantID string) ([]ModelServicesRow, error) {
-	rows, err := q.db.Query(ctx, modelServices, tenantID)
+func (q *Queries) ModelServices(ctx context.Context) ([]ModelServicesRow, error) {
+	rows, err := q.db.Query(ctx, modelServices)
 	if err != nil {
 		return nil, err
 	}
@@ -276,14 +281,8 @@ const resolveModel = `-- name: ResolveModel :one
 select m.id, m.name, m.model, m.vision, m.context_window, m.compact_limit, m.max_output, m.price, m.enabled,
   s.id as service_id, s.name as service_name, s.provider, s.api, s.base_url, s.credential, s.enabled as service_enabled
 from models m join model_services s on s.id = m.service_id
-where m.tenant_id = $1
-  and case when $2::uuid is null then m.is_default else m.id = $2::uuid end
+where case when $1::uuid is null then m.is_default else m.id = $1::uuid end
 `
-
-type ResolveModelParams struct {
-	TenantID string  `json:"tenantId"`
-	ModelID  *string `json:"modelId"`
-}
 
 type ResolveModelRow struct {
 	ID             string          `json:"id"`
@@ -305,8 +304,8 @@ type ResolveModelRow struct {
 }
 
 // model_id 为 null 时取默认模型。
-func (q *Queries) ResolveModel(ctx context.Context, arg ResolveModelParams) (ResolveModelRow, error) {
-	row := q.db.QueryRow(ctx, resolveModel, arg.TenantID, arg.ModelID)
+func (q *Queries) ResolveModel(ctx context.Context, modelID *string) (ResolveModelRow, error) {
+	row := q.db.QueryRow(ctx, resolveModel, modelID)
 	var i ResolveModelRow
 	err := row.Scan(
 		&i.ID,
@@ -345,58 +344,22 @@ func (q *Queries) ServiceInUse(ctx context.Context, serviceID string) (bool, err
 }
 
 const setDefaultModel = `-- name: SetDefaultModel :execrows
-update models set is_default = true where id = $1 and tenant_id = $2
+update models set is_default = true where id = $1
 `
 
-type SetDefaultModelParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) SetDefaultModel(ctx context.Context, arg SetDefaultModelParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setDefaultModel, arg.ID, arg.TenantID)
+func (q *Queries) SetDefaultModel(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, setDefaultModel, id)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const tenantModel = `-- name: TenantModel :one
-select id, tenant_id, service_id, name, model, vision, context_window, compact_limit, max_output, price, is_default, enabled, created_at, updated_at from models where id = $1 and tenant_id = $2
-`
-
-type TenantModelParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) TenantModel(ctx context.Context, arg TenantModelParams) (Model, error) {
-	row := q.db.QueryRow(ctx, tenantModel, arg.ID, arg.TenantID)
-	var i Model
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.ServiceID,
-		&i.Name,
-		&i.Model,
-		&i.Vision,
-		&i.ContextWindow,
-		&i.CompactLimit,
-		&i.MaxOutput,
-		&i.Price,
-		&i.IsDefault,
-		&i.Enabled,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const updateModel = `-- name: UpdateModel :exec
 update models set name = $1, model = $2, vision = $3, context_window = $4,
   compact_limit = $5, max_output = $6, price = $7,
   enabled = $8, updated_at = now()
-where id = $9 and tenant_id = $10
+where id = $9
 `
 
 type UpdateModelParams struct {
@@ -409,7 +372,6 @@ type UpdateModelParams struct {
 	Price         json.RawMessage `json:"price"`
 	Enabled       bool            `json:"enabled"`
 	ID            string          `json:"id"`
-	TenantID      string          `json:"tenantId"`
 }
 
 func (q *Queries) UpdateModel(ctx context.Context, arg UpdateModelParams) error {
@@ -423,7 +385,6 @@ func (q *Queries) UpdateModel(ctx context.Context, arg UpdateModelParams) error 
 		arg.Price,
 		arg.Enabled,
 		arg.ID,
-		arg.TenantID,
 	)
 	return err
 }
@@ -432,7 +393,7 @@ const updateModelService = `-- name: UpdateModelService :exec
 update model_services set name = $1, provider = $2, api = $3, base_url = $4, enabled = $5,
   credential = case when $6::bool then $7 else credential end,
   updated_at = now()
-where id = $8 and tenant_id = $9
+where id = $8
 `
 
 type UpdateModelServiceParams struct {
@@ -444,7 +405,6 @@ type UpdateModelServiceParams struct {
 	SetCredential bool    `json:"setCredential"`
 	Credential    *string `json:"credential"`
 	ID            string  `json:"id"`
-	TenantID      string  `json:"tenantId"`
 }
 
 // set_credential 为 false 时保留原密钥。
@@ -458,7 +418,6 @@ func (q *Queries) UpdateModelService(ctx context.Context, arg UpdateModelService
 		arg.SetCredential,
 		arg.Credential,
 		arg.ID,
-		arg.TenantID,
 	)
 	return err
 }

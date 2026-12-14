@@ -91,7 +91,7 @@ func (l *Listener) sync(ctx context.Context) {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
 	want := map[string]*App{}
-	for _, a := range l.Feishu.Apps() {
+	if a, err := l.Feishu.Current(); err == nil {
 		want[a.AppID] = a
 	}
 	l.mu.Lock()

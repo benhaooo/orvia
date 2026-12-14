@@ -32,7 +32,7 @@ func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
 	var rows []query.MergeQueuedRunsRow
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		var err error
-		rows, err = query.New(tx).MergeQueuedRuns(ctx, query.MergeQueuedRunsParams{LeadID: &lead.ID, TenantID: lead.TenantID, AfterSeq: int32(afterSeq), ConversationID: lead.ConversationID, UserID: lead.UserID})
+		rows, err = query.New(tx).MergeQueuedRuns(ctx, query.MergeQueuedRunsParams{LeadID: &lead.ID, AfterSeq: int32(afterSeq), ConversationID: lead.ConversationID, UserID: lead.UserID})
 		if err != nil {
 			return err
 		}
@@ -40,7 +40,7 @@ func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
 			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
 		})
 		for _, row := range rows {
-			if _, err := events.Emit(ctx, tx, lead.TenantID, lead.ConversationID, &row.ID, events.RunMergedData{Into: lead.ID}); err != nil {
+			if _, err := events.Emit(ctx, tx, lead.ConversationID, &row.ID, events.RunMergedData{Into: lead.ID}); err != nil {
 				return err
 			}
 		}
@@ -53,7 +53,7 @@ func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
 	out := make([]*run, 0, len(rows))
 	for _, row := range rows {
 		m := &run{RunRow: query.RunRow{
-			ID: row.ID, TenantID: lead.TenantID, ConversationID: lead.ConversationID, AgentID: lead.AgentID,
+			ID: row.ID, ConversationID: lead.ConversationID, AgentID: lead.AgentID,
 			UserID: lead.UserID, Status: string(StatusMerged), Prompt: row.Prompt, Source: row.Source,
 		}}
 		_ = json.Unmarshal(row.Source, &m.Source)
@@ -94,7 +94,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		}
 	}
 
-	cfg, err := w.Models.Resolve(ctx, r.TenantID, ag.ModelID)
+	cfg, err := w.Models.Resolve(ctx, ag.ModelID)
 	if err != nil {
 		return agent.RunResult{}, nil, err
 	}
@@ -120,7 +120,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		toolNames = kept
 	}
 	tc := &tools.Context{
-		TenantID: r.TenantID, RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
+		RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
 		UserName: userName, Feishu: identity, Confirm: sink,
 	}
 	if r.UserID != nil {
@@ -135,7 +135,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	defer conn.Close()
 	toolset = append(toolset, conn.Tools...)
 	info := sandbox.RunInfo{
-		TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
+		ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
 		OnOutputs: func(list []sandbox.LiveOutput) { web.outputs(events.OutputsData{Files: list}) },
 	}
 	// save_to_feishu 由 sandbox 包实现，但开关属于飞书工具包。是否挂上不看提问的人有没有关联飞书，群聊里换人发言工具列表才不变；
@@ -149,8 +149,8 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	}
 	box := w.Sandbox.ForRun(ctx, info, slices.Contains(toolNames, tools.Computer), agentSkills(ag.Skills), sandbox.ParseComputer(ag.Computer))
 	toolset = append(toolset, box.Tools...)
-	labels := w.Connectors.Labels(ctx, r.TenantID)
-	descs := w.Connectors.Descs(ctx, r.TenantID)
+	labels := w.Connectors.Labels(ctx)
+	descs := w.Connectors.Descs(ctx)
 	describe := func(name string) ToolInfo {
 		info := ToolInfo{Label: tools.Label(name), Desc: descs[name]}
 		if l, ok := labels[name]; ok {
@@ -260,16 +260,17 @@ func (w *Worker) requester(ctx context.Context, r *run) (string, *tools.Identity
 	}
 	appID := r.Source.AppID
 	if r.Source.Type != SourceFeishu {
-		appID, _ = w.q.FirstFeishuAppID(ctx, r.TenantID)
+		app, err := w.Feishu.Current()
+		if err != nil {
+			return name, nil
+		}
+		appID = app.AppID
 	}
-	if appID == "" {
-		return name, nil
-	}
-	ident, err := w.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: *r.UserID, AppID: appID})
+	openID, err := w.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: *r.UserID, AppID: appID})
 	if err != nil {
 		return name, nil
 	}
-	return name, &tools.Identity{AppID: appID, OpenID: ident.ExternalID}
+	return name, &tools.Identity{AppID: appID, OpenID: openID}
 }
 
 func (w *Worker) sinkFor(r *run, task *taskInfo, web *WebSink) Sink {
@@ -298,8 +299,8 @@ func (w *Worker) taskInfo(ctx context.Context, taskID string) *taskInfo {
 	}
 	info := &taskInfo{task: t}
 	info.ownerName, _ = w.q.UserName(ctx, t.UserID)
-	if ident, err := w.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: t.UserID, AppID: t.Target.AppID}); err == nil {
-		info.ownerOpenID = ident.ExternalID
+	if openID, err := w.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: t.UserID, AppID: t.Target.AppID}); err == nil {
+		info.ownerOpenID = openID
 	}
 	if t.Target.Type == "feishu_chat" {
 		info.target = "飞书群「" + t.Target.Label + "」"

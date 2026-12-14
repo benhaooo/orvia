@@ -23,10 +23,9 @@ func TestStoppedRunDoesNotStart(t *testing.T) {
 	pool := dbtest.Pool(t)
 	ctx := context.Background()
 	q := query.New(pool)
-	tenant := scalar(t, pool, `insert into tenants (slug, name) values ('runs-' || gen_random_uuid(), 't') returning id`)
-	agent := scalar(t, pool, `insert into agents (tenant_id, name, system_prompt, persona) values ($1, 'a', 'p', '{}') returning id`, tenant)
-	conv := scalar(t, pool, `insert into conversations (tenant_id, agent_id, kind) values ($1, $2, 'web') returning id`, tenant, agent)
-	run, err := q.InsertRun(ctx, query.InsertRunParams{TenantID: tenant, ConversationID: conv, AgentID: agent, Prompt: "hi", Source: []byte(`{"type":"web"}`)})
+	agent := scalar(t, pool, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
+	conv := scalar(t, pool, `insert into conversations (agent_id, kind) values ($1, 'web') returning id`, agent)
+	run, err := q.InsertRun(ctx, query.InsertRunParams{ConversationID: conv, AgentID: agent, Prompt: "hi", Source: []byte(`{"type":"web"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,14 +51,13 @@ func TestStoppedRunDoesNotStart(t *testing.T) {
 func TestDisabledMemberCannotMessageTheBot(t *testing.T) {
 	pool := dbtest.Pool(t)
 	ctx := context.Background()
-	tenant := scalar(t, pool, `insert into tenants (slug, name) values ('runs-' || gen_random_uuid(), 't') returning id`)
-	user := scalar(t, pool, `insert into users (tenant_id, name, role, status) values ($1, '甲', 'member', 'disabled') returning id`, tenant)
+	user := scalar(t, pool, `insert into users (name, role, status) values ('甲', 'member', 'disabled') returning id`)
 	openID := scalar(t, pool, `select 'ou_' || gen_random_uuid()`)
-	scalar(t, pool, `insert into external_identities (tenant_id, user_id, provider, app_id, external_id) values ($1, $2, 'feishu', 'cli_test', $3) returning id`,
-		tenant, user, openID)
+	scalar(t, pool, `insert into external_identities (user_id, provider, app_id, external_id) values ($1, 'feishu', 'cli_test', $2) returning id`,
+		user, openID)
 
 	e := &Enqueuer{pool: pool, q: query.New(pool)}
-	if _, err := e.feishuUser(ctx, tenant, "cli_test", openID, ""); !errors.Is(err, errDisabled) {
+	if _, err := e.feishuUser(ctx, "cli_test", openID, ""); !errors.Is(err, errDisabled) {
 		t.Fatalf("disabled member: %v", err)
 	}
 	if active, err := e.q.UserActive(ctx, user); err != nil || active {
@@ -69,7 +67,7 @@ func TestDisabledMemberCannotMessageTheBot(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update users set status = 'active' where id = $1`, user); err != nil {
 		t.Fatal(err)
 	}
-	if id, err := e.feishuUser(ctx, tenant, "cli_test", openID, ""); err != nil || id != user {
+	if id, err := e.feishuUser(ctx, "cli_test", openID, ""); err != nil || id != user {
 		t.Fatalf("active member: %s %v", id, err)
 	}
 }

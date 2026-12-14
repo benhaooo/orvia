@@ -13,7 +13,6 @@ import (
 )
 
 type Context struct {
-	TenantID       string
 	RunID          string
 	AgentID        string
 	ConversationID string

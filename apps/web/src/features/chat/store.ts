@@ -170,7 +170,7 @@ export const useChat = create<ChatState>((set, get) => ({
     let id = get().activeId;
     if (!id) {
       const conv = await api<ConversationSummary>("/api/conversations", {
-        body: { agentId: agentId ?? get().agentId ?? undefined },
+        body: { agentId },
       });
       queryClient.setQueryData<ConversationSummary[]>(chatKeys.conversations, (list) => [
         conv,

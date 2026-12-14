@@ -98,7 +98,7 @@ func (h *OAuthHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res.Login {
-		if err := h.Sessions.Create(r.Context(), w, res.UserID, res.TenantID); err != nil {
+		if err := h.Sessions.Create(r.Context(), w, res.UserID); err != nil {
 			slog.Error("create session", "err", err)
 			h.page(w, http.StatusInternalServerError, "error", "登录失败", "请稍后重试。")
 			return
@@ -114,5 +114,6 @@ func (h *OAuthHandlers) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OAuthHandlers) page(w http.ResponseWriter, status int, kind, title, text string) {
-	RenderPage(w, status, kind, title, text, h.Feishu.FirstApp())
+	bot, _ := h.Feishu.Current()
+	RenderPage(w, status, kind, title, text, bot)
 }

@@ -49,8 +49,7 @@ type SetupInput struct {
 }
 
 type Account struct {
-	UserID   string
-	TenantID string
+	UserID string
 }
 
 // Setup 创建首位管理员并设置企业名称，仅在系统尚无管理员时允许执行。
@@ -82,27 +81,23 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, ip string) (*Account
 	var acc Account
 	err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		t, err := q.SignInTenant(ctx)
-		if err != nil {
+		if err := q.AdminLock(ctx); err != nil {
 			return err
 		}
-		if err := q.AdminLock(ctx, t.ID); err != nil {
-			return err
-		}
-		if has, err := q.HasAdmin(ctx, t.ID); err != nil || has {
+		if has, err := q.HasAdmin(ctx); err != nil || has {
 			if err == nil {
 				err = apperr.Invalidf("已经创建过管理员了，请直接登录。")
 			}
 			return err
 		}
-		if err := q.SetTenantName(ctx, query.SetTenantNameParams{ID: t.ID, Name: company}); err != nil {
+		if err := q.SetDeploymentName(ctx, company); err != nil {
 			return err
 		}
-		id, err := q.CreateAccount(ctx, query.CreateAccountParams{TenantID: t.ID, Name: name, Role: "admin", Email: &email, PasswordHash: &hash})
+		id, err := q.CreateAccount(ctx, query.CreateAccountParams{Name: name, Role: "admin", Email: &email, PasswordHash: &hash})
 		if db.UniqueViolation(err) {
 			return apperr.Invalidf("这个邮箱已经被别的成员使用了")
 		}
-		acc = Account{UserID: id, TenantID: t.ID}
+		acc = Account{UserID: id}
 		return err
 	})
 	if err != nil {
@@ -119,12 +114,12 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (*Accou
 	if err := s.throttled(ctx, limits...); err != nil {
 		return nil, err
 	}
-	t, err := s.q.SignInTenant(ctx)
+	t, err := s.q.Deployment(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var hash *string
-	u, err := s.q.UserByEmail(ctx, query.UserByEmailParams{TenantID: t.ID, Email: email})
+	u, err := s.q.UserByEmail(ctx, email)
 	switch {
 	case err == nil:
 		hash = u.PasswordHash
@@ -142,11 +137,11 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (*Accou
 	if u.Role != "admin" && !t.MemberPasswordLogin {
 		return nil, apperr.Invalidf("管理员没有开放成员用账号密码登录，请使用页面上的其他登录方式。")
 	}
-	return &Account{UserID: u.ID, TenantID: u.TenantID}, nil
+	return &Account{UserID: u.ID}, nil
 }
 
 // ChangePassword 用于用户自助修改密码，必须先校验当前密码。
-func (s *Service) ChangePassword(ctx context.Context, tenantID, userID, current, next string) error {
+func (s *Service) ChangePassword(ctx context.Context, userID, current, next string) error {
 	limits := []limit{{"user:" + userID, 10}}
 	if err := s.throttled(ctx, limits...); err != nil {
 		return err
@@ -166,6 +161,6 @@ func (s *Service) ChangePassword(ctx context.Context, tenantID, userID, current,
 		return err
 	}
 	h := crypto.HashPassword(next)
-	_, err = s.q.SetUserPassword(ctx, query.SetUserPasswordParams{ID: userID, TenantID: tenantID, PasswordHash: &h})
+	_, err = s.q.SetUserPassword(ctx, query.SetUserPasswordParams{ID: userID, PasswordHash: &h})
 	return err
 }

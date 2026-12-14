@@ -167,7 +167,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) (handled bool, err erro
 	if !started {
 		return false, nil
 	}
-	web := NewWebSink(w.Pool, r.TenantID, r.ConversationID, r.ID)
+	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
 	sink = w.sinkFor(r, task, web)
 	sink.Start(ctx)
 	res, files, err := w.runAgent(ctx, r, conv, ag, task, sink, web)

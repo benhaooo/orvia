@@ -11,11 +11,11 @@ import (
 )
 
 const activeMembers = `-- name: ActiveMembers :one
-select count(*)::int from users where tenant_id = $1 and status = 'active'
+select count(*)::int from users where status = 'active'
 `
 
-func (q *Queries) ActiveMembers(ctx context.Context, tenantID string) (int32, error) {
-	row := q.db.QueryRow(ctx, activeMembers, tenantID)
+func (q *Queries) ActiveMembers(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, activeMembers)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -26,14 +26,9 @@ select r.user_id, (case when r.source->>'type' = 'scheduled' then 'scheduled' wh
          when c.kind = 'feishu_group' then 'feishu_group' else 'feishu_p2p' end)::text as entry,
        count(*)::int as runs
 from runs r join conversations c on c.id = r.conversation_id
-where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
+where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
 group by 1, 2
 `
-
-type AtlasFlowsParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
 
 type AtlasFlowsRow struct {
 	UserID *string `json:"userId"`
@@ -41,8 +36,8 @@ type AtlasFlowsRow struct {
 	Runs   int32   `json:"runs"`
 }
 
-func (q *Queries) AtlasFlows(ctx context.Context, arg AtlasFlowsParams) ([]AtlasFlowsRow, error) {
-	rows, err := q.db.Query(ctx, atlasFlows, arg.TenantID, arg.Days)
+func (q *Queries) AtlasFlows(ctx context.Context, days int32) ([]AtlasFlowsRow, error) {
+	rows, err := q.db.Query(ctx, atlasFlows, days)
 	if err != nil {
 		return nil, err
 	}
@@ -63,13 +58,8 @@ func (q *Queries) AtlasFlows(ctx context.Context, arg AtlasFlowsParams) ([]Atlas
 
 const atlasNames = `-- name: AtlasNames :many
 select distinct u.id, u.name from runs r join users u on u.id = r.user_id
-where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
+where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
 `
-
-type AtlasNamesParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
 
 type AtlasNamesRow struct {
 	ID   string `json:"id"`
@@ -77,8 +67,8 @@ type AtlasNamesRow struct {
 }
 
 // 回放中出现的所有成员名称（不限于排行靠前的成员）。
-func (q *Queries) AtlasNames(ctx context.Context, arg AtlasNamesParams) ([]AtlasNamesRow, error) {
-	rows, err := q.db.Query(ctx, atlasNames, arg.TenantID, arg.Days)
+func (q *Queries) AtlasNames(ctx context.Context, days int32) ([]AtlasNamesRow, error) {
+	rows, err := q.db.Query(ctx, atlasNames, days)
 	if err != nil {
 		return nil, err
 	}
@@ -101,18 +91,13 @@ const atlasPeople = `-- name: AtlasPeople :one
 select coalesce(json_agg(d order by d.runs desc, d.last desc), '[]')::json from (
   select u.id, u.name, u.avatar_url as "avatarUrl", count(*)::int as runs, max(r.created_at) as last
   from runs r join users u on u.id = r.user_id
-  where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
+  where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
   group by u.id order by runs desc, max(r.created_at) desc limit 12
 ) d
 `
 
-type AtlasPeopleParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
-
-func (q *Queries) AtlasPeople(ctx context.Context, arg AtlasPeopleParams) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, atlasPeople, arg.TenantID, arg.Days)
+func (q *Queries) AtlasPeople(ctx context.Context, days int32) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, atlasPeople, days)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -125,18 +110,13 @@ select coalesce(json_agg(d order by d.at), '[]')::json from (
               when c.kind = 'feishu_group' then 'feishu_group' else 'feishu_p2p' end as entry,
          r.status, r.created_at as at, r.finished_at as "finishedAt"
   from runs r join conversations c on c.id = r.conversation_id
-  where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
+  where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
   order by r.created_at desc limit 400
 ) d
 `
 
-type AtlasReplayRunsParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
-
-func (q *Queries) AtlasReplayRuns(ctx context.Context, arg AtlasReplayRunsParams) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, atlasReplayRuns, arg.TenantID, arg.Days)
+func (q *Queries) AtlasReplayRuns(ctx context.Context, days int32) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, atlasReplayRuns, days)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -146,18 +126,13 @@ const atlasReplayTools = `-- name: AtlasReplayTools :one
 select coalesce(json_agg(d order by d.at), '[]')::json from (
   select l.run_id as "runId", l.tool, not l.is_error as ok, l.created_at as at, l.duration_ms as ms
   from audit_logs l
-  where l.run_id in (select r.id from runs r where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
+  where l.run_id in (select r.id from runs r where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
                      order by r.created_at desc limit 400)
 ) d
 `
 
-type AtlasReplayToolsParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
-
-func (q *Queries) AtlasReplayTools(ctx context.Context, arg AtlasReplayToolsParams) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, atlasReplayTools, arg.TenantID, arg.Days)
+func (q *Queries) AtlasReplayTools(ctx context.Context, days int32) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, atlasReplayTools, days)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -167,13 +142,8 @@ const atlasTotals = `-- name: AtlasTotals :one
 
 select count(*)::int as runs, count(distinct r.user_id)::int as users,
        coalesce(sum((r.usage->>'totalTokens')::bigint), 0)::bigint as tokens
-from runs r where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
+from runs r where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
 `
-
-type AtlasTotalsParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
 
 type AtlasTotalsRow struct {
 	Runs   int32 `json:"runs"`
@@ -184,8 +154,8 @@ type AtlasTotalsRow struct {
 // 管理后台全景图（Atlas）：统计一段时间内各入口的成员活跃情况及 Agent 访问的资源。
 // 入口类型（entry）的判定逻辑需与 runs.EntryOf 保持一致。
 // 已合并到其他回复中的消息（status = 'merged'）不计入统计，因为它们没有单独的回复。
-func (q *Queries) AtlasTotals(ctx context.Context, arg AtlasTotalsParams) (AtlasTotalsRow, error) {
-	row := q.db.QueryRow(ctx, atlasTotals, arg.TenantID, arg.Days)
+func (q *Queries) AtlasTotals(ctx context.Context, days int32) (AtlasTotalsRow, error) {
+	row := q.db.QueryRow(ctx, atlasTotals, days)
 	var i AtlasTotalsRow
 	err := row.Scan(&i.Runs, &i.Users, &i.Tokens)
 	return i, err

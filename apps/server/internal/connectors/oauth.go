@@ -374,7 +374,7 @@ func (s *Service) CompleteAuthorization(ctx context.Context, me *auth.User, code
 	if err != nil {
 		return "", errors.New("授权链接已过期，请重新发起")
 	}
-	c, err := s.get(ctx, me.TenantID, st.C)
+	c, err := s.get(ctx, st.C)
 	if err != nil {
 		return "", errors.New("连接器已被删除")
 	}
@@ -389,15 +389,15 @@ func (s *Service) CompleteAuthorization(ctx context.Context, me *auth.User, code
 	if err != nil {
 		return "", err
 	}
-	if err := s.saveToken(ctx, s.q, c.ID, me.ID, c.TenantID, tok); err != nil {
+	if err := s.saveToken(ctx, s.q, c.ID, me.ID, tok); err != nil {
 		return "", err
 	}
 	return c.Name, nil
 }
 
-func (s *Service) saveToken(ctx context.Context, q *query.Queries, connectorID, userID, tenantID string, tok *tokenResponse) error {
+func (s *Service) saveToken(ctx context.Context, q *query.Queries, connectorID, userID string, tok *tokenResponse) error {
 	p := query.UpsertConnectorTokenParams{
-		ConnectorID: connectorID, UserID: userID, TenantID: tenantID,
+		ConnectorID: connectorID, UserID: userID,
 		AccessToken: s.box.Encrypt(tok.AccessToken), Scope: tok.Scope,
 	}
 	if tok.RefreshToken != "" {
@@ -446,7 +446,7 @@ func (s *Service) accessToken(ctx context.Context, c *query.Connector, userID st
 		if tok.RefreshToken == "" {
 			tok.RefreshToken = rt
 		}
-		if err := s.saveToken(ctx, q, c.ID, userID, c.TenantID, tok); err != nil {
+		if err := s.saveToken(ctx, q, c.ID, userID, tok); err != nil {
 			return err
 		}
 		token = tok.AccessToken

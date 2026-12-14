@@ -62,9 +62,9 @@ type cellStyle struct {
 // sheet 在服务进程里用 excelize 把 xlsx 解析成表格 JSON。大文件由 PreviewOf 改走 office，这里不会遇到。
 type sheet struct{}
 
-func (sheet) ready(context.Context, string) error { return nil }
+func (sheet) ready(context.Context) error { return nil }
 
-func (sheet) produce(_ context.Context, _ string, f source) (out PreviewContent, err error) {
+func (sheet) produce(_ context.Context, f source) (out PreviewContent, err error) {
 	// excelize 遇到结构异常的文件可能 panic，当成文件无法预览处理。
 	defer func() {
 		if recover() != nil {

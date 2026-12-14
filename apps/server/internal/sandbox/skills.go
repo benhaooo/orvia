@@ -18,8 +18,8 @@ type runSkill struct {
 	archive           []byte
 }
 
-func (s *Service) runSkills(ctx context.Context, tenantID string, allowed []string) []runSkill {
-	installed, err := s.q.EnabledSkillArchives(ctx, tenantID)
+func (s *Service) runSkills(ctx context.Context, allowed []string) []runSkill {
+	installed, err := s.q.EnabledSkillArchives(ctx)
 	if err != nil {
 		slog.Warn("skills for run", "err", err)
 		return nil

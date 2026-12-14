@@ -47,7 +47,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 
 	a := h.Sessions.Admin
 	mux.Handle("GET /api/admin/sign-in", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-		st, err := h.SignIn.Settings(r.Context(), u.TenantID)
+		st, err := h.SignIn.Settings(r.Context())
 		if err != nil {
 			return err
 		}
@@ -58,7 +58,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if err := httpx.Decode(r, &in); err != nil {
 			return err
 		}
-		if err := h.SignIn.SaveSettings(r.Context(), u.TenantID, in); err != nil {
+		if err := h.SignIn.SaveSettings(r.Context(), in); err != nil {
 			return err
 		}
 		return httpx.OK(w, map[string]bool{"ok": true})
@@ -68,7 +68,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if err := httpx.Decode(r, &in); err != nil {
 			return err
 		}
-		p, err := h.SignIn.CreateProvider(r.Context(), u.TenantID, in)
+		p, err := h.SignIn.CreateProvider(r.Context(), in)
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if err := httpx.Decode(r, &in); err != nil {
 			return err
 		}
-		p, err := h.SignIn.UpdateProvider(r.Context(), u.TenantID, id, in)
+		p, err := h.SignIn.UpdateProvider(r.Context(), id, in)
 		if err != nil {
 			return err
 		}
@@ -94,7 +94,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if err != nil {
 			return err
 		}
-		if err := h.SignIn.DeleteProvider(r.Context(), u.TenantID, id); err != nil {
+		if err := h.SignIn.DeleteProvider(r.Context(), id); err != nil {
 			return err
 		}
 		return httpx.OK(w, map[string]bool{"ok": true})
@@ -119,7 +119,7 @@ func (h *Handlers) setup(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := h.Sessions.Create(r.Context(), w, acc.UserID, acc.TenantID); err != nil {
+	if err := h.Sessions.Create(r.Context(), w, acc.UserID); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -137,7 +137,7 @@ func (h *Handlers) login(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := h.Sessions.Create(r.Context(), w, acc.UserID, acc.TenantID); err != nil {
+	if err := h.Sessions.Create(r.Context(), w, acc.UserID); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -151,7 +151,7 @@ func (h *Handlers) changePassword(w http.ResponseWriter, r *http.Request, u *aut
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := h.SignIn.ChangePassword(r.Context(), u.TenantID, u.ID, in.Current, in.Password); err != nil {
+	if err := h.SignIn.ChangePassword(r.Context(), u.ID, in.Current, in.Password); err != nil {
 		return err
 	}
 	if err := h.Sessions.EndOthers(r.Context(), u.ID, r); err != nil {
@@ -172,7 +172,7 @@ func (h *Handlers) start(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 	acc, next, err := h.SignIn.Callback(w, r)
 	if err == nil {
-		err = h.Sessions.Create(r.Context(), w, acc.UserID, acc.TenantID)
+		err = h.Sessions.Create(r.Context(), w, acc.UserID)
 	}
 	if err != nil {
 		h.fail(w, r, err)

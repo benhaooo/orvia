@@ -88,7 +88,7 @@ func (h *Handlers) download(w http.ResponseWriter, r *http.Request, u *auth.User
 		return err
 	}
 	ctx := r.Context()
-	f, err := h.Files.q.FileContent(ctx, query.FileContentParams{ID: id, TenantID: u.TenantID})
+	f, err := h.Files.q.FileContent(ctx, id)
 	if err != nil {
 		return httpx.NotFound()
 	}
@@ -141,7 +141,7 @@ func (h *Handlers) upload(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	if err != nil {
 		return err
 	}
-	f, err := h.Files.Upload(r.Context(), Scope{TenantID: u.TenantID, ConversationID: id, UserID: u.ID}, header.Filename, data)
+	f, err := h.Files.Upload(r.Context(), Scope{ConversationID: id, UserID: u.ID}, header.Filename, data)
 	if err != nil {
 		return err
 	}
@@ -154,18 +154,19 @@ func (h *Handlers) saveToFeishu(w http.ResponseWriter, r *http.Request, u *auth.
 		return err
 	}
 	ctx := r.Context()
-	f, err := h.Files.q.FileContent(ctx, query.FileContentParams{ID: id, TenantID: u.TenantID})
+	f, err := h.Files.q.FileContent(ctx, id)
 	if err != nil {
 		return httpx.NotFound()
 	}
 	if err := h.visible(r, u, f.ConversationID); err != nil {
 		return err
 	}
-	appID, err := h.Files.q.FirstFeishuAppID(ctx, u.TenantID)
-	if err != nil || appID == "" {
+	app, err := h.Feishu.Current()
+	if err != nil {
 		return httpx.BadRequest("还没有接入飞书")
 	}
-	on, err := h.Files.q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: u.TenantID, Kind: feishu.PackKind})
+	appID := app.AppID
+	on, err := h.Files.q.EnabledPackTools(ctx, feishu.PackKind)
 	if err != nil {
 		return err
 	}
@@ -202,7 +203,7 @@ func (h *Handlers) previewState(w http.ResponseWriter, r *http.Request, u *auth.
 	if err != nil {
 		return err
 	}
-	st, err := h.Files.PreviewState(r.Context(), u.TenantID, f)
+	st, err := h.Files.PreviewState(r.Context(), f)
 	if err != nil {
 		return err
 	}
@@ -214,7 +215,7 @@ func (h *Handlers) previewContent(w http.ResponseWriter, r *http.Request, u *aut
 	if err != nil {
 		return err
 	}
-	c, err := h.Files.PreviewContent(r.Context(), u.TenantID, f)
+	c, err := h.Files.PreviewContent(r.Context(), f)
 	if err != nil {
 		return err
 	}
@@ -233,7 +234,7 @@ func (h *Handlers) previewFile(r *http.Request, u *auth.User) (query.PreviewFile
 	if err != nil {
 		return query.PreviewFileRow{}, err
 	}
-	f, err := h.Files.PreviewFile(r.Context(), u.TenantID, id)
+	f, err := h.Files.PreviewFile(r.Context(), id)
 	if err != nil {
 		return f, err
 	}

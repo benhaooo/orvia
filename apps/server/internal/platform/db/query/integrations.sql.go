@@ -11,11 +11,10 @@ import (
 )
 
 const createChannel = `-- name: CreateChannel :exec
-insert into channels (tenant_id, type, name, app_id, secret, settings, agent_id, enabled) values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into channels (type, name, app_id, secret, settings, agent_id, enabled) values ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type CreateChannelParams struct {
-	TenantID string          `json:"tenantId"`
 	Type     string          `json:"type"`
 	Name     string          `json:"name"`
 	AppID    string          `json:"appId"`
@@ -27,7 +26,6 @@ type CreateChannelParams struct {
 
 func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) error {
 	_, err := q.db.Exec(ctx, createChannel,
-		arg.TenantID,
 		arg.Type,
 		arg.Name,
 		arg.AppID,
@@ -39,21 +37,38 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) er
 	return err
 }
 
+const feishuChannel = `-- name: FeishuChannel :one
+select id, type, name, app_id, agent_id, enabled, created_at, secret, settings, updated_at from channels where type = 'feishu'
+`
+
+func (q *Queries) FeishuChannel(ctx context.Context) (Channel, error) {
+	row := q.db.QueryRow(ctx, feishuChannel)
+	var i Channel
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Name,
+		&i.AppID,
+		&i.AgentID,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.Secret,
+		&i.Settings,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const feishuStats = `-- name: FeishuStats :one
 select
   (select count(*)::int from user_tokens t where t.provider = 'feishu' and t.app_id = $1
      and (t.refresh_expires_at is null or t.refresh_expires_at > now())) as authorized,
   (select count(*)::int from external_identities e where e.provider = 'feishu' and e.app_id = $1) as linked,
-  (select count(*)::int from runs r where r.tenant_id = $2 and r.source->>'type' = 'feishu' and r.source->>'appId' = $1::text
+  (select count(*)::int from runs r where r.source->>'type' = 'feishu' and r.source->>'appId' = $1::text
      and r.created_at > now() - interval '7 days') as runs7d,
-  (select count(distinct r.user_id)::int from runs r where r.tenant_id = $2 and r.source->>'type' = 'feishu' and r.source->>'appId' = $1::text
+  (select count(distinct r.user_id)::int from runs r where r.source->>'type' = 'feishu' and r.source->>'appId' = $1::text
      and r.created_at > now() - interval '7 days') as people7d
 `
-
-type FeishuStatsParams struct {
-	AppID    string `json:"appId"`
-	TenantID string `json:"tenantId"`
-}
 
 type FeishuStatsRow struct {
 	Authorized int32 `json:"authorized"`
@@ -62,8 +77,8 @@ type FeishuStatsRow struct {
 	People7d   int32 `json:"people7d"`
 }
 
-func (q *Queries) FeishuStats(ctx context.Context, arg FeishuStatsParams) (FeishuStatsRow, error) {
-	row := q.db.QueryRow(ctx, feishuStats, arg.AppID, arg.TenantID)
+func (q *Queries) FeishuStats(ctx context.Context, appID string) (FeishuStatsRow, error) {
+	row := q.db.QueryRow(ctx, feishuStats, appID)
 	var i FeishuStatsRow
 	err := row.Scan(
 		&i.Authorized,
@@ -87,29 +102,6 @@ type SetChannelSecretParams struct {
 func (q *Queries) SetChannelSecret(ctx context.Context, arg SetChannelSecretParams) error {
 	_, err := q.db.Exec(ctx, setChannelSecret, arg.ID, arg.Secret, arg.Settings)
 	return err
-}
-
-const tenantFeishuChannel = `-- name: TenantFeishuChannel :one
-select id, tenant_id, type, name, app_id, agent_id, enabled, created_at, secret, settings, updated_at from channels where tenant_id = $1 and type = 'feishu' order by created_at limit 1
-`
-
-func (q *Queries) TenantFeishuChannel(ctx context.Context, tenantID string) (Channel, error) {
-	row := q.db.QueryRow(ctx, tenantFeishuChannel, tenantID)
-	var i Channel
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.Type,
-		&i.Name,
-		&i.AppID,
-		&i.AgentID,
-		&i.Enabled,
-		&i.CreatedAt,
-		&i.Secret,
-		&i.Settings,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const updateFeishuChannel = `-- name: UpdateFeishuChannel :exec

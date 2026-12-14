@@ -39,8 +39,8 @@ type View struct {
 	Running   bool       `json:"running"`
 }
 
-func (s *Service) Agents(ctx context.Context, tenantID string) ([]query.AgentSummariesRow, error) {
-	return s.q.AgentSummaries(ctx, tenantID)
+func (s *Service) Agents(ctx context.Context) ([]query.AgentSummariesRow, error) {
+	return s.q.AgentSummaries(ctx)
 }
 
 func (s *Service) List(ctx context.Context, u *auth.User) ([]View, error) {
@@ -56,7 +56,7 @@ func (s *Service) List(ctx context.Context, u *auth.User) ([]View, error) {
 	if len(all) == 0 {
 		return []View{}, nil
 	}
-	agents, err := s.q.AgentSummaries(ctx, u.TenantID)
+	agents, err := s.q.AgentSummaries(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -85,26 +85,21 @@ func (s *Service) List(ctx context.Context, u *auth.User) ([]View, error) {
 }
 
 func (s *Service) Create(ctx context.Context, u *auth.User, agentID string) (*View, error) {
-	noAgent := apperr.Invalidf("没有可用的智能体")
-	var ag query.TenantAgentRow
-	var err error
-	if agentID != "" {
-		if !httpx.IsUUID(agentID) {
-			return nil, noAgent
-		}
-		ag, err = s.q.TenantAgent(ctx, query.TenantAgentParams{ID: agentID, TenantID: u.TenantID})
-	} else {
-		var first query.FirstAgentRow
-		first, err = s.q.FirstAgent(ctx, u.TenantID)
-		ag = query.TenantAgentRow(first)
+	noAgent := apperr.Invalidf("这个智能体不存在了，请重新选择")
+	if agentID == "" {
+		return nil, apperr.Invalidf("请先选择智能体")
 	}
+	if !httpx.IsUUID(agentID) {
+		return nil, noAgent
+	}
+	ag, err := s.q.AgentRef(ctx, agentID)
 	if db.NoRows(err) {
 		return nil, noAgent
 	}
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.q.CreateConversation(ctx, query.CreateConversationParams{TenantID: u.TenantID, AgentID: ag.ID, Kind: "web", UserID: &u.ID})
+	c, err := s.q.CreateConversation(ctx, query.CreateConversationParams{AgentID: ag.ID, Kind: "web", UserID: &u.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -142,16 +137,16 @@ func (s *Service) Remove(ctx context.Context, u *auth.User, id string) error {
 
 var errResync = errors.New("snapshot required")
 
-func (s *Service) liveCursor(ctx context.Context, tenantID, conversationID string) (int64, error) {
-	return s.q.LatestLiveEventID(ctx, query.LatestLiveEventIDParams{TenantID: tenantID, ConversationID: conversationID})
+func (s *Service) liveCursor(ctx context.Context, conversationID string) (int64, error) {
+	return s.q.LatestLiveEventID(ctx, conversationID)
 }
 
-func (s *Service) Events(ctx context.Context, tenantID, conversationID string, after int64) ([]events.UIEvent, error) {
+func (s *Service) Events(ctx context.Context, conversationID string, after int64) ([]events.UIEvent, error) {
 	var list []events.UIEvent
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		q := query.New(tx)
 		if after > 0 {
-			retained, err := q.HasLiveCursor(ctx, query.HasLiveCursorParams{TenantID: tenantID, ConversationID: conversationID, ID: after})
+			retained, err := q.HasLiveCursor(ctx, query.HasLiveCursorParams{ConversationID: conversationID, ID: after})
 			if err != nil {
 				return err
 			}
@@ -160,7 +155,7 @@ func (s *Service) Events(ctx context.Context, tenantID, conversationID string, a
 			}
 		}
 		var err error
-		list, err = events.After(ctx, q, tenantID, conversationID, after)
+		list, err = events.After(ctx, q, conversationID, after)
 		return err
 	})
 	return list, err

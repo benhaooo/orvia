@@ -62,35 +62,35 @@ func clipText(s string, n int) string {
 	return s
 }
 
-func (s *Service) SetProfile(ctx context.Context, tenantID, name string, p Profile) (Profile, error) {
+func (s *Service) SetProfile(ctx context.Context, name string, p Profile) (Profile, error) {
 	p, err := p.Clean()
 	if err != nil {
 		return p, err
 	}
-	return p, s.saveProfile(ctx, tenantID, name, p)
+	return p, s.saveProfile(ctx, name, p)
 }
 
 func profileJSON(p Profile) ([]byte, error) { return json.Marshal(p) }
 
-func (s *Service) saveProfile(ctx context.Context, tenantID, name string, p Profile) error {
+func (s *Service) saveProfile(ctx context.Context, name string, p Profile) error {
 	raw, _ := profileJSON(p)
-	n, err := s.q.SetSkillProfile(ctx, query.SetSkillProfileParams{TenantID: tenantID, Name: name, Profile: raw})
+	n, err := s.q.SetSkillProfile(ctx, query.SetSkillProfileParams{Name: name, Profile: raw})
 	if err == nil && n == 0 {
 		return apperr.ErrNotFound
 	}
 	return err
 }
 
-func (s *Service) RewriteProfile(ctx context.Context, tenantID, name string) (Profile, error) {
-	sk, err := s.skillInfo(ctx, tenantID, name)
+func (s *Service) RewriteProfile(ctx context.Context, name string) (Profile, error) {
+	sk, err := s.skillInfo(ctx, name)
 	if err != nil {
 		return Profile{}, err
 	}
-	p, err := s.writeProfile(ctx, tenantID, sk.Name, sk.SourceURL)
+	p, err := s.writeProfile(ctx, sk.Name, sk.SourceURL)
 	if err != nil {
 		return p, err
 	}
-	return p, s.saveProfile(ctx, tenantID, name, p)
+	return p, s.saveProfile(ctx, name, p)
 }
 
 func recommendedProfile(name, sourceURL string) *Profile {
@@ -102,14 +102,14 @@ func recommendedProfile(name, sourceURL string) *Profile {
 	return nil
 }
 
-func (s *Service) writeProfile(ctx context.Context, tenantID, name, sourceURL string) (Profile, error) {
+func (s *Service) writeProfile(ctx context.Context, name, sourceURL string) (Profile, error) {
 	if p := recommendedProfile(name, sourceURL); p != nil {
 		return *p, nil
 	}
 	if s.Describe == nil {
 		return Profile{}, apperr.Invalidf("没有配置模型，不能自动生成，请手动填写")
 	}
-	files, err := s.skillFiles(ctx, tenantID, SkillInfo{Name: name})
+	files, err := s.skillFiles(ctx, SkillInfo{Name: name})
 	if err != nil {
 		return Profile{}, err
 	}
@@ -119,7 +119,7 @@ func (s *Service) writeProfile(ctx context.Context, tenantID, name, sourceURL st
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	out, err := s.Describe(ctx, tenantID, profileSystem, fmt.Sprintf(profilePrompt, name, md))
+	out, err := s.Describe(ctx, profileSystem, fmt.Sprintf(profilePrompt, name, md))
 	if u, ok := models.IsUnavailable(err); ok {
 		return Profile{}, u
 	}

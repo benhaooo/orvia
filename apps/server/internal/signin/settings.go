@@ -37,12 +37,12 @@ type Settings struct {
 	Providers      []ProviderView `json:"providers"`
 }
 
-func (s *Service) Settings(ctx context.Context, tenantID string) (*Settings, error) {
-	t, err := s.q.TenantSettings(ctx, tenantID)
+func (s *Service) Settings(ctx context.Context) (*Settings, error) {
+	t, err := s.q.Deployment(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.IdentityProviders(ctx, tenantID)
+	rows, err := s.q.IdentityProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -69,17 +69,17 @@ type SettingsInput struct {
 	AutoRedirect   bool   `json:"autoRedirect"`
 }
 
-func (s *Service) SaveSettings(ctx context.Context, tenantID string, in SettingsInput) error {
+func (s *Service) SaveSettings(ctx context.Context, in SettingsInput) error {
 	company := strings.TrimSpace(in.Company)
 	if company == "" || utf8.RuneCountInString(company) > 50 {
 		return apperr.Invalidf("请填写企业名称（50 字以内）")
 	}
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		if err := q.SetTenantName(ctx, query.SetTenantNameParams{ID: tenantID, Name: company}); err != nil {
+		if err := q.SetDeploymentName(ctx, company); err != nil {
 			return err
 		}
-		return q.SetSignInSettings(ctx, query.SetSignInSettingsParams{ID: tenantID, MemberPasswordLogin: in.MemberPassword, SsoAutoRedirect: in.AutoRedirect})
+		return q.SetSignInSettings(ctx, query.SetSignInSettingsParams{MemberPasswordLogin: in.MemberPassword, SsoAutoRedirect: in.AutoRedirect})
 	})
 }
 
@@ -163,7 +163,7 @@ func (s *Service) secret(in *string) *string {
 	return &sealed
 }
 
-func (s *Service) CreateProvider(ctx context.Context, tenantID string, in ProviderInput) (*ProviderView, error) {
+func (s *Service) CreateProvider(ctx context.Context, in ProviderInput) (*ProviderView, error) {
 	p, err := validateProvider(in)
 	if err != nil {
 		return nil, err
@@ -174,7 +174,7 @@ func (s *Service) CreateProvider(ctx context.Context, tenantID string, in Provid
 		}
 	}
 	row, err := s.q.CreateIdentityProvider(ctx, query.CreateIdentityProviderParams{
-		TenantID: tenantID, Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
+		Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
 		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
 	})
 	if err != nil {
@@ -184,7 +184,7 @@ func (s *Service) CreateProvider(ctx context.Context, tenantID string, in Provid
 	return &v, nil
 }
 
-func (s *Service) UpdateProvider(ctx context.Context, tenantID, id string, in ProviderInput) (*ProviderView, error) {
+func (s *Service) UpdateProvider(ctx context.Context, id string, in ProviderInput) (*ProviderView, error) {
 	p, err := validateProvider(in)
 	if err != nil {
 		return nil, err
@@ -195,7 +195,7 @@ func (s *Service) UpdateProvider(ctx context.Context, tenantID, id string, in Pr
 		}
 	}
 	row, err := s.q.UpdateIdentityProvider(ctx, query.UpdateIdentityProviderParams{
-		ID: id, TenantID: tenantID, Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
+		ID: id, Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
 		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
 	})
 	if db.NoRows(err) {
@@ -209,10 +209,10 @@ func (s *Service) UpdateProvider(ctx context.Context, tenantID, id string, in Pr
 }
 
 // DeleteProvider 同时清理通过该身份源绑定的外部身份记录，避免后续新建同 subject 身份源时误关联旧用户。
-func (s *Service) DeleteProvider(ctx context.Context, tenantID, id string) error {
+func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		n, err := q.DeleteIdentityProvider(ctx, query.DeleteIdentityProviderParams{ID: id, TenantID: tenantID})
+		n, err := q.DeleteIdentityProvider(ctx, id)
 		if err != nil {
 			return err
 		}

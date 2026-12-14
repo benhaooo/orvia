@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/tooldesc"
 )
 
@@ -106,9 +105,9 @@ func ScopesFor(enabled []string) []string {
 	return out
 }
 
-// 查询指定租户当前已启用的飞书工具对应的员工授权 scope 列表。
-func (s *Service) userScopes(ctx context.Context, tenantID string) []string {
-	on, err := s.q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: tenantID, Kind: PackKind})
+// 当前已启用的飞书工具对应的员工授权 scope 列表。
+func (s *Service) userScopes(ctx context.Context) []string {
+	on, err := s.q.EnabledPackTools(ctx, PackKind)
 	if err != nil {
 		on = nil
 	}

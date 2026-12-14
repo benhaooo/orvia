@@ -201,7 +201,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 
 	sessions := auth.New(pool, cfg.PublicURL)
 	signIn := signin.New(pool, box, sessions, cfg.PublicURL)
-	signIn.Feishu = func() bool { return fs.FirstApp() != nil }
+	signIn.Feishu = func() bool { _, err := fs.Current(); return err == nil }
 	signIn.Announce(ctx)
 	acc := access.New(pool, fs)
 	enq := runs.NewEnqueuer(pool, q, hub, fs, acc)

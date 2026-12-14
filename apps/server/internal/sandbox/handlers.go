@@ -41,7 +41,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 }
 
 func (h *Handlers) overview(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	o, err := h.Sandbox.Overview(r.Context(), u.TenantID)
+	o, err := h.Sandbox.Overview(r.Context())
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func (h *Handlers) save(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	st, err := h.Sandbox.Save(r.Context(), u.TenantID, in)
+	st, err := h.Sandbox.Save(r.Context(), in)
 	if err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (h *Handlers) test(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := h.Sandbox.Test(r.Context(), u.TenantID, in); err != nil {
+	if err := h.Sandbox.Test(r.Context(), in); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -76,14 +76,14 @@ func (h *Handlers) destroy(w http.ResponseWriter, r *http.Request, u *auth.User)
 	if err != nil {
 		return err
 	}
-	if err := h.Sandbox.Destroy(r.Context(), u.TenantID, id); err != nil {
+	if err := h.Sandbox.Destroy(r.Context(), id); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
 }
 
 func (h *Handlers) templates(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	list, err := h.Sandbox.Templates(r.Context(), u.TenantID)
+	list, err := h.Sandbox.Templates(r.Context())
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (h *Handlers) saveSpecs(w http.ResponseWriter, r *http.Request, u *auth.Use
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	st, err := h.Sandbox.SaveSpecs(r.Context(), u.TenantID, in)
+	st, err := h.Sandbox.SaveSpecs(r.Context(), in)
 	if err != nil {
 		return err
 	}
@@ -103,7 +103,7 @@ func (h *Handlers) saveSpecs(w http.ResponseWriter, r *http.Request, u *auth.Use
 }
 
 func (h *Handlers) skillDetail(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	d, err := h.Sandbox.SkillDetail(r.Context(), u.TenantID, r.PathValue("name"))
+	d, err := h.Sandbox.SkillDetail(r.Context(), r.PathValue("name"))
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func (h *Handlers) setProfile(w http.ResponseWriter, r *http.Request, u *auth.Us
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	p, err := h.Sandbox.SetProfile(r.Context(), u.TenantID, r.PathValue("name"), in)
+	p, err := h.Sandbox.SetProfile(r.Context(), r.PathValue("name"), in)
 	if err != nil {
 		return err
 	}
@@ -123,7 +123,7 @@ func (h *Handlers) setProfile(w http.ResponseWriter, r *http.Request, u *auth.Us
 }
 
 func (h *Handlers) rewriteProfile(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	p, err := h.Sandbox.RewriteProfile(r.Context(), u.TenantID, r.PathValue("name"))
+	p, err := h.Sandbox.RewriteProfile(r.Context(), r.PathValue("name"))
 	if err != nil {
 		return err
 	}
@@ -131,7 +131,7 @@ func (h *Handlers) rewriteProfile(w http.ResponseWriter, r *http.Request, u *aut
 }
 
 func (h *Handlers) skillFile(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	f, err := h.Sandbox.SkillFile(r.Context(), u.TenantID, r.PathValue("name"), r.URL.Query().Get("path"))
+	f, err := h.Sandbox.SkillFile(r.Context(), r.PathValue("name"), r.URL.Query().Get("path"))
 	if err != nil {
 		return err
 	}
@@ -145,14 +145,14 @@ func (h *Handlers) setSkillAgents(w http.ResponseWriter, r *http.Request, u *aut
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := h.Sandbox.SetSkillAgents(r.Context(), u.TenantID, r.PathValue("name"), in.AgentIDs); err != nil {
+	if err := h.Sandbox.SetSkillAgents(r.Context(), r.PathValue("name"), in.AgentIDs); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
 }
 
 func (h *Handlers) skills(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	list, err := h.Sandbox.Skills(r.Context(), u.TenantID)
+	list, err := h.Sandbox.Skills(r.Context())
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func (h *Handlers) previewSkills(w http.ResponseWriter, r *http.Request, u *auth
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	found, err := h.Sandbox.PreviewSkills(r.Context(), u.TenantID, in.Source)
+	found, err := h.Sandbox.PreviewSkills(r.Context(), in.Source)
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func (h *Handlers) install(w http.ResponseWriter, r *http.Request, u *auth.User)
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	found, err := h.Sandbox.Install(r.Context(), u.TenantID, u.ID, in.Source, in.Names)
+	found, err := h.Sandbox.Install(r.Context(), u.ID, in.Source, in.Names)
 	if err != nil {
 		return err
 	}
@@ -199,7 +199,7 @@ func (h *Handlers) uploadSkills(w http.ResponseWriter, r *http.Request, u *auth.
 	if err != nil {
 		return err
 	}
-	found, err := h.Sandbox.InstallZip(r.Context(), u.TenantID, u.ID, header.Filename, data)
+	found, err := h.Sandbox.InstallZip(r.Context(), u.ID, header.Filename, data)
 	if err != nil {
 		return err
 	}
@@ -207,7 +207,7 @@ func (h *Handlers) uploadSkills(w http.ResponseWriter, r *http.Request, u *auth.
 }
 
 func (h *Handlers) recommendedSkills(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	list, err := h.Sandbox.RecommendedSkills(r.Context(), u.TenantID)
+	list, err := h.Sandbox.RecommendedSkills(r.Context())
 	if err != nil {
 		return err
 	}
@@ -225,7 +225,7 @@ func (h *Handlers) setSkill(w http.ResponseWriter, r *http.Request, u *auth.User
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := h.Sandbox.SetSkillEnabled(r.Context(), u.TenantID, id, in.Enabled); err != nil {
+	if err := h.Sandbox.SetSkillEnabled(r.Context(), id, in.Enabled); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -236,7 +236,7 @@ func (h *Handlers) updateSkill(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err != nil {
 		return err
 	}
-	found, err := h.Sandbox.Update(r.Context(), u.TenantID, u.ID, id)
+	found, err := h.Sandbox.Update(r.Context(), u.ID, id)
 	if err != nil {
 		return err
 	}
@@ -248,7 +248,7 @@ func (h *Handlers) deleteSkill(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err != nil {
 		return err
 	}
-	if err := h.Sandbox.DeleteSkill(r.Context(), u.TenantID, id); err != nil {
+	if err := h.Sandbox.DeleteSkill(r.Context(), id); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})

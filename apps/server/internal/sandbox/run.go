@@ -26,7 +26,6 @@ const (
 )
 
 type RunInfo struct {
-	TenantID       string
 	ConversationID string
 	RunID          string
 	UserID         string
@@ -60,21 +59,21 @@ type Run struct {
 	outputsSig  string
 }
 
-// ForRun 在智能体开启了电脑能力且租户沙箱配置就绪时，准备本次运行的工具集与提示词。
+// ForRun 在智能体开启了电脑能力且沙箱配置就绪时，准备本次运行的工具集与提示词。
 // allowed 为智能体可用的技能名列表（nil 表示可用全部已启用技能）；comp 为智能体自身的规格与网络覆盖配置。
 func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, allowed []string, comp Computer) *Run {
 	r := &Run{s: s, info: info}
 	if !enabled {
 		return r
 	}
-	st, err := s.Settings(ctx, info.TenantID)
+	st, err := s.Settings(ctx)
 	if err != nil || !st.Ready() {
 		return r
 	}
 	m := st.machine(comp)
 	st.Template, st.Network, st.AllowDomains = m.Template, m.Network, m.AllowDomains
 	r.st = st
-	r.skills = s.runSkills(ctx, info.TenantID, allowed)
+	r.skills = s.runSkills(ctx, allowed)
 	r.Tools = r.tools()
 	r.Prompt = prompt(st, info.Vision, r.skills)
 	return r
@@ -170,7 +169,7 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		live = false
 	}
 	if live {
-		seat := &seat{tenantID: r.info.TenantID, conversationID: r.info.ConversationID, lastUsed: row.LastUsedAt}
+		seat := &seat{conversationID: r.info.ConversationID, lastUsed: row.LastUsedAt}
 		sbx, err = r.s.withRoom(ctx, r.st, seat, func() (*Sandbox, error) { return c.Connect(ctx, row.SandboxID, r.st.idle()) })
 		if errors.Is(err, ErrGone) {
 			sbx = nil
@@ -179,7 +178,7 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 		}
 	}
 	if sbx == nil {
-		seat := &seat{tenantID: r.info.TenantID, conversationID: r.info.ConversationID, create: &want}
+		seat := &seat{conversationID: r.info.ConversationID, create: &want}
 		sbx, err = r.s.withRoom(ctx, r.st, seat, func() (*Sandbox, error) {
 			return c.Create(ctx, CreateOptions{
 				Template: r.st.Template, Idle: r.st.idle(), Network: r.st.Network,
@@ -308,7 +307,7 @@ func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered boo
 }
 
 func (r *Run) scope() files.Scope {
-	return files.Scope{TenantID: r.info.TenantID, ConversationID: r.info.ConversationID, RunID: r.info.RunID, UserID: r.info.UserID}
+	return files.Scope{ConversationID: r.info.ConversationID, RunID: r.info.RunID, UserID: r.info.UserID}
 }
 
 func resolve(p string) string {
