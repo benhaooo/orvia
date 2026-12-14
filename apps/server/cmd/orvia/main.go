@@ -30,6 +30,7 @@ import (
 	"orvia/internal/auth"
 	"orvia/internal/connectors"
 	"orvia/internal/conversations"
+	"orvia/internal/events"
 	"orvia/internal/feishu"
 	"orvia/internal/files"
 	"orvia/internal/integrations"
@@ -38,6 +39,7 @@ import (
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
 	"orvia/internal/platform/notify"
 	"orvia/internal/platform/queue"
@@ -125,6 +127,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		worker = &runs.Worker{Pool: pool, Models: ms, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts, Connectors: cs, Sandbox: sbx}
 		workers := river.NewWorkers()
 		river.AddWorker(workers, worker)
+		river.AddWorker(workers, &events.CleanupWorker{Queries: query.New(pool)})
 		river.AddWorker(workers, &tasks.TickWorker{Tasks: ts})
 		river.AddWorker(workers, &connectors.CheckWorker{Connectors: cs})
 		river.AddWorker(workers, &sandbox.CleanupWorker{Sandbox: sbx})
@@ -132,7 +135,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		river.AddWorker(workers, &sandbox.ProfileBackfillWorker{Sandbox: sbx})
 		river.AddWorker(workers, &files.PreviewWorker{Files: fl})
 		opts.Workers = workers
-		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute(), connectors.Hourly(), sandbox.Every10Minutes()}
+		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute(), events.Hourly(), connectors.Hourly(), sandbox.Every10Minutes()}
 	}
 	q, err := queue.New(pool, opts)
 	if err != nil {

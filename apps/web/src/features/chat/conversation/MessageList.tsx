@@ -18,18 +18,19 @@ export function MessageList({ persona }: { persona: Persona | undefined }) {
     );
   return (
     <div className="mx-auto max-w-[760px] space-y-8 px-5 pt-8 pb-10 md:px-8">
-      {blocks.map((b) =>
-        b.kind === "user" ? (
-          <UserMessage
-            key={b.key}
-            item={b.item}
-            mine={!b.item.userId || b.item.userId === me?.id}
-            waiting={b.waiting}
-          />
-        ) : (
-          <Reply key={b.key} block={b} persona={persona} />
-        ),
-      )}
+      {blocks.map((b) => (
+        <div key={b.key} data-message-block>
+          {b.kind === "user" ? (
+            <UserMessage
+              item={b.item}
+              mine={!b.item.userId || b.item.userId === me?.id}
+              waiting={b.waiting}
+            />
+          ) : (
+            <Reply block={b} persona={persona} />
+          )}
+        </div>
+      ))}
     </div>
   );
 }

@@ -1,0 +1,115 @@
+package conversations
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"orvia/internal/access"
+	"orvia/internal/actions"
+	"orvia/internal/agent"
+	"orvia/internal/auth"
+	"orvia/internal/feishu"
+	"orvia/internal/files"
+	"orvia/internal/platform/notify"
+	"orvia/internal/platform/queue"
+	"orvia/internal/runs"
+	"orvia/internal/tasks"
+)
+
+func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
+	f := fixture(t)
+	ctx := t.Context()
+	jobs, err := queue.New(f.pool, queue.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := runs.NewEnqueuer(f.pool, jobs, notify.New(f.pool), nil, access.New(f.pool, nil))
+	f.exec("update conversations set kind='web' where id=$1", f.conv)
+	file, err := files.New(f.pool, nil).Upload(ctx, files.Scope{TenantID: f.tenant, ConversationID: f.conv, UserID: f.user}, "说明.txt", []byte("abc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := auth.User{ID: f.user, TenantID: f.tenant, Name: "小王"}
+	id, err := e.EnqueueWeb(ctx, &me, f.conv, "", []string{file.ID})
+	if err != nil || id == "" {
+		t.Fatal(id, err)
+	}
+
+	f.exec("insert into channels(tenant_id,agent_id,type,name,app_id) values($1,$2,'feishu','机器人','cli_test')", f.tenant, f.agent)
+	f.exec("insert into external_identities(tenant_id,user_id,provider,app_id,external_id) values($1,$2,'feishu','cli_test','ou_test')", f.tenant, f.user)
+	inbound := feishu.Inbound{AppID: "cli_test", ChatID: "chat", ChatType: "p2p", MessageID: "message", OpenID: "ou_test", Text: "飞书消息"}
+	if err := e.EnqueueFeishu(ctx, inbound); err != nil {
+		t.Fatal(err)
+	}
+	feishuConv := f.id("select conversation_id from runs where tenant_id=$1 and external_message_id='message'", f.tenant)
+
+	svc := tasks.New(f.pool)
+	svc.Queue = jobs
+	task, err := svc.Create(ctx, tasks.CreateInput{TenantID: f.tenant, UserID: f.user, AgentID: f.agent, Name: "日报", Prompt: "写日报", Cron: "0 9 * * *"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunNow(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	f.exec("update users set name='新名字' where id=$1", f.user)
+	f.exec("truncate live_events")
+	for _, tc := range []struct{ conv, text, via string }{{f.conv, "", "web"}, {feishuConv, "飞书消息", "feishu"}, {*task.ConversationID, "写日报", "scheduled"}} {
+		snap, err := New(f.pool, nil).Timeline(ctx, f.tenant, tc.conv, 20, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.Items) != 1 || len(snap.Open) != 1 || snap.LiveCursor != 0 {
+			t.Fatal(snap)
+		}
+		it := snap.Items[0].(userItem)
+		if it.Text != tc.text || it.Name != "小王" || it.Via != tc.via {
+			t.Fatal(it)
+		}
+		if tc.via == "web" && (len(it.Files) != 1 || it.Files[0].ID != file.ID || it.Files[0].Size != 3) {
+			t.Fatal(it)
+		}
+	}
+}
+
+type acceptCard struct {
+	svc  *actions.Service
+	user string
+}
+
+func (p acceptCard) Show(ctx context.Context, s actions.ConfirmState) error {
+	_, err := p.svc.DecideFromWeb(ctx, p.user, s.ActionID, string(actions.StatusConfirmed))
+	return err
+}
+func (acceptCard) Update(context.Context, actions.ConfirmState) error { return nil }
+
+func TestActionAnchorAndDetail(t *testing.T) {
+	f := fixture(t)
+	id := f.run("检查", runs.StatusRunning, `{"type":"web"}`)
+	f.message(id, 1, agent.RoleAssistant, `{"content":[{"type":"toolCall","id":"a","name":"one"},{"type":"toolCall","id":"b","name":"two"}]}`)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	hub := notify.New(f.pool)
+	go hub.Run(ctx)
+	svc := actions.New(f.pool, hub)
+	for _, call := range []string{"", "b"} {
+		action, status, err := svc.Request(agent.WithToolCallID(ctx, "a"), actions.Request{ToolCallID: call, TenantID: f.tenant, RunID: id, UserID: f.user, Kind: "test", Shown: actions.Shown{Title: "允许"}, Present: acceptCard{svc, f.user}})
+		if err != nil || status != actions.StatusConfirmed {
+			t.Fatal(err, status)
+		}
+		action.Finish(ctx, actions.StatusDone, "已完成"+call)
+	}
+	snap := f.page(20, nil)
+	if len(snap.Items) != 5 {
+		t.Fatal(snap)
+	}
+	for i, call := range []string{"a", "b"} {
+		tool := snap.Items[1+2*i].(*toolItem)
+		card := snap.Items[2+2*i].(confirmItem)
+		want := []string{"已完成", "已完成b"}[i]
+		if tool.ID != call || card.Status != actions.StatusDone || card.Detail != want {
+			t.Fatal(tool, card)
+		}
+	}
+}

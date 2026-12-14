@@ -133,6 +133,13 @@ func (s *SSE) Event(name, data string) error {
 	return err
 }
 
+// 空 id 清除浏览器的 Last-Event-ID，客户端随后使用新快照的游标连接。
+func (s *SSE) Reset(name string) error {
+	_, err := fmt.Fprintf(s.w, "id:\nevent: %s\ndata: {}\n\n", name)
+	s.flush()
+	return err
+}
+
 func (s *SSE) Ping() error {
 	_, err := io.WriteString(s.w, ": ping\n\n")
 	s.flush()

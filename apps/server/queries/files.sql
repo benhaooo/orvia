@@ -7,14 +7,16 @@ values (@tenant_id, @conversation_id, sqlc.narg('run_id'), sqlc.narg('user_id'),
 returning id, version, created_at;
 
 -- name: LatestFile :one
-select id, version, sha256, size, delivered, created_at from files where conversation_id = $1 and path = $2
+select id, run_id, version, sha256, size, delivered, created_at from files where conversation_id = $1 and path = $2
 order by version desc limit 1;
 
 -- name: LatestFileContent :one
 select content from files where conversation_id = $1 and path = $2 order by version desc limit 1;
 
--- name: MarkFileDelivered :exec
-update files set delivered = true, last_used_at = now() where id = $1;
+-- name: DeliverRunFiles :execrows
+update files set delivered = true, last_used_at = now()
+where tenant_id = @tenant_id and conversation_id = @conversation_id and run_id = @run_id
+and source = 'output' and not delivered and id = any(@ids::uuid[]);
 
 -- name: ConversationFiles :many
 select id, run_id, source, path, version, name, mime_type, size, delivered, created_at from files

@@ -7,11 +7,19 @@
 - **同会话串行、跨会话并行**：worker 用 Postgres 会话级 advisory lock 锁住会话，处理该会话最早一条排队消息；拿不到锁的任务由 River 推迟 3 秒重试（等待不占 worker 槽位）。
 - **合并消息**：回复进行中，同一成员再发消息时，worker 在回复开始及每步工具调用后将其并入当前 run（状态记为 `merged`，`merged_into` 指向当前 run）。飞书端可加「OK」表情回应（需可选权限 `im:message.reactions:write_only`）。群聊中他人的消息不合并，因为工具须用提问人本人的身份。
 - **确认与停止**：有副作用的工具先在入口弹确认，接入层写入 `pending_actions` 并在同一事务发送 `orvia_action` NOTIFY 唤醒 worker（最多等 10 分钟）。网页点停止时，接入层发 `orvia_abort` NOTIFY 中断当前 run 及该成员排队中的消息。
-- **实时推送**：飞书入口流式更新卡片；网页入口由 worker 写 `events` 并 NOTIFY 接入层，浏览器通过 SSE 接收，断线按事件 ID 续传。
+- **实时推送**：飞书入口流式更新卡片；网页从快照游标开始接收 SSE 增量。
 
 消息写入或改写失败时，agent 立即停止。worker 将 run 标记为 `failed`。启动失败或 worker 中断时，worker 在同一事务写入失败状态、`run_end` 和通知。
 
-收尾时，worker 先回收成品，再等待网页过程事件全部写入。随后，worker 在同一事务更新 run 和会话，写入 `files`（有成品时）、`run_end` 和通知。只有成功更新一条 `running` 记录并提交后，worker 才投递飞书卡片、成品和定时任务结果。网页按 `runId` 结束工具和清除正在制作的成品。
+收尾时，worker 先回收成品，再等待实时写入队列排空，最多等 10 秒。实时增量写入失败时，worker 记录告警。随后，worker 在同一事务更新 run、会话和文件交付标记，写入 `files`（有成品时）、`run_end` 和通知。只有成功更新一条 `running` 记录并提交后，worker 才投递飞书卡片、成品和定时任务结果。网页按 `runId` 结束工具和清除正在制作的成品。
+
+### 网页时间线
+
+`GET /api/conversations/{id}/timeline` 从业务表投影会话历史。每页默认含 20 个顶层 run，最多 100 个。网页用 `nextBefore` 加载上一页。合并消息跟随主 run 分页，顺序由 `merged_after_seq` 决定。
+
+接入层在同一可重复读事务中读取业务表和实时缓冲。文字增量携带目标消息的 `seq`。快照只追加尚未落盘的文字。工具调用按 ID 匹配结果与确认卡。工具结果和审计记录在同一事务写入。
+
+网页用 `liveCursor` 连接 `/stream?after=…`。同一会话的事件按事务提交顺序分配 ID。游标已清理或缓冲丢失时，接入层发送 `resync`。网页重新读取快照并从新游标续传。
 
 ## 接入层与 worker 协作
 
@@ -19,7 +27,7 @@
 
 | 机制 | 内容 |
 | --- | --- |
-| River 队列 | `default`：`run`、`scheduled_tick`（每分钟）、`connectors_check`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`；`preview`（每 worker 串行）：`file_preview` |
+| River 队列 | `default`：`run`、`scheduled_tick`（每分钟）、`connectors_check` 和 `live_events_cleanup`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`；`preview`（每 worker 串行）：`file_preview` |
 | 定时调度 | `scheduled_tasks.next_run_at`，由 `scheduled_tick` 触发 |
 | LISTEN / NOTIFY | `orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（渠道变更）、`orvia_action`（确认结果） |
 | 长连接状态 | `integration_status` 表（30 秒心跳，超 90 秒视为断开） |

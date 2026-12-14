@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { apply, emptyTimeline, myOpenRuns, type Timeline } from "./timeline";
-import type { UiEvent, EventPayload } from "./types";
+import {
+  apply,
+  emptyTimeline,
+  fromSnapshot,
+  prependSnapshot,
+  myOpenRuns,
+  type Timeline,
+} from "./timeline";
+import type { UiEvent, EventPayload, TimelineSnapshot } from "./types";
 
 function ev(id: number, payload: EventPayload, runId: string | null = "r1"): UiEvent {
   return { id, ...payload, runId, at: `2026-12-13T00:00:0${id}Z` };
@@ -193,5 +200,88 @@ describe("myOpenRuns", () => {
     expect(myOpenRuns(t, "u1")).toEqual(["r1"]);
     expect(myOpenRuns(t, "u2")).toEqual(["r2"]);
     expect(myOpenRuns(t, undefined)).toEqual([]);
+  });
+});
+
+describe("snapshot and stream", () => {
+  const snap: TimelineSnapshot = {
+    items: [
+      { kind: "assistant", key: "m", runId: "r1", text: "已保存", persistedSeq: 2 },
+      {
+        kind: "tool",
+        key: "tool-r1-c",
+        runId: "r1",
+        id: "c",
+        name: "echo",
+        label: "回显",
+        args: null,
+        done: false,
+      },
+      {
+        kind: "confirm",
+        key: "card",
+        actionId: "a",
+        status: "pending",
+        title: "发送",
+        body: "内容",
+      },
+      {
+        kind: "tool",
+        key: "another",
+        runId: "r2",
+        id: "c",
+        name: "echo",
+        label: "回显",
+        args: null,
+        done: false,
+      },
+    ],
+    liveCursor: 10,
+    open: ["r1", "r2"],
+    runs: { r1: { start: "now" } },
+    liveOutputsByRun: { r1: [{ name: "f", path: "f", size: 1, modified: "now" }] },
+    nextBefore: "r1",
+    hasMore: true,
+  };
+  it("resumes at the cursor and reconciles late writes by message and call", () => {
+    const t = fromSnapshot(snap);
+    expect(t.liveOutputs).toEqual(snap.liveOutputsByRun.r1);
+    expect(apply(t, ev(10, { type: "text", data: { delta: "旧" } }))).toBe(t);
+    const events = [
+      ev(11, { type: "text", data: { delta: "已保存", seq: 2 } }),
+      ev(12, { type: "tool_start", data: { id: "c", name: "echo", args: null, label: "回显" } }),
+      ev(13, {
+        type: "confirm",
+        data: { actionId: "a", title: "发送", body: "内容", status: "done", detail: "已发送" },
+      }),
+      ev(14, {
+        type: "tool_end",
+        data: { id: "c", name: "echo", ok: true, output: "结果", ms: 18 },
+      }),
+      ev(15, { type: "run_end", data: { aborted: false } }),
+    ];
+    const next = events.reduce(apply, t);
+    expect(next.items).toHaveLength(4);
+    expect(next.items[1]).toMatchObject({ key: "tool-r1-c", done: true, ok: true, ms: 18 });
+    expect(next.items[2]).toMatchObject({ key: "card", status: "done", detail: "已发送" });
+    expect(next.items[3]).toMatchObject({ runId: "r2", done: false });
+    expect(next.open).toEqual(["r2"]);
+  });
+  it("prepends history without rewinding the cursor or replacing live state", () => {
+    const current = fromSnapshot(snap);
+    const older: TimelineSnapshot = {
+      ...snap,
+      items: [{ kind: "assistant", key: "old", text: "早", runId: "r0" }],
+      runs: { r0: { end: "then" }, r1: {} },
+      liveCursor: 20,
+      open: [],
+      liveOutputsByRun: {},
+    };
+    const t = prependSnapshot(current, older);
+    expect(t.items.map((x) => x.key)).toEqual(["old", "m", "tool-r1-c", "card", "another"]);
+    expect(t.runs).toEqual({ r0: { end: "then" }, r1: { start: "now" } });
+    expect(t.lastId).toBe(10);
+    expect(t.open).toEqual(current.open);
+    expect(t.liveOutputsByRun).toBe(current.liveOutputsByRun);
   });
 });

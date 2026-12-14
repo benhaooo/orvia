@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -24,18 +25,20 @@ import (
 // 定时任务无人值守，无法等待确认。worker 统一投递结果。
 var unattendedExcluded = map[string]bool{"send_message": true, "create_scheduled_task": true, "manage_scheduled_task": true}
 
-func (w *Worker) merge(ctx context.Context, lead *run) []*run {
+func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
 	if lead.UserID == nil || lead.Source.Type == SourceScheduled {
 		return nil
 	}
 	var rows []query.MergeQueuedRunsRow
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		var err error
-		rows, err = query.New(tx).MergeQueuedRuns(ctx, query.MergeQueuedRunsParams{LeadID: &lead.ID, ConversationID: lead.ConversationID, UserID: lead.UserID})
+		rows, err = query.New(tx).MergeQueuedRuns(ctx, query.MergeQueuedRunsParams{LeadID: &lead.ID, TenantID: lead.TenantID, AfterSeq: int32(afterSeq), ConversationID: lead.ConversationID, UserID: lead.UserID})
 		if err != nil {
 			return err
 		}
-		slices.SortFunc(rows, func(a, b query.MergeQueuedRunsRow) int { return a.CreatedAt.Compare(b.CreatedAt) })
+		slices.SortFunc(rows, func(a, b query.MergeQueuedRunsRow) int {
+			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
+		})
 		for _, row := range rows {
 			if _, err := events.Emit(ctx, tx, lead.TenantID, lead.ConversationID, &row.ID, events.RunMergedData{Into: lead.ID}); err != nil {
 				return err
@@ -171,7 +174,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	}
 	// 排队时合并进来的消息接在后面，一起作为这次的提问。
 	parts := []string{say(r)}
-	for _, m := range w.merge(ctx, r) {
+	for _, m := range w.merge(ctx, r, 0) {
 		parts = append(parts, say(m))
 	}
 	prompt := strings.Join(parts, "\n\n")
@@ -187,7 +190,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		Prompt:   prompt,
 		Inbox: func() []string {
 			var more []string
-			for _, m := range w.merge(ctx, r) {
+			for _, m := range w.merge(ctx, r, seq) {
 				more = append(more, say(m))
 			}
 			return more
@@ -196,10 +199,15 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 			sink.Event(e, describe)
 			if e.Type == "tool_end" {
 				w.activity(bg, r, map[string]any{"type": "tool", "tool": e.Name, "ok": !e.IsError, "ms": e.DurationMs})
-				w.recordAudit(bg, r, e)
 			}
 		},
-		OnMessage: func(m agent.Message) error { return w.recordMessage(bg, r, m) },
+		OnMessage: func(m agent.Message) error {
+			err := w.recordMessage(bg, r, m, describe)
+			if err == nil {
+				seq = m.Seq
+			}
+			return err
+		},
 		OnRewrite: func(m agent.Message) error { return w.rewriteMessage(bg, r, m) },
 	})
 	fctx, cancel := context.WithTimeout(bg, 2*time.Minute)

@@ -254,18 +254,18 @@ const TABLES = [
   { id: "runs", d: "conv", cn: "run", desc: "一次 run：成员发消息到智能体回复结束。先排队（queued）。部分唯一索引 runs_one_running_per_conversation 限制每个租户的同一会话最多有一条 running 记录。进行中同一成员再发的消息并入当前 run（merged）。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
     ["user_id", "uuid", "fk null", "提问的人", "users"], ["status", "text", "", "queued / running / succeeded / failed / aborted / merged"], ["prompt", "text", "", "成员这句话"],
-    ["source", "jsonb", "null", "入口：web、feishu（appId、messageId）或 scheduled（taskId）", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
-    ["merged_into", "uuid", "fk null", "并入了哪次 run（status = merged 时）", "runs"], ["error", "text", "null", ""], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
+    ["source", "jsonb", "null", "入口、发言时的姓名、展示文字和网页附件摘要", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
+    ["merged_into", "uuid", "fk null", "并入了哪次 run（status = merged 时）", "runs"], ["merged_after_seq", "integer", "null", "主 run 采纳消息时的序号，0 表示开跑前"], ["error", "text", "null", "内部错误"], ["user_error", "text", "null", "员工看到的失败提示"], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
   { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序。含成员消息、模型回复、工具结果及整理上下文摘要（role = compaction）。清理旧图片时会原地改写移除图片数据。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "成员消息的发言人", "users"],
-    ["data", "jsonb", "", "消息内容"], ["created_at", "timestamptz", "", ""]] },
-  { id: "events", d: "conv", cn: "实时事件", desc: "推给网页的事件流：文字片段、工具开始/结束、确认卡片。网页刷新后按 id 续读恢复。", cols: [
+    ["data", "jsonb", "", "消息内容、工具展示快照和耗时"], ["created_at", "timestamptz", "", ""]] },
+  { id: "live_events", d: "conv", cn: "实时事件", desc: "在线推送使用 UNLOGGED 缓冲。worker 每小时删除 1 小时前的记录。缓冲丢失时，网页重新加载时间线。", cols: [
     ["id", "bigserial", "pk", "自增序号，网页从这里续读"], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"],
     ["run_id", "uuid", "null", "哪次 run（没有外键）", "~runs"], ["type", "text", "", "text / tool_start / tool_end / confirm / run_end …"], ["data", "jsonb", "", ""], ["created_at", "timestamptz", "", ""]] },
   { id: "pending_actions", d: "conv", cn: "待确认操作", desc: "有副作用的操作执行前等待发起人确认（发飞书消息、建定时任务、需确认的连接器工具），最多等 10 分钟。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk", "谁来确认", "users"],
-    ["kind", "text", "", "send_message / create_scheduled_task / connector_tool"], ["payload", "jsonb", "", "要做什么，以及卡片上显示的内容"],
+    ["kind", "text", "", "send_message / create_scheduled_task / connector_tool"], ["payload", "jsonb", "", "操作参数和卡片文案"], ["tool_call_id", "text", "null", "归属的工具调用 ID"], ["detail", "text", "null", "执行结果详情"],
     ["status", "text", "", "pending / confirmed / cancelled / expired / done / failed"], ["card_message_id", "text", "null", "飞书确认卡片的消息 ID"],
     ["created_at", "timestamptz", "", ""], ["decided_at", "timestamptz", "null", ""]] },
   { id: "audit_logs", d: "conv", cn: "审计日志", desc: "每次工具调用一条：谁发起、哪个智能体、调了什么、参数、结果、耗时。管理后台的审计日志、概览和全景都从这里统计。", cols: [
@@ -307,10 +307,10 @@ const TABLES = [
     ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "最近使用，用来算暂停、销毁和运行数"], ["killed_at", "timestamptz", "null", "已销毁"]] },
   { id: "sandbox_ephemeral", d: "box", cn: "临时沙箱名额", desc: "不属于任何会话的临时沙箱（文件预览）占用的运行名额，用完删除，过期后不再计数。会话的沙箱用 sandboxes 里那一行占名额。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["expires_at", "timestamptz", "", "过了这个时间不再计数"]] },
-  { id: "files", d: "box", cn: "文件", desc: "员工附件（input）和智能体成品（output）。同路径内容变化记新版本；超过保留天数自动删除。", cols: [
+  { id: "files", d: "box", cn: "文件", desc: "员工附件（input）和智能体成品（output）。内容变化或跨 run 再次交付时保存新版本。超过保留天数后清理文件。", cols: [
     ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["user_id", "uuid", "fk null", "", "users"], ["source", "text", "", "input / output"], ["path", "text", "", "沙箱里的路径，如 outputs/周报.pptx"], ["version", "integer", "", "和 conversation_id、path 一起唯一"],
-    ["name", "text", "", ""], ["mime_type", "text", "", ""], ["size", "bigint", "", ""], ["sha256", "text", "", "内容没变就不记新版本"], ["delivered", "boolean", "", "交给过员工"],
+    ["name", "text", "", ""], ["mime_type", "text", "", ""], ["size", "bigint", "", ""], ["sha256", "text", "", "用于比较文件内容"], ["delivered", "boolean", "", "交给过员工"],
     ["content", "bytea", "", "文件内容"], ["has_preview", "boolean", "null", "需要生成预览内容的文件（Office、xlsx）有没有生成好；为空表示还没生成，false 表示不能预览。PDF、图片、文本直接显示原文件，不用这一列"],
     ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "下载或放回沙箱时更新"]] },
   { id: "file_previews", d: "box", cn: "文件预览", desc: "生成好的预览内容：Office 文件在沙箱里用 LibreOffice 转成的 PDF（最大 50 MB），xlsx 在服务进程里解析成的表格 JSON（最大 8 MB）。文件存进来时由后台任务生成。随文件一起删除，不用单独清理。", cols: [
@@ -326,7 +326,7 @@ const TABLES = [
 const LAYOUT = [
   ["tenants", "users", "external_identities", "user_tokens", "web_sessions", "identity_providers", "sign_in_failures"],
   ["agents", "models", "model_services", "channels", "integration_status"],
-  ["conversations", "messages", "events"],
+  ["conversations", "messages", "live_events"],
   ["runs", "pending_actions", "audit_logs"],
   ["scheduled_tasks"],
   ["connectors", "connector_tools", "connector_tokens"],
@@ -337,7 +337,7 @@ const FLOW = [
   ["conversations", "消息进来，找到或新建会话"],
   ["runs", "记一次 run 并排队，worker 取走执行"],
   ["messages", "读历史给模型，写入新的消息"],
-  ["events", "把过程实时推给网页"],
+  ["live_events", "把过程实时推给网页"],
   ["pending_actions", "有副作用的操作等发起人确认"],
   ["audit_logs", "每次工具调用记一条审计"],
 ];

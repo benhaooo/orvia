@@ -10,6 +10,22 @@ import (
 	"time"
 )
 
+const activeMemberName = `-- name: ActiveMemberName :one
+select name from users where tenant_id = $1 and id = $2 and status = 'active' for share
+`
+
+type ActiveMemberNameParams struct {
+	TenantID string `json:"tenantId"`
+	ID       string `json:"id"`
+}
+
+func (q *Queries) ActiveMemberName(ctx context.Context, arg ActiveMemberNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, activeMemberName, arg.TenantID, arg.ID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const createSession = `-- name: CreateSession :exec
 insert into web_sessions (tenant_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)
 `

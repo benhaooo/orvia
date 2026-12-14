@@ -76,6 +76,32 @@ func (q *Queries) DeleteExpiredFiles(ctx context.Context, arg DeleteExpiredFiles
 	return result.RowsAffected(), nil
 }
 
+const deliverRunFiles = `-- name: DeliverRunFiles :execrows
+update files set delivered = true, last_used_at = now()
+where tenant_id = $1 and conversation_id = $2 and run_id = $3
+and source = 'output' and not delivered and id = any($4::uuid[])
+`
+
+type DeliverRunFilesParams struct {
+	TenantID       string   `json:"tenantId"`
+	ConversationID string   `json:"conversationId"`
+	RunID          *string  `json:"runId"`
+	Ids            []string `json:"ids"`
+}
+
+func (q *Queries) DeliverRunFiles(ctx context.Context, arg DeliverRunFilesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deliverRunFiles,
+		arg.TenantID,
+		arg.ConversationID,
+		arg.RunID,
+		arg.Ids,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const fileContent = `-- name: FileContent :one
 select f.id, f.conversation_id, f.name, f.mime_type, f.size, f.content from files f where f.id = $1 and f.tenant_id = $2
 `
@@ -201,7 +227,7 @@ func (q *Queries) InsertFile(ctx context.Context, arg InsertFileParams) (InsertF
 }
 
 const latestFile = `-- name: LatestFile :one
-select id, version, sha256, size, delivered, created_at from files where conversation_id = $1 and path = $2
+select id, run_id, version, sha256, size, delivered, created_at from files where conversation_id = $1 and path = $2
 order by version desc limit 1
 `
 
@@ -212,6 +238,7 @@ type LatestFileParams struct {
 
 type LatestFileRow struct {
 	ID        string    `json:"id"`
+	RunID     *string   `json:"runId"`
 	Version   int32     `json:"version"`
 	Sha256    string    `json:"sha256"`
 	Size      int64     `json:"size"`
@@ -224,6 +251,7 @@ func (q *Queries) LatestFile(ctx context.Context, arg LatestFileParams) (LatestF
 	var i LatestFileRow
 	err := row.Scan(
 		&i.ID,
+		&i.RunID,
 		&i.Version,
 		&i.Sha256,
 		&i.Size,
@@ -277,15 +305,6 @@ func (q *Queries) LatestFiles(ctx context.Context, conversationID string) ([]Lat
 		return nil, err
 	}
 	return items, nil
-}
-
-const markFileDelivered = `-- name: MarkFileDelivered :exec
-update files set delivered = true, last_used_at = now() where id = $1
-`
-
-func (q *Queries) MarkFileDelivered(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, markFileDelivered, id)
-	return err
 }
 
 const originalContent = `-- name: OriginalContent :one

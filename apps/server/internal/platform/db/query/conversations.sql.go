@@ -35,6 +35,30 @@ func (q *Queries) BusyConversations(ctx context.Context, ids []string) ([]string
 	return items, nil
 }
 
+const cleanupTenants = `-- name: CleanupTenants :many
+select id from tenants
+`
+
+func (q *Queries) CleanupTenants(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, cleanupTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const conversation = `-- name: Conversation :one
 select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at from conversations where id = $1
 `
@@ -104,6 +128,18 @@ func (q *Queries) DeleteConversation(ctx context.Context, id string) error {
 	return err
 }
 
+const deleteExpiredLiveEvents = `-- name: DeleteExpiredLiveEvents :execrows
+delete from live_events where tenant_id = $1 and created_at < now() - interval '1 hour'
+`
+
+func (q *Queries) DeleteExpiredLiveEvents(ctx context.Context, tenantID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredLiveEvents, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const enabledTenantFeishuChannels = `-- name: EnabledTenantFeishuChannels :many
 select id, tenant_id, agent_id, app_id from channels where tenant_id = $1 and type = 'feishu' and enabled
 `
@@ -167,10 +203,11 @@ func (q *Queries) EnsureGroupConversation(ctx context.Context, arg EnsureGroupCo
 }
 
 const eventsAfter = `-- name: EventsAfter :many
-select id, type, run_id, data, created_at from events where conversation_id = $1 and id > $2 order by id
+select id, type, run_id, data, created_at from live_events where tenant_id = $1 and conversation_id = $2 and id > $3 order by id
 `
 
 type EventsAfterParams struct {
+	TenantID       string `json:"tenantId"`
 	ConversationID string `json:"conversationId"`
 	ID             int64  `json:"id"`
 }
@@ -184,7 +221,7 @@ type EventsAfterRow struct {
 }
 
 func (q *Queries) EventsAfter(ctx context.Context, arg EventsAfterParams) ([]EventsAfterRow, error) {
-	rows, err := q.db.Query(ctx, eventsAfter, arg.ConversationID, arg.ID)
+	rows, err := q.db.Query(ctx, eventsAfter, arg.TenantID, arg.ConversationID, arg.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -268,6 +305,23 @@ func (q *Queries) GroupMember(ctx context.Context, arg GroupMemberParams) (Group
 	return i, err
 }
 
+const hasLiveCursor = `-- name: HasLiveCursor :one
+select exists(select 1 from live_events where tenant_id = $1 and conversation_id = $2 and id = $3)
+`
+
+type HasLiveCursorParams struct {
+	TenantID       string `json:"tenantId"`
+	ConversationID string `json:"conversationId"`
+	ID             int64  `json:"id"`
+}
+
+func (q *Queries) HasLiveCursor(ctx context.Context, arg HasLiveCursorParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasLiveCursor, arg.TenantID, arg.ConversationID, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasRunInConversation = `-- name: HasRunInConversation :one
 select exists (select 1 from runs where conversation_id = $1 and user_id = $2)
 `
@@ -285,7 +339,7 @@ func (q *Queries) HasRunInConversation(ctx context.Context, arg HasRunInConversa
 }
 
 const insertEvent = `-- name: InsertEvent :one
-insert into events (tenant_id, conversation_id, run_id, type, data) values ($1, $2, $3, $4, $5) returning id
+insert into live_events (tenant_id, conversation_id, run_id, type, data) values ($1, $2, $3, $4, $5) returning id
 `
 
 type InsertEventParams struct {
@@ -307,6 +361,75 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const latestLiveEventID = `-- name: LatestLiveEventID :one
+select coalesce(max(id), 0)::bigint from live_events where tenant_id = $1 and conversation_id = $2
+`
+
+type LatestLiveEventIDParams struct {
+	TenantID       string `json:"tenantId"`
+	ConversationID string `json:"conversationId"`
+}
+
+func (q *Queries) LatestLiveEventID(ctx context.Context, arg LatestLiveEventIDParams) (int64, error) {
+	row := q.db.QueryRow(ctx, latestLiveEventID, arg.TenantID, arg.ConversationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const liveEventsForRuns = `-- name: LiveEventsForRuns :many
+select run_id, type, data, id from live_events where tenant_id = $1 and conversation_id = $2
+and run_id = any($3::uuid[]) and type in ('text','tool_start','outputs') order by id
+`
+
+type LiveEventsForRunsParams struct {
+	TenantID       string   `json:"tenantId"`
+	ConversationID string   `json:"conversationId"`
+	Ids            []string `json:"ids"`
+}
+
+type LiveEventsForRunsRow struct {
+	RunID *string         `json:"runId"`
+	Type  string          `json:"type"`
+	Data  json.RawMessage `json:"data"`
+	ID    int64           `json:"id"`
+}
+
+func (q *Queries) LiveEventsForRuns(ctx context.Context, arg LiveEventsForRunsParams) ([]LiveEventsForRunsRow, error) {
+	rows, err := q.db.Query(ctx, liveEventsForRuns, arg.TenantID, arg.ConversationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LiveEventsForRunsRow{}
+	for rows.Next() {
+		var i LiveEventsForRunsRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.Type,
+			&i.Data,
+			&i.ID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockLiveStream = `-- name: LockLiveStream :exec
+select pg_advisory_xact_lock(hashtextextended($1::text, 1))
+`
+
+// 同一会话按提交顺序分配事件 ID，否则快照游标会跨过尚未提交的较小 ID。
+func (q *Queries) LockLiveStream(ctx context.Context, conversationID string) error {
+	_, err := q.db.Exec(ctx, lockLiveStream, conversationID)
+	return err
 }
 
 const notify = `-- name: Notify :exec

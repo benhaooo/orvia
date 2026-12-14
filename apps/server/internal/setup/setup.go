@@ -59,10 +59,7 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 		if err := importFeishuApp(ctx, q, cfg, box, tenantID, agentID); err != nil {
 			return err
 		}
-		if err := models.ImportEnv(ctx, q, box, cfg.LLM, tenantID); err != nil {
-			return err
-		}
-		return backfillFeishuEvents(ctx, q)
+		return models.ImportEnv(ctx, q, box, cfg.LLM, tenantID)
 	})
 }
 
@@ -98,53 +95,4 @@ func Finish(ctx context.Context, ts *tasks.Service) {
 	if err := ts.Backfill(ctx); err != nil {
 		slog.Warn("backfill task schedule", "err", err)
 	}
-}
-
-// 历史飞书会话在接入网页镜像前仅有运行记录而无前端展示事件，这里按用户消息、助手文本与 run_end 补建一次以便在网页查看。
-func backfillFeishuEvents(ctx context.Context, q *query.Queries) error {
-	if err := q.BackfillDirectChatOwners(ctx); err != nil {
-		return err
-	}
-	convs, err := q.FeishuConversationsWithoutEvents(ctx)
-	if err != nil {
-		return err
-	}
-	for _, c := range convs {
-		runList, err := q.FinishedRuns(ctx, c.ID)
-		if err != nil {
-			return err
-		}
-		for _, r := range runList {
-			emit := func(typ string, data any) error {
-				raw, _ := json.Marshal(data)
-				return q.InsertRunEvent(ctx, query.InsertRunEventParams{TenantID: c.TenantID, ConversationID: c.ID, RunID: r.ID, Type: typ, Data: raw})
-			}
-			name := feishu.UnknownName
-			if r.UserName != nil {
-				name = *r.UserName
-			}
-			if err := emit("user", map[string]any{"text": r.Prompt, "name": name, "userId": r.UserID, "via": "feishu"}); err != nil {
-				return err
-			}
-			texts, err := q.AssistantTexts(ctx, &r.ID)
-			if err != nil {
-				return err
-			}
-			for _, t := range texts {
-				if t != "" {
-					if err := emit("text", map[string]string{"delta": t}); err != nil {
-						return err
-					}
-				}
-			}
-			end := map[string]any{}
-			if r.Status == "failed" && (r.Error == nil || *r.Error != "unsupported message") {
-				end["error"] = "这次没能完成"
-			}
-			if err := emit("run_end", end); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

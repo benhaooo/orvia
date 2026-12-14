@@ -53,7 +53,7 @@ func assertState(t *testing.T, w *Worker, r *run, want Status, ends int) {
 	t.Helper()
 	var got Status
 	var n int
-	if err := w.Pool.QueryRow(t.Context(), `select status, (select count(*) from events where run_id = $1 and type = 'run_end') from runs where id=$1`, r.ID).Scan(&got, &n); err != nil {
+	if err := w.Pool.QueryRow(t.Context(), `select status, (select count(*) from live_events where run_id = $1 and type = 'run_end') from runs where id=$1`, r.ID).Scan(&got, &n); err != nil {
 		t.Fatal(err)
 	}
 	if got != want || n != ends {
@@ -105,7 +105,7 @@ func TestWorkerFailsOnMessageWrite(t *testing.T) {
 			if reason := scalar(t, w.Pool, `select error from runs where id=$1`, r.ID); !strings.Contains(reason, "reject_message") {
 				t.Fatalf("run error=%s", reason)
 			}
-			if n := scalar(t, w.Pool, `select count(*)::text from events where run_id=$1 and type='tool_start'`, r.ID); n != "0" {
+			if n := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and type='tool_start'`, r.ID); n != "0" {
 				t.Fatal("tool executed")
 			}
 		})
@@ -118,7 +118,7 @@ func TestFailureBeforeModel(t *testing.T) {
 			w, r := queuedRun(t)
 			switch scenario {
 			case "load conversation":
-				execSQL(t, w.Pool, `alter table conversations rename to hidden_conversations`)
+				execSQL(t, w.Pool, `alter table conversations rename column kind to hidden_kind`)
 			case "load history":
 				addDefaultModel(t, w, r, "http://example.invalid")
 				execSQL(t, w.Pool, `insert into messages(tenant_id,conversation_id,seq,role,data) values($1,$2,1,'user','[]')`, r.TenantID, r.ConversationID)
@@ -137,7 +137,7 @@ func TestFailureBeforeModel(t *testing.T) {
 				t.Fatalf("handled=%v err=%v", handled, err)
 			}
 			assertState(t, w, r, StatusFailed, 1)
-			if msg := scalar(t, w.Pool, `select data->>'error' from events where run_id=$1 and type='run_end'`, r.ID); msg == "" || (scenario == "disabled member" && msg != disabledText) {
+			if msg := scalar(t, w.Pool, `select data->>'error' from live_events where run_id=$1 and type='run_end'`, r.ID); msg == "" || msg != scalar(t, w.Pool, `select user_error from runs where id=$1`, r.ID) || (scenario == "disabled member" && msg != disabledText) {
 				t.Fatalf("error=%q", msg)
 			}
 		})
@@ -154,7 +154,7 @@ func (s *deliveryProbe) Finish(context.Context, End) { s.deliver() }
 func TestFinishCommitsBeforeDelivery(t *testing.T) {
 	w, r := queuedRun(t)
 	ctx := t.Context()
-	if ok, err := w.start(ctx, r, nil); err != nil || !ok {
+	if ok, err := w.start(ctx, r); err != nil || !ok {
 		t.Fatalf("start: %v %v", ok, err)
 	}
 	web := NewWebSink(w.Pool, r.TenantID, r.ConversationID, r.ID)
@@ -163,20 +163,25 @@ func TestFinishCommitsBeforeDelivery(t *testing.T) {
 	sink := &deliveryProbe{web, func() {
 		calls++
 		assertState(t, w, r, StatusSucceeded, 1)
-		if got := scalar(t, w.Pool, `select string_agg(type,',' order by id) from events where run_id=$1`, r.ID); got != "run_start,text,files,run_end" {
+		if got := scalar(t, w.Pool, `select string_agg(type,',' order by id) from live_events where run_id=$1`, r.ID); got != "run_start,text,files,run_end" {
 			t.Fatalf("events=%s", got)
 		}
 	}}
-	delivered := []files.File{{ID: "file", Name: "报告"}}
-	execSQL(t, w.Pool, `alter table events add constraint reject_end check (type <> 'run_end')`)
+	fileID := scalar(t, w.Pool, `insert into files (tenant_id,conversation_id,run_id,source,path,version,name,mime_type,size,sha256,content)
+ values($1,$2,$3,'output','outputs/r',1,'报告','text/plain',1,'digest','1') returning id`, r.TenantID, r.ConversationID, r.ID)
+	delivered := []files.File{{ID: fileID, Name: "报告"}}
+	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (type <> 'run_end')`)
 	if err := w.finish(ctx, r, sink, agent.RunResult{}, delivered); err == nil {
 		t.Fatal("expected event write failure")
 	}
 	assertState(t, w, r, StatusRunning, 0)
-	if got := scalar(t, w.Pool, `select count(*)::text from events where run_id=$1 and type='files'`, r.ID); got != "0" || calls != 0 {
+	if got := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and type='files'`, r.ID); got != "0" || calls != 0 {
 		t.Fatalf("files=%s deliveries=%d", got, calls)
 	}
-	execSQL(t, w.Pool, `alter table events drop constraint reject_end`)
+	if got := scalar(t, w.Pool, `select delivered::text from files where id=$1`, fileID); got != "false" {
+		t.Fatalf("file delivery survived rollback: %s", got)
+	}
+	execSQL(t, w.Pool, `alter table live_events drop constraint reject_end`)
 	if err := w.finish(ctx, r, sink, agent.RunResult{}, delivered); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +196,7 @@ func TestFinishCommitsBeforeDelivery(t *testing.T) {
 
 func TestOneRunningPerConversation(t *testing.T) {
 	w, r := queuedRun(t)
-	if ok, err := w.start(t.Context(), r, nil); err != nil || !ok {
+	if ok, err := w.start(t.Context(), r); err != nil || !ok {
 		t.Fatalf("start: %v %v", ok, err)
 	}
 	_, err := w.Pool.Exec(t.Context(), `insert into runs(tenant_id,conversation_id,agent_id,status,prompt,source) values($1,$2,$3,'running','hi','{}')`, r.TenantID, r.ConversationID, r.AgentID)
@@ -202,15 +207,15 @@ func TestOneRunningPerConversation(t *testing.T) {
 
 func TestInterruptedIsIdempotent(t *testing.T) {
 	w, r := queuedRun(t)
-	if ok, err := w.start(t.Context(), r, nil); err != nil || !ok {
+	if ok, err := w.start(t.Context(), r); err != nil || !ok {
 		t.Fatalf("start: %v %v", ok, err)
 	}
-	execSQL(t, w.Pool, `alter table events add constraint reject_end check (type <> 'run_end')`)
+	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (type <> 'run_end')`)
 	if err := w.interrupted(t.Context(), r); err == nil {
 		t.Fatal("expected event write failure")
 	}
 	assertState(t, w, r, StatusRunning, 0)
-	execSQL(t, w.Pool, `alter table events drop constraint reject_end`)
+	execSQL(t, w.Pool, `alter table live_events drop constraint reject_end`)
 	if err := w.interrupted(t.Context(), r); err != nil {
 		t.Fatal(err)
 	}

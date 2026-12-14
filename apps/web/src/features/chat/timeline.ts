@@ -1,46 +1,5 @@
-import type { ConfirmStatus, DeliveredFile, LiveOutput, SourceType, UiEvent } from "./types";
-
-export type Item =
-  | {
-      kind: "user";
-      key: string;
-      runId: string | null;
-      text: string;
-      name: string;
-      userId: string | null;
-      via: SourceType;
-      at: string;
-      files?: { id: string; name: string; size: number }[];
-    }
-  | { kind: "assistant"; key: string; runId: string | null; text: string }
-  | {
-      kind: "tool";
-      key: string;
-      runId: string | null;
-      id: string;
-      name: string;
-      label: string;
-      args: Record<string, unknown> | null;
-      done: boolean;
-      ok?: boolean;
-      output?: string;
-      ms?: number;
-      /** 来自服务端工具描述（tooldesc）的类型：search | read | send | write。 */
-      toolKind?: string;
-      /** 工具描述中指定的摘要参数值，用于活动栏展示。 */
-      summary?: string;
-    }
-  | {
-      kind: "confirm";
-      key: string;
-      actionId: string;
-      title: string;
-      body: string;
-      status: ConfirmStatus;
-      detail?: string;
-    }
-  | { kind: "notice"; key: string; level: "info" | "error"; text: string }
-  | { kind: "files"; key: string; runId: string | null; files: DeliveredFile[] };
+import type { Item, LiveOutput, TimelineSnapshot, UiEvent } from "./types";
+export type { Item } from "./types";
 
 export interface Timeline {
   items: Item[];
@@ -60,6 +19,26 @@ export const emptyTimeline = (): Timeline => ({
   liveOutputs: [],
 });
 
+export function fromSnapshot(s: TimelineSnapshot): Timeline {
+  return {
+    items: s.items,
+    open: s.open,
+    runs: s.runs,
+    lastId: s.liveCursor,
+    liveOutputsByRun: s.liveOutputsByRun,
+    liveOutputs: Object.values(s.liveOutputsByRun).flat(),
+  };
+}
+
+export function prependSnapshot(current: Timeline, older: TimelineSnapshot): Timeline {
+  const keys = new Set(current.items.map((item) => item.key));
+  return {
+    ...current,
+    items: [...older.items.filter((item) => !keys.has(item.key)), ...current.items],
+    runs: { ...older.runs, ...current.runs },
+  };
+}
+
 export function apply(t: Timeline, ev: UiEvent): Timeline {
   if (ev.id <= t.lastId) return t;
   const items = t.items.slice();
@@ -72,7 +51,7 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
     case "user":
       items.push({
         kind: "user",
-        key: `e${ev.id}`,
+        key: `user-${ev.runId}`,
         runId: ev.runId,
         text: ev.data.text,
         name: ev.data.name,
@@ -84,12 +63,21 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       if (ev.runId) open = [...open, ev.runId];
       break;
     case "text":
-      if (last?.kind === "assistant" && last.runId === ev.runId)
+      if (
+        ev.data.seq &&
+        items.some(
+          (x) => x.kind === "assistant" && x.runId === ev.runId && x.persistedSeq === ev.data.seq,
+        )
+      )
+        break;
+      if (last?.kind === "assistant" && !last.persistedSeq && last.runId === ev.runId)
         items[items.length - 1] = { ...last, text: last.text + ev.data.delta };
       else
         items.push({ kind: "assistant", key: `e${ev.id}`, runId: ev.runId, text: ev.data.delta });
       break;
     case "tool_start":
+      if (items.some((x) => x.kind === "tool" && x.runId === ev.runId && x.id === ev.data.id))
+        break;
       items.push({
         kind: "tool",
         key: `e${ev.id}`,
@@ -136,9 +124,18 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       else items.push(item);
       break;
     }
-    case "files":
-      items.push({ kind: "files", key: `e${ev.id}`, runId: ev.runId, files: ev.data.files ?? [] });
+    case "files": {
+      const i = items.findIndex((x) => x.kind === "files" && x.runId === ev.runId);
+      const item: Item = {
+        kind: "files",
+        key: `files-${ev.runId}`,
+        runId: ev.runId,
+        files: ev.data.files,
+      };
+      if (i < 0) items.push(item);
+      else items[i] = item;
       break;
+    }
     case "outputs":
       if (ev.runId) liveOutputsByRun = { ...liveOutputsByRun, [ev.runId]: ev.data.files ?? [] };
       break;

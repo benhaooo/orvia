@@ -53,10 +53,30 @@ update conversations set deleted_at = now() where id = $1;
 select distinct conversation_id from runs where conversation_id = any(@ids::uuid[]) and status in ('queued', 'running');
 
 -- name: InsertEvent :one
-insert into events (tenant_id, conversation_id, run_id, type, data) values ($1, $2, $3, $4, $5) returning id;
+insert into live_events (tenant_id, conversation_id, run_id, type, data) values ($1, $2, $3, $4, $5) returning id;
 
 -- name: EventsAfter :many
-select id, type, run_id, data, created_at from events where conversation_id = $1 and id > $2 order by id;
+select id, type, run_id, data, created_at from live_events where tenant_id = @tenant_id and conversation_id = @conversation_id and id > @id order by id;
 
 -- name: Notify :exec
 select pg_notify(@channel::text, @payload::text);
+
+-- name: LockLiveStream :exec
+-- 同一会话按提交顺序分配事件 ID，否则快照游标会跨过尚未提交的较小 ID。
+select pg_advisory_xact_lock(hashtextextended(@conversation_id::text, 1));
+
+-- name: LatestLiveEventID :one
+select coalesce(max(id), 0)::bigint from live_events where tenant_id = @tenant_id and conversation_id = @conversation_id;
+
+-- name: HasLiveCursor :one
+select exists(select 1 from live_events where tenant_id = @tenant_id and conversation_id = @conversation_id and id = @id);
+
+-- name: LiveEventsForRuns :many
+select run_id, type, data, id from live_events where tenant_id = @tenant_id and conversation_id = @conversation_id
+and run_id = any(@ids::uuid[]) and type in ('text','tool_start','outputs') order by id;
+
+-- name: CleanupTenants :many
+select id from tenants;
+
+-- name: DeleteExpiredLiveEvents :execrows
+delete from live_events where tenant_id = @tenant_id and created_at < now() - interval '1 hour';

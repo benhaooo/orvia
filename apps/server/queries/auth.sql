@@ -36,3 +36,6 @@ delete from web_sessions where user_id = @user_id and token_hash <> @keep_hash::
 
 -- name: UserActive :one
 select (status = 'active')::bool from users where id = $1;
+
+-- name: ActiveMemberName :one
+select name from users where tenant_id = @tenant_id and id = @id and status = 'active' for share;

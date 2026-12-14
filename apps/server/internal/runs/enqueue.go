@@ -76,11 +76,17 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	for i, a := range m.Attachments {
 		attachments[i] = Attachment(a)
 	}
-	source, _ := json.Marshal(Source{Type: SourceFeishu, AppID: m.AppID, ChatID: m.ChatID, MessageID: m.MessageID, Attachments: attachments})
+	source := Source{Type: SourceFeishu, AppID: m.AppID, ChatID: m.ChatID, MessageID: m.MessageID, Attachments: attachments}
 	unsupported := m.Unsupported || m.Text == ""
 	var runID string
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
+		name, err := q.ActiveMemberName(ctx, query.ActiveMemberNameParams{ID: userID, TenantID: ch.TenantID})
+		if err != nil {
+			return err
+		}
+		source.UserName = name
+		rawSource, _ := json.Marshal(source)
 		status, errMsg := StatusQueued, (*string)(nil)
 		if unsupported {
 			s := "unsupported message"
@@ -88,7 +94,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		}
 		id, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{
 			TenantID: ch.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
-			UserID: &userID, Prompt: m.Text, Source: source, ExternalMessageID: &m.MessageID, Status: string(status), Error: errMsg,
+			UserID: &userID, Prompt: m.Text, Source: rawSource, ExternalMessageID: &m.MessageID, Status: string(status), Error: errMsg,
 		})
 		if db.NoRows(err) {
 			return nil // 同一条飞书事件的重复投递，幂等忽略
@@ -100,7 +106,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		if unsupported {
 			return nil
 		}
-		if err := e.userEvent(ctx, tx, ch.TenantID, conv.ID, runID, m.Text, userID); err != nil {
+		if _, err := events.Emit(ctx, tx, ch.TenantID, conv.ID, &runID, source.User(m.Text, &userID)); err != nil {
 			return err
 		}
 		return e.queue.EnqueueRun(ctx, tx, runID)
@@ -176,6 +182,10 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 		source = Source{Type: SourceFeishu, AppID: ch.AppID, ChatID: *conv.ExternalID, MessageID: messageID}
 		externalID = &messageID
 	}
+	source.DisplayText, source.UserName, source.Via = &shown, u.Name, SourceWeb
+	for _, f := range files {
+		source.Files = append(source.Files, AttachmentSummary{ID: f.ID, Name: f.Name, Size: f.Size})
+	}
 	source.Uploads = fileIDs
 	rawSource, _ := json.Marshal(source)
 
@@ -189,13 +199,6 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 		}); err != nil {
 			return err
 		}
-		attached := make([]events.AttachmentData, len(files))
-		for i, f := range files {
-			attached[i] = events.AttachmentData{ID: f.ID, Name: f.Name, Size: f.Size}
-		}
-		if _, err := events.Emit(ctx, tx, conv.TenantID, conv.ID, &runID, events.UserData{Text: shown, Name: u.Name, UserID: &u.ID, Via: string(SourceWeb), Files: attached}); err != nil {
-			return err
-		}
 		if err := q.TouchConversation(ctx, conv.ID); err != nil {
 			return err
 		}
@@ -206,18 +209,12 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 				return err
 			}
 		}
+		if _, err := events.Emit(ctx, tx, conv.TenantID, conv.ID, &runID, source.User(text, &u.ID)); err != nil {
+			return err
+		}
 		return e.queue.EnqueueRun(ctx, tx, runID)
 	})
 	return runID, err
-}
-
-func (e *Enqueuer) userEvent(ctx context.Context, tx query.DBTX, tenantID, convID, runID, text, userID string) error {
-	name, _ := query.New(tx).UserName(ctx, userID)
-	if name == "" {
-		name = feishu.UnknownName
-	}
-	_, err := events.Emit(ctx, tx, tenantID, convID, &runID, events.UserData{Text: text, Name: name, UserID: &userID, Via: string(SourceFeishu)})
-	return err
 }
 
 func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error) {

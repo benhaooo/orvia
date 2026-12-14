@@ -296,11 +296,6 @@ func (r *Run) Finish(ctx context.Context, ok bool) []files.File {
 	if len(presented) > 0 || len(changed) == 0 {
 		return presented
 	}
-	// 模型生成了文件但忘记调用 present_files 时仍自动标记交付，保证飞书等渠道的用户能收到文件。
-	changed = changed[:min(len(changed), maxDelivered)]
-	for _, f := range changed {
-		_ = r.s.Files.MarkDelivered(ctx, f.ID)
-	}
 	return changed
 }
 

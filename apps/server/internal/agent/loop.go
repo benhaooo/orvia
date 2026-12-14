@@ -35,6 +35,7 @@ type Image struct {
 func Text(s string, details any) (Result, error) { return Result{Text: s, Details: details}, nil }
 
 type Event struct {
+	Seq int
 	// 事件类型：text | thinking | tool_start | tool_end | compact_start | compact_end（压缩失败时 Output 为错误信息）
 	Type string
 	// text、thinking 事件中表示本次增量片段；text 事件同时通过 Text 携带当前消息截至目前的完整文本。
@@ -148,13 +149,14 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		if cmp.due(o.System, specs, convo) {
 			compactions++
 			id := fmt.Sprintf("compact-%d", compactions)
-			emit(Event{Type: "compact_start", ToolCallID: id, Name: "compact"})
+			emit(Event{Type: "compact_start", Seq: o.Seq + len(res.Messages) + 1, ToolCallID: id, Name: "compact"})
 			start := time.Now()
 			marker, tail, err := cmp.summary(ctx, convo)
 			e := Event{Type: "compact_end", ToolCallID: id, Name: "compact", DurationMs: time.Since(start).Milliseconds()}
 			if err != nil {
 				e.IsError, e.Output = true, err.Error()
 			} else {
+				marker.ToolCallID, marker.DurationMs = id, e.DurationMs
 				if err := record(&marker); err != nil {
 					return err
 				}
@@ -195,7 +197,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 				return
 			}
 			text += d.Text
-			emit(Event{Type: "text", Delta: d.Text, Text: text})
+			emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: d.Text, Text: text})
 		})
 		if err != nil {
 			return failed(err)
@@ -212,7 +214,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		if len(calls) == 0 {
 			break
 		}
-		results := execute(ctx, calls, tools, emit)
+		results := execute(ctx, calls, tools, func(e Event) { e.Seq = am.Seq; emit(e) })
 		if left := maxTurns - turn - 1; left == fewTurnsLeft && maxTurns > 2*fewTurnsLeft {
 			// 将收尾提示附在最后一条工具结果末尾，而不是单独插入一条 user 消息：既可随工具结果一起落库，也不会触发部分提供商对连续 user 消息的限制。
 			last := &results[len(results)-1]
@@ -223,6 +225,8 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			if err := record(&r); err != nil {
 				return failed(err)
 			}
+			// 快照从工具结果恢复完成状态。先提交消息，再让在线客户端收到结束事件。
+			emit(Event{Type: "tool_end", ToolCallID: r.ToolCallID, Name: r.ToolName, Args: r.ToolArgs, Output: r.Content[0].Text, Details: r.Details, IsError: r.IsError, DurationMs: r.DurationMs})
 			convo = append(convo, r)
 		}
 		if o.Inbox != nil && turn < maxTurns-1 && ctx.Err() == nil {
@@ -242,7 +246,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 					return
 				}
 				text += d.Text
-				emit(Event{Type: "text", Delta: d.Text, Text: text})
+				emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: d.Text, Text: text})
 			})
 			if err != nil {
 				return failed(err)
@@ -259,7 +263,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			}
 			if (am.StopReason == StopDone || am.StopReason == StopLength) && strings.TrimSpace(am.Text()) == "" {
 				am.Content = append(am.Content, Block{Type: "text", Text: "这次能用的步骤用完了，事情还没做完。回复「继续」我接着做。"})
-				emit(Event{Type: "text", Delta: am.Text(), Text: am.Text()})
+				emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: am.Text(), Text: am.Text()})
 			}
 			if err := record(&am); err != nil {
 				return failed(err)
@@ -297,7 +301,7 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 		c := calls[i]
 		start := time.Now()
 		emit(Event{Type: "tool_start", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments})
-		r, err := call(ctx, tools[c.Name], c)
+		r, err := call(WithToolCallID(ctx, c.ID), tools[c.Name], c)
 		msg := Message{Role: RoleToolResult, ToolCallID: c.ID, ToolName: c.Name, Details: r.Details, Timestamp: now()}
 		text := r.Text
 		if err != nil {
@@ -312,11 +316,8 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 				msg.Content = append(msg.Content, Block{Type: "image", Data: im.Data, MimeType: im.MimeType})
 			}
 		}
+		msg.ToolArgs, msg.DurationMs = c.Arguments, time.Since(start).Milliseconds()
 		out[i] = msg
-		emit(Event{
-			Type: "tool_end", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments, Output: text, Details: msg.Details,
-			IsError: msg.IsError, DurationMs: time.Since(start).Milliseconds(),
-		})
 	}
 	if sequential {
 		for i := range calls {

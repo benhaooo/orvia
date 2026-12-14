@@ -36,6 +36,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/conversations/{id}", s.Required(h.rename))
 	mux.Handle("DELETE /api/conversations/{id}", s.Required(h.remove))
 	mux.Handle("POST /api/conversations/{id}/messages", s.Required(h.send))
+	mux.Handle("GET /api/conversations/{id}/timeline", s.Required(h.timeline))
 	mux.Handle("GET /api/conversations/{id}/stream", s.Required(h.stream))
 	mux.Handle("POST /api/runs/{id}/abort", s.Required(h.abort))
 	mux.Handle("POST /api/actions/{id}", s.Required(h.decide))
@@ -182,8 +183,42 @@ func (h *Handlers) decide(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	return httpx.JSON(w, http.StatusCreated, map[string]bool{"ok": ok})
 }
 
-// stream 以 SSE 推送对话事件：先回放 Last-Event-ID（或 ?after=）之后的历史事件，再持续推送实时事件。
-// 先建立监听再读取历史，且每次收到通知都从最后发送的事件 ID 往后读，避免回放与实时推送之间漏掉事件。
+func (h *Handlers) timeline(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+	id, err := httpx.UUID(r, "id")
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	conv, err := h.Access.Conversation(ctx, u, id)
+	if err != nil {
+		return err
+	}
+	if conv == nil {
+		return httpx.NotFound()
+	}
+	params := r.URL.Query()
+	limit := 20
+	if params.Has("limit") {
+		limit, err = strconv.Atoi(params.Get("limit"))
+		if err != nil || limit < 1 || limit > 100 {
+			return httpx.BadRequest("每页可加载 1 到 100 条回复")
+		}
+	}
+	var before *string
+	if params.Has("before") {
+		v := params.Get("before")
+		if !httpx.IsUUID(v) {
+			return httpx.BadRequest("分页位置无效，请刷新页面")
+		}
+		before = &v
+	}
+	snapshot, err := h.Conversations.Timeline(ctx, u.TenantID, id, limit, before)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, snapshot)
+}
+
 func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	id, err := httpx.UUID(r, "id")
 	if err != nil {
@@ -201,7 +236,18 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	if after == "" {
 		after = r.URL.Query().Get("after")
 	}
-	sent, _ := strconv.ParseInt(after, 10, 64)
+	var sent int64
+	if after == "" {
+		sent, err = h.Conversations.liveCursor(ctx, u.TenantID, id)
+		if err != nil {
+			return err
+		}
+	} else {
+		sent, err = strconv.ParseInt(after, 10, 64)
+		if err != nil || sent < 0 {
+			return httpx.BadRequest("实时消息的位置无效，请刷新页面")
+		}
+	}
 
 	wake := make(chan struct{}, 1)
 	off := h.Hub.SubscribeKey(notify.Conv, id, func(string) {
@@ -217,7 +263,11 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 
 	sse := httpx.OpenSSE(w)
 	send := func() error {
-		list, err := h.Conversations.Events(ctx, id, sent)
+		list, err := h.Conversations.Events(ctx, u.TenantID, id, sent)
+		if errors.Is(err, errResync) {
+			_ = sse.Reset("resync")
+			return err
+		}
 		if err != nil {
 			return err
 		}
@@ -241,7 +291,7 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 		case <-ctx.Done():
 			return nil
 		case <-beat.C:
-			if sse.Ping() != nil {
+			if send() != nil || sse.Ping() != nil {
 				return nil
 			}
 		case <-wake:

@@ -160,7 +160,7 @@ func (w *Worker) execute(jobCtx context.Context, r *run) (handled bool, err erro
 	if r.Source.Type == SourceScheduled {
 		task = w.taskInfo(ctx, r.Source.TaskID)
 	}
-	started, err := w.start(ctx, r, task)
+	started, err := w.start(ctx, r)
 	if err != nil {
 		return true, w.failEarly(bg, r, nil, err)
 	}

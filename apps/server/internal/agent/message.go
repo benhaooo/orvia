@@ -30,7 +30,14 @@ const (
 	StopAborted = "aborted"
 )
 
+type ToolMeta struct {
+	Label   string `json:"label"`
+	Kind    string `json:"kind,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
 type Block struct {
+	Meta *ToolMeta `json:"meta,omitempty"`
 	// 块类型：text | thinking | toolCall | image
 	Type string `json:"type"`
 
@@ -70,8 +77,11 @@ type Cost struct {
 }
 
 type Message struct {
-	Role    string  `json:"role"`
-	Content Content `json:"content"`
+	DurationMs int64 `json:"durationMs,omitempty"`
+	// 工具参数供同一事务写入审计记录。
+	ToolArgs map[string]any `json:"-"`
+	Role     string         `json:"role"`
+	Content  Content        `json:"content"`
 
 	API          string `json:"api,omitempty"`
 	Provider     string `json:"provider,omitempty"`

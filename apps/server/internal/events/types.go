@@ -24,10 +24,12 @@ type UserData struct {
 }
 
 type TextData struct {
+	Seq   int    `json:"seq"`
 	Delta string `json:"delta"`
 }
 
 type ToolStartData struct {
+	Seq     int            `json:"seq"`
 	ID      string         `json:"id"`
 	Name    string         `json:"name"`
 	Label   string         `json:"label"`
