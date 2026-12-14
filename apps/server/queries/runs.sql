@@ -23,10 +23,10 @@ update runs set status = 'aborted', finished_at = now() where id = $1 and status
 update runs set status = 'running', started_at = now() where id = $1 and status = 'queued';
 
 -- name: FailRun :execrows
-update runs set status = 'failed', error = $2, finished_at = now() where id = $1 and status in ('queued', 'running');
+update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status in ('queued', 'running');
 
 -- name: FinishRun :execrows
-update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1 and status = 'running';
+update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running';
 
 -- name: TryLockConversation :one
 -- 会话级咨询锁：确保同一对话的 run 串行执行。若已被其他 worker 持有则返回 false，需在同一数据库连接上调用 UnlockConversation 释放。
@@ -43,8 +43,8 @@ limit 1;
 
 -- name: MergeQueuedRuns :many
 -- 将同一用户在当前对话中排队的消息合并进正在执行的 run（定时任务触发的 run 不参与合并）。
-update runs set status = 'merged', merged_into = @lead_id, started_at = now(), finished_at = now()
-where conversation_id = @conversation_id and status = 'queued' and user_id = @user_id and id <> @lead_id
+update runs set status = 'merged', merged_into = @lead_id, merged_after_seq = @after_seq::int, started_at = now(), finished_at = now()
+where tenant_id = @tenant_id and conversation_id = @conversation_id and status = 'queued' and user_id = @user_id and id <> @lead_id
   and source ->> 'type' <> 'scheduled'
 returning id, prompt, source, created_at;
 
@@ -65,7 +65,7 @@ insert into audit_logs (tenant_id, run_id, user_id, agent_id, tool, args, output
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: CreatePendingAction :one
-insert into pending_actions (tenant_id, run_id, user_id, kind, payload) values ($1, $2, $3, $4, $5) returning id;
+insert into pending_actions (tenant_id, run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5, $6) returning id;
 
 -- name: PendingAction :one
 select user_id, status, payload from pending_actions where id = $1;
@@ -74,4 +74,4 @@ select user_id, status, payload from pending_actions where id = $1;
 update pending_actions set status = $2, decided_at = now() where id = $1 and status = 'pending';
 
 -- name: SetPendingActionStatus :execrows
-update pending_actions set status = $2 where id = $1 and status = 'confirmed';
+update pending_actions set status = $2, detail = $3 where id = $1 and status = 'confirmed';

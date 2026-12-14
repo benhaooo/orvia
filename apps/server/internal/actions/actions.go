@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"orvia/internal/agent"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
@@ -29,13 +30,14 @@ type Shown struct {
 }
 
 type Request struct {
-	TenantID string
-	RunID    string
-	UserID   string
-	Kind     string
-	Payload  map[string]any
-	Shown    Shown
-	Present  Presenter
+	ToolCallID string
+	TenantID   string
+	RunID      string
+	UserID     string
+	Kind       string
+	Payload    map[string]any
+	Shown      Shown
+	Present    Presenter
 }
 
 type Service struct {
@@ -62,7 +64,10 @@ func (s *Service) Request(ctx context.Context, r Request) (*Action, Status, erro
 	maps.Copy(payload, r.Payload)
 	payload["shown"] = r.Shown
 	raw, _ := json.Marshal(payload)
-	id, err := s.q.CreatePendingAction(ctx, query.CreatePendingActionParams{TenantID: r.TenantID, RunID: &r.RunID, UserID: r.UserID, Kind: r.Kind, Payload: raw})
+	if r.ToolCallID == "" {
+		r.ToolCallID = agent.ToolCallID(ctx)
+	}
+	id, err := s.q.CreatePendingAction(ctx, query.CreatePendingActionParams{TenantID: r.TenantID, RunID: &r.RunID, UserID: r.UserID, Kind: r.Kind, Payload: raw, ToolCallID: db.NilIfEmpty(r.ToolCallID)})
 	if err != nil {
 		return nil, "", err
 	}
@@ -121,7 +126,7 @@ func (s *Service) Request(ctx context.Context, r Request) (*Action, Status, erro
 }
 
 func (a *Action) Finish(ctx context.Context, status Status, detail string) {
-	if n, err := a.s.q.SetPendingActionStatus(ctx, query.SetPendingActionStatusParams{ID: a.ID, Status: string(status)}); err != nil || n != 1 {
+	if n, err := a.s.q.SetPendingActionStatus(ctx, query.SetPendingActionStatusParams{ID: a.ID, Status: string(status), Detail: db.NilIfEmpty(detail)}); err != nil || n != 1 {
 		slog.Warn("finish action", "rows", n, "err", err)
 		return
 	}

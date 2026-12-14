@@ -15,7 +15,7 @@ import (
 
 // Postgres LISTEN/NOTIFY 频道定义。受限于 NOTIFY 单条载荷 8 KB 上限，这里只传递 ID 或精简 JSON。
 const (
-	// Conv：会话写入了新的 UI 事件；载荷为会话 ID，订阅方收到后需自行回查 events 表。
+	// Conv：会话写入了新的 UI 事件；载荷为会话 ID，订阅方收到后需自行回查 live_events 表。
 	Conv = "orvia_conv"
 	// Abort：用户触发了中止；载荷为 run ID，持有该运行的 worker 收到后终止执行。
 	Abort = "orvia_abort"

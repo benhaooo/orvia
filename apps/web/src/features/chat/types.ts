@@ -68,10 +68,11 @@ export type EventPayload =
         files?: { id: string; name: string; size: number }[];
       };
     }
-  | { type: "text"; data: { delta: string } }
+  | { type: "text"; data: { delta: string; seq?: number } }
   | {
       type: "tool_start";
       data: {
+        seq?: number;
         id: string;
         name: string;
         label: string;
@@ -116,3 +117,56 @@ export type EventPayload =
 
 // 对应后端 events.UIEvent。
 export type UiEvent = EventPayload & { id: number; runId: string | null; at: string };
+
+export type Item =
+  | {
+      kind: "user";
+      key: string;
+      runId: string | null;
+      text: string;
+      name: string;
+      userId: string | null;
+      via: SourceType;
+      at: string;
+      files?: { id: string; name: string; size: number }[];
+    }
+  | { kind: "assistant"; key: string; runId: string | null; text: string; persistedSeq?: number }
+  | {
+      kind: "tool";
+      key: string;
+      runId: string | null;
+      id: string;
+      name: string;
+      label: string;
+      args: Record<string, unknown> | null;
+      done: boolean;
+      ok?: boolean;
+      output?: string;
+      ms?: number;
+      /** 来自服务端工具描述（tooldesc）的类型：search | read | send | write。 */
+      toolKind?: string;
+      /** 工具描述中指定的摘要参数值，用于活动栏展示。 */
+      summary?: string;
+    }
+  | {
+      kind: "confirm";
+      key: string;
+      actionId: string;
+      title: string;
+      body: string;
+      status: ConfirmStatus;
+      detail?: string;
+    }
+  | { kind: "notice"; key: string; level: "info" | "error"; text: string }
+  | { kind: "files"; key: string; runId: string | null; files: DeliveredFile[] };
+
+// 对应后端 conversations.TimelineSnapshot。
+export interface TimelineSnapshot {
+  items: Item[];
+  open: string[];
+  runs: Record<string, { start?: string; end?: string }>;
+  liveOutputsByRun: Record<string, LiveOutput[]>;
+  liveCursor: number;
+  hasMore: boolean;
+  nextBefore: string | null;
+}

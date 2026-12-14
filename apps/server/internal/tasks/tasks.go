@@ -6,18 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/robfig/cron/v3"
 
+	"orvia/internal/events"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
 	"orvia/internal/platform/queue"
+	"orvia/internal/runs/source"
 )
 
 const (
@@ -241,12 +241,21 @@ func (s *Service) startRun(ctx context.Context, tx pgx.Tx, t *Task) (string, err
 	if t.ConversationID == nil {
 		return "", fmt.Errorf("task %s has no conversation", t.ID)
 	}
-	source, _ := json.Marshal(map[string]string{"type": "scheduled", "taskId": t.ID})
-	runID, err := query.New(tx).InsertRun(ctx, query.InsertRunParams{
+	q := query.New(tx)
+	name, err := q.ActiveMemberName(ctx, query.ActiveMemberNameParams{ID: t.UserID, TenantID: t.TenantID})
+	if err != nil {
+		return "", err
+	}
+	src := source.Source{Type: source.SourceScheduled, TaskID: t.ID, UserName: name}
+	raw, _ := json.Marshal(src)
+	runID, err := q.InsertRun(ctx, query.InsertRunParams{
 		TenantID: t.TenantID, ConversationID: *t.ConversationID, AgentID: t.AgentID,
-		UserID: &t.UserID, Prompt: t.Prompt, Source: source,
+		UserID: &t.UserID, Prompt: t.Prompt, Source: raw,
 	})
 	if err != nil {
+		return "", err
+	}
+	if _, err := events.Emit(ctx, tx, t.TenantID, *t.ConversationID, &runID, src.User(t.Prompt, &t.UserID)); err != nil {
 		return "", err
 	}
 	return runID, s.Queue.EnqueueRun(ctx, tx, runID)
@@ -329,64 +338,4 @@ func ViewOf(t *Task, owner string) View {
 		NextRunAt: httpx.TimePtr(NextRun(t)), LastRunAt: httpx.TimePtr(t.LastRunAt), LastStatus: t.LastStatus, ConversationID: t.ConversationID,
 		CreatedAt: httpx.Time{Time: t.CreatedAt}, OwnerName: owner,
 	}
-}
-
-var (
-	digits    = regexp.MustCompile(`^\d+$`)
-	hourList  = regexp.MustCompile(`^\d+(,\d+)+$`)
-	everyHour = regexp.MustCompile(`^\*/(\d+)$`)
-	dowList   = regexp.MustCompile(`^[0-7](,[0-7])*$`)
-)
-
-func DescribeCron(expr string) string {
-	f := strings.Fields(expr)
-	if len(f) != 5 {
-		return expr
-	}
-	m, h, dom, mon, dow := f[0], f[1], f[2], f[3], f[4]
-	if !digits.MatchString(m) || mon != "*" {
-		return expr
-	}
-	names := []string{"日", "一", "二", "三", "四", "五", "六", "日"}
-	pad := func(s string) string {
-		if len(s) < 2 {
-			return "0" + s
-		}
-		return s
-	}
-	minute := pad(m)
-	mi, _ := strconv.Atoi(m)
-	if h == "*" && dom == "*" && dow == "*" {
-		return fmt.Sprintf("每小时第 %d 分", mi)
-	}
-	if hourList.MatchString(h) && dom == "*" && dow == "*" {
-		var parts []string
-		for x := range strings.SplitSeq(h, ",") {
-			parts = append(parts, pad(x)+":"+minute)
-		}
-		return "每天 " + strings.Join(parts, "、")
-	}
-	if !digits.MatchString(h) {
-		if e := everyHour.FindStringSubmatch(h); e != nil && dom == "*" && dow == "*" {
-			return fmt.Sprintf("每 %s 小时（第 %d 分）", e[1], mi)
-		}
-		return expr
-	}
-	at := pad(h) + ":" + minute
-	switch {
-	case dom == "*" && dow == "*":
-		return "每天 " + at
-	case dom == "*" && (dow == "1-5" || dow == "MON-FRI"):
-		return "工作日 " + at
-	case dom == "*" && dowList.MatchString(dow):
-		var ds []string
-		for d := range strings.SplitSeq(dow, ",") {
-			n, _ := strconv.Atoi(d)
-			ds = append(ds, names[n])
-		}
-		return "每周" + strings.Join(ds, "、") + " " + at
-	case digits.MatchString(dom) && dow == "*":
-		return "每月 " + dom + " 日 " + at
-	}
-	return expr
 }

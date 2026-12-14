@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { panelVisible, usePanel } from "@/features/panel";
 import { PaneHeader } from "@/layout/PaneHeader";
-import { Badge, IconButton, Loading } from "@/ui";
+import { Badge, Button, IconButton, Loading } from "@/ui";
 import { Folder, PanelRight } from "@/ui/icons";
 
 import { useAgentSummaries, useConversationFiles, useConversations } from "../api";
@@ -15,7 +15,7 @@ import { MessageList } from "./MessageList";
 
 /** 一个会话一个实例：换会话时由调用方用 key 重新挂载。 */
 export function ConversationView({ id }: { id: string }) {
-  const { timeline, ready, connected, send, stop, me } = useChat();
+  const { timeline, ready, connected, send, stop, me, hasMore, loadingMore, loadMore } = useChat();
   const { data: conversations = [] } = useConversations();
   const conv = conversations.find((c) => c.id === id);
   const { data: agents } = useAgentSummaries();
@@ -31,6 +31,25 @@ export function ConversationView({ id }: { id: string }) {
   // 停在底部时，内容变高（新消息、流式输出、图片加载）就跟着滚到底。
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const anchor = useRef<{ node: Element; top: number } | null>(null);
+  function rememberPosition() {
+    const el = scroller.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    const node = Array.from(el.querySelectorAll("[data-message-block]")).find(
+      (b) => b.getBoundingClientRect().bottom >= top,
+    );
+    if (node) {
+      stick.current = false;
+      anchor.current = { node, top: node.getBoundingClientRect().top };
+    }
+  }
+  useLayoutEffect(() => {
+    const saved = anchor.current;
+    if (saved && scroller.current && saved.node.isConnected)
+      scroller.current.scrollTop += saved.node.getBoundingClientRect().top - saved.top;
+    anchor.current = null;
+  });
   const follow = useCallback((content: HTMLDivElement | null) => {
     if (!content) return;
     const ro = new ResizeObserver(() => {
@@ -103,6 +122,18 @@ export function ConversationView({ id }: { id: string }) {
       >
         {ready ? (
           <div ref={follow}>
+            {hasMore && (
+              <div className="flex justify-center pt-3">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={loadingMore}
+                  onClick={() => void loadMore(rememberPosition)}
+                >
+                  加载更早消息
+                </Button>
+              </div>
+            )}
             <MessageList persona={persona} />
           </div>
         ) : (

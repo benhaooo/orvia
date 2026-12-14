@@ -321,15 +321,15 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <path class="ln-soft" d="M847 308 V330 H776 V344"/><path class="ln-soft" d="M847 330 H918 V344"/>
         <path class="ln-soft" d="M776 330 V430"/><path class="ln-soft" d="M918 330 V430"/>
         <rect class="b-soft" x="712" y="344" width="128" height="76" rx="10"/>
-        <text class="t-sm" x="726" y="368">消息</text><text class="t-code" x="726" y="386">messages</text><text class="t-sub" x="726" y="408">模型看到的</text>
+        <text class="t-sm" x="726" y="368">消息</text><text class="t-code" x="726" y="386">messages</text><text class="t-sub" x="726" y="408">模型上下文与历史</text>
         <rect class="b-soft" x="854" y="344" width="128" height="76" rx="10"/>
-        <text class="t-sm" x="868" y="368">网页事件</text><text class="t-code" x="868" y="386">events</text><text class="t-sub" x="868" y="408">人在网页看到的</text>
+        <text class="t-sm" x="868" y="368">网页事件</text><text class="t-code" x="868" y="386">live_events</text><text class="t-sub" x="868" y="408">在线推送缓冲</text>
         <rect class="b-soft" x="712" y="440" width="128" height="76" rx="10"/>
         <text class="t-sm" x="726" y="464">审计</text><text class="t-code" x="726" y="482">audit_logs</text><text class="t-sub" x="726" y="504">每次工具调用</text>
         <rect class="b-soft" x="854" y="440" width="128" height="76" rx="10"/>
         <text class="t-sm" x="868" y="464">待确认</text><text class="t-code" x="868" y="482">pending_actions</text><text class="t-sub" x="868" y="504">等员工点确认</text>
       </svg>
-      <div class="note">连接器到智能体这条线不是外键：智能体在 <code>tools</code> 里存连接器工具的名字（标识__工具名）。同一次 run 会写两份记录：<b>消息</b>按模型的格式存，下次对话时作为上下文发给模型；<b>网页事件</b>按界面的需要存（文字片段、工具开始和结束、确认卡片），网页靠它实时显示，断线后也能接着续传。</div>
+      <div class="note">连接器到智能体这条线不是外键：智能体在 <code>tools</code> 里存连接器工具的名字（标识__工具名）。网页请求 <code>/timeline</code> 时，接入层从 run、消息、确认和成品投影历史。网页按顶层 run 加载更早的回复。接入层通过 SSE 推送快照游标之后的事件。</div>
     </div>
   </section>
 
@@ -347,7 +347,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">模型</span></div><h3>调用循环开始</h3><p>模型流式输出，卡片约每秒更新一次。模型决定调用 <code>read_chat</code> 读昨天的群聊。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书开放平台</span></div><h3>以员工本人的身份读群聊</h3><p>用他授权过的令牌调用飞书；还没授权的话，机器人会私聊他一张授权卡片，并让模型如实说明。每次工具调用都会写进审计。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>发消息前先确认</h3><p>模型调用 <code>send_message</code>，worker 在群里回一张确认卡片，然后等待（最多 10 分钟）。员工点了「确认」，接入层把决定写进待确认表，worker 读到后才真正发出。</p></div></li>
-      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答，卡片定稿；run 记为成功并记下用量。全程的网页事件通过 NOTIFY 同步到网页，打开这个群会话的人能实时看到同样的过程。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答，卡片定稿；run 记为成功并记下用量。worker 在同一事务登记成品交付并发送结束通知。群成员再次打开会话时，网页从业务记录还原回复。</p></div></li>
     </ol>
   </section>
 
@@ -373,8 +373,8 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/files</span><span>文件库（附件/成品版本、上传下载、存飞书）与文件预览</span></div>
           <div class="row"><span class="mono">internal/actions</span><span>需要确认的操作</span></div>
           <div class="row"><span class="mono">internal/tasks</span><span>定时任务：校验、调度、接口</span></div>
-          <div class="row"><span class="mono">internal/conversations</span><span>网页对话接口、事件流</span></div>
-          <div class="row"><span class="mono">internal/events</span><span>网页事件：写库并通知</span></div>
+          <div class="row"><span class="mono">internal/conversations</span><span>会话接口、时间线投影和分页</span></div>
+          <div class="row"><span class="mono">internal/events</span><span>实时事件写入、通知和到期清理</span></div>
           <div class="row"><span class="mono">internal/access · auth</span><span>谁能看哪个会话；登录会话</span></div>
           <div class="row"><span class="mono">internal/signin</span><span>首次创建管理员、账号密码、OIDC 单点登录、登录页可用的方式</span></div>
           <div class="row"><span class="mono">internal/persona</span><span>智能体形象：角色库、校验、给新智能体分配形象</span></div>

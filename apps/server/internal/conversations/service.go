@@ -2,9 +2,12 @@ package conversations
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
@@ -17,11 +20,14 @@ import (
 
 // Service 提供 Web 端视角的对话能力。单条对话的访问权限由调用方校验；仅限所有者的修改操作在此处校验。
 type Service struct {
+	pool   *db.Pool
 	q      *query.Queries
 	access *access.Access
 }
 
-func New(pool *db.Pool, a *access.Access) *Service { return &Service{q: query.New(pool), access: a} }
+func New(pool *db.Pool, a *access.Access) *Service {
+	return &Service{pool: pool, q: query.New(pool), access: a}
+}
 
 type View struct {
 	ID        string     `json:"id"`
@@ -134,6 +140,28 @@ func (s *Service) Remove(ctx context.Context, u *auth.User, id string) error {
 	return s.q.DeleteConversation(ctx, id)
 }
 
-func (s *Service) Events(ctx context.Context, conversationID string, after int64) ([]events.UIEvent, error) {
-	return events.After(ctx, s.q, conversationID, after)
+var errResync = errors.New("snapshot required")
+
+func (s *Service) liveCursor(ctx context.Context, tenantID, conversationID string) (int64, error) {
+	return s.q.LatestLiveEventID(ctx, query.LatestLiveEventIDParams{TenantID: tenantID, ConversationID: conversationID})
+}
+
+func (s *Service) Events(ctx context.Context, tenantID, conversationID string, after int64) ([]events.UIEvent, error) {
+	var list []events.UIEvent
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		q := query.New(tx)
+		if after > 0 {
+			retained, err := q.HasLiveCursor(ctx, query.HasLiveCursorParams{TenantID: tenantID, ConversationID: conversationID, ID: after})
+			if err != nil {
+				return err
+			}
+			if !retained {
+				return errResync
+			}
+		}
+		var err error
+		list, err = events.After(ctx, q, tenantID, conversationID, after)
+		return err
+	})
+	return list, err
 }

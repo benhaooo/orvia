@@ -125,16 +125,6 @@ type Conversation struct {
 	DeletedAt  *time.Time `json:"deletedAt"`
 }
 
-type Event struct {
-	ID             int64           `json:"id"`
-	TenantID       string          `json:"tenantId"`
-	ConversationID string          `json:"conversationId"`
-	RunID          *string         `json:"runId"`
-	Type           string          `json:"type"`
-	Data           json.RawMessage `json:"data"`
-	CreatedAt      time.Time       `json:"createdAt"`
-}
-
 type ExternalIdentity struct {
 	ID         string    `json:"id"`
 	TenantID   string    `json:"tenantId"`
@@ -198,6 +188,17 @@ type IntegrationStatus struct {
 	LastEventAt *time.Time `json:"lastEventAt"`
 }
 
+// 在线推送缓冲不写 WAL。重启后缓冲丢失时，从业务表恢复时间线。worker 每小时清理 1 小时前的记录。
+type LiveEvent struct {
+	ID             int64           `json:"id"`
+	TenantID       string          `json:"tenantId"`
+	ConversationID string          `json:"conversationId"`
+	RunID          *string         `json:"runId"`
+	Type           string          `json:"type"`
+	Data           json.RawMessage `json:"data"`
+	CreatedAt      time.Time       `json:"createdAt"`
+}
+
 type Message struct {
 	ID             string          `json:"id"`
 	TenantID       string          `json:"tenantId"`
@@ -251,6 +252,8 @@ type PendingAction struct {
 	CardMessageID *string         `json:"cardMessageId"`
 	CreatedAt     time.Time       `json:"createdAt"`
 	DecidedAt     *time.Time      `json:"decidedAt"`
+	ToolCallID    *string         `json:"toolCallId"`
+	Detail        *string         `json:"detail"`
 }
 
 type Run struct {
@@ -269,6 +272,8 @@ type Run struct {
 	StartedAt         *time.Time      `json:"startedAt"`
 	FinishedAt        *time.Time      `json:"finishedAt"`
 	MergedInto        *string         `json:"mergedInto"`
+	MergedAfterSeq    *int32          `json:"mergedAfterSeq"`
+	UserError         *string         `json:"userError"`
 }
 
 type Sandbox struct {

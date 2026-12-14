@@ -77,31 +77,31 @@ func (s *Service) Upload(ctx context.Context, sc Scope, name string, data []byte
 // SaveInput 把附件存到 inputs/ 下。
 func (s *Service) SaveInput(ctx context.Context, sc Scope, name string, data []byte) (File, error) {
 	name = safeName(name)
-	return s.insert(ctx, sc, SourceInput, "inputs/"+name, data, false)
+	return s.insert(ctx, sc, SourceInput, "inputs/"+name, data)
 }
 
-// SaveOutput 保存沙箱里 outputs/ 下的一个成品。内容和最新版本相同时不存新版本，只在需要时标记为已交付；isNew 表示存了新版本。
-func (s *Service) SaveOutput(ctx context.Context, sc Scope, rel string, data []byte, delivered bool) (f File, isNew bool, err error) {
+// 每次交付归属一个 run。跨 run 交付相同内容时，单独保存一个版本。
+func (s *Service) SaveOutput(ctx context.Context, sc Scope, rel string, data []byte, forDelivery bool) (File, bool, error) {
 	latest, err := s.q.LatestFile(ctx, query.LatestFileParams{ConversationID: sc.ConversationID, Path: rel})
-	if err == nil && latest.Sha256 == digest(data) {
-		if delivered && !latest.Delivered {
-			_ = s.q.MarkFileDelivered(ctx, latest.ID)
-		}
-		f = newFile(rel, data)
+	if err != nil && !db.NoRows(err) {
+		return File{}, false, err
+	}
+	if err == nil && latest.Sha256 == digest(data) && (!forDelivery || sc.RunID == "" || (latest.RunID != nil && *latest.RunID == sc.RunID)) {
+		f := newFile(rel, data)
 		f.ID, f.Version = latest.ID, int(latest.Version)
 		return f, false, nil
 	}
-	f, err = s.insert(ctx, sc, SourceOutput, rel, data, delivered)
+	f, err := s.insert(ctx, sc, SourceOutput, rel, data)
 	return f, err == nil, err
 }
 
 // insert 新增一个文件版本，并为需要生成预览内容的文件投递预览任务。版本号在最新值上加 1；同一路径并发写入撞上唯一键时重试。
-func (s *Service) insert(ctx context.Context, sc Scope, source, rel string, data []byte, delivered bool) (File, error) {
+func (s *Service) insert(ctx context.Context, sc Scope, source, rel string, data []byte) (File, error) {
 	f := newFile(rel, data)
 	p := query.InsertFileParams{
 		TenantID: sc.TenantID, ConversationID: sc.ConversationID, RunID: db.NilIfEmpty(sc.RunID),
 		UserID: db.NilIfEmpty(sc.UserID), Source: source, Path: rel, Name: f.Name, MimeType: f.MimeType, Size: f.Size,
-		Sha256: digest(data), Delivered: delivered, Content: data,
+		Sha256: digest(data), Content: data,
 	}
 	for try := 0; ; try++ {
 		row, err := s.q.InsertFile(ctx, p)
@@ -146,10 +146,6 @@ func (s *Service) Inputs(ctx context.Context, conversationID string, ids []strin
 
 // Touch 记一次使用，推迟过期删除。
 func (s *Service) Touch(ctx context.Context, id string) error { return s.q.TouchFile(ctx, id) }
-
-func (s *Service) MarkDelivered(ctx context.Context, id string) error {
-	return s.q.MarkFileDelivered(ctx, id)
-}
 
 // DeleteExpired 删除最后一次使用后超过 days 天的文件，预览随之删除。
 func (s *Service) DeleteExpired(ctx context.Context, tenantID string, days int) (int64, error) {

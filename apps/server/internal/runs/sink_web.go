@@ -3,6 +3,7 @@ package runs
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -22,12 +23,12 @@ const (
 type WebSink struct {
 	mu      sync.Mutex
 	pending string
+	seq     int
+	cancel  context.CancelFunc
 	timer   *time.Timer
 	jobs    chan webJob
 	done    chan struct{}
 	closed  bool
-	// 写入协程在关闭 done 前保存首个错误。Drain 在 done 关闭后读取。
-	err error
 }
 
 type webJob struct {
@@ -36,18 +37,23 @@ type webJob struct {
 }
 
 func NewWebSink(pool *db.Pool, tenantID, convID, runID string) *WebSink {
-	s := &WebSink{jobs: make(chan webJob, 1024), done: make(chan struct{})}
+	writer, stop := context.WithCancel(context.Background())
+	s := &WebSink{cancel: stop, jobs: make(chan webJob, 1024), done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
+		defer stop()
 		for j := range s.jobs {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if writer.Err() != nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(writer, 10*time.Second)
 			err := db.Tx(ctx, pool, func(tx pgx.Tx) error {
 				_, err := events.Emit(ctx, tx, tenantID, convID, &runID, j.data)
 				return err
 			})
 			cancel()
-			if s.err == nil {
-				s.err = err
+			if err != nil {
+				slog.Warn("write live event", "run", runID, "err", err)
 			}
 			if j.ack != nil {
 				j.ack <- err
@@ -57,13 +63,24 @@ func NewWebSink(pool *db.Pool, tenantID, convID, runID string) *WebSink {
 	return s
 }
 
+func (s *WebSink) enqueue(j webJob) {
+	select {
+	case s.jobs <- j:
+	default:
+		slog.Warn("live event queue full")
+		if j.ack != nil {
+			j.ack <- errors.New("live event queue full")
+		}
+	}
+}
+
 func (s *WebSink) flushText() {
 	if s.timer != nil {
 		s.timer.Stop()
 		s.timer = nil
 	}
 	if s.pending != "" {
-		s.jobs <- webJob{data: events.TextData{Delta: s.pending}}
+		s.enqueue(webJob{data: events.TextData{Seq: s.seq, Delta: s.pending}})
 		s.pending = ""
 	}
 }
@@ -78,6 +95,10 @@ func (s *WebSink) Event(e agent.Event, describe Describe) {
 		return
 	}
 	if e.Type == "text" {
+		if s.seq != e.Seq {
+			s.flushText()
+			s.seq = e.Seq
+		}
 		s.pending += e.Delta
 		if s.timer == nil {
 			s.timer = time.AfterFunc(coalesce, func() {
@@ -95,14 +116,14 @@ func (s *WebSink) Event(e agent.Event, describe Describe) {
 	switch e.Type {
 	case "tool_start":
 		info := describe(e.Name)
-		data := events.ToolStartData{ID: e.ToolCallID, Name: e.Name, Label: info.Label, Args: e.Args, Kind: info.Desc.Kind}
+		data := events.ToolStartData{Seq: e.Seq, ID: e.ToolCallID, Name: e.Name, Label: info.Label, Args: e.Args, Kind: info.Desc.Kind}
 		data.Summary = info.Desc.SummaryOf(e.Args)
-		s.jobs <- webJob{data: data}
+		s.enqueue(webJob{data: data})
 	case "compact_start":
-		s.jobs <- webJob{data: events.ToolStartData{ID: e.ToolCallID, Name: e.Name, Label: compactLabel, Args: map[string]any{}}}
+		s.enqueue(webJob{data: events.ToolStartData{Seq: e.Seq, ID: e.ToolCallID, Name: e.Name, Label: compactLabel, Args: map[string]any{}}})
 	case "tool_end", "compact_end":
 		output := []rune(e.Output)
-		s.jobs <- webJob{data: events.ToolEndData{ID: e.ToolCallID, Name: e.Name, OK: !e.IsError, Output: string(output[:min(len(output), 4000)]), MS: e.DurationMs}}
+		s.enqueue(webJob{data: events.ToolEndData{ID: e.ToolCallID, Name: e.Name, OK: !e.IsError, Output: string(output[:min(len(output), 4000)]), MS: e.DurationMs}})
 	}
 }
 
@@ -111,7 +132,7 @@ func (s *WebSink) outputs(data events.OutputsData) {
 	defer s.mu.Unlock()
 	if !s.closed {
 		s.flushText()
-		s.jobs <- webJob{data: data}
+		s.enqueue(webJob{data: data})
 	}
 }
 
@@ -123,11 +144,16 @@ func (s *WebSink) Drain(ctx context.Context) error {
 		close(s.jobs)
 	}
 	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	select {
 	case <-s.done:
-		return s.err
+		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		s.cancel()
+		<-s.done
+		slog.Warn("drain live events", "err", ctx.Err())
+		return nil
 	}
 }
 
@@ -136,6 +162,8 @@ func (s *WebSink) Show(ctx context.Context, c actions.ConfirmState) error { retu
 func (s *WebSink) Update(ctx context.Context, c actions.ConfirmState) error { return s.confirm(ctx, c) }
 
 func (s *WebSink) confirm(ctx context.Context, c actions.ConfirmState) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -143,7 +171,7 @@ func (s *WebSink) confirm(ctx context.Context, c actions.ConfirmState) error {
 	}
 	s.flushText()
 	ack := make(chan error, 1)
-	s.jobs <- webJob{data: events.ConfirmData(c), ack: ack}
+	s.enqueue(webJob{data: events.ConfirmData(c), ack: ack})
 	s.mu.Unlock()
 	select {
 	case err := <-ack:

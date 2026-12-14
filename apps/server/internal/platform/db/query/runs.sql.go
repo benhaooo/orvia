@@ -58,15 +58,16 @@ func (q *Queries) ConversationMessagesFrom(ctx context.Context, arg Conversation
 }
 
 const createPendingAction = `-- name: CreatePendingAction :one
-insert into pending_actions (tenant_id, run_id, user_id, kind, payload) values ($1, $2, $3, $4, $5) returning id
+insert into pending_actions (tenant_id, run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5, $6) returning id
 `
 
 type CreatePendingActionParams struct {
-	TenantID string          `json:"tenantId"`
-	RunID    *string         `json:"runId"`
-	UserID   string          `json:"userId"`
-	Kind     string          `json:"kind"`
-	Payload  json.RawMessage `json:"payload"`
+	TenantID   string          `json:"tenantId"`
+	RunID      *string         `json:"runId"`
+	UserID     string          `json:"userId"`
+	Kind       string          `json:"kind"`
+	Payload    json.RawMessage `json:"payload"`
+	ToolCallID *string         `json:"toolCallId"`
 }
 
 func (q *Queries) CreatePendingAction(ctx context.Context, arg CreatePendingActionParams) (string, error) {
@@ -76,6 +77,7 @@ func (q *Queries) CreatePendingAction(ctx context.Context, arg CreatePendingActi
 		arg.UserID,
 		arg.Kind,
 		arg.Payload,
+		arg.ToolCallID,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -100,16 +102,17 @@ func (q *Queries) DecidePendingAction(ctx context.Context, arg DecidePendingActi
 }
 
 const failRun = `-- name: FailRun :execrows
-update runs set status = 'failed', error = $2, finished_at = now() where id = $1 and status in ('queued', 'running')
+update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status in ('queued', 'running')
 `
 
 type FailRunParams struct {
-	ID    string  `json:"id"`
-	Error *string `json:"error"`
+	ID        string  `json:"id"`
+	Error     *string `json:"error"`
+	UserError *string `json:"userError"`
 }
 
 func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) (int64, error) {
-	result, err := q.db.Exec(ctx, failRun, arg.ID, arg.Error)
+	result, err := q.db.Exec(ctx, failRun, arg.ID, arg.Error, arg.UserError)
 	if err != nil {
 		return 0, err
 	}
@@ -117,14 +120,15 @@ func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) (int64, error)
 }
 
 const finishRun = `-- name: FinishRun :execrows
-update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1 and status = 'running'
+update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running'
 `
 
 type FinishRunParams struct {
-	ID     string          `json:"id"`
-	Status string          `json:"status"`
-	Error  *string         `json:"error"`
-	Usage  json.RawMessage `json:"usage"`
+	ID        string          `json:"id"`
+	Status    string          `json:"status"`
+	Error     *string         `json:"error"`
+	Usage     json.RawMessage `json:"usage"`
+	UserError *string         `json:"userError"`
 }
 
 func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, error) {
@@ -133,6 +137,7 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 		arg.Status,
 		arg.Error,
 		arg.Usage,
+		arg.UserError,
 	)
 	if err != nil {
 		return 0, err
@@ -283,14 +288,16 @@ func (q *Queries) LatestCompaction(ctx context.Context, conversationID string) (
 }
 
 const mergeQueuedRuns = `-- name: MergeQueuedRuns :many
-update runs set status = 'merged', merged_into = $1, started_at = now(), finished_at = now()
-where conversation_id = $2 and status = 'queued' and user_id = $3 and id <> $1
+update runs set status = 'merged', merged_into = $1, merged_after_seq = $2::int, started_at = now(), finished_at = now()
+where tenant_id = $3 and conversation_id = $4 and status = 'queued' and user_id = $5 and id <> $1
   and source ->> 'type' <> 'scheduled'
 returning id, prompt, source, created_at
 `
 
 type MergeQueuedRunsParams struct {
 	LeadID         *string `json:"leadId"`
+	AfterSeq       int32   `json:"afterSeq"`
+	TenantID       string  `json:"tenantId"`
 	ConversationID string  `json:"conversationId"`
 	UserID         *string `json:"userId"`
 }
@@ -304,7 +311,13 @@ type MergeQueuedRunsRow struct {
 
 // 将同一用户在当前对话中排队的消息合并进正在执行的 run（定时任务触发的 run 不参与合并）。
 func (q *Queries) MergeQueuedRuns(ctx context.Context, arg MergeQueuedRunsParams) ([]MergeQueuedRunsRow, error) {
-	rows, err := q.db.Query(ctx, mergeQueuedRuns, arg.LeadID, arg.ConversationID, arg.UserID)
+	rows, err := q.db.Query(ctx, mergeQueuedRuns,
+		arg.LeadID,
+		arg.AfterSeq,
+		arg.TenantID,
+		arg.ConversationID,
+		arg.UserID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -391,16 +404,17 @@ func (q *Queries) Run(ctx context.Context, id string) (RunRow, error) {
 }
 
 const setPendingActionStatus = `-- name: SetPendingActionStatus :execrows
-update pending_actions set status = $2 where id = $1 and status = 'confirmed'
+update pending_actions set status = $2, detail = $3 where id = $1 and status = 'confirmed'
 `
 
 type SetPendingActionStatusParams struct {
-	ID     string `json:"id"`
-	Status string `json:"status"`
+	ID     string  `json:"id"`
+	Status string  `json:"status"`
+	Detail *string `json:"detail"`
 }
 
 func (q *Queries) SetPendingActionStatus(ctx context.Context, arg SetPendingActionStatusParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setPendingActionStatus, arg.ID, arg.Status)
+	result, err := q.db.Exec(ctx, setPendingActionStatus, arg.ID, arg.Status, arg.Detail)
 	if err != nil {
 		return 0, err
 	}

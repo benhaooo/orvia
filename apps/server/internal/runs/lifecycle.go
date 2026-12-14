@@ -19,6 +19,8 @@ import (
 	"orvia/internal/platform/notify"
 )
 
+const DefaultUserError = "这次回复失败了，请稍后再试。"
+
 // userError 的 msg 可以直接给员工看。
 type userError struct{ msg string }
 
@@ -67,29 +69,42 @@ func (w *Worker) activity(ctx context.Context, r *run, data map[string]any) {
 	}
 }
 
-func (w *Worker) recordAudit(bg context.Context, r *run, e agent.Event) {
-	args, _ := json.Marshal(e.Args)
-	output := []rune(e.Output)
-	out := string(output[:min(len(output), 20_000)])
-	ms := int32(e.DurationMs)
-	if err := w.q.InsertAudit(bg, query.InsertAuditParams{
-		TenantID: r.TenantID, RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID,
-		Tool: e.Name, Args: args, Output: &out, IsError: e.IsError, DurationMs: &ms,
-	}); err != nil {
-		slog.Warn("audit", "err", err)
-	}
-}
-
-func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message) error {
+func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, describe Describe) error {
 	var userID *string
 	if m.Role == agent.RoleUser {
 		userID = r.UserID
+	}
+	if m.Role == agent.RoleAssistant {
+		for i := range m.Content {
+			b := &m.Content[i]
+			if b.Type == "toolCall" {
+				info := describe(b.Name)
+				b.Meta = &agent.ToolMeta{Label: info.Label, Kind: info.Desc.Kind, Summary: info.Desc.SummaryOf(b.Arguments)}
+			}
+		}
 	}
 	data, err := json.Marshal(m.Stored())
 	if err != nil {
 		return err
 	}
-	return w.q.InsertMessage(ctx, query.InsertMessageParams{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID, Seq: int32(m.Seq), Role: m.Role, UserID: userID, Data: data})
+	msg := query.InsertMessageParams{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID, Seq: int32(m.Seq), Role: m.Role, UserID: userID, Data: data}
+	if m.Role != agent.RoleToolResult {
+		return w.q.InsertMessage(ctx, msg)
+	}
+	args, err := json.Marshal(m.ToolArgs)
+	if err != nil {
+		return err
+	}
+	output := []rune(m.Content[0].Text)
+	out := string(output[:min(len(output), 20_000)])
+	ms := int32(m.DurationMs)
+	return db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
+		q := query.New(tx)
+		if err := q.InsertMessage(ctx, msg); err != nil {
+			return err
+		}
+		return q.InsertAudit(ctx, query.InsertAuditParams{TenantID: r.TenantID, RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID, Tool: m.ToolName, Args: args, Output: &out, IsError: m.IsError, DurationMs: &ms})
+	})
 }
 
 func (w *Worker) rewriteMessage(ctx context.Context, r *run, m agent.Message) error {
@@ -109,19 +124,13 @@ func (r *run) emit(ctx context.Context, tx pgx.Tx, data events.Data) error {
 	return err
 }
 
-func (w *Worker) start(ctx context.Context, r *run, task *taskInfo) (bool, error) {
+func (w *Worker) start(ctx context.Context, r *run) (bool, error) {
 	var n int64
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		var err error
 		n, err = query.New(tx).StartRun(ctx, r.ID)
 		if err != nil || n == 0 {
 			return err
-		}
-		if task != nil {
-			err = r.emit(ctx, tx, events.UserData{Text: r.Prompt, Name: task.ownerName, UserID: r.UserID, Via: string(SourceScheduled)})
-			if err != nil {
-				return err
-			}
 		}
 		return r.emit(ctx, tx, events.RunStartData{})
 	})
@@ -132,8 +141,11 @@ func (w *Worker) fail(ctx context.Context, r *run, cause, message string) (bool,
 	var n int64
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		var err error
-		n, err = query.New(tx).FailRun(ctx, query.FailRunParams{ID: r.ID, Error: &cause})
+		n, err = query.New(tx).FailRun(ctx, query.FailRunParams{ID: r.ID, Error: &cause, UserError: &message})
 		if err != nil || n == 0 {
+			return err
+		}
+		if err := query.New(tx).TouchConversation(ctx, r.ConversationID); err != nil {
 			return err
 		}
 		return r.emit(ctx, tx, events.RunEndData{Error: message})
@@ -143,7 +155,7 @@ func (w *Worker) fail(ctx context.Context, r *run, cause, message string) (bool,
 
 func (w *Worker) failEarly(ctx context.Context, r *run, sink Sink, cause error) error {
 	slog.Error("run failed", "run", r.ID, "err", cause)
-	msg := "这次回复失败了，请稍后再试。"
+	msg := DefaultUserError
 	if u, ok := models.IsUnavailable(cause); ok {
 		msg = u.Msg
 	} else if u, ok := errors.AsType[*userError](cause); ok {
@@ -186,7 +198,7 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 	case res.Error != "":
 		status = StatusFailed
 		cause = &res.Error
-		end.Error = "这次回复失败了，请稍后再试。"
+		end.Error = DefaultUserError
 		slog.Error("run failed", "run", r.ID, "err", res.Error)
 	}
 	if err := sink.Drain(ctx); err != nil {
@@ -198,7 +210,7 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 	}
 	err = db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		n, err := q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(status), Error: cause, Usage: usage})
+		n, err := q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(status), Error: cause, Usage: usage, UserError: db.NilIfEmpty(end.Error)})
 		if err != nil {
 			return err
 		}
@@ -209,6 +221,18 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 			return err
 		}
 		if len(end.Files) > 0 {
+			ids := make([]string, len(end.Files))
+			for i, f := range end.Files {
+				ids[i] = f.ID
+			}
+			n, err := q.DeliverRunFiles(ctx, query.DeliverRunFilesParams{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID, Ids: ids})
+			if err != nil {
+				return err
+			}
+			if n != int64(len(ids)) {
+				return fmt.Errorf("deliver run files: updated %d of %d", n, len(ids))
+			}
+
 			if err := r.emit(ctx, tx, events.FilesData{Files: end.Files}); err != nil {
 				return err
 			}
