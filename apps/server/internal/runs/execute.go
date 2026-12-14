@@ -186,8 +186,10 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		Tools:    toolset,
 		History:  modelHistory(history, cfg.Vision),
 		Seq:      seq,
-		Room:     cfg.Room(),
-		Prompt:   prompt,
+		// 同一会话同时只执行一个 run，开始时读到的水位线就是最新值。
+		ImagePrunedBefore: int(conv.ImagePrunedBeforeSeq),
+		Room:              cfg.Room(),
+		Prompt:            prompt,
 		Inbox: func() []string {
 			var more []string
 			for _, m := range w.merge(ctx, r, seq) {
@@ -208,7 +210,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 			}
 			return err
 		},
-		OnRewrite: func(m agent.Message) error { return w.rewriteMessage(bg, r, m) },
+		OnImagePrune: func(beforeSeq int) error { return w.pruneImages(bg, r, beforeSeq) },
 	})
 	fctx, cancel := context.WithTimeout(bg, 2*time.Minute)
 	defer cancel()

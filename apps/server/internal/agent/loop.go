@@ -67,8 +67,10 @@ type RunOptions struct {
 	// 按事件发生顺序串行调用，不会并发触发。
 	OnEvent   func(Event)
 	OnMessage func(Message) error
-	// 当此前已通过 OnMessage 保存或作为历史加载的消息发生内容改写时（例如旧图片被清理）触发。调用方应同步替换持久化副本，确保下次运行与本次发送一致。
-	OnRewrite func(Message) error
+	// 会话的图片水位线：History 中 Seq 小于它的消息，图片在发给模型前替换为占位文本，存储的消息不改。
+	ImagePrunedBefore int
+	// 图片过多时清理旧图，以新水位线调用。调用方需持久化水位线并在下次运行传回 ImagePrunedBefore，确保发送内容与本次一致；返回错误时本次运行失败。
+	OnImagePrune func(beforeSeq int) error
 }
 
 type RunUsage struct {
@@ -141,7 +143,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 	if err := record(&prompt); err != nil {
 		return failed(err)
 	}
-	convo := append(append([]Message{}, o.History...), prompt)
+	convo := append(dropImagesBefore(o.History, o.ImagePrunedBefore), prompt)
 
 	cmp := newCompactor(o.Model, o.Room, o.History)
 	compactions := 0
@@ -165,15 +167,13 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			}
 			emit(e)
 		}
-		if trimmed, changed := trimImages(convo); len(changed) > 0 {
-			convo = trimmed
-			for _, i := range changed {
-				if o.OnRewrite != nil {
-					if err := o.OnRewrite(convo[i]); err != nil {
-						return fmt.Errorf("rewrite message %d: %w", convo[i].Seq, err)
-					}
+		if trimmed, before := trimImages(convo); before > 0 {
+			if o.OnImagePrune != nil {
+				if err := o.OnImagePrune(before); err != nil {
+					return fmt.Errorf("prune images before %d: %w", before, err)
 				}
 			}
+			convo = trimmed
 		}
 		return nil
 	}

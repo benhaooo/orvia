@@ -23,6 +23,26 @@ func (q *Queries) AbortQueuedRun(ctx context.Context, id string) (int64, error) 
 	return result.RowsAffected(), nil
 }
 
+const advanceImagePrunedBefore = `-- name: AdvanceImagePrunedBefore :execrows
+update conversations set image_pruned_before_seq = greatest(image_pruned_before_seq, $1::int)
+where tenant_id = $2 and id = $3
+`
+
+type AdvanceImagePrunedBeforeParams struct {
+	BeforeSeq int32  `json:"beforeSeq"`
+	TenantID  string `json:"tenantId"`
+	ID        string `json:"id"`
+}
+
+// 图片水位线只前移，不会后退。
+func (q *Queries) AdvanceImagePrunedBefore(ctx context.Context, arg AdvanceImagePrunedBeforeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, advanceImagePrunedBefore, arg.BeforeSeq, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const conversationMessagesFrom = `-- name: ConversationMessagesFrom :many
 select seq, data from messages where conversation_id = $1 and seq >= $2::int order by seq
 `
@@ -453,24 +473,6 @@ select pg_advisory_unlock(hashtextextended($1::text, 0))
 func (q *Queries) UnlockConversation(ctx context.Context, conversationID string) error {
 	_, err := q.db.Exec(ctx, unlockConversation, conversationID)
 	return err
-}
-
-const updateMessageData = `-- name: UpdateMessageData :execrows
-update messages set data = $1 where conversation_id = $2 and seq = $3
-`
-
-type UpdateMessageDataParams struct {
-	Data           json.RawMessage `json:"data"`
-	ConversationID string          `json:"conversationId"`
-	Seq            int32           `json:"seq"`
-}
-
-func (q *Queries) UpdateMessageData(ctx context.Context, arg UpdateMessageDataParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateMessageData, arg.Data, arg.ConversationID, arg.Seq)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const userRun = `-- name: UserRun :one

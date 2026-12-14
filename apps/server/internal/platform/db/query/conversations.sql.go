@@ -60,7 +60,7 @@ func (q *Queries) CleanupTenants(ctx context.Context) ([]string, error) {
 }
 
 const conversation = `-- name: Conversation :one
-select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at from conversations where id = $1
+select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1
 `
 
 func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, error) {
@@ -78,12 +78,13 @@ func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, er
 		&i.UpdatedAt,
 		&i.UserID,
 		&i.DeletedAt,
+		&i.ImagePrunedBeforeSeq,
 	)
 	return i, err
 }
 
 const createConversation = `-- name: CreateConversation :one
-insert into conversations (tenant_id, agent_id, kind, user_id, title) values ($1, $2, $3, $4, $5) returning id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at
+insert into conversations (tenant_id, agent_id, kind, user_id, title) values ($1, $2, $3, $4, $5) returning id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq
 `
 
 type CreateConversationParams struct {
@@ -115,6 +116,7 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 		&i.UpdatedAt,
 		&i.UserID,
 		&i.DeletedAt,
+		&i.ImagePrunedBeforeSeq,
 	)
 	return i, err
 }
@@ -247,7 +249,7 @@ func (q *Queries) EventsAfter(ctx context.Context, arg EventsAfterParams) ([]Eve
 }
 
 const groupConversations = `-- name: GroupConversations :many
-select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at from conversations where tenant_id = $1 and kind = 'feishu_group' and deleted_at is null
+select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where tenant_id = $1 and kind = 'feishu_group' and deleted_at is null
 `
 
 func (q *Queries) GroupConversations(ctx context.Context, tenantID string) ([]Conversation, error) {
@@ -271,6 +273,7 @@ func (q *Queries) GroupConversations(ctx context.Context, tenantID string) ([]Co
 			&i.UpdatedAt,
 			&i.UserID,
 			&i.DeletedAt,
+			&i.ImagePrunedBeforeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -447,7 +450,7 @@ func (q *Queries) Notify(ctx context.Context, arg NotifyParams) error {
 }
 
 const ownConversations = `-- name: OwnConversations :many
-select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at from conversations
+select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations
 where user_id = $1 and kind in ('web', 'feishu_p2p', 'scheduled') and deleted_at is null
 order by updated_at desc limit 200
 `
@@ -473,6 +476,7 @@ func (q *Queries) OwnConversations(ctx context.Context, userID *string) ([]Conve
 			&i.UpdatedAt,
 			&i.UserID,
 			&i.DeletedAt,
+			&i.ImagePrunedBeforeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -515,7 +519,7 @@ func (q *Queries) SetConversationTitle(ctx context.Context, arg SetConversationT
 }
 
 const tenantConversation = `-- name: TenantConversation :one
-select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at from conversations where id = $1 and tenant_id = $2 and deleted_at is null
+select id, tenant_id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1 and tenant_id = $2 and deleted_at is null
 `
 
 type TenantConversationParams struct {
@@ -538,6 +542,7 @@ func (q *Queries) TenantConversation(ctx context.Context, arg TenantConversation
 		&i.UpdatedAt,
 		&i.UserID,
 		&i.DeletedAt,
+		&i.ImagePrunedBeforeSeq,
 	)
 	return i, err
 }

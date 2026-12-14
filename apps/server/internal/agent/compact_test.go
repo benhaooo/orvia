@@ -164,12 +164,12 @@ func TestCompactingAgainKeepsTheEarlierSummary(t *testing.T) {
 
 func TestTrimImages(t *testing.T) {
 	var convo []Message
-	for range 21 {
-		convo = append(convo, Message{Role: RoleToolResult, Content: Content{{Type: "text", Text: "p.png"}, {Type: "image", Data: "AAAA", MimeType: "image/png"}}})
+	for i := range 21 {
+		convo = append(convo, Message{Seq: i + 1, Role: RoleToolResult, Content: Content{{Type: "text", Text: "p.png"}, {Type: "image", Data: "AAAA", MimeType: "image/png"}}})
 	}
-	out, changed := trimImages(convo)
-	if len(changed) != 15 || changed[0] != 0 || changed[14] != 14 {
-		t.Fatalf("changed = %v", changed)
+	out, before := trimImages(convo)
+	if before != 16 {
+		t.Fatalf("watermark = %d", before)
 	}
 	kept := 0
 	for i, m := range out {
@@ -188,8 +188,48 @@ func TestTrimImages(t *testing.T) {
 	if convo[0].Content[1].Type != "image" {
 		t.Fatal("trimming changed the run's own messages")
 	}
-	if _, changed := trimImages(out); changed != nil {
+	a, _ := json.Marshal(out)
+	b, _ := json.Marshal(dropImagesBefore(convo, before))
+	if !bytes.Equal(a, b) {
+		t.Fatal("the watermark alone does not reproduce the trimmed conversation")
+	}
+	if _, before := trimImages(out); before != 0 {
 		t.Fatal("trimmed again below the limit")
+	}
+}
+
+func TestTrimImagesDropsWholeMessages(t *testing.T) {
+	// 被保留的最早一张图与被清理的图在同一条消息里时，整条消息的图都清理，水位线才能还原同样的结果。
+	var convo []Message
+	for i := range imageLimit - 1 {
+		convo = append(convo, Message{Seq: i + 1, Role: RoleToolResult, Content: Content{{Type: "image", Data: "AAAA"}}})
+	}
+	convo = append(convo, Message{Seq: imageLimit, Role: RoleToolResult, Content: Content{{Type: "image", Data: "AAAA"}, {Type: "image", Data: "AAAA"}}})
+	for i := range imageKeep - 1 {
+		convo = append(convo, Message{Seq: imageLimit + 1 + i, Role: RoleToolResult, Content: Content{{Type: "image", Data: "AAAA"}}})
+	}
+	out, before := trimImages(convo)
+	if before != imageLimit+1 {
+		t.Fatalf("watermark = %d", before)
+	}
+	images := 0
+	for _, m := range out {
+		images += len(m.Images())
+	}
+	if images != imageKeep-1 {
+		t.Fatalf("pictures left: %d", images)
+	}
+}
+
+func TestTrimImagesSingleOversizedDoesNotPanic(t *testing.T) {
+	convo := []Message{{
+		Seq:     1,
+		Role:    RoleToolResult,
+		Content: Content{{Type: "image", Data: strings.Repeat("A", imageBytesLimit+1)}},
+	}}
+	out, before := trimImages(convo)
+	if before != 0 || len(out[0].Images()) != 1 {
+		t.Fatalf("before=%d images=%d", before, len(out[0].Images()))
 	}
 }
 
@@ -249,17 +289,11 @@ func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
 		}
 		return doneTurn("好了")
 	}}
+	watermark := 0
 	Run(context.Background(), RunOptions{
 		Model: m, Tools: []*Tool{picture}, History: LoadHistory(stored), Seq: seq, Prompt: "再看一张",
-		OnMessage: func(msg Message) error { stored = append(stored, msg.Stored()); return nil },
-		OnRewrite: func(msg Message) error {
-			for i := range stored {
-				if stored[i].Seq == msg.Seq {
-					stored[i] = msg.Stored()
-				}
-			}
-			return nil
-		},
+		OnMessage:    func(msg Message) error { stored = append(stored, msg.Stored()); return nil },
+		OnImagePrune: func(before int) error { watermark = before; return nil },
 	})
 
 	sent := m.requests[len(m.requests)-1].Messages
@@ -267,12 +301,24 @@ func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
 	for _, msg := range sent {
 		images += len(msg.Images())
 	}
-	if images != imageKeep {
-		t.Fatalf("pictures sent after trimming: %d", images)
+	if images != imageKeep || watermark == 0 {
+		t.Fatalf("pictures sent after trimming: %d, watermark %d", images, watermark)
 	}
-	next := LoadHistory(stored)
+	images = 0
+	for _, msg := range stored {
+		images += len(msg.Images())
+	}
+	if images != 21 {
+		t.Fatalf("stored messages lost pictures: %d left", images)
+	}
+
+	next := &scripted{turn: func(int, Request) Message { return doneTurn("收到") }}
+	Run(context.Background(), RunOptions{
+		Model: next, History: LoadHistory(stored), ImagePrunedBefore: watermark, Seq: len(stored), Prompt: "继续",
+		OnImagePrune: func(int) error { t.Fatal("trimmed again on the next run"); return nil },
+	})
 	a, _ := json.Marshal(sent)
-	b, _ := json.Marshal(next[:len(sent)])
+	b, _ := json.Marshal(next.requests[0].Messages[:len(sent)])
 	if !bytes.Equal(a, b) {
 		t.Fatal("the next run does not start from what was sent")
 	}

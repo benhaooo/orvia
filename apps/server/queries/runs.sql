@@ -54,8 +54,10 @@ select seq, data from messages where conversation_id = $1 and role = 'compaction
 -- name: ConversationMessagesFrom :many
 select seq, data from messages where conversation_id = $1 and seq >= @from_seq::int order by seq;
 
--- name: UpdateMessageData :execrows
-update messages set data = @data where conversation_id = @conversation_id and seq = @seq;
+-- name: AdvanceImagePrunedBefore :execrows
+-- 图片水位线只前移，不会后退。
+update conversations set image_pruned_before_seq = greatest(image_pruned_before_seq, @before_seq::int)
+where tenant_id = @tenant_id and id = @id;
 
 -- name: InsertMessage :exec
 insert into messages (tenant_id, conversation_id, run_id, seq, role, user_id, data) values ($1, $2, $3, $4, $5, $6, $7);

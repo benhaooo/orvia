@@ -107,14 +107,10 @@ func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, des
 	})
 }
 
-func (w *Worker) rewriteMessage(ctx context.Context, r *run, m agent.Message) error {
-	data, err := json.Marshal(m.Stored())
-	if err != nil {
-		return err
-	}
-	n, err := w.q.UpdateMessageData(ctx, query.UpdateMessageDataParams{ConversationID: r.ConversationID, Seq: int32(m.Seq), Data: data})
+func (w *Worker) pruneImages(ctx context.Context, r *run, beforeSeq int) error {
+	n, err := w.q.AdvanceImagePrunedBefore(ctx, query.AdvanceImagePrunedBeforeParams{TenantID: r.TenantID, ID: r.ConversationID, BeforeSeq: int32(beforeSeq)})
 	if err == nil && n != 1 {
-		return fmt.Errorf("rewrite message %d: affected %d rows", m.Seq, n)
+		return fmt.Errorf("advance image watermark of conversation %s: affected %d rows", r.ConversationID, n)
 	}
 	return err
 }

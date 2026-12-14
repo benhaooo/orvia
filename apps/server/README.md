@@ -14,7 +14,7 @@
 
 ## 数据库补充
 
-- 初始基线在 `internal/platform/db/baseline.sql`，启动时自动执行基线与增量迁移。
+- 迁移只有 goose 文件 `internal/platform/db/migrations/*.sql`，`00001_init.sql` 是首次发布前合并的完整基线；启动时自动执行。sqlc 也只对照这个目录校验查询。
 - 管理后台列表与统计由 Postgres 用 `json_agg` 直接拼 JSON，字段名即前端消费字段名。
 
 ## 模型协议
