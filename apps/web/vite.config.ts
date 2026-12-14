@@ -38,6 +38,20 @@ function pdfjsAssets(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), pdfjsAssets()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          includeDependenciesRecursively: true,
+          groups: [
+            { name: "react", test: /node_modules[\\/]react-dom[\\/]/ },
+            { name: "primitives", test: /node_modules[\\/]@radix-ui[\\/]/ },
+            { name: "markdown", test: /node_modules[\\/](react-markdown|remark-gfm)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // 保留原始 Host 请求头，确保后端同源校验时 Origin 与 Host 一致。
   server: {

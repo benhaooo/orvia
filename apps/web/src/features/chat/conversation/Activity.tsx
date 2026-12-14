@@ -132,12 +132,16 @@ const BY_KIND: Record<string, ReactNode> = {
   write: <Pencil className="h-3.5 w-3.5" />,
 };
 
+function textArg(value: unknown): string {
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
 function detail(t: ToolItem): string {
   const a = t.args ?? {};
   switch (t.name) {
     case "search_docs":
       return [
-        a.query && `「${a.query}」`,
+        a.query && `「${textArg(a.query)}」`,
         a.mine && "我创建的",
         a.sort === "recently_edited" && "最近编辑",
         a.sort === "recently_opened" && "最近打开",
@@ -145,27 +149,32 @@ function detail(t: ToolItem): string {
         .filter(Boolean)
         .join(" · ");
     case "read_doc":
-      return a.url ?? "";
+      return textArg(a.url);
     case "read_chat":
       return [
-        a.chat === "current" ? "当前会话" : a.chat && `「${a.chat}」`,
-        a.date,
-        a.hours && `${a.hours} 小时`,
+        a.chat === "current" ? "当前会话" : a.chat && `「${textArg(a.chat)}」`,
+        textArg(a.date),
+        a.hours && `${textArg(a.hours)} 小时`,
       ]
         .filter(Boolean)
         .join(" · ");
     case "send_message":
-      return `${a.to === "group" ? "群" : ""}「${a.name ?? ""}」`;
+      return `${a.to === "group" ? "群" : ""}「${textArg(a.name)}」`;
     case "create_scheduled_task":
-      return a.name ?? "";
+      return textArg(a.name);
     case "bash":
-      return String(a.command ?? "").split("\n")[0];
+      return textArg(a.command).split("\n")[0];
     case "view":
     case "create_file":
     case "str_replace":
-      return String(a.path ?? "").replace(/^\/workspace\//, "");
+      return textArg(a.path).replace(/^\/workspace\//, "");
     case "present_files":
-      return (a.paths ?? []).map((p: string) => p.split("/").pop()).join("、");
+      return Array.isArray(a.paths)
+        ? a.paths
+            .filter((p): p is string => typeof p === "string")
+            .map((p) => p.split("/").pop())
+            .join("、")
+        : "";
     default:
       return t.summary ?? "";
   }

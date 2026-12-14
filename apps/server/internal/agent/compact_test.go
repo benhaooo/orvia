@@ -72,7 +72,7 @@ func TestCompactsAtTheMark(t *testing.T) {
 	var events []string
 	res := Run(context.Background(), RunOptions{
 		Model: m, Tools: []*Tool{noopTool}, Prompt: "做个报告。" + strings.Repeat("背景", 200), Room: testRoom, Seq: 10,
-		OnMessage: func(msg Message) { stored = append(stored, msg) },
+		OnMessage: func(msg Message) error { stored = append(stored, msg); return nil },
 		OnEvent:   func(e Event) { events = append(events, e.Type) },
 	})
 
@@ -147,8 +147,9 @@ func TestCompactingAgainKeepsTheEarlierSummary(t *testing.T) {
 	convo[1].Seq, convo[2].Seq = 6, 7
 	m := &scripted{}
 	c := newCompactor(m, testRoom, convo)
-	n := 7
-	next, err := c.compact(context.Background(), convo, func(msg Message) Message { n++; msg.Seq = n; return msg })
+	summary, tail, err := c.summary(context.Background(), convo)
+	summary.Seq = 8
+	next := withSummary(summary, tail)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,13 +251,14 @@ func TestTrimmedPicturesStayTrimmedNextRun(t *testing.T) {
 	}}
 	Run(context.Background(), RunOptions{
 		Model: m, Tools: []*Tool{picture}, History: LoadHistory(stored), Seq: seq, Prompt: "再看一张",
-		OnMessage: func(msg Message) { stored = append(stored, msg.Stored()) },
-		OnRewrite: func(msg Message) {
+		OnMessage: func(msg Message) error { stored = append(stored, msg.Stored()); return nil },
+		OnRewrite: func(msg Message) error {
 			for i := range stored {
 				if stored[i].Seq == msg.Seq {
 					stored[i] = msg.Stored()
 				}
 			}
+			return nil
 		},
 	})
 

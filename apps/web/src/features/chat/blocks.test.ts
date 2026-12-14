@@ -2,15 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { replyText, toBlocks } from "./blocks";
 import { apply, emptyTimeline } from "./timeline";
-import type { UiEvent } from "./types";
+import type { UiEvent, EventPayload } from "./types";
 
-function ev(
-  id: number,
-  type: string,
-  data: Record<string, unknown> = {},
-  runId: string | null = "r1",
-): UiEvent {
-  return { id, type, runId, data, at: `2026-12-13T00:00:0${id}Z` };
+function ev(id: number, payload: EventPayload, runId: string | null = "r1"): UiEvent {
+  return { id, ...payload, runId, at: `2026-12-13T00:00:0${id}Z` };
 }
 
 function build(events: UiEvent[]) {
@@ -20,8 +15,12 @@ function build(events: UiEvent[]) {
 describe("blocks.toBlocks", () => {
   it("appends a live empty reply block when run is open with no output yet", () => {
     const blocks = build([
-      ev(1, "user", { text: "你好", name: "Alice", userId: "u1" }, "r1"),
-      ev(2, "run_start", {}, "r1"),
+      ev(
+        1,
+        { type: "user", data: { via: "web", text: "你好", name: "Alice", userId: "u1" } },
+        "r1",
+      ),
+      ev(2, { type: "run_start", data: {} }, "r1"),
     ]);
 
     expect(blocks).toHaveLength(2);
@@ -37,10 +36,10 @@ describe("blocks.toBlocks", () => {
 
   it("places queued user messages at the bottom with waiting flag while another run is active", () => {
     const blocks = build([
-      ev(1, "user", { text: "q1", name: "Alice", userId: "u1" }, "r1"),
-      ev(2, "run_start", {}, "r1"),
-      ev(3, "user", { text: "q2", name: "Alice", userId: "u1" }, "r2"),
-      ev(4, "text", { delta: "处理中" }, "r1"),
+      ev(1, { type: "user", data: { via: "web", text: "q1", name: "Alice", userId: "u1" } }, "r1"),
+      ev(2, { type: "run_start", data: {} }, "r1"),
+      ev(3, { type: "user", data: { via: "web", text: "q2", name: "Alice", userId: "u1" } }, "r2"),
+      ev(4, { type: "text", data: { delta: "处理中" } }, "r1"),
     ]);
 
     expect(
@@ -50,12 +49,16 @@ describe("blocks.toBlocks", () => {
 
   it("keeps live state and timestamps only on the last segment when a merged message splits a run", () => {
     const blocks = build([
-      ev(1, "user", { text: "q1", name: "Alice", userId: "u1" }, "r1"),
-      ev(2, "run_start", {}, "r1"),
-      ev(3, "text", { delta: "前半段" }, "r1"),
-      ev(4, "user", { text: "补充", name: "Alice", userId: "u1" }, "r2"),
-      ev(5, "run_merged", {}, "r2"),
-      ev(6, "text", { delta: "后半段" }, "r1"),
+      ev(1, { type: "user", data: { via: "web", text: "q1", name: "Alice", userId: "u1" } }, "r1"),
+      ev(2, { type: "run_start", data: {} }, "r1"),
+      ev(3, { type: "text", data: { delta: "前半段" } }, "r1"),
+      ev(
+        4,
+        { type: "user", data: { via: "web", text: "补充", name: "Alice", userId: "u1" } },
+        "r2",
+      ),
+      ev(5, { type: "run_merged", data: { into: "r1" } }, "r2"),
+      ev(6, { type: "text", data: { delta: "后半段" } }, "r1"),
     ]);
 
     const replies = blocks.filter((b) => b.kind === "reply");
@@ -75,9 +78,9 @@ describe("blocks.toBlocks", () => {
 
   it("attributes a notice-only reply block to the preceding user run", () => {
     const blocks = build([
-      ev(1, "user", { text: "q1", name: "Alice", userId: "u1" }, "r1"),
-      ev(2, "run_start", {}, "r1"),
-      ev(3, "run_end", { error: "模型超时" }, "r1"),
+      ev(1, { type: "user", data: { via: "web", text: "q1", name: "Alice", userId: "u1" } }, "r1"),
+      ev(2, { type: "run_start", data: {} }, "r1"),
+      ev(3, { type: "run_end", data: { aborted: false, error: "模型超时" } }, "r1"),
     ]);
 
     expect(blocks[1]).toMatchObject({
@@ -93,11 +96,15 @@ describe("blocks.toBlocks", () => {
 describe("blocks.replyText", () => {
   it("joins assistant text parts with blank lines and skips non-text parts", () => {
     const blocks = build([
-      ev(1, "user", { text: "q", name: "Alice", userId: "u1" }, "r1"),
-      ev(2, "text", { delta: "第一段" }, "r1"),
-      ev(3, "confirm", { actionId: "a1", title: "确认", body: "b", status: "done" }, "r1"),
-      ev(4, "text", { delta: "第二段" }, "r1"),
-      ev(5, "run_end", {}, "r1"),
+      ev(1, { type: "user", data: { via: "web", text: "q", name: "Alice", userId: "u1" } }, "r1"),
+      ev(2, { type: "text", data: { delta: "第一段" } }, "r1"),
+      ev(
+        3,
+        { type: "confirm", data: { actionId: "a1", title: "确认", body: "b", status: "done" } },
+        "r1",
+      ),
+      ev(4, { type: "text", data: { delta: "第二段" } }, "r1"),
+      ev(5, { type: "run_end", data: { aborted: false } }, "r1"),
     ]);
 
     const reply = blocks[1];

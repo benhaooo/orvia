@@ -11,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"orvia/internal/feishu"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
@@ -20,8 +19,8 @@ import (
 const confirmTimeout = 10 * time.Minute
 
 type Presenter interface {
-	Show(ctx context.Context, s feishu.ConfirmState) error
-	Update(ctx context.Context, s feishu.ConfirmState) error
+	Show(ctx context.Context, s ConfirmState) error
+	Update(ctx context.Context, s ConfirmState) error
 }
 
 type Shown struct {
@@ -58,7 +57,7 @@ type Action struct {
 }
 
 // Request 展示确认请求并等待决定、超时或 ctx 结束，最终状态为 confirmed、cancelled 或 expired。仅当返回 "confirmed" 时，调用方才应继续调用 Finish。
-func (s *Service) Request(ctx context.Context, r Request) (*Action, string, error) {
+func (s *Service) Request(ctx context.Context, r Request) (*Action, Status, error) {
 	payload := map[string]any{}
 	maps.Copy(payload, r.Payload)
 	payload["shown"] = r.Shown
@@ -79,7 +78,7 @@ func (s *Service) Request(ctx context.Context, r Request) (*Action, string, erro
 	})
 	defer off()
 
-	if err := r.Present.Show(ctx, a.state("pending", "")); err != nil {
+	if err := r.Present.Show(ctx, a.state(StatusPending, "")); err != nil {
 		slog.Warn("show confirmation", "err", err)
 	}
 
@@ -88,26 +87,26 @@ func (s *Service) Request(ctx context.Context, r Request) (*Action, string, erro
 	defer cancel()
 	// 在 hub 首次 LISTEN 就绪前不会收到任何通知（包括 Resync），否则期间提交的决定会被漏掉。
 	_ = s.hub.Ready(deadline)
-	end := ""
+	var end Status
 	for end == "" {
 		cur, err := s.q.PendingAction(bg, id)
 		if err != nil {
 			return a, "", err
 		}
-		if cur.Status != "pending" {
-			_ = r.Present.Update(bg, a.state(cur.Status, ""))
-			return a, cur.Status, nil
+		if Status(cur.Status) != StatusPending {
+			_ = r.Present.Update(bg, a.state(Status(cur.Status), ""))
+			return a, Status(cur.Status), nil
 		}
 		select {
 		case <-wake:
 		case <-deadline.Done():
-			end = "expired"
+			end = StatusExpired
 			if ctx.Err() != nil {
-				end = "cancelled"
+				end = StatusCancelled
 			}
 		}
 	}
-	n, err := s.q.DecidePendingAction(bg, query.DecidePendingActionParams{ID: id, Status: end})
+	n, err := s.q.DecidePendingAction(bg, query.DecidePendingActionParams{ID: id, Status: string(end)})
 	if err != nil {
 		return a, "", err
 	}
@@ -115,30 +114,31 @@ func (s *Service) Request(ctx context.Context, r Request) (*Action, string, erro
 	if err != nil {
 		return a, "", err
 	}
-	if n > 0 || cur.Status != "confirmed" {
-		_ = r.Present.Update(bg, a.state(cur.Status, ""))
+	if n > 0 || Status(cur.Status) != StatusConfirmed {
+		_ = r.Present.Update(bg, a.state(Status(cur.Status), ""))
 	}
-	return a, cur.Status, nil
+	return a, Status(cur.Status), nil
 }
 
-func (a *Action) Finish(ctx context.Context, status, detail string) {
-	if err := a.s.q.SetPendingActionStatus(ctx, query.SetPendingActionStatusParams{ID: a.ID, Status: status}); err != nil {
-		slog.Warn("finish action", "err", err)
+func (a *Action) Finish(ctx context.Context, status Status, detail string) {
+	if n, err := a.s.q.SetPendingActionStatus(ctx, query.SetPendingActionStatusParams{ID: a.ID, Status: string(status)}); err != nil || n != 1 {
+		slog.Warn("finish action", "rows", n, "err", err)
+		return
 	}
 	if err := a.present.Update(ctx, a.state(status, detail)); err != nil {
 		slog.Warn("update confirmation", "err", err)
 	}
 }
 
-func (a *Action) state(status, detail string) feishu.ConfirmState {
-	return feishu.ConfirmState{ActionID: a.ID, Title: a.shown.Title, Body: a.shown.Body, Status: status, Detail: detail}
+func (a *Action) state(status Status, detail string) ConfirmState {
+	return ConfirmState{ActionID: a.ID, Title: a.shown.Title, Body: a.shown.Body, Status: status, Detail: detail}
 }
 
 // DecideFromFeishu 处理飞书卡片按钮回调（飞书要求在 3 秒内返回响应）。
-func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID, decision string) feishu.CardResponse {
+func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID string, decision Status) DecisionResult {
 	row, err := s.q.PendingAction(ctx, actionID)
 	if err != nil {
-		return feishu.CardResponse{ToastType: "error", ToastContent: "找不到这个操作"}
+		return DecisionResult{ToastType: "error", ToastContent: "找不到这个操作"}
 	}
 	var payload struct {
 		Shown Shown `json:"shown"`
@@ -146,25 +146,25 @@ func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operato
 	_ = json.Unmarshal(row.Payload, &payload)
 	ident, err := s.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: row.UserID, AppID: appID})
 	if err != nil || ident.ExternalID != operatorOpenID {
-		return feishu.CardResponse{ToastType: "warning", ToastContent: "只有发起请求的人可以确认"}
+		return DecisionResult{ToastType: "warning", ToastContent: "只有发起请求的人可以确认"}
 	}
 	if active, err := s.q.UserActive(ctx, row.UserID); err != nil || !active {
-		return feishu.CardResponse{ToastType: "warning", ToastContent: "你的账号已停用，不能确认"}
+		return DecisionResult{ToastType: "warning", ToastContent: "你的账号已停用，不能确认"}
 	}
-	ok, err := s.record(ctx, actionID, decision)
+	ok, err := s.record(ctx, actionID, string(decision))
 	if err != nil {
-		return feishu.CardResponse{ToastType: "error", ToastContent: "处理失败，请稍后重试"}
+		return DecisionResult{ToastType: "error", ToastContent: "处理失败，请稍后重试"}
 	}
 	if !ok {
-		return feishu.CardResponse{ToastType: "info", ToastContent: "这个操作已经处理过了"}
+		return DecisionResult{ToastType: "info", ToastContent: "这个操作已经处理过了"}
 	}
 	toast := "已取消"
-	if decision == "confirmed" {
+	if decision == StatusConfirmed {
 		toast = "已确认"
 	}
-	return feishu.CardResponse{
+	return DecisionResult{
 		ToastType: "success", ToastContent: toast,
-		Card: feishu.ConfirmCardObject(feishu.ConfirmState{ActionID: actionID, Title: payload.Shown.Title, Body: payload.Shown.Body, Status: decision}),
+		State: &ConfirmState{ActionID: actionID, Title: payload.Shown.Title, Body: payload.Shown.Body, Status: decision},
 	}
 }
 

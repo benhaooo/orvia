@@ -64,7 +64,7 @@ func (r *recorder) opts(m Model, tools ...*Tool) RunOptions {
 	return RunOptions{
 		Model: m, System: "sys", Prompt: "hi", Tools: tools,
 		OnEvent:   func(e Event) { r.events = append(r.events, e) },
-		OnMessage: func(msg Message) { r.messages = append(r.messages, msg) },
+		OnMessage: func(msg Message) error { r.messages = append(r.messages, msg); return nil },
 	}
 }
 

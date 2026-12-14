@@ -16,6 +16,7 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 
+	"orvia/internal/actions"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
@@ -37,14 +38,8 @@ type MessageHandler interface {
 	EnqueueFeishu(ctx context.Context, m Inbound) error
 }
 
-type CardResponse struct {
-	ToastType    string
-	ToastContent string
-	Card         map[string]any
-}
-
 type ActionHandler interface {
-	DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID, decision string) CardResponse
+	DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID string, decision actions.Status) actions.DecisionResult
 }
 
 // 通过飞书长连接接收事件（无需公网回调地址，可在客户内网运行），并将机器人消息入队执行。
@@ -231,14 +226,14 @@ func (l *Listener) onCardAction(ctx context.Context, appID string, e *callback.C
 		return resp
 	}
 	slog.Info("card action", "kind", kind, "action", id, "by", openID)
-	decision := "cancelled"
+	decision := actions.StatusCancelled
 	if kind == "confirm" {
-		decision = "confirmed"
+		decision = actions.StatusConfirmed
 	}
 	r := l.Actions.DecideFromFeishu(ctx, appID, id, openID, decision)
 	resp.Toast = &callback.Toast{Type: r.ToastType, Content: r.ToastContent}
-	if r.Card != nil {
-		resp.Card = &callback.Card{Type: "raw", Data: r.Card}
+	if r.State != nil {
+		resp.Card = &callback.Card{Type: "raw", Data: ConfirmCardObject(ConfirmState(*r.State))}
 	}
 	return resp
 }

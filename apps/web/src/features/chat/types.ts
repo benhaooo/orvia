@@ -45,10 +45,74 @@ export interface ConversationFile {
   }[];
 }
 
-export interface UiEvent {
-  id: number;
-  type: string;
-  runId: string | null;
-  data: any;
-  at: string;
+export interface LiveOutput {
+  path: string;
+  name: string;
+  size: number;
+  modified: string;
 }
+
+// 对应后端 actions.Status 和 runs.SourceType。
+export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
+export type SourceType = "web" | "feishu" | "scheduled";
+
+// 字段与后端 events 包中各事件的 Data 结构体对应。
+export type EventPayload =
+  | {
+      type: "user";
+      data: {
+        text: string;
+        name: string;
+        userId: string | null;
+        via: SourceType;
+        files?: { id: string; name: string; size: number }[];
+      };
+    }
+  | { type: "text"; data: { delta: string } }
+  | {
+      type: "tool_start";
+      data: {
+        id: string;
+        name: string;
+        label: string;
+        args: Record<string, unknown> | null;
+        kind?: string;
+        summary?: string;
+      };
+    }
+  | {
+      type: "tool_end";
+      data: { id: string; name: string; ok: boolean; output: string; ms: number };
+    }
+  | {
+      type: "confirm";
+      data: {
+        actionId: string;
+        title: string;
+        body: string;
+        status: ConfirmStatus;
+        detail?: string;
+      };
+    }
+  | { type: "files"; data: { files: DeliveredFile[] } }
+  | { type: "outputs"; data: { files: LiveOutput[] | null } }
+  | { type: "run_start"; data: Record<string, never> }
+  | { type: "run_merged"; data: { into: string } }
+  | {
+      type: "run_end";
+      data: {
+        aborted: boolean;
+        error?: string;
+        usage?: {
+          input: number;
+          output: number;
+          cacheRead: number;
+          cacheWrite: number;
+          totalTokens: number;
+          cost: number;
+        };
+      };
+    };
+
+// 对应后端 events.UIEvent。
+export type UiEvent = EventPayload & { id: number; runId: string | null; at: string };

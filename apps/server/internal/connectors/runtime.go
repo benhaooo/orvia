@@ -173,14 +173,17 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 					return agent.Result{}, err
 				}
 				switch decision {
-				case "cancelled":
+				case actions.StatusCancelled:
 					return agent.Text("用户拒绝了，没有执行。", map[string]any{"decision": decision})
-				case "expired":
+				case actions.StatusExpired:
 					return agent.Text("用户 10 分钟内没有确认，没有执行。", map[string]any{"decision": decision})
+				case actions.StatusConfirmed:
+				default:
+					return agent.Text("确认状态已变更，请重新发起操作。", map[string]any{"decision": decision})
 				}
 				act = a
 			}
-			finish := func(status, detail string) {
+			finish := func(status actions.Status, detail string) {
 				if act != nil {
 					act.Finish(context.WithoutCancel(ctx), status, detail)
 				}
@@ -191,25 +194,25 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 				if c.Auth == AuthUserOAuth && (l.needsAuth.Load() || errors.Is(err, errUnauthorized)) {
 					l.needsAuth.Store(false)
 					_, _ = s.q.DeleteConnectorToken(context.WithoutCancel(ctx), query.DeleteConnectorTokenParams{ConnectorID: c.ID, UserID: tc.UserID})
-					finish("failed", "授权已失效")
+					finish(actions.StatusFailed, "授权已失效")
 					return agent.Result{}, s.askAuthorization(ctx, c, tc, unattended, "用户在「"+c.Name+"」的授权已失效，需要重新授权")
 				}
 				why := cleanError(err, c.Url)
 				if errors.Is(err, errUnauthorized) {
 					why = "服务拒绝了请求（认证失败），需要管理员检查连接器的凭据"
 				}
-				finish("failed", why)
+				finish(actions.StatusFailed, why)
 				return agent.Result{}, fmt.Errorf("调用「%s」失败：%s", label, why)
 			}
 			text := resultText(res)
 			if res.IsError {
-				finish("failed", cutRunes(text, 200))
+				finish(actions.StatusFailed, cutRunes(text, 200))
 				if text == "" {
 					text = "工具返回了错误"
 				}
 				return agent.Result{}, errors.New(text)
 			}
-			finish("done", "已完成")
+			finish(actions.StatusDone, "已完成")
 			if text == "" {
 				text = "（没有返回内容）"
 			}

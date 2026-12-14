@@ -22,10 +22,10 @@ update runs set status = 'aborted', finished_at = now() where id = $1 and status
 -- 只启动仍在排队的 run：取到它之后、启动之前，用户可能已经停止了它。
 update runs set status = 'running', started_at = now() where id = $1 and status = 'queued';
 
--- name: FailRun :exec
+-- name: FailRun :execrows
 update runs set status = 'failed', error = $2, finished_at = now() where id = $1 and status in ('queued', 'running');
 
--- name: FinishRun :exec
+-- name: FinishRun :execrows
 update runs set status = $2, error = $3, usage = $4, finished_at = now() where id = $1 and status = 'running';
 
 -- name: TryLockConversation :one
@@ -54,7 +54,7 @@ select seq, data from messages where conversation_id = $1 and role = 'compaction
 -- name: ConversationMessagesFrom :many
 select seq, data from messages where conversation_id = $1 and seq >= @from_seq::int order by seq;
 
--- name: UpdateMessageData :exec
+-- name: UpdateMessageData :execrows
 update messages set data = @data where conversation_id = @conversation_id and seq = @seq;
 
 -- name: InsertMessage :exec
@@ -73,5 +73,5 @@ select user_id, status, payload from pending_actions where id = $1;
 -- name: DecidePendingAction :execrows
 update pending_actions set status = $2, decided_at = now() where id = $1 and status = 'pending';
 
--- name: SetPendingActionStatus :exec
-update pending_actions set status = $2 where id = $1;
+-- name: SetPendingActionStatus :execrows
+update pending_actions set status = $2 where id = $1 and status = 'confirmed';

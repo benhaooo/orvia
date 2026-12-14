@@ -21,17 +21,6 @@ import (
 	"orvia/internal/platform/queue"
 )
 
-type Source struct {
-	// 来源类型：feishu | web | scheduled
-	Type        string              `json:"type"`
-	AppID       string              `json:"appId,omitempty"`
-	ChatID      string              `json:"chatId,omitempty"`
-	MessageID   string              `json:"messageId,omitempty"`
-	TaskID      string              `json:"taskId,omitempty"`
-	Attachments []feishu.Attachment `json:"attachments,omitempty"`
-	Uploads     []string            `json:"uploads,omitempty"`
-}
-
 type Enqueuer struct {
 	pool   *db.Pool
 	q      *query.Queries
@@ -83,19 +72,23 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		}
 	}
 
-	source, _ := json.Marshal(Source{Type: "feishu", AppID: m.AppID, ChatID: m.ChatID, MessageID: m.MessageID, Attachments: m.Attachments})
+	attachments := make([]Attachment, len(m.Attachments))
+	for i, a := range m.Attachments {
+		attachments[i] = Attachment(a)
+	}
+	source, _ := json.Marshal(Source{Type: SourceFeishu, AppID: m.AppID, ChatID: m.ChatID, MessageID: m.MessageID, Attachments: attachments})
 	unsupported := m.Unsupported || m.Text == ""
 	var runID string
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		status, errMsg := "queued", (*string)(nil)
+		status, errMsg := StatusQueued, (*string)(nil)
 		if unsupported {
 			s := "unsupported message"
-			status, errMsg = "failed", &s
+			status, errMsg = StatusFailed, &s
 		}
 		id, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{
 			TenantID: ch.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
-			UserID: &userID, Prompt: m.Text, Source: source, ExternalMessageID: &m.MessageID, Status: status, Error: errMsg,
+			UserID: &userID, Prompt: m.Text, Source: source, ExternalMessageID: &m.MessageID, Status: string(status), Error: errMsg,
 		})
 		if db.NoRows(err) {
 			return nil // 同一条飞书事件的重复投递，幂等忽略
@@ -107,7 +100,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		if unsupported {
 			return nil
 		}
-		if err := e.userEvent(ctx, tx, ch.TenantID, conv.ID, runID, m.Text, "feishu", userID, ""); err != nil {
+		if err := e.userEvent(ctx, tx, ch.TenantID, conv.ID, runID, m.Text, userID); err != nil {
 			return err
 		}
 		return e.queue.EnqueueRun(ctx, tx, runID)
@@ -162,7 +155,7 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 		}
 		text = "（发来了文件：" + strings.Join(names, "、") + "）"
 	}
-	source := Source{Type: "web"}
+	source := Source{Type: SourceWeb}
 	var externalID *string
 	if conv.Kind != "web" {
 		if conv.ChannelID == nil || conv.ExternalID == nil {
@@ -180,7 +173,7 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 		if err != nil {
 			return "", err
 		}
-		source = Source{Type: "feishu", AppID: ch.AppID, ChatID: *conv.ExternalID, MessageID: messageID}
+		source = Source{Type: SourceFeishu, AppID: ch.AppID, ChatID: *conv.ExternalID, MessageID: messageID}
 		externalID = &messageID
 	}
 	source.Uploads = fileIDs
@@ -196,12 +189,11 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 		}); err != nil {
 			return err
 		}
-		attached := make([]map[string]any, len(files))
+		attached := make([]events.AttachmentData, len(files))
 		for i, f := range files {
-			attached[i] = map[string]any{"id": f.ID, "name": f.Name, "size": f.Size}
+			attached[i] = events.AttachmentData{ID: f.ID, Name: f.Name, Size: f.Size}
 		}
-		if _, err := events.Emit(ctx, tx, conv.TenantID, conv.ID, &runID, "user",
-			map[string]any{"text": shown, "name": u.Name, "userId": u.ID, "via": "web", "files": attached}); err != nil {
+		if _, err := events.Emit(ctx, tx, conv.TenantID, conv.ID, &runID, events.UserData{Text: shown, Name: u.Name, UserID: &u.ID, Via: string(SourceWeb), Files: attached}); err != nil {
 			return err
 		}
 		if err := q.TouchConversation(ctx, conv.ID); err != nil {
@@ -219,14 +211,12 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 	return runID, err
 }
 
-func (e *Enqueuer) userEvent(ctx context.Context, tx query.DBTX, tenantID, convID, runID, text, via, userID, name string) error {
+func (e *Enqueuer) userEvent(ctx context.Context, tx query.DBTX, tenantID, convID, runID, text, userID string) error {
+	name, _ := query.New(tx).UserName(ctx, userID)
 	if name == "" {
-		name, _ = query.New(tx).UserName(ctx, userID)
-		if name == "" {
-			name = feishu.UnknownName
-		}
+		name = feishu.UnknownName
 	}
-	_, err := events.Emit(ctx, tx, tenantID, convID, &runID, "user", map[string]any{"text": text, "name": name, "userId": userID, "via": via})
+	_, err := events.Emit(ctx, tx, tenantID, convID, &runID, events.UserData{Text: text, Name: name, UserID: &userID, Via: string(SourceFeishu)})
 	return err
 }
 
@@ -238,11 +228,11 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 	if err != nil {
 		return false, err
 	}
-	if run.Status == "merged" && run.MergedInto != nil {
+	if Status(run.Status) == StatusMerged && run.MergedInto != nil {
 		// 已被合并进正在进行的回复中：中止它即转为中止对应的主运行。
 		runID = *run.MergedInto
 	}
-	if run.Status == "queued" {
+	if Status(run.Status) == StatusQueued {
 		stopped := false
 		err := db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 			n, err := query.New(tx).AbortQueuedRun(ctx, runID)
@@ -250,7 +240,7 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 				return err
 			}
 			stopped = true
-			_, err = events.Emit(ctx, tx, run.TenantID, run.ConversationID, &runID, "run_end", map[string]any{"aborted": true})
+			_, err = events.Emit(ctx, tx, run.TenantID, run.ConversationID, &runID, events.RunEndData{Aborted: true})
 			return err
 		})
 		if err != nil || stopped {
