@@ -52,8 +52,8 @@ type SkillInfo struct {
 	Uses        int        `json:"uses"`
 }
 
-func (s *Service) Skills(ctx context.Context, tenantID string) ([]SkillInfo, error) {
-	rows, err := s.q.TenantSkills(ctx, tenantID)
+func (s *Service) Skills(ctx context.Context) ([]SkillInfo, error) {
+	rows, err := s.q.Skills(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func (s *Service) Skills(ctx context.Context, tenantID string) ([]SkillInfo, err
 	for i, r := range rows {
 		out[i] = skillInfoOf(r)
 	}
-	agents, _ := s.q.ComputerAgents(ctx, tenantID)
+	agents, _ := s.q.ComputerAgents(ctx)
 	for i := range out {
 		for _, a := range agents {
 			if mayUse(a.Skills, out[i].Name) {
@@ -72,7 +72,7 @@ func (s *Service) Skills(ctx context.Context, tenantID string) ([]SkillInfo, err
 	return out, nil
 }
 
-func skillInfoOf(r query.TenantSkillsRow) SkillInfo {
+func skillInfoOf(r query.SkillsRow) SkillInfo {
 	t := r.UpdatedAt
 	sk := SkillInfo{
 		ID: r.ID, Name: r.Name, Description: r.Description, License: r.License, Source: r.Source,
@@ -92,16 +92,16 @@ func contains(list []string, s string) bool {
 	return slices.Contains(list, s)
 }
 
-func (s *Service) SetSkillEnabled(ctx context.Context, tenantID, id string, enabled bool) error {
-	n, err := s.q.SetSkillEnabled(ctx, query.SetSkillEnabledParams{ID: id, TenantID: tenantID, Enabled: enabled})
+func (s *Service) SetSkillEnabled(ctx context.Context, id string, enabled bool) error {
+	n, err := s.q.SetSkillEnabled(ctx, query.SetSkillEnabledParams{ID: id, Enabled: enabled})
 	if err == nil && n == 0 {
 		return apperr.ErrNotFound
 	}
 	return err
 }
 
-func (s *Service) DeleteSkill(ctx context.Context, tenantID, id string) error {
-	n, err := s.q.DeleteSkill(ctx, query.DeleteSkillParams{ID: id, TenantID: tenantID})
+func (s *Service) DeleteSkill(ctx context.Context, id string) error {
+	n, err := s.q.DeleteSkill(ctx, id)
 	if err == nil && n == 0 {
 		return apperr.ErrNotFound
 	}
@@ -120,7 +120,7 @@ type Found struct {
 	archive []byte
 }
 
-func (s *Service) PreviewSkills(ctx context.Context, tenantID, source string) ([]Found, error) {
+func (s *Service) PreviewSkills(ctx context.Context, source string) ([]Found, error) {
 	src, err := ParseSource(source)
 	if err != nil {
 		return nil, err
@@ -129,11 +129,11 @@ func (s *Service) PreviewSkills(ctx context.Context, tenantID, source string) ([
 	if err != nil {
 		return nil, err
 	}
-	return s.mark(ctx, tenantID, found)
+	return s.mark(ctx, found)
 }
 
-func (s *Service) mark(ctx context.Context, tenantID string, found []Found) ([]Found, error) {
-	rows, err := s.q.TenantSkills(ctx, tenantID)
+func (s *Service) mark(ctx context.Context, found []Found) ([]Found, error) {
+	rows, err := s.q.Skills(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s *Service) mark(ctx context.Context, tenantID string, found []Found) ([]F
 	return found, nil
 }
 
-func (s *Service) Install(ctx context.Context, tenantID, userID, source string, names []string) ([]Found, error) {
+func (s *Service) Install(ctx context.Context, userID, source string, names []string) ([]Found, error) {
 	src, err := ParseSource(source)
 	if err != nil {
 		return nil, err
@@ -156,10 +156,10 @@ func (s *Service) Install(ctx context.Context, tenantID, userID, source string, 
 	if err != nil {
 		return nil, err
 	}
-	return s.save(ctx, tenantID, userID, "github", src.Display, ref, pick(found, names))
+	return s.save(ctx, userID, "github", src.Display, ref, pick(found, names))
 }
 
-func (s *Service) InstallZip(ctx context.Context, tenantID, userID, filename string, data []byte) ([]Found, error) {
+func (s *Service) InstallZip(ctx context.Context, userID, filename string, data []byte) ([]Found, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, apperr.Invalidf("不是有效的 zip 文件")
@@ -192,11 +192,11 @@ func (s *Service) InstallZip(ctx context.Context, tenantID, userID, filename str
 	if err != nil {
 		return nil, err
 	}
-	return s.save(ctx, tenantID, userID, "upload", filename, "", found)
+	return s.save(ctx, userID, "upload", filename, "", found)
 }
 
-func (s *Service) Update(ctx context.Context, tenantID, userID, id string) ([]Found, error) {
-	row, err := s.q.SkillSource(ctx, query.SkillSourceParams{ID: id, TenantID: tenantID})
+func (s *Service) Update(ctx context.Context, userID, id string) ([]Found, error) {
+	row, err := s.q.SkillSource(ctx, id)
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound
 	}
@@ -223,7 +223,7 @@ func (s *Service) Update(ctx context.Context, tenantID, userID, id string) ([]Fo
 	if len(hit) == 0 {
 		return nil, apperr.Invalidf("来源里已经找不到技能「%s」", row.Name)
 	}
-	return s.save(ctx, tenantID, userID, "github", src.Display, ref, hit[:1])
+	return s.save(ctx, userID, "github", src.Display, ref, hit[:1])
 }
 
 func pick(found []Found, names []string) []Found {
@@ -239,7 +239,7 @@ func pick(found []Found, names []string) []Found {
 	return out
 }
 
-func (s *Service) save(ctx context.Context, tenantID, userID, source, sourceURL, ref string, found []Found) ([]Found, error) {
+func (s *Service) save(ctx context.Context, userID, source, sourceURL, ref string, found []Found) ([]Found, error) {
 	if len(found) == 0 {
 		return nil, apperr.Invalidf("没有找到要安装的技能")
 	}
@@ -249,7 +249,7 @@ func (s *Service) save(ctx context.Context, tenantID, userID, source, sourceURL,
 		names := make([]string, len(found))
 		for i, f := range found {
 			if _, err := q.UpsertSkill(ctx, query.UpsertSkillParams{
-				TenantID: tenantID, Name: f.Name, Description: f.Description,
+				Name: f.Name, Description: f.Description,
 				License: f.License, Source: source, SourceUrl: sourceURL, Path: f.Path, Ref: ref, Archive: f.archive,
 				Size: int32(f.Size), Files: int32(f.Files), CreatedBy: db.NilIfEmpty(userID),
 			}); err != nil {
@@ -257,7 +257,7 @@ func (s *Service) save(ctx context.Context, tenantID, userID, source, sourceURL,
 			}
 			names[i] = f.Name
 		}
-		return s.queueProfiles(ctx, tx, tenantID, names)
+		return s.queueProfiles(ctx, tx, names)
 	})
 	if err != nil {
 		return nil, err

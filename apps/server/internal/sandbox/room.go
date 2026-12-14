@@ -12,10 +12,9 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// seat 代表租户并发运行上限中的一个名额占位。会话沙箱通过 sandboxes 表行占位：新建时先写入无 sandbox_id 的占位行（create != nil），
+// seat 代表并发运行上限中的一个名额占位。会话沙箱通过 sandboxes 表行占位：新建时先写入无 sandbox_id 的占位行（create != nil），
 // 恢复暂停沙箱时刷新 last_used_at；不属于任何会话的一次性沙箱（ephemeral）则写入 sandbox_ephemeral 表，有效期为 ephemeral。
 type seat struct {
-	tenantID       string
 	conversationID string
 	create         *machine
 	lastUsed       time.Time
@@ -54,30 +53,30 @@ func (s *Service) withRoom(ctx context.Context, st Settings, seat *seat, start f
 	}
 }
 
-// claim 在持有租户级 advisory lock 的单个事务内统计占用并抢占名额，确保跨进程并发启动的对话和一次性沙箱不会超卖名额。
+// claim 在持有全局 advisory lock 的单个事务内统计占用并抢占名额，确保跨进程并发启动的对话和一次性沙箱不会超卖名额。
 // 锁仅覆盖这两条数据库语句，实际创建沙箱在释放锁后进行。
 func (s *Service) claim(ctx context.Context, st Settings, seat *seat) (bool, error) {
 	claimed := false
 	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		if err := q.LockSandboxRoom(ctx, seat.tenantID); err != nil {
+		if err := q.LockSandboxRoom(ctx); err != nil {
 			return err
 		}
 		conv := seat.conversationID
 		if conv == "" {
 			conv = "00000000-0000-0000-0000-000000000000"
 		}
-		n, err := q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{TenantID: seat.tenantID, ConversationID: conv, IdleMinutes: int32(st.IdleMinutes)})
+		n, err := q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{ConversationID: conv, IdleMinutes: int32(st.IdleMinutes)})
 		if err != nil || int(n) >= st.MaxRunning {
 			return err
 		}
 		switch {
 		case seat.conversationID == "":
-			seat.ephemeralID, err = q.ClaimEphemeral(ctx, query.ClaimEphemeralParams{TenantID: seat.tenantID, Seconds: int32(seat.ephemeral.Seconds())})
+			seat.ephemeralID, err = q.ClaimEphemeral(ctx, int32(seat.ephemeral.Seconds()))
 		case seat.create != nil:
 			err = q.ClaimNewSandbox(ctx, query.ClaimNewSandboxParams{
-				ConversationID: seat.conversationID, TenantID: seat.tenantID,
-				Template: seat.create.Template, Network: seat.create.key(),
+				ConversationID: seat.conversationID,
+				Template:       seat.create.Template, Network: seat.create.key(),
 			})
 		default:
 			err = q.TouchSandbox(ctx, seat.conversationID)

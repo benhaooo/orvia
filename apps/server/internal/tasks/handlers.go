@@ -47,7 +47,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	}))
 
 	mux.Handle("GET /api/admin/tasks", s.Admin(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-		list, owners, err := h.Tasks.ListTenant(r.Context(), u.TenantID)
+		list, owners, err := h.Tasks.ListTenant(r.Context())
 		if err != nil {
 			return err
 		}
@@ -70,7 +70,7 @@ func (h *Handlers) get(r *http.Request, u *auth.User, admin bool) (*Task, error)
 	if err != nil {
 		return nil, err
 	}
-	t, err := h.Tasks.Get(r.Context(), id, u.ID, u.TenantID, admin)
+	t, err := h.Tasks.Get(r.Context(), id, u.ID, admin)
 	if err != nil {
 		return nil, err
 	}

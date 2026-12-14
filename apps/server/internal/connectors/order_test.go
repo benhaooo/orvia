@@ -21,9 +21,8 @@ func TestRunToolOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var tenant, connector string
-	must(pool.QueryRow(ctx, `insert into tenants (slug, name) values ('order-' || gen_random_uuid(), 't') returning id`).Scan(&tenant))
-	must(pool.QueryRow(ctx, `insert into connectors (tenant_id, slug, name, url) values ($1, 'crm', 'CRM', 'http://crm.test') returning id`, tenant).Scan(&connector))
+	var connector string
+	must(pool.QueryRow(ctx, `insert into connectors (slug, name, url) values ('crm', 'CRM', 'http://crm.test') returning id`).Scan(&connector))
 	tx, err := pool.Begin(ctx)
 	must(err)
 	for _, name := range []string{"a_tool", "b_tool", "c_tool"} {
@@ -41,7 +40,7 @@ func TestRunToolOrder(t *testing.T) {
 	must(err)
 	defer func() { _, _ = conn.Exec(ctx, `reset enable_indexscan; reset enable_bitmapscan`) }()
 	keys := []string{"crm__a_tool", "crm__b_tool", "crm__c_tool"}
-	rows, err := query.New(conn).RunConnectorTools(ctx, query.RunConnectorToolsParams{TenantID: tenant, Keys: keys})
+	rows, err := query.New(conn).RunConnectorTools(ctx, keys)
 	must(err)
 	var got []string
 	for _, r := range rows {

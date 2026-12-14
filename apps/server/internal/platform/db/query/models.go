@@ -11,7 +11,6 @@ import (
 
 type Agent struct {
 	ID           string          `json:"id"`
-	TenantID     string          `json:"tenantId"`
 	Name         string          `json:"name"`
 	Description  string          `json:"description"`
 	SystemPrompt string          `json:"systemPrompt"`
@@ -27,7 +26,6 @@ type Agent struct {
 
 type AuditLog struct {
 	ID         string          `json:"id"`
-	TenantID   string          `json:"tenantId"`
 	RunID      *string         `json:"runId"`
 	UserID     *string         `json:"userId"`
 	AgentID    *string         `json:"agentId"`
@@ -41,7 +39,6 @@ type AuditLog struct {
 
 type Channel struct {
 	ID        string          `json:"id"`
-	TenantID  string          `json:"tenantId"`
 	Type      string          `json:"type"`
 	Name      string          `json:"name"`
 	AppID     string          `json:"appId"`
@@ -55,7 +52,6 @@ type Channel struct {
 
 type Connector struct {
 	ID             string          `json:"id"`
-	TenantID       string          `json:"tenantId"`
 	Slug           string          `json:"slug"`
 	Name           string          `json:"name"`
 	Description    string          `json:"description"`
@@ -82,7 +78,6 @@ type Connector struct {
 type ConnectorToken struct {
 	ConnectorID  string     `json:"connectorId"`
 	UserID       string     `json:"userId"`
-	TenantID     string     `json:"tenantId"`
 	AccessToken  string     `json:"accessToken"`
 	RefreshToken *string    `json:"refreshToken"`
 	ExpiresAt    *time.Time `json:"expiresAt"`
@@ -113,7 +108,6 @@ type ConnectorTool struct {
 
 type Conversation struct {
 	ID                   string     `json:"id"`
-	TenantID             string     `json:"tenantId"`
 	AgentID              string     `json:"agentId"`
 	ChannelID            *string    `json:"channelId"`
 	Kind                 string     `json:"kind"`
@@ -126,9 +120,16 @@ type Conversation struct {
 	ImagePrunedBeforeSeq int32      `json:"imagePrunedBeforeSeq"`
 }
 
+type Deployment struct {
+	ID                  bool      `json:"id"`
+	Name                string    `json:"name"`
+	CreatedAt           time.Time `json:"createdAt"`
+	MemberPasswordLogin bool      `json:"memberPasswordLogin"`
+	SsoAutoRedirect     bool      `json:"ssoAutoRedirect"`
+}
+
 type ExternalIdentity struct {
 	ID         string    `json:"id"`
-	TenantID   string    `json:"tenantId"`
 	UserID     string    `json:"userId"`
 	Provider   string    `json:"provider"`
 	AppID      string    `json:"appId"`
@@ -139,7 +140,6 @@ type ExternalIdentity struct {
 
 type File struct {
 	ID             string    `json:"id"`
-	TenantID       string    `json:"tenantId"`
 	ConversationID string    `json:"conversationId"`
 	RunID          *string   `json:"runId"`
 	UserID         *string   `json:"userId"`
@@ -159,14 +159,12 @@ type File struct {
 
 type FilePreview struct {
 	FileID      string `json:"fileId"`
-	TenantID    string `json:"tenantId"`
 	ContentType string `json:"contentType"`
 	Body        []byte `json:"body"`
 }
 
 type IdentityProvider struct {
 	ID             string    `json:"id"`
-	TenantID       string    `json:"tenantId"`
 	Type           string    `json:"type"`
 	Name           string    `json:"name"`
 	Issuer         string    `json:"issuer"`
@@ -192,7 +190,6 @@ type IntegrationStatus struct {
 // 在线推送缓冲不写 WAL。重启后缓冲丢失时，从业务表恢复时间线。worker 每小时清理 1 小时前的记录。
 type LiveEvent struct {
 	ID             int64           `json:"id"`
-	TenantID       string          `json:"tenantId"`
 	ConversationID string          `json:"conversationId"`
 	RunID          *string         `json:"runId"`
 	Type           string          `json:"type"`
@@ -202,7 +199,6 @@ type LiveEvent struct {
 
 type Message struct {
 	ID             string          `json:"id"`
-	TenantID       string          `json:"tenantId"`
 	ConversationID string          `json:"conversationId"`
 	RunID          *string         `json:"runId"`
 	Seq            int32           `json:"seq"`
@@ -214,7 +210,6 @@ type Message struct {
 
 type Model struct {
 	ID            string          `json:"id"`
-	TenantID      string          `json:"tenantId"`
 	ServiceID     string          `json:"serviceId"`
 	Name          string          `json:"name"`
 	Model         string          `json:"model"`
@@ -231,7 +226,6 @@ type Model struct {
 
 type ModelService struct {
 	ID         string    `json:"id"`
-	TenantID   string    `json:"tenantId"`
 	Name       string    `json:"name"`
 	Provider   string    `json:"provider"`
 	Api        string    `json:"api"`
@@ -244,7 +238,6 @@ type ModelService struct {
 
 type PendingAction struct {
 	ID            string          `json:"id"`
-	TenantID      string          `json:"tenantId"`
 	RunID         *string         `json:"runId"`
 	UserID        string          `json:"userId"`
 	Kind          string          `json:"kind"`
@@ -259,7 +252,6 @@ type PendingAction struct {
 
 type Run struct {
 	ID                string          `json:"id"`
-	TenantID          string          `json:"tenantId"`
 	ConversationID    string          `json:"conversationId"`
 	AgentID           string          `json:"agentId"`
 	UserID            *string         `json:"userId"`
@@ -279,7 +271,6 @@ type Run struct {
 
 type Sandbox struct {
 	ConversationID string     `json:"conversationId"`
-	TenantID       string     `json:"tenantId"`
 	SandboxID      string     `json:"sandboxId"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	LastUsedAt     time.Time  `json:"lastUsedAt"`
@@ -290,12 +281,11 @@ type Sandbox struct {
 
 type SandboxEphemeral struct {
 	ID        string    `json:"id"`
-	TenantID  string    `json:"tenantId"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 type SandboxSetting struct {
-	TenantID     string          `json:"tenantId"`
+	ID           bool            `json:"id"`
 	Enabled      bool            `json:"enabled"`
 	ApiUrl       string          `json:"apiUrl"`
 	ApiKey       *string         `json:"apiKey"`
@@ -315,7 +305,6 @@ type SandboxSetting struct {
 
 type ScheduledTask struct {
 	ID             string          `json:"id"`
-	TenantID       string          `json:"tenantId"`
 	UserID         string          `json:"userId"`
 	AgentID        string          `json:"agentId"`
 	Name           string          `json:"name"`
@@ -341,7 +330,6 @@ type SignInFailure struct {
 
 type Skill struct {
 	ID          string          `json:"id"`
-	TenantID    string          `json:"tenantId"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	License     string          `json:"license"`
@@ -359,18 +347,8 @@ type Skill struct {
 	Profile     json.RawMessage `json:"profile"`
 }
 
-type Tenant struct {
-	ID                  string    `json:"id"`
-	Slug                string    `json:"slug"`
-	Name                string    `json:"name"`
-	CreatedAt           time.Time `json:"createdAt"`
-	MemberPasswordLogin bool      `json:"memberPasswordLogin"`
-	SsoAutoRedirect     bool      `json:"ssoAutoRedirect"`
-}
-
 type User struct {
 	ID           string    `json:"id"`
-	TenantID     string    `json:"tenantId"`
 	Name         string    `json:"name"`
 	AvatarUrl    *string   `json:"avatarUrl"`
 	Status       string    `json:"status"`
@@ -382,7 +360,6 @@ type User struct {
 
 type UserToken struct {
 	ID               string     `json:"id"`
-	TenantID         string     `json:"tenantId"`
 	UserID           string     `json:"userId"`
 	Provider         string     `json:"provider"`
 	AppID            string     `json:"appId"`
@@ -397,7 +374,6 @@ type UserToken struct {
 
 type WebSession struct {
 	ID        string    `json:"id"`
-	TenantID  string    `json:"tenantId"`
 	UserID    string    `json:"userId"`
 	TokenHash string    `json:"tokenHash"`
 	ExpiresAt time.Time `json:"expiresAt"`

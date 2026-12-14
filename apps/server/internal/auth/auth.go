@@ -21,8 +21,8 @@ const (
 )
 
 type User struct {
-	ID          string  `json:"id"`
-	TenantID    string  `json:"-"`
+	ID string `json:"id"`
+
 	Name        string  `json:"name"`
 	AvatarURL   *string `json:"avatarUrl"`
 	Role        string  `json:"role"`
@@ -39,10 +39,10 @@ func New(pool *db.Pool, publicURL string) *Sessions {
 	return &Sessions{q: query.New(pool), publicURL: publicURL}
 }
 
-func (s *Sessions) Create(ctx context.Context, w http.ResponseWriter, userID, tenantID string) error {
+func (s *Sessions) Create(ctx context.Context, w http.ResponseWriter, userID string) error {
 	token := crypto.RandomToken()
 	expires := time.Now().Add(sessionDays * 24 * time.Hour)
-	if err := s.q.CreateSession(ctx, query.CreateSessionParams{TenantID: tenantID, UserID: userID, TokenHash: crypto.SHA256Hex(token), ExpiresAt: expires}); err != nil {
+	if err := s.q.CreateSession(ctx, query.CreateSessionParams{UserID: userID, TokenHash: crypto.SHA256Hex(token), ExpiresAt: expires}); err != nil {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -64,7 +64,7 @@ func (s *Sessions) User(r *http.Request) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &User{ID: row.ID, TenantID: row.TenantID, Name: row.Name, AvatarURL: row.AvatarUrl, Role: row.Role, Email: row.Email, HasPassword: row.HasPassword}, nil
+	return &User{ID: row.ID, Name: row.Name, AvatarURL: row.AvatarUrl, Role: row.Role, Email: row.Email, HasPassword: row.HasPassword}, nil
 }
 
 func (s *Sessions) Destroy(w http.ResponseWriter, r *http.Request) error {

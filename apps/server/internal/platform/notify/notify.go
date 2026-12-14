@@ -3,7 +3,6 @@ package notify
 import (
 	"context"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -19,7 +18,7 @@ const (
 	Conv = "orvia_conv"
 	// Abort：用户触发了中止；载荷为 run ID，持有该运行的 worker 收到后终止执行。
 	Abort = "orvia_abort"
-	// Activity：租户实时动态，供管理后台图谱展示；载荷格式为 "<tenant id>|<json>"。
+	// Activity：实时动态，供管理后台全景展示；载荷为 JSON。
 	Activity = "orvia_activity"
 	// Channels：接入渠道配置变更，通知所有进程重载；载荷为平台标识。
 	Channels = "orvia_channels"
@@ -170,9 +169,4 @@ func (h *Hub) deliverAll(payload string) {
 	for _, ch := range all {
 		h.deliver(ch, payload)
 	}
-}
-
-func SplitKey(payload string) (key, rest string) {
-	key, rest, _ = strings.Cut(payload, "|")
-	return key, rest
 }

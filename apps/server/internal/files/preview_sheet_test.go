@@ -23,7 +23,7 @@ func buildWorkbook(t *testing.T, build func(x *excelize.File)) []byte {
 
 func parseSheet(t *testing.T, data []byte) sheetData {
 	t.Helper()
-	out, err := sheet{}.produce(context.Background(), "", source{Name: "a.xlsx", Content: data})
+	out, err := sheet{}.produce(context.Background(), source{Name: "a.xlsx", Content: data})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestSheetTruncatesLargeSheet(t *testing.T) {
 }
 
 func TestSheetRejectsBrokenFile(t *testing.T) {
-	_, err := sheet{}.produce(context.Background(), "", source{Name: "a.xlsx", Content: []byte("not a zip")})
+	_, err := sheet{}.produce(context.Background(), source{Name: "a.xlsx", Content: []byte("not a zip")})
 	if !errors.Is(err, ErrCannotPreview) {
 		t.Fatalf("err = %v, want ErrCannotPreview", err)
 	}

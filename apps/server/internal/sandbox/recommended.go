@@ -66,8 +66,8 @@ var recommended = []Recommended{
 	}},
 }
 
-func (s *Service) RecommendedSkills(ctx context.Context, tenantID string) ([]Recommended, error) {
-	rows, err := s.q.TenantSkills(ctx, tenantID)
+func (s *Service) RecommendedSkills(ctx context.Context) ([]Recommended, error) {
+	rows, err := s.q.Skills(ctx)
 	if err != nil {
 		return nil, err
 	}

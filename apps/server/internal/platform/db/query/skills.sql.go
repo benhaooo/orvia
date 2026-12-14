@@ -12,7 +12,7 @@ import (
 )
 
 const computerAgents = `-- name: ComputerAgents :many
-select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at
+select id, name, skills from agents where tools ? 'computer' order by created_at
 `
 
 type ComputerAgentsRow struct {
@@ -22,8 +22,8 @@ type ComputerAgentsRow struct {
 }
 
 // 查询启用了 computer 工具的 Agent 及其可用技能列表（skills 为 null 表示可使用全部已启用技能）。
-func (q *Queries) ComputerAgents(ctx context.Context, tenantID string) ([]ComputerAgentsRow, error) {
-	rows, err := q.db.Query(ctx, computerAgents, tenantID)
+func (q *Queries) ComputerAgents(ctx context.Context) ([]ComputerAgentsRow, error) {
+	rows, err := q.db.Query(ctx, computerAgents)
 	if err != nil {
 		return nil, err
 	}
@@ -43,16 +43,11 @@ func (q *Queries) ComputerAgents(ctx context.Context, tenantID string) ([]Comput
 }
 
 const deleteSkill = `-- name: DeleteSkill :execrows
-delete from skills where id = $1 and tenant_id = $2
+delete from skills where id = $1
 `
 
-type DeleteSkillParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) DeleteSkill(ctx context.Context, arg DeleteSkillParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSkill, arg.ID, arg.TenantID)
+func (q *Queries) DeleteSkill(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSkill, id)
 	if err != nil {
 		return 0, err
 	}
@@ -60,7 +55,7 @@ func (q *Queries) DeleteSkill(ctx context.Context, arg DeleteSkillParams) (int64
 }
 
 const enabledSkillArchives = `-- name: EnabledSkillArchives :many
-select name, description, archive from skills where tenant_id = $1 and enabled order by name
+select name, description, archive from skills where enabled order by name
 `
 
 type EnabledSkillArchivesRow struct {
@@ -69,8 +64,8 @@ type EnabledSkillArchivesRow struct {
 	Archive     []byte `json:"archive"`
 }
 
-func (q *Queries) EnabledSkillArchives(ctx context.Context, tenantID string) ([]EnabledSkillArchivesRow, error) {
-	rows, err := q.db.Query(ctx, enabledSkillArchives, tenantID)
+func (q *Queries) EnabledSkillArchives(ctx context.Context) ([]EnabledSkillArchivesRow, error) {
+	rows, err := q.db.Query(ctx, enabledSkillArchives)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +85,7 @@ func (q *Queries) EnabledSkillArchives(ctx context.Context, tenantID string) ([]
 }
 
 const lockComputerAgents = `-- name: LockComputerAgents :many
-select id, name, skills from agents where tenant_id = $1 and tools ? 'computer' order by created_at for no key update
+select id, name, skills from agents where tools ? 'computer' order by created_at for no key update
 `
 
 type LockComputerAgentsRow struct {
@@ -100,8 +95,8 @@ type LockComputerAgentsRow struct {
 }
 
 // 同上，用于批量更新技能列表时加锁。由于只修改 skills 字段，采用较轻量的 for no key update 锁：既能防止管理员并发覆盖，又不阻塞指向这些 Agent 的新对话与 run 插入。
-func (q *Queries) LockComputerAgents(ctx context.Context, tenantID string) ([]LockComputerAgentsRow, error) {
-	rows, err := q.db.Query(ctx, lockComputerAgents, tenantID)
+func (q *Queries) LockComputerAgents(ctx context.Context) ([]LockComputerAgentsRow, error) {
+	rows, err := q.db.Query(ctx, lockComputerAgents)
 	if err != nil {
 		return nil, err
 	}
@@ -127,17 +122,12 @@ from runs r
 left join conversations c on c.id = r.conversation_id
 left join users u on u.id = r.user_id
 left join agents ag on ag.id = r.agent_id
-where r.tenant_id = $1 and r.id in (
-  select a.run_id from audit_logs a where a.tenant_id = $1 and a.tool in ('view', 'bash')
-    and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || $2::text || '/') > 0
+where r.id in (
+  select a.run_id from audit_logs a where a.tool in ('view', 'bash')
+    and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || $1::text || '/') > 0
     and a.created_at > now() - interval '90 days')
 order by r.created_at desc limit 20
 `
-
-type RecentSkillUsesParams struct {
-	TenantID string `json:"tenantId"`
-	Name     string `json:"name"`
-}
 
 type RecentSkillUsesRow struct {
 	RunID          string    `json:"runId"`
@@ -148,8 +138,8 @@ type RecentSkillUsesRow struct {
 	AgentName      string    `json:"agentName"`
 }
 
-func (q *Queries) RecentSkillUses(ctx context.Context, arg RecentSkillUsesParams) ([]RecentSkillUsesRow, error) {
-	rows, err := q.db.Query(ctx, recentSkillUses, arg.TenantID, arg.Name)
+func (q *Queries) RecentSkillUses(ctx context.Context, name string) ([]RecentSkillUsesRow, error) {
+	rows, err := q.db.Query(ctx, recentSkillUses, name)
 	if err != nil {
 		return nil, err
 	}
@@ -176,32 +166,30 @@ func (q *Queries) RecentSkillUses(ctx context.Context, arg RecentSkillUsesParams
 }
 
 const setAgentSkills = `-- name: SetAgentSkills :exec
-update agents set skills = $3, updated_at = now() where id = $1 and tenant_id = $2
+update agents set skills = $2, updated_at = now() where id = $1
 `
 
 type SetAgentSkillsParams struct {
-	ID       string          `json:"id"`
-	TenantID string          `json:"tenantId"`
-	Skills   json.RawMessage `json:"skills"`
+	ID     string          `json:"id"`
+	Skills json.RawMessage `json:"skills"`
 }
 
 func (q *Queries) SetAgentSkills(ctx context.Context, arg SetAgentSkillsParams) error {
-	_, err := q.db.Exec(ctx, setAgentSkills, arg.ID, arg.TenantID, arg.Skills)
+	_, err := q.db.Exec(ctx, setAgentSkills, arg.ID, arg.Skills)
 	return err
 }
 
 const setSkillEnabled = `-- name: SetSkillEnabled :execrows
-update skills set enabled = $1, updated_at = now() where id = $2 and tenant_id = $3
+update skills set enabled = $1, updated_at = now() where id = $2
 `
 
 type SetSkillEnabledParams struct {
-	Enabled  bool   `json:"enabled"`
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
+	Enabled bool   `json:"enabled"`
+	ID      string `json:"id"`
 }
 
 func (q *Queries) SetSkillEnabled(ctx context.Context, arg SetSkillEnabledParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setSkillEnabled, arg.Enabled, arg.ID, arg.TenantID)
+	result, err := q.db.Exec(ctx, setSkillEnabled, arg.Enabled, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -209,17 +197,16 @@ func (q *Queries) SetSkillEnabled(ctx context.Context, arg SetSkillEnabledParams
 }
 
 const setSkillProfile = `-- name: SetSkillProfile :execrows
-update skills set profile = $1 where tenant_id = $2 and name = $3
+update skills set profile = $1 where name = $2
 `
 
 type SetSkillProfileParams struct {
-	Profile  json.RawMessage `json:"profile"`
-	TenantID string          `json:"tenantId"`
-	Name     string          `json:"name"`
+	Profile json.RawMessage `json:"profile"`
+	Name    string          `json:"name"`
 }
 
 func (q *Queries) SetSkillProfile(ctx context.Context, arg SetSkillProfileParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setSkillProfile, arg.Profile, arg.TenantID, arg.Name)
+	result, err := q.db.Exec(ctx, setSkillProfile, arg.Profile, arg.Name)
 	if err != nil {
 		return 0, err
 	}
@@ -227,18 +214,17 @@ func (q *Queries) SetSkillProfile(ctx context.Context, arg SetSkillProfileParams
 }
 
 const setSkillProfileIfEmpty = `-- name: SetSkillProfileIfEmpty :execrows
-update skills set profile = $1 where tenant_id = $2 and name = $3 and profile is null
+update skills set profile = $1 where name = $2 and profile is null
 `
 
 type SetSkillProfileIfEmptyParams struct {
-	Profile  json.RawMessage `json:"profile"`
-	TenantID string          `json:"tenantId"`
-	Name     string          `json:"name"`
+	Profile json.RawMessage `json:"profile"`
+	Name    string          `json:"name"`
 }
 
 // 仅当 profile 为空时写入，避免覆盖管理员在此期间手动修改的内容。
 func (q *Queries) SetSkillProfileIfEmpty(ctx context.Context, arg SetSkillProfileIfEmptyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setSkillProfileIfEmpty, arg.Profile, arg.TenantID, arg.Name)
+	result, err := q.db.Exec(ctx, setSkillProfileIfEmpty, arg.Profile, arg.Name)
 	if err != nil {
 		return 0, err
 	}
@@ -246,136 +232,27 @@ func (q *Queries) SetSkillProfileIfEmpty(ctx context.Context, arg SetSkillProfil
 }
 
 const skillArchive = `-- name: SkillArchive :one
-select id, archive from skills where tenant_id = $1 and name = $2
+select id, archive from skills where name = $1
 `
-
-type SkillArchiveParams struct {
-	TenantID string `json:"tenantId"`
-	Name     string `json:"name"`
-}
 
 type SkillArchiveRow struct {
 	ID      string `json:"id"`
 	Archive []byte `json:"archive"`
 }
 
-func (q *Queries) SkillArchive(ctx context.Context, arg SkillArchiveParams) (SkillArchiveRow, error) {
-	row := q.db.QueryRow(ctx, skillArchive, arg.TenantID, arg.Name)
+func (q *Queries) SkillArchive(ctx context.Context, name string) (SkillArchiveRow, error) {
+	row := q.db.QueryRow(ctx, skillArchive, name)
 	var i SkillArchiveRow
 	err := row.Scan(&i.ID, &i.Archive)
 	return i, err
 }
 
-const skillSource = `-- name: SkillSource :one
-select id, name, source, source_url, path from skills where id = $1 and tenant_id = $2
-`
-
-type SkillSourceParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-type SkillSourceRow struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Source    string `json:"source"`
-	SourceUrl string `json:"sourceUrl"`
-	Path      string `json:"path"`
-}
-
-func (q *Queries) SkillSource(ctx context.Context, arg SkillSourceParams) (SkillSourceRow, error) {
-	row := q.db.QueryRow(ctx, skillSource, arg.ID, arg.TenantID)
-	var i SkillSourceRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Source,
-		&i.SourceUrl,
-		&i.Path,
-	)
-	return i, err
-}
-
-const skillUses = `-- name: SkillUses :many
-select n.name::text as name, count(distinct a.run_id)::int as runs
-from audit_logs a cross join unnest($1::text[]) as n(name)
-where a.tenant_id = $2 and a.created_at > now() - make_interval(days => $3::int) and a.tool in ('view', 'bash')
-  and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || n.name || '/') > 0
-group by n.name
-`
-
-type SkillUsesParams struct {
-	Names    []string `json:"names"`
-	TenantID string   `json:"tenantId"`
-	Days     int32    `json:"days"`
-}
-
-type SkillUsesRow struct {
-	Name string `json:"name"`
-	Runs int32  `json:"runs"`
-}
-
-func (q *Queries) SkillUses(ctx context.Context, arg SkillUsesParams) ([]SkillUsesRow, error) {
-	rows, err := q.db.Query(ctx, skillUses, arg.Names, arg.TenantID, arg.Days)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SkillUsesRow{}
-	for rows.Next() {
-		var i SkillUsesRow
-		if err := rows.Scan(&i.Name, &i.Runs); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const skillsWithoutProfile = `-- name: SkillsWithoutProfile :many
-select tenant_id, name, source_url from skills where profile is null order by created_at
-`
-
-type SkillsWithoutProfileRow struct {
-	TenantID  string `json:"tenantId"`
-	Name      string `json:"name"`
-	SourceUrl string `json:"sourceUrl"`
-}
-
-func (q *Queries) SkillsWithoutProfile(ctx context.Context) ([]SkillsWithoutProfileRow, error) {
-	rows, err := q.db.Query(ctx, skillsWithoutProfile)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SkillsWithoutProfileRow{}
-	for rows.Next() {
-		var i SkillsWithoutProfileRow
-		if err := rows.Scan(&i.TenantID, &i.Name, &i.SourceUrl); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const tenantSkill = `-- name: TenantSkill :one
+const skillByName = `-- name: SkillByName :one
 select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
-from skills where tenant_id = $1 and name = $2
+from skills where name = $1
 `
 
-type TenantSkillParams struct {
-	TenantID string `json:"tenantId"`
-	Name     string `json:"name"`
-}
-
-type TenantSkillRow struct {
+type SkillByNameRow struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
@@ -392,9 +269,9 @@ type TenantSkillRow struct {
 	UpdatedAt   time.Time       `json:"updatedAt"`
 }
 
-func (q *Queries) TenantSkill(ctx context.Context, arg TenantSkillParams) (TenantSkillRow, error) {
-	row := q.db.QueryRow(ctx, tenantSkill, arg.TenantID, arg.Name)
-	var i TenantSkillRow
+func (q *Queries) SkillByName(ctx context.Context, name string) (SkillByNameRow, error) {
+	row := q.db.QueryRow(ctx, skillByName, name)
+	var i SkillByNameRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -414,12 +291,75 @@ func (q *Queries) TenantSkill(ctx context.Context, arg TenantSkillParams) (Tenan
 	return i, err
 }
 
-const tenantSkills = `-- name: TenantSkills :many
-select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
-from skills where tenant_id = $1 order by name
+const skillSource = `-- name: SkillSource :one
+select id, name, source, source_url, path from skills where id = $1
 `
 
-type TenantSkillsRow struct {
+type SkillSourceRow struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Source    string `json:"source"`
+	SourceUrl string `json:"sourceUrl"`
+	Path      string `json:"path"`
+}
+
+func (q *Queries) SkillSource(ctx context.Context, id string) (SkillSourceRow, error) {
+	row := q.db.QueryRow(ctx, skillSource, id)
+	var i SkillSourceRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Source,
+		&i.SourceUrl,
+		&i.Path,
+	)
+	return i, err
+}
+
+const skillUses = `-- name: SkillUses :many
+select n.name::text as name, count(distinct a.run_id)::int as runs
+from audit_logs a cross join unnest($1::text[]) as n(name)
+where a.created_at > now() - make_interval(days => $2::int) and a.tool in ('view', 'bash')
+  and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || n.name || '/') > 0
+group by n.name
+`
+
+type SkillUsesParams struct {
+	Names []string `json:"names"`
+	Days  int32    `json:"days"`
+}
+
+type SkillUsesRow struct {
+	Name string `json:"name"`
+	Runs int32  `json:"runs"`
+}
+
+func (q *Queries) SkillUses(ctx context.Context, arg SkillUsesParams) ([]SkillUsesRow, error) {
+	rows, err := q.db.Query(ctx, skillUses, arg.Names, arg.Days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SkillUsesRow{}
+	for rows.Next() {
+		var i SkillUsesRow
+		if err := rows.Scan(&i.Name, &i.Runs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const skills = `-- name: Skills :many
+select id, name, description, license, source, source_url, path, ref, size, files, enabled, profile, created_at, updated_at
+from skills order by name
+`
+
+type SkillsRow struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
@@ -436,15 +376,15 @@ type TenantSkillsRow struct {
 	UpdatedAt   time.Time       `json:"updatedAt"`
 }
 
-func (q *Queries) TenantSkills(ctx context.Context, tenantID string) ([]TenantSkillsRow, error) {
-	rows, err := q.db.Query(ctx, tenantSkills, tenantID)
+func (q *Queries) Skills(ctx context.Context) ([]SkillsRow, error) {
+	rows, err := q.db.Query(ctx, skills)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []TenantSkillsRow{}
+	items := []SkillsRow{}
 	for rows.Next() {
-		var i TenantSkillsRow
+		var i SkillsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -471,17 +411,45 @@ func (q *Queries) TenantSkills(ctx context.Context, tenantID string) ([]TenantSk
 	return items, nil
 }
 
+const skillsWithoutProfile = `-- name: SkillsWithoutProfile :many
+select name, source_url from skills where profile is null order by created_at
+`
+
+type SkillsWithoutProfileRow struct {
+	Name      string `json:"name"`
+	SourceUrl string `json:"sourceUrl"`
+}
+
+func (q *Queries) SkillsWithoutProfile(ctx context.Context) ([]SkillsWithoutProfileRow, error) {
+	rows, err := q.db.Query(ctx, skillsWithoutProfile)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SkillsWithoutProfileRow{}
+	for rows.Next() {
+		var i SkillsWithoutProfileRow
+		if err := rows.Scan(&i.Name, &i.SourceUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertSkill = `-- name: UpsertSkill :one
-insert into skills (tenant_id, name, description, license, source, source_url, path, ref, archive, size, files, created_by)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-on conflict (tenant_id, name) do update set description = excluded.description, license = excluded.license,
+insert into skills (name, description, license, source, source_url, path, ref, archive, size, files, created_by)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+on conflict (name) do update set description = excluded.description, license = excluded.license,
   source = excluded.source, source_url = excluded.source_url, path = excluded.path, ref = excluded.ref,
   archive = excluded.archive, size = excluded.size, files = excluded.files, updated_at = now()
 returning id
 `
 
 type UpsertSkillParams struct {
-	TenantID    string  `json:"tenantId"`
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	License     string  `json:"license"`
@@ -497,7 +465,6 @@ type UpsertSkillParams struct {
 
 func (q *Queries) UpsertSkill(ctx context.Context, arg UpsertSkillParams) (string, error) {
 	row := q.db.QueryRow(ctx, upsertSkill,
-		arg.TenantID,
 		arg.Name,
 		arg.Description,
 		arg.License,

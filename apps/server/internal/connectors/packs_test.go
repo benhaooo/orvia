@@ -23,20 +23,21 @@ func TestFeishuPack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var tenant, agent, member, other string
-	must(pool.QueryRow(ctx, `insert into tenants (slug, name) values ('pack-' || gen_random_uuid(), 't') returning id`).Scan(&tenant))
-	must(pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt, persona, tools) values ($1, 'a', 'p', '{}', '["current_time"]') returning id`, tenant).Scan(&agent))
-	_, err := pool.Exec(ctx, `insert into channels (tenant_id, type, name, app_id, settings, agent_id, enabled) values ($1, 'feishu', 'bot', 'cli_pack_' || gen_random_uuid(), '{}', $2, true)`, tenant, agent)
+	var older, agent, member, other string
+	// 先建的智能体不回复飞书消息，自动打开的飞书工具不能落到它身上。
+	must(pool.QueryRow(ctx, `insert into agents (name, system_prompt, persona, tools) values ('older', 'p', '{}', '["current_time"]') returning id`).Scan(&older))
+	must(pool.QueryRow(ctx, `insert into agents (name, system_prompt, persona, tools) values ('a', 'p', '{}', '["current_time"]') returning id`).Scan(&agent))
+	_, err := pool.Exec(ctx, `insert into channels (type, name, app_id, settings, agent_id, enabled) values ('feishu', 'bot', 'cli_pack_' || gen_random_uuid(), '{}', $1, true)`, agent)
 	must(err)
-	must(pool.QueryRow(ctx, `insert into users (tenant_id, name) values ($1, '甲') returning id`, tenant).Scan(&member))
-	must(pool.QueryRow(ctx, `insert into users (tenant_id, name) values ($1, '乙') returning id`, tenant).Scan(&other))
+	must(pool.QueryRow(ctx, `insert into users (name) values ('甲') returning id`).Scan(&member))
+	must(pool.QueryRow(ctx, `insert into users (name) values ('乙') returning id`).Scan(&other))
 
 	box := crypto.New("test")
 	s := New(pool, box, feishu.NewService(pool, box, &config.Config{}), "http://orvia.test")
-	must(s.syncFeishuPack(ctx, tenant))
-	must(s.syncFeishuPack(ctx, tenant)) // 验证重复同步的幂等性
+	must(s.syncFeishuPack(ctx))
+	must(s.syncFeishuPack(ctx)) // 验证重复同步的幂等性
 	q := query.New(pool)
-	c, err := q.PackConnectorRow(ctx, query.PackConnectorRowParams{TenantID: tenant, Kind: feishu.PackKind})
+	c, err := q.PackConnectorRow(ctx, feishu.PackKind)
 	must(err)
 	rows, err := q.ConnectorTools(ctx, c.ID)
 	must(err)
@@ -52,31 +53,34 @@ func TestFeishuPack(t *testing.T) {
 	must(err)
 	for _, want := range []string{"search_docs", "read_doc", "read_chat"} {
 		if !slices.Contains(toolNames(a.Tools), want) {
-			t.Errorf("the first agent should get %s when Feishu is connected: %s", want, a.Tools)
+			t.Errorf("the agent bound to Feishu should get %s when Feishu is connected: %s", want, a.Tools)
 		}
+	}
+	if o, err := q.AgentByID(ctx, older); err != nil || slices.Contains(toolNames(o.Tools), "read_chat") {
+		t.Errorf("an agent not bound to Feishu got Feishu tools: %s %v", o.Tools, err)
 	}
 	if slices.Contains(toolNames(a.Tools), "send_message") {
 		t.Error("only reading tools are added on their own")
 	}
 
 	// 管理员关闭其中一个工具。
-	_, err = s.UpdateTools(ctx, tenant, c.ID, []ToolUpdate{{Name: "read_chat", Enabled: false, Label: "读取聊天记录"}})
+	_, err = s.UpdateTools(ctx, c.ID, []ToolUpdate{{Name: "read_chat", Enabled: false, Label: "读取聊天记录"}})
 	must(err)
-	on, err := q.EnabledPackTools(ctx, query.EnabledPackToolsParams{TenantID: tenant, Kind: feishu.PackKind})
+	on, err := q.EnabledPackTools(ctx, feishu.PackKind)
 	must(err)
 	if slices.Contains(on, "read_chat") || !slices.Contains(feishu.ScopesFor(on), "search:docs:read") || slices.Contains(feishu.ScopesFor(on), "im:message:readonly") {
 		t.Errorf("scopes should follow the tools that are on: %v", feishu.ScopesFor(on))
 	}
-	if err := s.Delete(ctx, tenant, c.ID); err == nil {
+	if err := s.Delete(ctx, c.ID); err == nil {
 		t.Error("a pack can't be deleted")
 	}
 
 	// 甲关联了飞书，乙没有。
-	_, err = pool.Exec(ctx, `insert into external_identities (tenant_id, user_id, provider, app_id, external_id) values ($1, $2, 'feishu', 'cli_pack', 'ou_jia')`, tenant, member)
+	_, err = pool.Exec(ctx, `insert into external_identities (user_id, provider, app_id, external_id) values ($1, 'feishu', 'cli_pack', 'ou_jia')`, member)
 	must(err)
 	names := []string{"current_time", "search_docs", "read_chat", "send_message", "save_to_feishu"}
 	got := func(userID string, unattended bool) ([]string, map[string]bool, string) {
-		rt := s.ForRun(ctx, &tools.Context{TenantID: tenant, UserID: userID, Kind: "feishu_group"}, names, unattended, &tools.Deps{})
+		rt := s.ForRun(ctx, &tools.Context{UserID: userID, Kind: "feishu_group"}, names, unattended, &tools.Deps{})
 		var out []string
 		for _, x := range rt.Tools {
 			out = append(out, x.Name)

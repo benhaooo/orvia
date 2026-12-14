@@ -97,7 +97,6 @@ button, input { font: inherit; color: inherit; }
 
 .edge { fill: none; stroke: var(--edge); stroke-width: 1.4; transition: opacity .15s; marker-start: url(#dot); marker-end: url(#arrow); }
 .edge.logical { stroke-dasharray: 5 4; }
-.edge.tenant { stroke-width: 1; opacity: .45; }
 .edge.on { stroke: var(--focus); stroke-width: 2.2; opacity: 1; marker-start: url(#dotOn); marker-end: url(#arrowOn); }
 .edge.dim { opacity: .1; }
 
@@ -157,7 +156,6 @@ button, input { font: inherit; color: inherit; }
     <div class="controls">
       <input id="q" type="search" placeholder="搜表名或字段，如 user_id" aria-label="搜索表名或字段">
       <label><input type="checkbox" id="optLogical" checked> 逻辑关联</label>
-      <label><input type="checkbox" id="optTenant"> tenant_id 连线</label>
       <label><input type="checkbox" id="optKeys"> 只看键字段</label>
     </div>
   </header>
@@ -192,26 +190,26 @@ const DOMAINS = {
 
 // Column: [name, type, flags, note, ref]. flags: pk fk uq null. ref "table" or "table.col"; "~" marks a link that is not a foreign key.
 const TABLES = [
-  { id: "tenants", d: "org", cn: "企业", desc: "一个使用 Orvia 的企业（租户）。几乎每张表都有 tenant_id 指向它，数据按企业隔离。", cols: [
-    ["id", "uuid", "pk", "企业 ID"], ["slug", "text", "uq", "企业短名"], ["name", "text", "", "企业名称（首次创建管理员时填，显示在登录页）"],
+  { id: "deployment", d: "org", cn: "企业设置", desc: "一个部署对应一家企业，这张表只有一行（id 恒为 true），初始化时写入。业务表不带企业字段。", cols: [
+    ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["name", "text", "", "企业名称（首次创建管理员时填，显示在登录页）"],
     ["member_password_login", "boolean", "", "成员能否用账号密码登录（管理员始终可以）"], ["sso_auto_redirect", "boolean", "", "只有一种单点登录时，登录页直接跳过去"], ["created_at", "timestamptz", "", ""]] },
   { id: "users", d: "org", cn: "成员", desc: "企业里的人。首次部署时创建初始管理员；之后由管理员添加，或第一次用飞书 / 单点登录、给机器人发消息时作为成员创建。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "", "姓名（飞书、单点登录时读取）"], ["avatar_url", "text", "null", "头像"],
-    ["email", "text", "null", "登录邮箱，小写；企业内唯一"], ["password_hash", "text", "null", "argon2id；为空表示不能用密码登录"],
+    ["id", "uuid", "pk", ""], ["name", "text", "", "姓名（飞书、单点登录时读取）"], ["avatar_url", "text", "null", "头像"],
+    ["email", "text", "null", "登录邮箱，小写；唯一"], ["password_hash", "text", "null", "argon2id；为空表示不能用密码登录"],
     ["status", "text", "", "active 正常 / disabled 停用"], ["role", "text", "", "admin 管理员 / member 成员"], ["created_at", "timestamptz", "", ""]] },
   { id: "external_identities", d: "org", cn: "外部身份", desc: "成员在某个飞书应用或单点登录身份源下的身份。飞书消息进来、单点登录回来时，靠它找到是哪位成员。没在网页关联就先找机器人的人，会先有一个只带飞书身份的成员，之后在个人页面关联时合并掉。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "对应的成员", "users"],
+    ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "对应的成员", "users"],
     ["provider", "text", "", "feishu / oidc"], ["app_id", "text", "", "飞书应用的 App ID，或身份源 id", "~channels.app_id"], ["external_id", "text", "", "飞书 open_id 或 OIDC 的 sub；和 provider、app_id 一起唯一"],
     ["union_id", "text", "null", "飞书 union_id"], ["created_at", "timestamptz", "", ""]] },
   { id: "user_tokens", d: "org", cn: "飞书授权", desc: "员工授权 Orvia 使用他的飞书身份后存下的令牌（加密）。查文档、读群聊这些工具用它，所以只能看到员工本人有权限的内容。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "授权的员工", "users"], ["provider", "text", "", "feishu"],
+    ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "授权的员工", "users"], ["provider", "text", "", "feishu"],
     ["app_id", "text", "", "授权给哪个飞书应用", "~channels.app_id"], ["access_token", "text", "", "访问令牌（加密），用前自动刷新"], ["refresh_token", "text", "null", "刷新令牌（加密）"],
     ["expires_at", "timestamptz", "", ""], ["refresh_expires_at", "timestamptz", "null", ""], ["scope", "text", "", "授权了哪些权限"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "web_sessions", d: "org", cn: "登录会话", desc: "网页登录状态。浏览器 Cookie 里存随机令牌，这里只存它的哈希，有效 30 天。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "登录的成员", "users"],
+    ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "登录的成员", "users"],
     ["token_hash", "text", "uq", "令牌的 SHA-256"], ["expires_at", "timestamptz", "", ""], ["created_at", "timestamptz", "", ""]] },
   { id: "identity_providers", d: "org", cn: "单点登录身份源", desc: "标准 OIDC 身份源（企业统一身份平台）。登录页按创建顺序显示启用的身份源；后台目前只编辑一个。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["type", "text", "", "oidc"], ["name", "text", "", "登录按钮的文字"],
+    ["id", "uuid", "pk", ""], ["type", "text", "", "oidc"], ["name", "text", "", "登录按钮的文字"],
     ["issuer", "text", "", "身份源地址，从 /.well-known/openid-configuration 读配置"], ["client_id", "text", "", ""], ["client_secret", "text", "null", "加密"],
     ["scopes", "text", "", "空格分隔，总含 openid"], ["enabled", "boolean", "", ""], ["auto_create", "boolean", "", "没有对应成员时自动加入"],
     ["allowed_domains", "text[]", "", "自动加入只限这些邮箱域名；空表示不限"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
@@ -219,7 +217,7 @@ const TABLES = [
     ["id", "bigserial", "pk", ""], ["key", "text", "", "email:地址 / ip:地址 / user:id / setup…"], ["created_at", "timestamptz", "", ""]] },
 
   { id: "agents", d: "agent", cn: "智能体", desc: "一份智能体配置：提示词、用哪个模型、启用哪些工具。工具名存在 tools 数组里，连接器工具的名字是「标识__工具名」。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "", ""], ["description", "text", "", "员工选智能体时看到"],
+    ["id", "uuid", "pk", ""], ["name", "text", "", ""], ["description", "text", "", "员工选智能体时看到"],
     ["system_prompt", "text", "", "提示词"], ["model_id", "uuid", "fk null", "用哪个模型；为空用默认模型", "models"], ["tools", "jsonb", "", "启用的工具名数组；computer 表示开启电脑", "~connector_tools.key"],
     ["skills", "jsonb", "null", "电脑上能用的技能名；为空表示所有已启用的技能", "~skills.name"],
     ["computer", "jsonb", "null", "电脑的规格和网络（spec、network、allowDomains）；为空或缺的项用沙箱设置里的默认值"],
@@ -227,61 +225,61 @@ const TABLES = [
     ["persona", "jsonb", "", "形象：像素角色和配色（character、variant），角色库在 internal/persona/characters；新建时给一个还没人用的"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "model_services", d: "agent", cn: "模型服务", desc: "一个模型接口地址加一份密钥，由管理员在「模型」页维护。密钥只发给这个地址；改地址必须重新填密钥。首次启动时 LLM_* 环境变量导入为第一个服务。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "uq", "企业内唯一"],
+    ["id", "uuid", "pk", ""], ["name", "text", "uq", "唯一"],
     ["provider", "text", "", "预设标识：deepseek / openai / anthropic / google / qwen / doubao / custom"], ["api", "text", "", "接口协议：openai / anthropic / google"],
     ["base_url", "text", "", "接口地址"], ["credential", "text", "null", "密钥（加密）；为空表示不需要密钥"], ["enabled", "boolean", "", "有模型在用时不能停用"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "models", d: "agent", cn: "模型", desc: "模型服务下的一个模型。每个企业恰好一个默认模型，没选模型的智能体和后台任务（整理上下文、技能名片）用它。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["service_id", "uuid", "fk", "所属模型服务", "model_services"],
+    ["id", "uuid", "pk", ""], ["service_id", "uuid", "fk", "所属模型服务", "model_services"],
     ["name", "text", "", "显示名"], ["model", "text", "", "发给服务商的模型名；和 service_id 一起唯一"], ["vision", "boolean", "", "能否看图"],
     ["context_window", "integer", "null", "上下文窗口；为空按 128000"], ["compact_limit", "integer", "null", "整理上限；为空按 200000"],
     ["max_output", "integer", "null", "单次最长回答；为空按 8192"], ["price", "jsonb", "null", "单价，美元 / 百万 token（input、output、cacheRead、cacheWrite）；为空不计费用"],
     ["is_default", "boolean", "", "默认模型；每个企业只有一个"], ["enabled", "boolean", "", "默认模型或有智能体在用时不能停用"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
-  { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。目前每行是一个飞书应用：凭据、设置，以及这个渠道默认用哪个智能体回答。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["type", "text", "", "feishu"], ["name", "text", "", ""],
-    ["app_id", "text", "uq", "飞书 App ID；和 type 一起唯一"], ["agent_id", "uuid", "fk", "默认智能体", "agents"], ["enabled", "boolean", "", ""],
+  { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。每种渠道最多一行（channels_type 唯一索引），目前只有飞书：凭据、设置，以及由哪个智能体回答。", cols: [
+    ["id", "uuid", "pk", ""], ["type", "text", "", "feishu"], ["name", "text", "", ""],
+    ["app_id", "text", "", "飞书 App ID"], ["agent_id", "uuid", "fk", "回复飞书消息的智能体（接入时必选）", "agents"], ["enabled", "boolean", "", ""],
     ["secret", "text", "null", "App Secret（加密）"], ["settings", "jsonb", "", "版本（feishu / lark）"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "integration_status", d: "agent", cn: "连接状态", desc: "飞书长连接的健康状况。持有连接的进程每 30 秒刷新一次，管理后台从这里读，超过 90 秒没刷新就算断开。没有外键。", cols: [
     ["platform", "text", "pk", "feishu"], ["app_id", "text", "pk", "哪个飞书应用", "~channels.app_id"], ["state", "text", "", "idle / connecting / connected / reconnecting / failed"],
     ["error", "text", "null", "最近的错误"], ["updated_at", "timestamptz", "", "心跳时间"], ["last_event_at", "timestamptz", "null", "最近收到事件的时间"]] },
 
   { id: "conversations", d: "conv", cn: "会话", desc: "一段对话：网页、飞书私聊、飞书群聊，或定时任务的 run 记录。飞书会话用 channel_id + external_id（chat_id）定位。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["agent_id", "uuid", "fk", "由哪个智能体回答", "agents"],
+    ["id", "uuid", "pk", ""], ["agent_id", "uuid", "fk", "由哪个智能体回答", "agents"],
     ["channel_id", "uuid", "fk null", "飞书会话才有", "channels"], ["kind", "text", "", "web / feishu_p2p / feishu_group / scheduled"],
     ["external_id", "text", "null", "飞书 chat_id；和 channel_id 一起唯一"], ["title", "text", "null", "标题"], ["user_id", "uuid", "fk null", "所有者；群聊为空", "users"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", "最近活动，列表按它排序"], ["deleted_at", "timestamptz", "null", "删除时间（软删除）"],
     ["image_pruned_before_seq", "integer", "", "图片水位线：seq 小于它的消息，图片发给模型前换成文字说明；只前移，0 表示没有清理过"]] },
-  { id: "runs", d: "conv", cn: "run", desc: "一次 run：成员发消息到智能体回复结束。先排队（queued）。部分唯一索引 runs_one_running_per_conversation 限制每个租户的同一会话最多有一条 running 记录。进行中同一成员再发的消息并入当前 run（merged）。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
+  { id: "runs", d: "conv", cn: "run", desc: "一次 run：成员发消息到智能体回复结束。先排队（queued）。部分唯一索引 runs_one_running_per_conversation 限制同一会话最多有一条 running 记录。进行中同一成员再发的消息并入当前 run（merged）。", cols: [
+    ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
     ["user_id", "uuid", "fk null", "提问的人", "users"], ["status", "text", "", "queued / running / succeeded / failed / aborted / merged"], ["prompt", "text", "", "成员这句话"],
     ["source", "jsonb", "null", "入口、发言时的姓名、展示文字和网页附件摘要", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
     ["merged_into", "uuid", "fk null", "并入了哪次 run（status = merged 时）", "runs"], ["merged_after_seq", "integer", "null", "主 run 采纳消息时的序号，0 表示开跑前"], ["error", "text", "null", "内部错误"], ["user_error", "text", "null", "员工看到的失败提示"], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
   { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序。含成员消息、模型回复、工具结果及整理上下文摘要（role = compaction）。只追加不改写；清理旧图片只前移会话的 image_pruned_before_seq，原图保留在 data 中。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
+    ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "成员消息的发言人", "users"],
     ["data", "jsonb", "", "消息内容、工具展示快照和耗时"], ["created_at", "timestamptz", "", ""]] },
   { id: "live_events", d: "conv", cn: "实时事件", desc: "在线推送使用 UNLOGGED 缓冲。worker 每小时删除 1 小时前的记录。缓冲丢失时，网页重新加载时间线。", cols: [
-    ["id", "bigserial", "pk", "自增序号，网页从这里续读"], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"],
+    ["id", "bigserial", "pk", "自增序号，网页从这里续读"], ["conversation_id", "uuid", "fk", "", "conversations"],
     ["run_id", "uuid", "null", "哪次 run（没有外键）", "~runs"], ["type", "text", "", "text / tool_start / tool_end / confirm / run_end …"], ["data", "jsonb", "", ""], ["created_at", "timestamptz", "", ""]] },
   { id: "pending_actions", d: "conv", cn: "待确认操作", desc: "有副作用的操作执行前等待发起人确认（发飞书消息、建定时任务、需确认的连接器工具），最多等 10 分钟。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk", "谁来确认", "users"],
+    ["id", "uuid", "pk", ""], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk", "谁来确认", "users"],
     ["kind", "text", "", "send_message / create_scheduled_task / connector_tool"], ["payload", "jsonb", "", "操作参数和卡片文案"], ["tool_call_id", "text", "null", "归属的工具调用 ID"], ["detail", "text", "null", "执行结果详情"],
     ["status", "text", "", "pending / confirmed / cancelled / expired / done / failed"], ["card_message_id", "text", "null", "飞书确认卡片的消息 ID"],
     ["created_at", "timestamptz", "", ""], ["decided_at", "timestamptz", "null", ""]] },
   { id: "audit_logs", d: "conv", cn: "审计日志", desc: "每次工具调用一条：谁发起、哪个智能体、调了什么、参数、结果、耗时。管理后台的审计日志、概览和全景都从这里统计。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk null", "发起人", "users"], ["agent_id", "uuid", "fk null", "", "agents"],
+    ["id", "uuid", "pk", ""], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk null", "发起人", "users"], ["agent_id", "uuid", "fk null", "", "agents"],
     ["tool", "text", "", "工具名；连接器工具是「标识__工具名」", "~connector_tools.key"], ["args", "jsonb", "null", "参数"], ["output", "text", "null", "结果（最多 2 万字）"],
     ["is_error", "boolean", "", ""], ["duration_ms", "integer", "null", "耗时"], ["created_at", "timestamptz", "", ""]] },
 
   { id: "scheduled_tasks", d: "task", cn: "定时任务", desc: "员工在对话里创建的定时任务。调度器按 next_run_at 触发，以创建人身份发起 run，结果发到飞书私聊或群。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["user_id", "uuid", "fk", "创建人（以他的权限运行）", "users"], ["agent_id", "uuid", "fk", "", "agents"],
+    ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "创建人（以他的权限运行）", "users"], ["agent_id", "uuid", "fk", "", "agents"],
     ["name", "text", "", ""], ["prompt", "text", "", "每次要做的事"], ["cron", "text", "", "5 段 cron"], ["timezone", "text", "", "默认 Asia/Shanghai"], ["target", "jsonb", "", "结果发到哪：私聊或群"],
     ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk null", "run 记录所在的会话", "conversations"], ["last_run_at", "timestamptz", "null", ""], ["last_status", "text", "null", ""],
     ["next_run_at", "timestamptz", "null", "下次运行时间，调度器每分钟查一次"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""], ["deleted_at", "timestamptz", "null", "软删除"]] },
 
   { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务，或 Orvia 自带的一个工具包（飞书）：地址、身份方式、凭据和健康状况。slug 是 MCP 连接器的工具名前缀，创建后不能改。", cols: [
-    ["id", "uuid", "pk", ""], ["kind", "text", "", "mcp，或工具包的名字 feishu（没有地址和凭据，不能删除）"], ["tenant_id", "uuid", "fk", "", "tenants"], ["slug", "text", "uq", "标识；和 tenant_id 一起唯一"], ["name", "text", "", ""], ["description", "text", "", "备注"],
+    ["id", "uuid", "pk", ""], ["kind", "text", "", "mcp，或工具包的名字 feishu（没有地址和凭据，不能删除）"], ["slug", "text", "uq", "标识"], ["name", "text", "", ""], ["description", "text", "", "备注"],
     ["template", "text", "null", "从哪个模板添加"], ["url", "text", "", "MCP 服务地址"], ["transport", "text", "", "auto / streamable / sse"], ["auth", "text", "", "none / shared / user_oauth / identity；工具包是 platform（员工关联的平台账号）"],
     ["credential", "text", "null", "加密：共享凭据、OAuth 密钥或签名密钥"], ["oauth", "jsonb", "null", "发现到的授权服务器和注册的客户端"], ["instructions", "text", "", "连接器说明，附在提示词后"],
     ["timeout_seconds", "integer", "", "单次调用超时"], ["enabled", "boolean", "", ""], ["status", "text", "", "unknown / ok / error"],
@@ -294,30 +292,30 @@ const TABLES = [
     ["label", "text", "", "中文名"], ["note", "text", "", "补充说明，接在工具说明后面"], ["enabled", "boolean", "", "管理员是否启用"], ["confirm", "boolean", "", "执行前是否要确认"],
     ["is_new", "boolean", "", "新拉到、管理员还没看过"], ["removed_at", "timestamptz", "null", "服务不再提供的时间"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "connector_tokens", d: "conn", cn: "连接器授权", desc: "员工用自己的账号授权某个连接器后存下的令牌（加密）。网页「我的授权」列的就是这里；删除连接器时一并删除。", cols: [
-    ["connector_id", "uuid", "pk fk", "", "connectors"], ["user_id", "uuid", "pk fk", "授权的员工", "users"], ["tenant_id", "uuid", "fk", "", "tenants"],
+    ["connector_id", "uuid", "pk fk", "", "connectors"], ["user_id", "uuid", "pk fk", "授权的员工", "users"],
     ["access_token", "text", "", "加密"], ["refresh_token", "text", "null", "加密"], ["expires_at", "timestamptz", "null", ""], ["scope", "text", "", ""], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
 
-  { id: "sandbox_settings", d: "box", cn: "沙箱设置", desc: "每个企业一行：沙箱服务的地址和密钥、规格（智能体可选的模板）和默认规格、默认网络策略，以及运行上限、暂停和销毁时间、文件保留天数。没保存过时用部署环境里的默认值。", cols: [
-    ["tenant_id", "uuid", "pk fk", "", "tenants"], ["enabled", "boolean", "", "是否启用"], ["api_url", "text", "", "兼容 E2B 的控制地址"], ["api_key", "text", "null", "加密"],
+  { id: "sandbox_settings", d: "box", cn: "沙箱设置", desc: "只有一行：沙箱服务的地址和密钥、规格（智能体可选的模板）和默认规格、默认网络策略，以及运行上限、暂停和销毁时间、文件保留天数。没保存过时用部署环境里的默认值。", cols: [
+    ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["enabled", "boolean", "", "是否启用"], ["api_url", "text", "", "兼容 E2B 的控制地址"], ["api_key", "text", "null", "加密"],
     ["proxy_url", "text", "", "访问沙箱内部服务的入口"], ["domain", "text", "", "路由域名"], ["template", "text", "", "默认规格的模板"], ["specs", "jsonb", "", "规格：[{template, name, description}]"], ["network", "text", "", "open / allowlist / closed"],
     ["allow_domains", "text[]", "", "白名单域名"], ["max_running", "integer", "", "同时运行上限"], ["idle_minutes", "integer", "", "空闲多久暂停"], ["keep_days", "integer", "", "多久不用销毁"],
     ["max_paused", "integer", "", "最多保留暂停的，0 不限"], ["file_days", "integer", "", "文件保留天数"], ["updated_at", "timestamptz", "", ""]] },
   { id: "sandboxes", d: "box", cn: "沙箱", desc: "每个会话的沙箱：沙箱服务里的 ID、创建时用的模板和网络，以及最近使用时间。模型第一次用电脑时创建，空闲自动暂停；智能体要的模板或网络和这台不同时换一台新的。销毁后留着这行（killed_at），下次用到时换成新的沙箱。", cols: [
-    ["conversation_id", "uuid", "pk fk", "", "conversations"], ["tenant_id", "uuid", "fk", "", "tenants"], ["sandbox_id", "text", "", "沙箱服务里的 ID；空字符串是正在创建时占的名额"],
+    ["conversation_id", "uuid", "pk fk", "", "conversations"], ["sandbox_id", "text", "", "沙箱服务里的 ID；空字符串是正在创建时占的名额"],
     ["template", "text", "", "创建时用的模板"], ["network", "text", "", "创建时的网络：open、closed 或 allowlist:域名…"],
     ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "最近使用，用来算暂停、销毁和运行数"], ["killed_at", "timestamptz", "null", "已销毁"]] },
   { id: "sandbox_ephemeral", d: "box", cn: "临时沙箱名额", desc: "不属于任何会话的临时沙箱（文件预览）占用的运行名额，用完删除，过期后不再计数。会话的沙箱用 sandboxes 里那一行占名额。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["expires_at", "timestamptz", "", "过了这个时间不再计数"]] },
+    ["id", "uuid", "pk", ""], ["expires_at", "timestamptz", "", "过了这个时间不再计数"]] },
   { id: "files", d: "box", cn: "文件", desc: "员工附件（input）和智能体成品（output）。内容变化或跨 run 再次交付时保存新版本。超过保留天数后清理文件。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
+    ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["user_id", "uuid", "fk null", "", "users"], ["source", "text", "", "input / output"], ["path", "text", "", "沙箱里的路径，如 outputs/周报.pptx"], ["version", "integer", "", "和 conversation_id、path 一起唯一"],
     ["name", "text", "", ""], ["mime_type", "text", "", ""], ["size", "bigint", "", ""], ["sha256", "text", "", "用于比较文件内容"], ["delivered", "boolean", "", "交给过员工"],
     ["content", "bytea", "", "文件内容"], ["has_preview", "boolean", "null", "需要生成预览内容的文件（Office、xlsx）有没有生成好；为空表示还没生成，false 表示不能预览。PDF、图片、文本直接显示原文件，不用这一列"],
     ["created_at", "timestamptz", "", ""], ["last_used_at", "timestamptz", "", "下载或放回沙箱时更新"]] },
   { id: "file_previews", d: "box", cn: "文件预览", desc: "生成好的预览内容：Office 文件在沙箱里用 LibreOffice 转成的 PDF（最大 50 MB），xlsx 在服务进程里解析成的表格 JSON（最大 8 MB）。文件存进来时由后台任务生成。随文件一起删除，不用单独清理。", cols: [
-    ["file_id", "uuid", "pk fk", "", "files"], ["tenant_id", "uuid", "fk", "", "tenants"], ["content_type", "text", "", "application/pdf 或 application/json"], ["body", "bytea", "", "PDF，或表格 JSON（结构见 internal/files/preview_sheet.go）"]] },
+    ["file_id", "uuid", "pk fk", "", "files"], ["content_type", "text", "", "application/pdf 或 application/json"], ["body", "bytea", "", "PDF，或表格 JSON（结构见 internal/files/preview_sheet.go）"]] },
   { id: "skills", d: "box", cn: "技能", desc: "管理员装到电脑上的技能（带 SKILL.md 的文件夹，和 Claude、skills.sh 的格式通用），来自 GitHub、skills.sh 或上传的 zip。", cols: [
-    ["id", "uuid", "pk", ""], ["tenant_id", "uuid", "fk", "", "tenants"], ["name", "text", "uq", "技能名；和 tenant_id 一起唯一"], ["description", "text", "", "SKILL.md 里的说明"],
+    ["id", "uuid", "pk", ""], ["name", "text", "uq", "技能名"], ["description", "text", "", "SKILL.md 里的说明"],
     ["license", "text", "", "SKILL.md 里写的许可证"], ["source", "text", "", "github / upload"], ["source_url", "text", "", "来源：owner/repo、链接或 zip 文件名"], ["path", "text", "", "在仓库里的文件夹"],
     ["ref", "text", "", "安装时的提交"], ["archive", "bytea", "", "技能文件夹（tar.gz）"], ["size", "integer", "", ""], ["files", "integer", "", "文件数"], ["enabled", "boolean", "", ""],
     ["profile", "jsonb", "null", "给人看的中文名片：title、summary、details、category、icon、examples；没生成时为空"],
@@ -325,7 +323,7 @@ const TABLES = [
 ];
 
 const LAYOUT = [
-  ["tenants", "users", "external_identities", "user_tokens", "web_sessions", "identity_providers", "sign_in_failures"],
+  ["deployment", "users", "external_identities", "user_tokens", "web_sessions", "identity_providers", "sign_in_failures"],
   ["agents", "models", "model_services", "channels", "integration_status"],
   ["conversations", "messages", "live_events"],
   ["runs", "pending_actions", "audit_logs"],
@@ -352,12 +350,12 @@ const EDGES = [];
 for (const t of TABLES) for (const c of t.cols) if (c.ref) {
   const logical = c.ref.startsWith("~");
   const [to, toCol] = c.ref.replace("~", "").split(".");
-  EDGES.push({ from: t.id, col: c.name, to, toCol: toCol || (byId[to].cols.find((x) => x.flags.includes("pk")) || byId[to].cols[0]).name, logical, tenant: c.name === "tenant_id" });
+  EDGES.push({ from: t.id, col: c.name, to, toCol: toCol || (byId[to].cols.find((x) => x.flags.includes("pk")) || byId[to].cols[0]).name, logical });
 }
 const linked = new Set(EDGES.flatMap((e) => [`${e.from}.${e.col}`, `${e.to}.${e.toCol}`]));
 const isKey = (t, c) => c.flags.includes("pk") || c.flags.includes("fk") || linked.has(`${t.id}.${c.name}`);
 
-const state = { x: 20, y: 20, k: 1, sel: null, hover: null, q: "", keys: false, logical: true, tenant: false, domains: new Set(), moved: {} };
+const state = { x: 20, y: 20, k: 1, sel: null, hover: null, q: "", keys: false, logical: true, domains: new Set(), moved: {} };
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), cardsEl = $("#cards"), svg = $("#edges"), panel = $("#panel");
 const domainColor = (d) => `var(${DOMAINS[d].color})`;
@@ -425,7 +423,7 @@ function renderEdges() {
   const marks = (id, color) => `<marker id="arrow${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1.5 9 5 0 8.5z" style="fill:${color}"/></marker>
     <marker id="dot${id}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5"><circle cx="5" cy="5" r="4" style="fill:${color}"/></marker>`;
   svg.innerHTML = `<defs>${marks("", "var(--edge)")}${marks("On", "var(--focus)")}</defs>` +
-    EDGES.map((e, i) => `<path class="edge${e.logical ? " logical" : ""}${e.tenant ? " tenant" : ""}" data-i="${i}" d="${edgePath(e)}"/>`).join("");
+    EDGES.map((e, i) => `<path class="edge${e.logical ? " logical" : ""}" data-i="${i}" d="${edgePath(e)}"/>`).join("");
 }
 
 function related(id) {
@@ -433,7 +431,7 @@ function related(id) {
   for (const e of EDGES) if (edgeShown(e) && (e.from === id || e.to === id)) { s.add(e.from); s.add(e.to); }
   return s;
 }
-function edgeShown(e) { return (state.logical || !e.logical) && (state.tenant || !e.tenant); }
+function edgeShown(e) { return state.logical || !e.logical; }
 
 function applyState() {
   const focus = state.hover || state.sel;
@@ -558,7 +556,7 @@ function renderPanel() {
   const t = state.sel && byId[state.sel];
   if (!t) {
     panel.innerHTML = `<h2 style="font-family:var(--font-ui)">怎么读这张图</h2>
-      <p class="desc">每张卡片是一张表，颜色代表它属于哪个领域。实线是外键，虚线是没有外键约束、但代码里靠字段值关联的地方。连线从引用的字段出发，箭头指向被引用的表。每张表都有 tenant_id 指向企业，这些线默认隐藏。</p>
+      <p class="desc">每张卡片是一张表，颜色代表它属于哪个领域。实线是外键，虚线是没有外键约束、但代码里靠字段值关联的地方。连线从引用的字段出发，箭头指向被引用的表。</p>
       <h3>一条消息的旅程</h3>
       <ol class="flow">${FLOW.map(([id, s]) => `<li><button data-go="${id}"><code>${id}</code><span>${s}</span></button></li>`).join("")}</ol>
       <h3>领域</h3>
@@ -567,8 +565,8 @@ function renderPanel() {
       <p class="foot">另有两组基础设施表没画出来：river_* 是任务队列（River），goose_db_version 记录数据库迁移版本。</p>`;
     return;
   }
-  const out = EDGES.filter((e) => e.from === t.id && !e.tenant);
-  const inn = EDGES.filter((e) => e.to === t.id && !e.tenant);
+  const out = EDGES.filter((e) => e.from === t.id);
+  const inn = EDGES.filter((e) => e.to === t.id);
   const rel = (e, dir) => {
     const other = dir === "out" ? e.to : e.from;
     return `<button class="rel" data-go="${other}" style="--c:${domainColor(byId[other].d)}"><span class="tag"><i></i>${other}</span>
@@ -580,7 +578,6 @@ function renderPanel() {
     <p class="desc">${esc(t.desc)}</p>
     ${out.length ? `<h3>它引用的表 · ${out.length}</h3><div class="rels">${out.map((e) => rel(e, "out")).join("")}</div>` : ""}
     ${inn.length ? `<h3>引用它的表 · ${inn.length}</h3><div class="rels">${inn.map((e) => rel(e, "in")).join("")}</div>` : ""}
-    ${t.id !== "tenants" && t.cols.some((c) => c.name === "tenant_id") ? `<p class="foot" style="margin-top:8px">另有 tenant_id 指向 tenants。</p>` : ""}
     <h3>字段 · ${t.cols.length}</h3>
     <table class="cols"><tbody>${t.cols.map((c) => `<tr><td>${c.name}<span class="ty">${c.type}${c.flags.includes("null") ? "，可空" : ""}</span></td><td>
       ${c.flags.includes("pk") ? '<span class="badge pk">PK</span>' : ""}${c.flags.includes("fk") ? '<span class="badge fk">FK</span>' : ""}${c.flags.includes("uq") ? '<span class="badge">唯一</span>' : ""}
@@ -604,7 +601,6 @@ $("#legend").addEventListener("click", (ev) => {
 });
 $("#q").addEventListener("input", (ev) => { state.q = ev.target.value; applyState(); });
 $("#optLogical").addEventListener("change", (ev) => { state.logical = ev.target.checked; applyState(); });
-$("#optTenant").addEventListener("change", (ev) => { state.tenant = ev.target.checked; applyState(); });
 $("#optKeys").addEventListener("change", (ev) => { state.keys = ev.target.checked; state.moved = {}; renderCards(); fit(); });
 
 renderCards();

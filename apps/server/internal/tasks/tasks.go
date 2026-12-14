@@ -138,8 +138,8 @@ func NextRun(t *Task) *time.Time {
 }
 
 type CreateInput struct {
-	TenantID, UserID, AgentID, Name, Prompt, Cron string
-	Target                                        Target
+	UserID, AgentID, Name, Prompt, Cron string
+	Target                              Target
 }
 
 func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
@@ -159,14 +159,14 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 	err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
 		conv, err := q.CreateConversation(ctx, query.CreateConversationParams{
-			TenantID: in.TenantID, AgentID: in.AgentID, Kind: "scheduled",
+			AgentID: in.AgentID, Kind: "scheduled",
 			UserID: &in.UserID, Title: &in.Name,
 		})
 		if err != nil {
 			return err
 		}
 		row, err := q.CreateTask(ctx, query.CreateTaskParams{
-			TenantID: in.TenantID, UserID: in.UserID, AgentID: in.AgentID, Name: in.Name,
+			UserID: in.UserID, AgentID: in.AgentID, Name: in.Name,
 			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone, Target: target, ConversationID: &conv.ID, NextRunAt: &nextRun,
 		})
 		t = taskOf(row)
@@ -184,8 +184,8 @@ func (s *Service) List(ctx context.Context, userID string) ([]*Task, error) {
 	return tasksOf(rows), err
 }
 
-func (s *Service) ListTenant(ctx context.Context, tenantID string) ([]*Task, []string, error) {
-	rows, err := s.q.TenantTasks(ctx, tenantID)
+func (s *Service) ListTenant(ctx context.Context) ([]*Task, []string, error) {
+	rows, err := s.q.AllTasks(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -197,8 +197,8 @@ func (s *Service) ListTenant(ctx context.Context, tenantID string) ([]*Task, []s
 	return tasks, owners, nil
 }
 
-func (s *Service) Get(ctx context.Context, id, userID, tenantID string, admin bool) (*Task, error) {
-	row, err := s.q.TenantTask(ctx, query.TenantTaskParams{ID: id, TenantID: tenantID})
+func (s *Service) Get(ctx context.Context, id, userID string, admin bool) (*Task, error) {
+	row, err := s.q.ActiveTask(ctx, id)
 	if db.NoRows(err) {
 		return nil, nil
 	}
@@ -242,20 +242,20 @@ func (s *Service) startRun(ctx context.Context, tx pgx.Tx, t *Task) (string, err
 		return "", fmt.Errorf("task %s has no conversation", t.ID)
 	}
 	q := query.New(tx)
-	name, err := q.ActiveMemberName(ctx, query.ActiveMemberNameParams{ID: t.UserID, TenantID: t.TenantID})
+	name, err := q.ActiveMemberName(ctx, t.UserID)
 	if err != nil {
 		return "", err
 	}
 	src := source.Source{Type: source.SourceScheduled, TaskID: t.ID, UserName: name}
 	raw, _ := json.Marshal(src)
 	runID, err := q.InsertRun(ctx, query.InsertRunParams{
-		TenantID: t.TenantID, ConversationID: *t.ConversationID, AgentID: t.AgentID,
+		ConversationID: *t.ConversationID, AgentID: t.AgentID,
 		UserID: &t.UserID, Prompt: t.Prompt, Source: raw,
 	})
 	if err != nil {
 		return "", err
 	}
-	if _, err := events.Emit(ctx, tx, t.TenantID, *t.ConversationID, &runID, src.User(t.Prompt, &t.UserID)); err != nil {
+	if _, err := events.Emit(ctx, tx, *t.ConversationID, &runID, src.User(t.Prompt, &t.UserID)); err != nil {
 		return "", err
 	}
 	return runID, s.Queue.EnqueueRun(ctx, tx, runID)

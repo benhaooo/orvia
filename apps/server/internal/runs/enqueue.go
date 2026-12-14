@@ -43,7 +43,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	if err != nil {
 		return err
 	}
-	userID, err := e.feishuUser(ctx, ch.TenantID, m.AppID, m.OpenID, m.UnionID)
+	userID, err := e.feishuUser(ctx, m.AppID, m.OpenID, m.UnionID)
 	if errors.Is(err, errDisabled) {
 		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}))
 		return err
@@ -60,7 +60,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		owner = &userID
 	}
 	conv, err := e.q.UpsertFeishuConversation(ctx, query.UpsertFeishuConversationParams{
-		TenantID: ch.TenantID, AgentID: ch.AgentID,
+		AgentID:   ch.AgentID,
 		ChannelID: &ch.ID, Kind: kind, ExternalID: &m.ChatID, UserID: owner,
 	})
 	if err != nil {
@@ -81,7 +81,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	var runID string
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		name, err := q.ActiveMemberName(ctx, query.ActiveMemberNameParams{ID: userID, TenantID: ch.TenantID})
+		name, err := q.ActiveMemberName(ctx, userID)
 		if err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 			status, errMsg = StatusFailed, &s
 		}
 		id, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{
-			TenantID: ch.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
+			ConversationID: conv.ID, AgentID: conv.AgentID,
 			UserID: &userID, Prompt: m.Text, Source: rawSource, ExternalMessageID: &m.MessageID, Status: string(status), Error: errMsg,
 		})
 		if db.NoRows(err) {
@@ -106,7 +106,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		if unsupported {
 			return nil
 		}
-		if _, err := events.Emit(ctx, tx, ch.TenantID, conv.ID, &runID, source.User(m.Text, &userID)); err != nil {
+		if _, err := events.Emit(ctx, tx, conv.ID, &runID, source.User(m.Text, &userID)); err != nil {
 			return err
 		}
 		return e.queue.EnqueueRun(ctx, tx, runID)
@@ -194,7 +194,7 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 		q := query.New(tx)
 		var err error
 		if runID, err = q.InsertRun(ctx, query.InsertRunParams{
-			TenantID: conv.TenantID, ConversationID: conv.ID, AgentID: conv.AgentID,
+			ConversationID: conv.ID, AgentID: conv.AgentID,
 			UserID: &u.ID, Prompt: text, Source: rawSource, ExternalMessageID: externalID,
 		}); err != nil {
 			return err
@@ -209,7 +209,7 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 				return err
 			}
 		}
-		if _, err := events.Emit(ctx, tx, conv.TenantID, conv.ID, &runID, source.User(text, &u.ID)); err != nil {
+		if _, err := events.Emit(ctx, tx, conv.ID, &runID, source.User(text, &u.ID)); err != nil {
 			return err
 		}
 		return e.queue.EnqueueRun(ctx, tx, runID)
@@ -237,7 +237,7 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 				return err
 			}
 			stopped = true
-			_, err = events.Emit(ctx, tx, run.TenantID, run.ConversationID, &runID, events.RunEndData{Aborted: true})
+			_, err = events.Emit(ctx, tx, run.ConversationID, &runID, events.RunEndData{Aborted: true})
 			return err
 		})
 		if err != nil || stopped {
@@ -247,7 +247,7 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 	return true, e.notify.Publish(ctx, e.pool, notify.Abort, runID)
 }
 
-func (e *Enqueuer) feishuUser(ctx context.Context, tenantID, appID, openID, unionID string) (string, error) {
+func (e *Enqueuer) feishuUser(ctx context.Context, appID, openID, unionID string) (string, error) {
 	found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
 	if err == nil && found.Status != "active" {
 		return "", errDisabled
@@ -268,7 +268,7 @@ func (e *Enqueuer) feishuUser(ctx context.Context, tenantID, appID, openID, unio
 	if name == "" {
 		name = feishu.UnknownName
 	}
-	id, err := feishu.CreateLinkedUser(ctx, e.pool, tenantID, appID, openID, unionID, name)
+	id, err := feishu.CreateLinkedUser(ctx, e.pool, appID, openID, unionID, name)
 	if db.UniqueViolation(err) {
 		// 同一用户的另一条消息并发先创建了账号，直接回查已有记录即可。
 		found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})

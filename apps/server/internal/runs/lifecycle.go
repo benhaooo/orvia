@@ -64,7 +64,7 @@ func (w *Worker) activity(ctx context.Context, r *run, data map[string]any) {
 	data["userId"] = r.UserID
 	data["at"] = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	raw, _ := json.Marshal(data)
-	if err := w.Notify.Publish(ctx, w.Pool, notify.Activity, r.TenantID+"|"+string(raw)); err != nil {
+	if err := w.Notify.Publish(ctx, w.Pool, notify.Activity, string(raw)); err != nil {
 		slog.Debug("activity", "err", err)
 	}
 }
@@ -87,7 +87,7 @@ func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, des
 	if err != nil {
 		return err
 	}
-	msg := query.InsertMessageParams{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID, Seq: int32(m.Seq), Role: m.Role, UserID: userID, Data: data}
+	msg := query.InsertMessageParams{ConversationID: r.ConversationID, RunID: &r.ID, Seq: int32(m.Seq), Role: m.Role, UserID: userID, Data: data}
 	if m.Role != agent.RoleToolResult {
 		return w.q.InsertMessage(ctx, msg)
 	}
@@ -103,12 +103,12 @@ func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, des
 		if err := q.InsertMessage(ctx, msg); err != nil {
 			return err
 		}
-		return q.InsertAudit(ctx, query.InsertAuditParams{TenantID: r.TenantID, RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID, Tool: m.ToolName, Args: args, Output: &out, IsError: m.IsError, DurationMs: &ms})
+		return q.InsertAudit(ctx, query.InsertAuditParams{RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID, Tool: m.ToolName, Args: args, Output: &out, IsError: m.IsError, DurationMs: &ms})
 	})
 }
 
 func (w *Worker) pruneImages(ctx context.Context, r *run, beforeSeq int) error {
-	n, err := w.q.AdvanceImagePrunedBefore(ctx, query.AdvanceImagePrunedBeforeParams{TenantID: r.TenantID, ID: r.ConversationID, BeforeSeq: int32(beforeSeq)})
+	n, err := w.q.AdvanceImagePrunedBefore(ctx, query.AdvanceImagePrunedBeforeParams{ID: r.ConversationID, BeforeSeq: int32(beforeSeq)})
 	if err == nil && n != 1 {
 		return fmt.Errorf("advance image watermark of conversation %s: affected %d rows", r.ConversationID, n)
 	}
@@ -116,7 +116,7 @@ func (w *Worker) pruneImages(ctx context.Context, r *run, beforeSeq int) error {
 }
 
 func (r *run) emit(ctx context.Context, tx pgx.Tx, data events.Data) error {
-	_, err := events.Emit(ctx, tx, r.TenantID, r.ConversationID, &r.ID, data)
+	_, err := events.Emit(ctx, tx, r.ConversationID, &r.ID, data)
 	return err
 }
 
@@ -221,7 +221,7 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 			for i, f := range end.Files {
 				ids[i] = f.ID
 			}
-			n, err := q.DeliverRunFiles(ctx, query.DeliverRunFilesParams{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: &r.ID, Ids: ids})
+			n, err := q.DeliverRunFiles(ctx, query.DeliverRunFilesParams{ConversationID: r.ConversationID, RunID: &r.ID, Ids: ids})
 			if err != nil {
 				return err
 			}

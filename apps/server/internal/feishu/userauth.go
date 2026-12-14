@@ -43,12 +43,12 @@ type authState struct {
 }
 
 type AuthResult struct {
-	Login    bool
-	Linked   bool
-	UserID   string
-	TenantID string
-	Name     string
-	Next     string
+	Login  bool
+	Linked bool
+	UserID string
+
+	Name string
+	Next string
 }
 
 type tokenResponse struct {
@@ -89,8 +89,8 @@ func (a *UserAuth) Link(userID, appID string) string {
 }
 
 func (a *UserAuth) LoginURL(ctx context.Context, next string) string {
-	app := a.feishu.FirstApp()
-	if app == nil {
+	app, err := a.feishu.Current()
+	if err != nil {
 		return ""
 	}
 	return a.AuthorizeURL(ctx, a.box.Sign(map[string]any{"k": "login", "a": app.AppID, "n": next}, 10*time.Minute))
@@ -98,8 +98,8 @@ func (a *UserAuth) LoginURL(ctx context.Context, next string) string {
 
 // 生成已登录成员绑定飞书账号的跳转链接；回调时会校验当前浏览器会话仍属于同一成员。
 func (a *UserAuth) LinkURL(ctx context.Context, userID string) string {
-	app := a.feishu.FirstApp()
-	if app == nil {
+	app, err := a.feishu.Current()
+	if err != nil {
 		return ""
 	}
 	return a.AuthorizeURL(ctx, a.box.Sign(map[string]any{"k": "link", "u": userID, "a": app.AppID}, 10*time.Minute))
@@ -115,19 +115,18 @@ func (a *UserAuth) Kind(state string) string {
 }
 
 // 按授权用途组装请求的 scope：登录和绑定仅申请基础身份权限，避免因管理员开启了开放平台未开通的工具权限而阻塞登录；
-// 工具授权则动态申请租户当前已启用工具所需的全部 scope，便于管理员新开工具后员工在下次授权时补齐权限。
+// 工具授权则动态申请当前已启用工具所需的全部 scope，便于管理员新开工具后员工在下次授权时补齐权限。
 func (a *UserAuth) AuthorizeURL(ctx context.Context, state string) string {
 	var s authState
 	if !a.box.Verify(state, &s) {
 		return ""
 	}
-	app, err := a.feishu.App(s.A)
-	if err != nil {
+	if _, err := a.feishu.App(s.A); err != nil {
 		return ""
 	}
 	scopes := strings.Join(BaseScopes, " ")
 	if s.K != "login" && s.K != "link" {
-		scopes = strings.Join(a.feishu.userScopes(ctx, app.TenantID), " ")
+		scopes = strings.Join(a.feishu.userScopes(ctx), " ")
 	}
 	q := url.Values{"client_id": {s.A}, "response_type": {"code"}, "redirect_uri": {a.RedirectURI()}, "scope": {scopes}, "state": {state}}
 	return a.feishu.Hosts(s.A).Accounts + "/open-apis/authen/v1/authorize?" + q.Encode()
@@ -153,30 +152,30 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 		return nil, err
 	}
 
-	var userID, tenantID string
+	var userID string
 	switch s.K {
 	case "login":
-		if userID, tenantID, err = a.userForOpenID(ctx, s.A, info.OpenID, info.UnionID, info.Name); err != nil {
+		if userID, err = a.userForOpenID(ctx, s.A, info.OpenID, info.UnionID, info.Name); err != nil {
 			return nil, err
 		}
 	case "link":
 		if signedIn == "" || signedIn != s.U {
 			return nil, &UserError{"请先在网页上登录，再从个人页面关联飞书。"}
 		}
-		if tenantID, err = a.link(ctx, s.U, s.A, info.OpenID, info.UnionID); err != nil {
+		if err := a.link(ctx, s.U, s.A, info.OpenID, info.UnionID); err != nil {
 			return nil, err
 		}
 		userID = s.U
 	default:
 		// 工具授权链接与特定员工绑定，若他人点开完成授权则直接拒绝。
-		ident, err := a.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: s.U, AppID: s.A})
-		if db.NoRows(err) || (err == nil && ident.ExternalID != info.OpenID) {
+		openID, err := a.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: s.U, AppID: s.A})
+		if db.NoRows(err) || (err == nil && openID != info.OpenID) {
 			return nil, &UserError{"这个授权链接不是发给你的，请让机器人重新发一个。"}
 		}
 		if err != nil {
 			return nil, err
 		}
-		userID, tenantID = s.U, ident.TenantID
+		userID = s.U
 	}
 
 	// 登录与绑定申请的 scope 少于工具授权；若该成员此前已有有效令牌则保留不覆盖，否则每次登录都会冲掉工具权限。
@@ -187,7 +186,7 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 		}
 	}
 	if !keep {
-		if err := a.save(ctx, tenantID, userID, s.A, tok); err != nil {
+		if err := a.save(ctx, userID, s.A, tok); err != nil {
 			return nil, err
 		}
 	}
@@ -204,46 +203,35 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 		}
 	}
 	slog.Info("feishu user authorized", "user", userID, "login", s.K == "login", "scope", tok.Scope)
-	return &AuthResult{Login: s.K == "login", Linked: s.K == "link", UserID: userID, TenantID: tenantID, Name: info.Name, Next: auth.SafeNext(s.N)}, nil
+	return &AuthResult{Login: s.K == "login", Linked: s.K == "link", UserID: userID, Name: info.Name, Next: auth.SafeNext(s.N)}, nil
 }
 
 // 根据飞书 open_id 查找或首次登录自动创建普通成员（member）；管理员仅通过初始化引导产生，不会因首次登录自动晋升。
-func (a *UserAuth) userForOpenID(ctx context.Context, appID, openID, unionID, name string) (userID, tenantID string, err error) {
+func (a *UserAuth) userForOpenID(ctx context.Context, appID, openID, unionID, name string) (string, error) {
 	found, err := a.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
 	switch {
 	case err == nil && found.Status != "active":
-		return "", "", &UserError{"你的账号已被停用，请联系管理员。"}
+		return "", &UserError{"你的账号已被停用，请联系管理员。"}
 	case err == nil:
-		userID, tenantID = found.UserID, found.TenantID
+		return found.UserID, nil
 	case db.NoRows(err):
-		if tenantID, err = a.q.TenantForApp(ctx, appID); err != nil || tenantID == "" {
-			return "", "", &UserError{"系统还没有初始化。"}
-		}
 		if name == "" {
 			name = UnknownName
 		}
-		if userID, err = CreateLinkedUser(ctx, a.pool, tenantID, appID, openID, unionID, name); err != nil {
-			return "", "", err
-		}
+		return CreateLinkedUser(ctx, a.pool, appID, openID, unionID, name)
 	default:
-		return "", "", err
+		return "", err
 	}
-	return userID, tenantID, nil
 }
 
 // 将飞书账号绑定到指定成员。若该账号此前因先给机器人发消息而自动生成过临时成员记录，则将其合并到当前成员；
 // 若该飞书账号已归属于其他正式成员则拒绝绑定。
-func (a *UserAuth) link(ctx context.Context, userID, appID, openID, unionID string) (string, error) {
-	var tenantID string
-	err := db.Tx(ctx, a.pool, func(tx pgx.Tx) error {
+func (a *UserAuth) link(ctx context.Context, userID, appID, openID, unionID string) error {
+	return db.Tx(ctx, a.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		var err error
-		if tenantID, err = q.UserTenant(ctx, userID); err != nil {
-			return err
-		}
 		mine, err := q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: userID, AppID: appID})
 		if err == nil {
-			if mine.ExternalID == openID {
+			if mine == openID {
 				return nil
 			}
 			return &UserError{"你已经关联了另一个飞书账号，请先在个人页面解除关联。"}
@@ -253,7 +241,7 @@ func (a *UserAuth) link(ctx context.Context, userID, appID, openID, unionID stri
 		}
 		found, err := q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
 		if db.NoRows(err) {
-			return q.CreateIdentity(ctx, query.CreateIdentityParams{TenantID: tenantID, UserID: userID, AppID: appID, ExternalID: openID, UnionID: db.NilIfEmpty(unionID)})
+			return q.CreateIdentity(ctx, query.CreateIdentityParams{UserID: userID, AppID: appID, ExternalID: openID, UnionID: db.NilIfEmpty(unionID)})
 		}
 		if err != nil {
 			return err
@@ -268,18 +256,17 @@ func (a *UserAuth) link(ctx context.Context, userID, appID, openID, unionID stri
 		slog.Info("merging the bot-made member into the one linking", "from", found.UserID, "to", userID)
 		return signin.MergeMember(ctx, q, found.UserID, userID)
 	})
-	return tenantID, err
 }
 
-func CreateLinkedUser(ctx context.Context, pool *db.Pool, tenantID, appID, openID, unionID, name string) (string, error) {
+func CreateLinkedUser(ctx context.Context, pool *db.Pool, appID, openID, unionID, name string) (string, error) {
 	var userID string
 	err := db.Tx(ctx, pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
 		var err error
-		if userID, err = q.CreateUser(ctx, query.CreateUserParams{TenantID: tenantID, Name: name, Role: "member"}); err != nil {
+		if userID, err = q.CreateUser(ctx, query.CreateUserParams{Name: name, Role: "member"}); err != nil {
 			return err
 		}
-		return q.CreateIdentity(ctx, query.CreateIdentityParams{TenantID: tenantID, UserID: userID, AppID: appID, ExternalID: openID, UnionID: db.NilIfEmpty(unionID)})
+		return q.CreateIdentity(ctx, query.CreateIdentityParams{UserID: userID, AppID: appID, ExternalID: openID, UnionID: db.NilIfEmpty(unionID)})
 	})
 	return userID, err
 }
@@ -379,10 +366,10 @@ func (a *UserAuth) columns(tok *tokenResponse) tokenColumns {
 	return c
 }
 
-func (a *UserAuth) save(ctx context.Context, tenantID, userID, appID string, tok *tokenResponse) error {
+func (a *UserAuth) save(ctx context.Context, userID, appID string, tok *tokenResponse) error {
 	c := a.columns(tok)
 	return a.q.UpsertUserToken(ctx, query.UpsertUserTokenParams{
-		TenantID: tenantID, UserID: userID, AppID: appID, AccessToken: c.access,
+		UserID: userID, AppID: appID, AccessToken: c.access,
 		RefreshToken: c.refresh, ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope,
 	})
 }

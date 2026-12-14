@@ -251,7 +251,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
     <div class="eyebrow">03 · 数据模型</div>
     <div>
       <h2>一切围绕「会话 → run」展开</h2>
-      <p class="sub">业务表带 <code>tenant_id</code> 按租户隔离。灰色字是关键字段，「→」指向引用的表。完整字段见 <code>docs/database.html</code>。</p>
+      <p class="sub">一个部署对应一家企业，业务表不带企业字段。灰色字是关键字段，「→」指向引用的表。完整字段见 <code>docs/database.html</code>。</p>
     </div>
     <div class="figure">
       <svg viewBox="0 0 1000 660" role="img" aria-label="数据模型：成员、配置、会话三组表及其关系">
@@ -280,7 +280,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <text class="t-sub" x="70" y="436">只存 Cookie 的哈希，30 天</text>
         <path class="ln-soft" d="M34 424 H52"/>
         <rect class="b-soft" x="52" y="478" width="240" height="56" rx="12"/>
-        <text class="t-sm" x="70" y="504">租户</text><text class="t-code" x="108" y="504">tenants</text><text class="t-sub" x="70" y="522">所有表都属于一个租户</text>
+        <text class="t-sm" x="70" y="504">企业设置</text><text class="t-code" x="132" y="504">deployment</text><text class="t-sub" x="70" y="522">只有一行：企业名、登录设置</text>
         <path class="ln-soft" d="M34 492 V506 H52"/>
 
         <!-- config -->
@@ -378,7 +378,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/access · auth</span><span>谁能看哪个会话；登录会话</span></div>
           <div class="row"><span class="mono">internal/signin</span><span>首次创建管理员、账号密码、OIDC 单点登录、登录页可用的方式</span></div>
           <div class="row"><span class="mono">internal/persona</span><span>智能体形象：角色库、校验、给新智能体分配形象</span></div>
-          <div class="row"><span class="mono">internal/setup</span><span>启动时的初始化：迁移、租户、默认智能体</span></div>
+          <div class="row"><span class="mono">internal/setup</span><span>启动时的初始化：迁移、企业设置行、全新安装时的起步智能体</span></div>
           <div class="row"><span class="mono">internal/admin · atlas · integrations</span><span>管理后台：概览、智能体、审计、成员；全景；接入（飞书）</span></div>
           <div class="row"><span class="mono">internal/platform</span><span>配置、加密、数据库和迁移、队列、通知、HTTP；工具描述的约定（tooldesc）</span></div>
           <div class="row"><span class="mono">queries/</span><span>所有 SQL，sqlc 对照表结构检查并生成代码</span></div>

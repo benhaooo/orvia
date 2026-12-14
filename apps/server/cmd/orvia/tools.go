@@ -76,20 +76,19 @@ func devSession(ctx context.Context, cfg *config.Config, args []string) error {
 	}
 	defer pool.Close()
 	q := query.New(pool)
-	tenantID, err := q.FirstTenant(ctx)
-	if err != nil {
-		return errors.New("start the server once first (it creates the tenant)")
+	if _, err := q.Deployment(ctx); err != nil {
+		return errors.New("start the server once first (it initializes the database)")
 	}
-	userID, err := q.UserByName(ctx, query.UserByNameParams{TenantID: tenantID, Name: name})
+	userID, err := q.UserByName(ctx, name)
 	if db.NoRows(err) {
-		userID, err = q.CreateUser(ctx, query.CreateUserParams{TenantID: tenantID, Name: name, Role: role})
+		userID, err = q.CreateUser(ctx, query.CreateUserParams{Name: name, Role: role})
 	}
 	if err != nil {
 		return err
 	}
 	token := crypto.RandomToken()
 	if err := q.CreateSession(ctx, query.CreateSessionParams{
-		TenantID: tenantID, UserID: userID, TokenHash: crypto.SHA256Hex(token),
+		UserID: userID, TokenHash: crypto.SHA256Hex(token),
 		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
 	}); err != nil {
 		return err

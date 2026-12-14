@@ -55,11 +55,7 @@ func normalizeCode(c string) string {
 
 // Announce 在尚无管理员时于启动日志中输出初始化地址与安装口令。
 func (s *Service) Announce(ctx context.Context) {
-	t, err := s.q.SignInTenant(ctx)
-	if err != nil {
-		return
-	}
-	if has, err := s.q.HasAdmin(ctx, t.ID); err != nil || has {
+	if has, err := s.q.HasAdmin(ctx); err != nil || has {
 		return
 	}
 	slog.Warn("no admin yet: open the login page and create the first admin with this setup code", "url", s.publicURL+"/login", "setupCode", s.SetupCode())
@@ -86,11 +82,11 @@ type Methods struct {
 }
 
 func (s *Service) Methods(ctx context.Context) (*Methods, error) {
-	t, err := s.q.SignInTenant(ctx)
+	t, err := s.q.Deployment(ctx)
 	if err != nil {
 		return nil, err
 	}
-	has, err := s.q.HasAdmin(ctx, t.ID)
+	has, err := s.q.HasAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +97,7 @@ func (s *Service) Methods(ctx context.Context) (*Methods, error) {
 	if m.Setup {
 		return m, nil
 	}
-	providers, err := s.q.IdentityProviders(ctx, t.ID)
+	providers, err := s.q.IdentityProviders(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -94,7 +94,7 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 // noFeishu 区分飞书工具不可用的具体原因（企业未接入飞书、非飞书会话或当前用户未关联飞书账号），便于给出准确引导。
 func noFeishu(c *Context, d *Deps) error {
 	switch {
-	case d.Feishu.FirstApp() == nil:
+	case !feishuReady(d):
 		return errors.New("企业没有接入飞书，这个工具用不了")
 	case c.UserID == "":
 		return errors.New("这个工具只能在飞书对话里用")
@@ -446,4 +446,9 @@ func quote(s string) string {
 		lines[i] = "> " + l
 	}
 	return strings.Join(lines, "\n")
+}
+
+func feishuReady(d *Deps) bool {
+	_, err := d.Feishu.Current()
+	return err == nil
 }

@@ -10,68 +10,66 @@ import (
 func TestKeepsAnAdminWithAPassword(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.Pool(t)
-	var tenant string
-	if err := pool.QueryRow(ctx, `insert into tenants (slug, name) values ('admins-' || gen_random_uuid(), 't') returning id`).Scan(&tenant); err != nil {
-		t.Fatal(err)
-	}
 	s := New(pool, nil, nil)
-	a, err := s.CreateAccount(ctx, tenant, AccountInput{Name: "甲", Email: "a@example.com", Password: "password-a", Role: "admin"})
+	a, err := s.CreateAccount(ctx, AccountInput{Name: "甲", Email: "a@example.com", Password: "password-a", Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.CreateAccount(ctx, tenant, AccountInput{Name: "乙", Email: "b@example.com", Password: "password-b", Role: "admin"})
+	b, err := s.CreateAccount(ctx, AccountInput{Name: "乙", Email: "b@example.com", Password: "password-b", Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateAccount(ctx, tenant, AccountInput{Name: "丙", Email: "B@example.com", Password: "password-c", Role: "member"}); err == nil {
+	if _, err := s.CreateAccount(ctx, AccountInput{Name: "丙", Email: "B@example.com", Password: "password-c", Role: "member"}); err == nil {
 		t.Fatal("duplicate email accepted")
 	}
 
-	if err := s.RemovePassword(ctx, tenant, b); err != nil {
+	if err := s.RemovePassword(ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemovePassword(ctx, tenant, a); err == nil {
+	if err := s.RemovePassword(ctx, a); err == nil {
 		t.Fatal("removed the last admin password")
 	}
 	member := "member"
-	if err := s.UpdateMember(ctx, tenant, b, a, &member, nil); err == nil {
+	if err := s.UpdateMember(ctx, b, a, &member, nil); err == nil {
 		t.Fatal("demoted the last admin with a password")
 	}
 	disabled := "disabled"
-	if err := s.UpdateMember(ctx, tenant, b, a, nil, &disabled); err == nil {
+	if err := s.UpdateMember(ctx, b, a, nil, &disabled); err == nil {
 		t.Fatal("disabled the last admin with a password")
 	}
-	if _, err := s.SetAccount(ctx, tenant, b, "b@example.com", "password-b2"); err != nil {
+	if _, err := s.SetAccount(ctx, b, "b@example.com", "password-b2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateMember(ctx, tenant, b, a, &member, nil); err != nil {
+	if err := s.UpdateMember(ctx, b, a, &member, nil); err != nil {
 		t.Fatal("another admin has a password now:", err)
 	}
+}
 
-	// 从未设置过密码管理员的租户（如通过 dev-session 初始化）仍可正常管理成员状态。
-	var other, admin, someone string
-	if err := pool.QueryRow(ctx, `insert into tenants (slug, name) values ('nopw-' || gen_random_uuid(), 't') returning id`).Scan(&other); err != nil {
+// 从未设置过密码管理员的部署（如通过 dev-session 初始化）仍可正常管理成员状态；停用成员时删掉会话并停用定时任务。
+func TestDisableWithoutPasswordAdmins(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.Pool(t)
+	s := New(pool, nil, nil)
+	var admin, someone, agent string
+	if err := pool.QueryRow(ctx, `insert into users (name, role) values ('a', 'admin') returning id`).Scan(&admin); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `insert into users (tenant_id, name, role) values ($1, 'a', 'admin') returning id`, other).Scan(&admin); err != nil {
+	if err := pool.QueryRow(ctx, `insert into users (name, role) values ('b', 'member') returning id`).Scan(&someone); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `insert into users (tenant_id, name, role) values ($1, 'b', 'member') returning id`, other).Scan(&someone); err != nil {
+	if err := pool.QueryRow(ctx, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`).Scan(&agent); err != nil {
 		t.Fatal(err)
 	}
-	var agent string
-	if err := pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt, persona) values ($1, 'a', 'p', '{}') returning id`, other).Scan(&agent); err != nil {
+	if _, err := pool.Exec(ctx, `insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target) values ($1, $2, 'n', 'p', '0 9 * * *', '{}')`,
+		someone, agent); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `insert into scheduled_tasks (tenant_id, user_id, agent_id, name, prompt, cron, target) values ($1, $2, $3, 'n', 'p', '0 9 * * *', '{}')`,
-		other, someone, agent); err != nil {
+	if _, err := pool.Exec(ctx, `insert into web_sessions (user_id, token_hash, expires_at) values ($1, 'h-' || gen_random_uuid(), now() + interval '1 day')`,
+		someone); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `insert into web_sessions (tenant_id, user_id, token_hash, expires_at) values ($1, $2, 'h-' || gen_random_uuid(), now() + interval '1 day')`,
-		other, someone); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.UpdateMember(ctx, other, admin, someone, nil, &disabled); err != nil {
+	disabled := "disabled"
+	if err := s.UpdateMember(ctx, admin, someone, nil, &disabled); err != nil {
 		t.Fatal("no password admins to protect, so this must go through:", err)
 	}
 	var sessions, tasks int

@@ -23,8 +23,7 @@ type Jobs interface {
 }
 
 type ProfileArgs struct {
-	TenantID string `json:"tenantId"`
-	Name     string `json:"name"`
+	Name string `json:"name"`
 }
 
 func (ProfileArgs) Kind() string { return "skill_profile" }
@@ -40,7 +39,7 @@ type ProfileWorker struct {
 func (w *ProfileWorker) Timeout(*river.Job[ProfileArgs]) time.Duration { return 3 * time.Minute }
 
 func (w *ProfileWorker) Work(ctx context.Context, job *river.Job[ProfileArgs]) error {
-	return w.Sandbox.fillProfile(ctx, job.Args.TenantID, job.Args.Name)
+	return w.Sandbox.fillProfile(ctx, job.Args.Name)
 }
 
 type ProfileBackfillArgs struct{}
@@ -62,27 +61,27 @@ func (w *ProfileBackfillWorker) Work(ctx context.Context, _ *river.Job[ProfileBa
 	}
 	params := make([]river.InsertManyParams, len(rows))
 	for i, r := range rows {
-		params[i] = river.InsertManyParams{Args: ProfileArgs{TenantID: r.TenantID, Name: r.Name}}
+		params[i] = river.InsertManyParams{Args: ProfileArgs{Name: r.Name}}
 	}
 	_, err = river.ClientFromContext[pgx.Tx](ctx).InsertMany(ctx, params)
 	return err
 }
 
-func (s *Service) queueProfiles(ctx context.Context, tx pgx.Tx, tenantID string, names []string) error {
+func (s *Service) queueProfiles(ctx context.Context, tx pgx.Tx, names []string) error {
 	if s.Jobs == nil || len(names) == 0 {
 		return nil
 	}
 	params := make([]river.InsertManyParams, len(names))
 	for i, n := range names {
-		params[i] = river.InsertManyParams{Args: ProfileArgs{TenantID: tenantID, Name: n}}
+		params[i] = river.InsertManyParams{Args: ProfileArgs{Name: n}}
 	}
 	_, err := s.Jobs.InsertManyTx(ctx, tx, params)
 	return err
 }
 
 // fillProfile 仅在技能尚无 profile 时补全；若管理员在此期间手动编辑过，则保留管理员的修改。
-func (s *Service) fillProfile(ctx context.Context, tenantID, name string) error {
-	sk, err := s.skillInfo(ctx, tenantID, name)
+func (s *Service) fillProfile(ctx context.Context, name string) error {
+	sk, err := s.skillInfo(ctx, name)
 	if errors.Is(err, apperr.ErrNotFound) {
 		return nil // 技能在此期间已被删除
 	}
@@ -92,7 +91,7 @@ func (s *Service) fillProfile(ctx context.Context, tenantID, name string) error 
 	if s.Describe == nil && recommendedProfile(sk.Name, sk.SourceURL) == nil {
 		return river.JobCancel(errors.New("no model configured to write skill profiles"))
 	}
-	p, err := s.writeProfile(ctx, tenantID, sk.Name, sk.SourceURL)
+	p, err := s.writeProfile(ctx, sk.Name, sk.SourceURL)
 	if _, ok := models.IsUnavailable(err); ok {
 		// 没有可用的默认模型：重试也不会成功。worker 下次启动时会为还没有名片的技能重新投递。
 		return river.JobCancel(err)
@@ -104,6 +103,6 @@ func (s *Service) fillProfile(ctx context.Context, tenantID, name string) error 
 	if err != nil {
 		return err
 	}
-	_, err = s.q.SetSkillProfileIfEmpty(ctx, query.SetSkillProfileIfEmptyParams{TenantID: tenantID, Name: name, Profile: raw})
+	_, err = s.q.SetSkillProfileIfEmpty(ctx, query.SetSkillProfileIfEmptyParams{Name: name, Profile: raw})
 	return err
 }

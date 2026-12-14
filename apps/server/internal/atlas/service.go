@@ -41,9 +41,9 @@ type Picture struct {
 	Replay     map[string]json.RawMessage `json:"replay"`
 }
 
-func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Picture, error) {
+func (s *Service) Picture(ctx context.Context, days int) (*Picture, error) {
 	d := int32(days)
-	agents, err := s.q.Agents(ctx, tenantID)
+	agents, err := s.q.Agents(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -58,34 +58,34 @@ func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Pict
 		p.Agents = append(p.Agents, map[string]any{"id": a.ID, "name": a.Name, "tools": len(names)})
 	}
 
-	totals, err := s.q.AtlasTotals(ctx, query.AtlasTotalsParams{TenantID: tenantID, Days: d})
+	totals, err := s.q.AtlasTotals(ctx, d)
 	if err != nil {
 		return nil, err
 	}
-	members, err := s.q.ActiveMembers(ctx, tenantID)
+	members, err := s.q.ActiveMembers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	stats, err := s.q.ToolStats(ctx, query.ToolStatsParams{TenantID: tenantID, Days: d})
+	stats, err := s.q.ToolStats(ctx, d)
 	if err != nil {
 		return nil, err
 	}
-	if p.People, err = s.q.AtlasPeople(ctx, query.AtlasPeopleParams{TenantID: tenantID, Days: d}); err != nil {
+	if p.People, err = s.q.AtlasPeople(ctx, d); err != nil {
 		return nil, err
 	}
-	if p.Flows, err = s.q.AtlasFlows(ctx, query.AtlasFlowsParams{TenantID: tenantID, Days: d}); err != nil {
+	if p.Flows, err = s.q.AtlasFlows(ctx, d); err != nil {
 		return nil, err
 	}
-	replayRuns, err := s.q.AtlasReplayRuns(ctx, query.AtlasReplayRunsParams{TenantID: tenantID, Days: d})
+	replayRuns, err := s.q.AtlasReplayRuns(ctx, d)
 	if err != nil {
 		return nil, err
 	}
-	replayTools, err := s.q.AtlasReplayTools(ctx, query.AtlasReplayToolsParams{TenantID: tenantID, Days: d})
+	replayTools, err := s.q.AtlasReplayTools(ctx, d)
 	if err != nil {
 		return nil, err
 	}
 	p.Replay = map[string]json.RawMessage{"runs": replayRuns, "tools": replayTools}
-	names, err := s.q.AtlasNames(ctx, query.AtlasNamesParams{TenantID: tenantID, Days: d})
+	names, err := s.q.AtlasNames(ctx, d)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Pict
 	for _, x := range tools.Catalog {
 		p.ToolLabels[x.Name] = x.Label
 	}
-	maps.Copy(p.ToolLabels, s.connectors.Labels(ctx, tenantID))
+	maps.Copy(p.ToolLabels, s.connectors.Labels(ctx))
 
 	stat := map[string]query.ToolStatsRow{}
 	var calls int32
@@ -113,7 +113,7 @@ func (s *Service) Picture(ctx context.Context, tenantID string, days int) (*Pict
 		}
 		p.Entries = append(p.Entries, map[string]any{"id": e.ID, "label": e.Label, "icon": e.Icon, "runs": n})
 	}
-	groups, err := s.connectors.Catalog(ctx, tenantID)
+	groups, err := s.connectors.Catalog(ctx)
 	if err != nil {
 		return nil, err
 	}

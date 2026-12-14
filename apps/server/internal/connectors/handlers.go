@@ -37,7 +37,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 }
 
 func (h *Handlers) list(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	list, err := h.Connectors.List(r.Context(), u.TenantID)
+	list, err := h.Connectors.List(r.Context())
 	if err != nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func (h *Handlers) create(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	v, err := h.Connectors.Create(r.Context(), u.TenantID, in)
+	v, err := h.Connectors.Create(r.Context(), in)
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (h *Handlers) detail(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	if err != nil {
 		return err
 	}
-	d, err := h.Connectors.Detail(r.Context(), u.TenantID, id)
+	d, err := h.Connectors.Detail(r.Context(), id)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (h *Handlers) update(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	d, err := h.Connectors.Update(r.Context(), u.TenantID, id, in)
+	d, err := h.Connectors.Update(r.Context(), id, in)
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (h *Handlers) remove(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	if err != nil {
 		return err
 	}
-	if err := h.Connectors.Delete(r.Context(), u.TenantID, id); err != nil {
+	if err := h.Connectors.Delete(r.Context(), id); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -100,7 +100,7 @@ func (h *Handlers) test(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	if err != nil {
 		return err
 	}
-	res, err := h.Connectors.Test(r.Context(), u.TenantID, id, h.Connectors.PersonOf(r.Context(), u.TenantID, u.ID, u.Name))
+	res, err := h.Connectors.Test(r.Context(), id, h.Connectors.PersonOf(r.Context(), u.ID, u.Name))
 	if err != nil {
 		return err
 	}
@@ -118,7 +118,7 @@ func (h *Handlers) tools(w http.ResponseWriter, r *http.Request, u *auth.User) e
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	d, err := h.Connectors.UpdateTools(r.Context(), u.TenantID, id, in.Tools)
+	d, err := h.Connectors.UpdateTools(r.Context(), id, in.Tools)
 	if err != nil {
 		return err
 	}
@@ -200,5 +200,6 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) page(w http.ResponseWriter, status int, kind, title, text string) {
-	feishu.RenderPage(w, status, kind, title, text, h.Feishu.FirstApp())
+	bot, _ := h.Feishu.Current()
+	feishu.RenderPage(w, status, kind, title, text, bot)
 }

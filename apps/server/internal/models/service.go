@@ -59,12 +59,12 @@ type Catalog struct {
 	Presets  []Preset      `json:"presets"`
 }
 
-func (s *Service) List(ctx context.Context, tenantID string) (*Catalog, error) {
-	svcs, err := s.q.ModelServices(ctx, tenantID)
+func (s *Service) List(ctx context.Context) (*Catalog, error) {
+	svcs, err := s.q.ModelServices(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ModelList(ctx, tenantID)
+	rows, err := s.q.ModelList(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -132,12 +132,12 @@ func cleanURL(raw string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
-func (s *Service) CreateService(ctx context.Context, tenantID string, in ServiceInput) (string, error) {
+func (s *Service) CreateService(ctx context.Context, in ServiceInput) (string, error) {
 	if err := in.clean(); err != nil {
 		return "", err
 	}
 	id, err := s.q.CreateModelService(ctx, query.CreateModelServiceParams{
-		TenantID: tenantID, Name: in.Name, Provider: in.Provider,
+		Name: in.Name, Provider: in.Provider,
 		Api: string(in.API), BaseUrl: in.BaseURL, Credential: s.seal(in.APIKey),
 	})
 	if db.UniqueViolation(err) {
@@ -146,11 +146,11 @@ func (s *Service) CreateService(ctx context.Context, tenantID string, in Service
 	return id, err
 }
 
-func (s *Service) UpdateService(ctx context.Context, tenantID, id string, in ServiceInput) error {
+func (s *Service) UpdateService(ctx context.Context, id string, in ServiceInput) error {
 	if err := in.clean(); err != nil {
 		return err
 	}
-	cur, err := s.q.ModelService(ctx, query.ModelServiceParams{ID: id, TenantID: tenantID})
+	cur, err := s.q.ModelService(ctx, id)
 	if db.NoRows(err) {
 		return apperr.ErrNotFound
 	}
@@ -175,7 +175,7 @@ func (s *Service) UpdateService(ctx context.Context, tenantID, id string, in Ser
 		}
 	}
 	p := query.UpdateModelServiceParams{
-		ID: id, TenantID: tenantID, Name: in.Name, Provider: in.Provider, Api: string(in.API),
+		ID: id, Name: in.Name, Provider: in.Provider, Api: string(in.API),
 		BaseUrl: in.BaseURL, Enabled: enabled,
 	}
 	switch {
@@ -192,10 +192,10 @@ func (s *Service) UpdateService(ctx context.Context, tenantID, id string, in Ser
 }
 
 // DeleteService 连同其下的模型一起删除；其中有模型正在使用时拒绝。
-func (s *Service) DeleteService(ctx context.Context, tenantID, id string) error {
+func (s *Service) DeleteService(ctx context.Context, id string) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		if _, err := q.ModelService(ctx, query.ModelServiceParams{ID: id, TenantID: tenantID}); db.NoRows(err) {
+		if _, err := q.ModelService(ctx, id); db.NoRows(err) {
 			return apperr.ErrNotFound
 		} else if err != nil {
 			return err
@@ -210,7 +210,7 @@ func (s *Service) DeleteService(ctx context.Context, tenantID, id string) error 
 		if err := q.DeleteServiceModels(ctx, id); err != nil {
 			return err
 		}
-		_, err = q.DeleteModelService(ctx, query.DeleteModelServiceParams{ID: id, TenantID: tenantID})
+		_, err = q.DeleteModelService(ctx, id)
 		return err
 	})
 }
@@ -267,8 +267,8 @@ func between(v *int32, lo, hi int32, label string) error {
 	return nil
 }
 
-// CreateModel 新建模型。租户还没有默认模型时，第一个模型成为默认模型。
-func (s *Service) CreateModel(ctx context.Context, tenantID, serviceID string, in ModelInput) (string, error) {
+// CreateModel 新建模型。还没有默认模型时，第一个模型成为默认模型。
+func (s *Service) CreateModel(ctx context.Context, serviceID string, in ModelInput) (string, error) {
 	price, err := in.clean()
 	if err != nil {
 		return "", err
@@ -276,20 +276,20 @@ func (s *Service) CreateModel(ctx context.Context, tenantID, serviceID string, i
 	var id string
 	err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		if _, err := q.ModelService(ctx, query.ModelServiceParams{ID: serviceID, TenantID: tenantID}); db.NoRows(err) {
+		if _, err := q.ModelService(ctx, serviceID); db.NoRows(err) {
 			return apperr.ErrNotFound
 		} else if err != nil {
 			return err
 		}
 		if id, err = q.CreateModel(ctx, query.CreateModelParams{
-			TenantID: tenantID, ServiceID: serviceID, Name: in.Name, Model: in.Model,
+			ServiceID: serviceID, Name: in.Name, Model: in.Model,
 			Vision: in.Vision, ContextWindow: in.ContextWindow, CompactLimit: in.CompactLimit, MaxOutput: in.MaxOutput, Price: price,
 		}); err != nil {
 			return err
 		}
-		_, err = q.ResolveModel(ctx, query.ResolveModelParams{TenantID: tenantID})
+		_, err = q.ResolveModel(ctx, nil)
 		if db.NoRows(err) {
-			_, err = q.SetDefaultModel(ctx, query.SetDefaultModelParams{ID: id, TenantID: tenantID})
+			_, err = q.SetDefaultModel(ctx, id)
 		}
 		return err
 	})
@@ -299,12 +299,12 @@ func (s *Service) CreateModel(ctx context.Context, tenantID, serviceID string, i
 	return id, err
 }
 
-func (s *Service) UpdateModel(ctx context.Context, tenantID, id string, in ModelInput) error {
+func (s *Service) UpdateModel(ctx context.Context, id string, in ModelInput) error {
 	price, err := in.clean()
 	if err != nil {
 		return err
 	}
-	cur, err := s.q.TenantModel(ctx, query.TenantModelParams{ID: id, TenantID: tenantID})
+	cur, err := s.q.ModelByID(ctx, id)
 	if db.NoRows(err) {
 		return apperr.ErrNotFound
 	}
@@ -325,7 +325,7 @@ func (s *Service) UpdateModel(ctx context.Context, tenantID, id string, in Model
 		}
 	}
 	err = s.q.UpdateModel(ctx, query.UpdateModelParams{
-		ID: id, TenantID: tenantID, Name: in.Name, Model: in.Model, Vision: in.Vision,
+		ID: id, Name: in.Name, Model: in.Model, Vision: in.Vision,
 		ContextWindow: in.ContextWindow, CompactLimit: in.CompactLimit, MaxOutput: in.MaxOutput, Price: price, Enabled: enabled,
 	})
 	if db.UniqueViolation(err) {
@@ -334,10 +334,10 @@ func (s *Service) UpdateModel(ctx context.Context, tenantID, id string, in Model
 	return err
 }
 
-func (s *Service) DeleteModel(ctx context.Context, tenantID, id string) error {
+func (s *Service) DeleteModel(ctx context.Context, id string) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		if _, err := q.TenantModel(ctx, query.TenantModelParams{ID: id, TenantID: tenantID}); db.NoRows(err) {
+		if _, err := q.ModelByID(ctx, id); db.NoRows(err) {
 			return apperr.ErrNotFound
 		} else if err != nil {
 			return err
@@ -349,28 +349,28 @@ func (s *Service) DeleteModel(ctx context.Context, tenantID, id string) error {
 		if used {
 			return apperr.Invalidf("这个模型是默认模型，或有智能体在用，不能删除")
 		}
-		_, err = q.DeleteModel(ctx, query.DeleteModelParams{ID: id, TenantID: tenantID})
+		_, err = q.DeleteModel(ctx, id)
 		return err
 	})
 }
 
-func (s *Service) SetDefault(ctx context.Context, tenantID, id string) error {
-	if err := s.Usable(ctx, tenantID, id); err != nil {
+func (s *Service) SetDefault(ctx context.Context, id string) error {
+	if err := s.Usable(ctx, id); err != nil {
 		return err
 	}
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		if err := q.ClearDefaultModel(ctx, tenantID); err != nil {
+		if err := q.ClearDefaultModel(ctx); err != nil {
 			return err
 		}
-		_, err := q.SetDefaultModel(ctx, query.SetDefaultModelParams{ID: id, TenantID: tenantID})
+		_, err := q.SetDefaultModel(ctx, id)
 		return err
 	})
 }
 
-// Usable 确认模型属于该租户，并且模型和它的服务都已启用。智能体只能引用可用的模型。
-func (s *Service) Usable(ctx context.Context, tenantID, id string) error {
-	row, err := s.q.ResolveModel(ctx, query.ResolveModelParams{TenantID: tenantID, ModelID: &id})
+// Usable 确认模型存在，并且模型和它的服务都已启用。智能体只能引用可用的模型。
+func (s *Service) Usable(ctx context.Context, id string) error {
+	row, err := s.q.ResolveModel(ctx, &id)
 	if db.NoRows(err) {
 		return apperr.Invalidf("模型不存在")
 	}

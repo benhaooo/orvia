@@ -23,7 +23,7 @@ func New(pool *db.Pool, f *feishu.Service) *Access { return &Access{q: query.New
 
 // Conversation 在用户有权访问时返回该对话，否则返回 nil。
 func (a *Access) Conversation(ctx context.Context, u *auth.User, id string) (*Conversation, error) {
-	c, err := a.q.TenantConversation(ctx, query.TenantConversationParams{ID: id, TenantID: u.TenantID})
+	c, err := a.q.ActiveConversation(ctx, id)
 	if db.NoRows(err) {
 		return nil, nil
 	}
@@ -58,9 +58,9 @@ func (a *Access) Can(ctx context.Context, u *auth.User, c *Conversation) (bool, 
 	return a.q.HasRunInConversation(ctx, query.HasRunInConversationParams{ConversationID: c.ID, UserID: &u.ID})
 }
 
-// Groups 返回当前用户在所属租户下可见的飞书群对话：涵盖机器人所在的全部群聊，无论群内是否已有对话记录。
+// Groups 返回当前用户可见的飞书群对话：涵盖机器人所在的全部群聊，无论群内是否已有对话记录。
 func (a *Access) Groups(ctx context.Context, u *auth.User) ([]Conversation, error) {
-	channels, err := a.q.EnabledTenantFeishuChannels(ctx, u.TenantID)
+	channels, err := a.q.EnabledFeishuChannels(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (a *Access) Groups(ctx context.Context, u *auth.User) ([]Conversation, erro
 		for _, chat := range a.feishu.BotChats(ctx, ch.AppID) {
 			chatID := chat.ChatID
 			if err := a.q.EnsureGroupConversation(ctx, query.EnsureGroupConversationParams{
-				TenantID: ch.TenantID, AgentID: ch.AgentID,
+				AgentID:   ch.AgentID,
 				ChannelID: &ch.ID, ExternalID: &chatID, Title: db.NilIfEmpty(chat.Name),
 			}); err != nil {
 				return nil, err
@@ -76,7 +76,7 @@ func (a *Access) Groups(ctx context.Context, u *auth.User) ([]Conversation, erro
 		}
 	}
 
-	all, err := a.q.GroupConversations(ctx, u.TenantID)
+	all, err := a.q.GroupConversations(ctx)
 	if err != nil {
 		return nil, err
 	}

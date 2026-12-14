@@ -21,7 +21,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 }
 
 func (h *Handlers) get(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	p, err := h.Atlas.Picture(r.Context(), u.TenantID, admin.Clamp(r, "days", 7, 1, 90))
+	p, err := h.Atlas.Picture(r.Context(), admin.Clamp(r, "days", 7, 1, 90))
 	if err != nil {
 		return err
 	}
@@ -32,12 +32,11 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	ctx := r.Context()
 	feed := make(chan string, 256)
 	off := h.Hub.Subscribe(notify.Activity, func(payload string) {
-		tenant, rest := notify.SplitKey(payload)
-		if tenant != u.TenantID || rest == "" {
+		if payload == "" {
 			return
 		}
 		select {
-		case feed <- rest:
+		case feed <- payload:
 		default:
 		}
 	})

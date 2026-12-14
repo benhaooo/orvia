@@ -35,7 +35,7 @@ func seedPictures(t *testing.T, w *Worker, r *run, n int) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := q.InsertMessage(t.Context(), query.InsertMessageParams{TenantID: r.TenantID, ConversationID: r.ConversationID, Seq: int32(seq), Role: m.Role, Data: data}); err != nil {
+		if err := q.InsertMessage(t.Context(), query.InsertMessageParams{ConversationID: r.ConversationID, Seq: int32(seq), Role: m.Role, Data: data}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,8 +77,8 @@ func TestImagePruneMovesWatermarkAndKeepsMessages(t *testing.T) {
 	seedPictures(t, w, r, 21)
 	stored := scalar(t, w.Pool, `select md5(string_agg(data::text, '|' order by seq)) from messages where conversation_id = $1`, r.ConversationID)
 	var models requestLog
-	addDefaultModel(t, w, r, models.server(t).URL)
-	execSQL(t, w.Pool, `update models set vision = true where tenant_id = $1`, r.TenantID)
+	addDefaultModel(t, w, models.server(t).URL)
+	execSQL(t, w.Pool, `update models set vision = true`)
 
 	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestImagePruneMovesWatermarkAndKeepsMessages(t *testing.T) {
 	}
 	first := models.last()
 
-	next, err := w.q.InsertRun(t.Context(), query.InsertRunParams{TenantID: r.TenantID, ConversationID: r.ConversationID, AgentID: r.AgentID, Prompt: "继续", Source: []byte(`{"type":"web"}`)})
+	next, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: r.ConversationID, AgentID: r.AgentID, Prompt: "继续", Source: []byte(`{"type":"web"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +116,8 @@ func TestImagePruneWriteFailureFailsRun(t *testing.T) {
 	w, r := queuedRun(t)
 	seedPictures(t, w, r, 21)
 	var models requestLog
-	addDefaultModel(t, w, r, models.server(t).URL)
-	execSQL(t, w.Pool, `update models set vision = true where tenant_id = $1`, r.TenantID)
+	addDefaultModel(t, w, models.server(t).URL)
+	execSQL(t, w.Pool, `update models set vision = true`)
 	execSQL(t, w.Pool, `alter table conversations add constraint reject_prune check (image_pruned_before_seq = 0)`)
 
 	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}); err != nil {
@@ -134,22 +134,18 @@ func TestImagePruneWriteFailureFailsRun(t *testing.T) {
 
 func TestImageWatermarkOnlyMovesForward(t *testing.T) {
 	w, r := queuedRun(t)
-	advance := func(tenant string, before int) int64 {
-		n, err := w.q.AdvanceImagePrunedBefore(t.Context(), query.AdvanceImagePrunedBeforeParams{TenantID: tenant, ID: r.ConversationID, BeforeSeq: int32(before)})
+	advance := func(before int) int64 {
+		n, err := w.q.AdvanceImagePrunedBefore(t.Context(), query.AdvanceImagePrunedBeforeParams{ID: r.ConversationID, BeforeSeq: int32(before)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return n
 	}
-	if n := advance(r.TenantID, 30); n != 1 {
+	if n := advance(30); n != 1 {
 		t.Fatalf("rows = %d", n)
 	}
-	if n := advance(r.TenantID, 10); n != 1 {
+	if n := advance(10); n != 1 {
 		t.Fatalf("rows = %d", n)
-	}
-	other := scalar(t, w.Pool, `insert into tenants(slug,name) values ('other','other') returning id`)
-	if n := advance(other, 50); n != 0 {
-		t.Fatal("another tenant moved the watermark")
 	}
 	if got := scalar(t, w.Pool, `select image_pruned_before_seq::text from conversations where id = $1`, r.ConversationID); got != "30" {
 		t.Fatalf("watermark = %s", got)

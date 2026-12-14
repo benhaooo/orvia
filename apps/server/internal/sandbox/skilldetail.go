@@ -60,20 +60,20 @@ func mayUse(raw json.RawMessage, name string) bool {
 	return contains(list, name)
 }
 
-func (s *Service) skillInfo(ctx context.Context, tenantID, name string) (SkillInfo, error) {
-	row, err := s.q.TenantSkill(ctx, query.TenantSkillParams{TenantID: tenantID, Name: name})
+func (s *Service) skillInfo(ctx context.Context, name string) (SkillInfo, error) {
+	row, err := s.q.SkillByName(ctx, name)
 	if db.NoRows(err) {
 		return SkillInfo{}, apperr.ErrNotFound
 	}
 	if err != nil {
 		return SkillInfo{}, err
 	}
-	return skillInfoOf(query.TenantSkillsRow(row)), nil
+	return skillInfoOf(query.SkillsRow(row)), nil
 }
 
-func (s *Service) skillFiles(ctx context.Context, tenantID string, sk SkillInfo) (map[string][]byte, error) {
+func (s *Service) skillFiles(ctx context.Context, sk SkillInfo) (map[string][]byte, error) {
 	out := map[string][]byte{}
-	row, err := s.q.SkillArchive(ctx, query.SkillArchiveParams{TenantID: tenantID, Name: sk.Name})
+	row, err := s.q.SkillArchive(ctx, sk.Name)
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound
 	}
@@ -106,12 +106,12 @@ func (s *Service) skillFiles(ctx context.Context, tenantID string, sk SkillInfo)
 	return out, nil
 }
 
-func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*SkillDetail, error) {
-	sk, err := s.skillInfo(ctx, tenantID, name)
+func (s *Service) SkillDetail(ctx context.Context, name string) (*SkillDetail, error) {
+	sk, err := s.skillInfo(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	files, err := s.skillFiles(ctx, tenantID, sk)
+	files, err := s.skillFiles(ctx, sk)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*Skil
 		return a < b
 	})
 	d.Readme = string(files["SKILL.md"])
-	agents, err := s.q.ComputerAgents(ctx, tenantID)
+	agents, err := s.q.ComputerAgents(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -139,10 +139,10 @@ func (s *Service) SkillDetail(ctx context.Context, tenantID, name string) (*Skil
 			d.Agents++
 		}
 	}
-	if rows, err := s.q.SkillUses(ctx, query.SkillUsesParams{TenantID: tenantID, Names: []string{name}, Days: 30}); err == nil && len(rows) > 0 {
+	if rows, err := s.q.SkillUses(ctx, query.SkillUsesParams{Names: []string{name}, Days: 30}); err == nil && len(rows) > 0 {
 		d.Uses = int(rows[0].Runs)
 	}
-	uses, err := s.q.RecentSkillUses(ctx, query.RecentSkillUsesParams{TenantID: tenantID, Name: name})
+	uses, err := s.q.RecentSkillUses(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -163,12 +163,12 @@ type SkillFileContent struct {
 	Binary bool   `json:"binary"`
 }
 
-func (s *Service) SkillFile(ctx context.Context, tenantID, name, path string) (*SkillFileContent, error) {
-	sk, err := s.skillInfo(ctx, tenantID, name)
+func (s *Service) SkillFile(ctx context.Context, name, path string) (*SkillFileContent, error) {
+	sk, err := s.skillInfo(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	files, err := s.skillFiles(ctx, tenantID, sk)
+	files, err := s.skillFiles(ctx, sk)
 	if err != nil {
 		return nil, err
 	}
@@ -188,18 +188,18 @@ func (s *Service) SkillFile(ctx context.Context, tenantID, name, path string) (*
 
 // SetSkillAgents 设置哪些已开启电脑能力的智能体可以使用指定技能。
 // 原本配置为“全部技能（null）”的智能体若被选中则继续保持 null，若被取消则展开并写入除当前技能外的其他全部技能。
-func (s *Service) SetSkillAgents(ctx context.Context, tenantID, name string, agentIDs []string) error {
-	if _, err := s.skillInfo(ctx, tenantID, name); err != nil {
+func (s *Service) SetSkillAgents(ctx context.Context, name string, agentIDs []string) error {
+	if _, err := s.skillInfo(ctx, name); err != nil {
 		return err
 	}
-	all, err := s.q.TenantSkills(ctx, tenantID)
+	all, err := s.q.Skills(ctx)
 	if err != nil {
 		return err
 	}
 	// 在同一事务内锁定智能体行更新，防止两个管理员同时修改不同技能权限时互相覆盖。
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		agents, err := q.LockComputerAgents(ctx, tenantID)
+		agents, err := q.LockComputerAgents(ctx)
 		if err != nil {
 			return err
 		}
@@ -232,7 +232,7 @@ func (s *Service) SetSkillAgents(ctx context.Context, tenantID, name string, age
 				list = []string{}
 			}
 			raw, _ := json.Marshal(list)
-			if err := q.SetAgentSkills(ctx, query.SetAgentSkillsParams{ID: a.ID, TenantID: tenantID, Skills: raw}); err != nil {
+			if err := q.SetAgentSkills(ctx, query.SetAgentSkillsParams{ID: a.ID, Skills: raw}); err != nil {
 				return err
 			}
 		}

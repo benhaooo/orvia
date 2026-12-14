@@ -23,14 +23,6 @@ func Hourly() *river.PeriodicJob {
 }
 
 func (w *CleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) error {
-	tenants, err := w.Queries.CleanupTenants(ctx)
-	if err != nil {
-		return err
-	}
-	for _, id := range tenants {
-		if _, err := w.Queries.DeleteExpiredLiveEvents(ctx, id); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := w.Queries.DeleteExpiredLiveEvents(ctx)
+	return err
 }

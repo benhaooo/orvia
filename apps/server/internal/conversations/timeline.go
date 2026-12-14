@@ -16,17 +16,17 @@ import (
 	"orvia/internal/sandbox"
 )
 
-func (s *Service) Timeline(ctx context.Context, tenantID, convID string, limit int, before *string) (TimelineSnapshot, error) {
+func (s *Service) Timeline(ctx context.Context, convID string, limit int, before *string) (TimelineSnapshot, error) {
 	snap := TimelineSnapshot{Items: []TimelineItem{}, Open: []string{}, Runs: map[string]runTimes{}, LiveOutputsByRun: map[string][]sandbox.LiveOutput{}}
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := pgx.BeginTxFunc(ctx, s.pool, opts, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		cursor, err := q.LatestLiveEventID(ctx, query.LatestLiveEventIDParams{TenantID: tenantID, ConversationID: convID})
+		cursor, err := q.LatestLiveEventID(ctx, convID)
 		if err != nil {
 			return err
 		}
 		snap.LiveCursor = cursor
-		roots, err := q.TimelineRoots(ctx, query.TimelineRootsParams{TenantID: tenantID, ConversationID: convID, Before: before, PageSize: int32(limit + 1)})
+		roots, err := q.TimelineRoots(ctx, query.TimelineRootsParams{ConversationID: convID, Before: before, PageSize: int32(limit + 1)})
 		if err != nil {
 			return err
 		}
@@ -35,7 +35,7 @@ func (s *Service) Timeline(ctx context.Context, tenantID, convID string, limit i
 			snap.HasMore = true
 			snap.NextBefore = &roots[limit-1].ID
 		}
-		p := query.TimelineMessagesParams{TenantID: tenantID, ConversationID: convID}
+		p := query.TimelineMessagesParams{ConversationID: convID}
 		projections := make(map[string]*runProjection, len(roots))
 		for _, r := range roots {
 			p.Ids = append(p.Ids, r.ID)
@@ -45,11 +45,11 @@ func (s *Service) Timeline(ctx context.Context, tenantID, convID string, limit i
 		if err := loadFacts(ctx, q, p, projections); err != nil {
 			return err
 		}
-		open, err := q.TimelineOpen(ctx, query.TimelineOpenParams{TenantID: tenantID, ConversationID: convID})
+		open, err := q.TimelineOpen(ctx, convID)
 		if err != nil {
 			return err
 		}
-		live := query.LiveEventsForRunsParams{TenantID: tenantID, ConversationID: convID}
+		live := query.LiveEventsForRunsParams{ConversationID: convID}
 		for _, r := range open {
 			snap.Open = append(snap.Open, r.ID)
 			snap.Runs[r.ID] = runTimes{Start: httpx.TimePtr(r.StartedAt)}
@@ -112,7 +112,7 @@ func loadFacts(ctx context.Context, q *query.Queries, p query.TimelineMessagesPa
 		proj := byRun[*m.RunID]
 		proj.rows = append(proj.rows, m)
 	}
-	cards, err := q.TimelineActions(ctx, query.TimelineActionsParams{TenantID: p.TenantID, Ids: p.Ids})
+	cards, err := q.TimelineActions(ctx, p.Ids)
 	if err != nil {
 		return err
 	}

@@ -26,7 +26,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 }
 
 func (h *Handlers) list(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	c, err := h.Models.List(r.Context(), u.TenantID)
+	c, err := h.Models.List(r.Context())
 	if err != nil {
 		return err
 	}
@@ -38,7 +38,7 @@ func (h *Handlers) createService(w http.ResponseWriter, r *http.Request, u *auth
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	id, err := h.Models.CreateService(r.Context(), u.TenantID, in)
+	id, err := h.Models.CreateService(r.Context(), in)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func (h *Handlers) updateService(w http.ResponseWriter, r *http.Request, u *auth
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := h.Models.UpdateService(r.Context(), u.TenantID, id, in); err != nil {
+	if err := h.Models.UpdateService(r.Context(), id, in); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -65,7 +65,7 @@ func (h *Handlers) deleteService(w http.ResponseWriter, r *http.Request, u *auth
 	if err != nil {
 		return err
 	}
-	if err := h.Models.DeleteService(r.Context(), u.TenantID, id); err != nil {
+	if err := h.Models.DeleteService(r.Context(), id); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -79,7 +79,7 @@ func (h *Handlers) test(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	if in.ServiceID != "" && !httpx.IsUUID(in.ServiceID) {
 		return httpx.BadRequest("服务不存在")
 	}
-	res, err := h.Models.Test(r.Context(), u.TenantID, in)
+	res, err := h.Models.Test(r.Context(), in)
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (h *Handlers) createModel(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	id, err := h.Models.CreateModel(r.Context(), u.TenantID, serviceID, in)
+	id, err := h.Models.CreateModel(r.Context(), serviceID, in)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (h *Handlers) updateModel(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := h.Models.UpdateModel(r.Context(), u.TenantID, id, in); err != nil {
+	if err := h.Models.UpdateModel(r.Context(), id, in); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -122,7 +122,7 @@ func (h *Handlers) deleteModel(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err != nil {
 		return err
 	}
-	if err := h.Models.DeleteModel(r.Context(), u.TenantID, id); err != nil {
+	if err := h.Models.DeleteModel(r.Context(), id); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -133,7 +133,7 @@ func (h *Handlers) setDefault(w http.ResponseWriter, r *http.Request, u *auth.Us
 	if err != nil {
 		return err
 	}
-	if err := h.Models.SetDefault(r.Context(), u.TenantID, id); err != nil {
+	if err := h.Models.SetDefault(r.Context(), id); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})

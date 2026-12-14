@@ -19,10 +19,10 @@ import (
 
 func TestWorkerPersistsMergeAnchorsDespiteLiveWriteFailure(t *testing.T) {
 	w, r := queuedRun(t)
-	user := scalar(t, w.Pool, `insert into users(tenant_id,name) values($1,'小王') returning id`, r.TenantID)
+	user := scalar(t, w.Pool, `insert into users(name) values('小王') returning id`)
 	execSQL(t, w.Pool, "update runs set user_id=$1 where id=$2", user, r.ID)
 	insert := func() (string, error) {
-		return w.q.InsertRun(t.Context(), query.InsertRunParams{TenantID: r.TenantID, ConversationID: r.ConversationID, AgentID: r.AgentID, UserID: &user, Prompt: "补充", Source: []byte(`{"type":"web"}`)})
+		return w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: r.ConversationID, AgentID: r.AgentID, UserID: &user, Prompt: "补充", Source: []byte(`{"type":"web"}`)})
 	}
 	early, err := insert()
 	if err != nil {
@@ -45,7 +45,7 @@ func TestWorkerPersistsMergeAnchorsDespiteLiveWriteFailure(t *testing.T) {
 		_, _ = fmt.Fprint(rw, "data: "+`{"choices":[{"delta":{"content":"完成"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 	}))
 	defer model.Close()
-	addDefaultModel(t, w, r, model.URL)
+	addDefaultModel(t, w, model.URL)
 	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestToolSnapshotAndAuditTransaction(t *testing.T) {
 func TestDeliveryOfSameFileInTwoRuns(t *testing.T) {
 	w, r := queuedRun(t)
 	service := files.New(w.Pool, nil)
-	scope := files.Scope{TenantID: r.TenantID, ConversationID: r.ConversationID, RunID: r.ID}
+	scope := files.Scope{ConversationID: r.ConversationID, RunID: r.ID}
 	first, _, err := service.SaveOutput(t.Context(), scope, "outputs/report.txt", []byte("report"), true)
 	if err != nil {
 		t.Fatal(err)
@@ -113,12 +113,12 @@ func TestDeliveryOfSameFileInTwoRuns(t *testing.T) {
 		if ok, err := w.start(t.Context(), r); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
-		if err := w.finish(t.Context(), r, NewWebSink(w.Pool, r.TenantID, r.ConversationID, r.ID), agent.RunResult{}, []files.File{f}); err != nil {
+		if err := w.finish(t.Context(), r, NewWebSink(w.Pool, r.ConversationID, r.ID), agent.RunResult{}, []files.File{f}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	deliver(r, first)
-	id, err := w.q.InsertRun(t.Context(), query.InsertRunParams{TenantID: r.TenantID, AgentID: r.AgentID, ConversationID: r.ConversationID, Prompt: "再发一次", Source: []byte(`{"type":"web"}`)})
+	id, err := w.q.InsertRun(t.Context(), query.InsertRunParams{AgentID: r.AgentID, ConversationID: r.ConversationID, Prompt: "再发一次", Source: []byte(`{"type":"web"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}

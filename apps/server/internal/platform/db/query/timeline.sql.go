@@ -13,13 +13,8 @@ import (
 
 const timelineActions = `-- name: TimelineActions :many
 select id, run_id, tool_call_id, (payload->'shown')::jsonb as shown, status, detail from pending_actions
-where tenant_id = $1 and run_id = any($2::uuid[]) order by created_at, id
+where run_id = any($1::uuid[]) order by created_at, id
 `
-
-type TimelineActionsParams struct {
-	TenantID string   `json:"tenantId"`
-	Ids      []string `json:"ids"`
-}
 
 type TimelineActionsRow struct {
 	ID         string          `json:"id"`
@@ -30,8 +25,8 @@ type TimelineActionsRow struct {
 	Detail     *string         `json:"detail"`
 }
 
-func (q *Queries) TimelineActions(ctx context.Context, arg TimelineActionsParams) ([]TimelineActionsRow, error) {
-	rows, err := q.db.Query(ctx, timelineActions, arg.TenantID, arg.Ids)
+func (q *Queries) TimelineActions(ctx context.Context, ids []string) ([]TimelineActionsRow, error) {
+	rows, err := q.db.Query(ctx, timelineActions, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -59,12 +54,11 @@ func (q *Queries) TimelineActions(ctx context.Context, arg TimelineActionsParams
 
 const timelineFiles = `-- name: TimelineFiles :many
 select run_id, id, name, mime_type, size, version from files
-where tenant_id = $1 and conversation_id = $2 and run_id = any($3::uuid[]) and delivered
+where conversation_id = $1 and run_id = any($2::uuid[]) and delivered
 order by created_at, id
 `
 
 type TimelineFilesParams struct {
-	TenantID       string   `json:"tenantId"`
 	ConversationID string   `json:"conversationId"`
 	Ids            []string `json:"ids"`
 }
@@ -79,7 +73,7 @@ type TimelineFilesRow struct {
 }
 
 func (q *Queries) TimelineFiles(ctx context.Context, arg TimelineFilesParams) ([]TimelineFilesRow, error) {
-	rows, err := q.db.Query(ctx, timelineFiles, arg.TenantID, arg.ConversationID, arg.Ids)
+	rows, err := q.db.Query(ctx, timelineFiles, arg.ConversationID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -106,18 +100,17 @@ func (q *Queries) TimelineFiles(ctx context.Context, arg TimelineFilesParams) ([
 }
 
 const timelineMerged = `-- name: TimelineMerged :many
-select id, tenant_id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error from runs where tenant_id = $1 and conversation_id = $2 and merged_into = any($3::uuid[])
+select id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error from runs where conversation_id = $1 and merged_into = any($2::uuid[])
 order by merged_after_seq nulls first, created_at, id
 `
 
 type TimelineMergedParams struct {
-	TenantID       string   `json:"tenantId"`
 	ConversationID string   `json:"conversationId"`
 	Ids            []string `json:"ids"`
 }
 
 func (q *Queries) TimelineMerged(ctx context.Context, arg TimelineMergedParams) ([]Run, error) {
-	rows, err := q.db.Query(ctx, timelineMerged, arg.TenantID, arg.ConversationID, arg.Ids)
+	rows, err := q.db.Query(ctx, timelineMerged, arg.ConversationID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +120,6 @@ func (q *Queries) TimelineMerged(ctx context.Context, arg TimelineMergedParams) 
 		var i Run
 		if err := rows.Scan(
 			&i.ID,
-			&i.TenantID,
 			&i.ConversationID,
 			&i.AgentID,
 			&i.UserID,
@@ -159,12 +151,11 @@ select m.run_id, m.seq, m.role,
   jsonb_build_object('content', (select jsonb_agg(b order by ord) from jsonb_array_elements(nullif(m.data->'content','null'::jsonb)) with ordinality as blk(b,ord)
     where m.role in ('assistant','toolResult') and b->>'type' in ('text','toolCall')), 'toolCallId', m.data->'toolCallId',
     'isError', m.data->'isError', 'durationMs', m.data->'durationMs')::jsonb as data
-from messages m where m.tenant_id = $1 and m.conversation_id = $2 and m.run_id = any($3::uuid[])
+from messages m where m.conversation_id = $1 and m.run_id = any($2::uuid[])
 order by m.seq
 `
 
 type TimelineMessagesParams struct {
-	TenantID       string   `json:"tenantId"`
 	ConversationID string   `json:"conversationId"`
 	Ids            []string `json:"ids"`
 }
@@ -177,7 +168,7 @@ type TimelineMessagesRow struct {
 }
 
 func (q *Queries) TimelineMessages(ctx context.Context, arg TimelineMessagesParams) ([]TimelineMessagesRow, error) {
-	rows, err := q.db.Query(ctx, timelineMessages, arg.TenantID, arg.ConversationID, arg.Ids)
+	rows, err := q.db.Query(ctx, timelineMessages, arg.ConversationID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -202,14 +193,9 @@ func (q *Queries) TimelineMessages(ctx context.Context, arg TimelineMessagesPara
 }
 
 const timelineOpen = `-- name: TimelineOpen :many
-select id, status, started_at from runs where tenant_id = $1 and conversation_id = $2
+select id, status, started_at from runs where conversation_id = $1
 and status in ('queued','running') order by created_at, id
 `
-
-type TimelineOpenParams struct {
-	TenantID       string `json:"tenantId"`
-	ConversationID string `json:"conversationId"`
-}
 
 type TimelineOpenRow struct {
 	ID        string     `json:"id"`
@@ -217,8 +203,8 @@ type TimelineOpenRow struct {
 	StartedAt *time.Time `json:"startedAt"`
 }
 
-func (q *Queries) TimelineOpen(ctx context.Context, arg TimelineOpenParams) ([]TimelineOpenRow, error) {
-	rows, err := q.db.Query(ctx, timelineOpen, arg.TenantID, arg.ConversationID)
+func (q *Queries) TimelineOpen(ctx context.Context, conversationID string) ([]TimelineOpenRow, error) {
+	rows, err := q.db.Query(ctx, timelineOpen, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -238,27 +224,21 @@ func (q *Queries) TimelineOpen(ctx context.Context, arg TimelineOpenParams) ([]T
 }
 
 const timelineRoots = `-- name: TimelineRoots :many
-select r.id, r.tenant_id, r.conversation_id, r.agent_id, r.user_id, r.status, r.prompt, r.source, r.external_message_id, r.error, r.usage, r.created_at, r.started_at, r.finished_at, r.merged_into, r.merged_after_seq, r.user_error from runs r where r.tenant_id = $1 and r.conversation_id = $2 and r.merged_into is null
-and ($3::uuid is null or (r.created_at, r.id) < (
-    select b.created_at, b.id from runs b where b.id = $3 and b.tenant_id = $1
-    and b.conversation_id = $2
-)) order by r.created_at desc, r.id desc limit $4
+select r.id, r.conversation_id, r.agent_id, r.user_id, r.status, r.prompt, r.source, r.external_message_id, r.error, r.usage, r.created_at, r.started_at, r.finished_at, r.merged_into, r.merged_after_seq, r.user_error from runs r where r.conversation_id = $1 and r.merged_into is null
+and ($2::uuid is null or (r.created_at, r.id) < (
+    select b.created_at, b.id from runs b where b.id = $2
+    and b.conversation_id = $1
+)) order by r.created_at desc, r.id desc limit $3
 `
 
 type TimelineRootsParams struct {
-	TenantID       string  `json:"tenantId"`
 	ConversationID string  `json:"conversationId"`
 	Before         *string `json:"before"`
 	PageSize       int32   `json:"pageSize"`
 }
 
 func (q *Queries) TimelineRoots(ctx context.Context, arg TimelineRootsParams) ([]Run, error) {
-	rows, err := q.db.Query(ctx, timelineRoots,
-		arg.TenantID,
-		arg.ConversationID,
-		arg.Before,
-		arg.PageSize,
-	)
+	rows, err := q.db.Query(ctx, timelineRoots, arg.ConversationID, arg.Before, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +248,6 @@ func (q *Queries) TimelineRoots(ctx context.Context, arg TimelineRootsParams) ([
 		var i Run
 		if err := rows.Scan(
 			&i.ID,
-			&i.TenantID,
 			&i.ConversationID,
 			&i.AgentID,
 			&i.UserID,

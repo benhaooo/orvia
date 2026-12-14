@@ -10,10 +10,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"github.com/xuri/excelize/v2"
 
-	"orvia/internal/platform/apperr"
-	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
-	"orvia/internal/platform/db/query"
 )
 
 type fakeJobs struct{ inserted []PreviewArgs }
@@ -25,8 +22,8 @@ func (f *fakeJobs) Insert(_ context.Context, args river.JobArgs, _ *river.Insert
 
 type noSandbox struct{}
 
-func (noSandbox) CanConvert(context.Context, string) (bool, error) { return false, nil }
-func (noSandbox) ConvertToPDF(context.Context, string, string, []byte) ([]byte, error) {
+func (noSandbox) CanConvert(context.Context) (bool, error) { return false, nil }
+func (noSandbox) ConvertToPDF(context.Context, string, []byte) ([]byte, error) {
 	return nil, ErrNoConverter
 }
 
@@ -39,15 +36,14 @@ func TestFilesAndPreview(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tenant := func() Scope {
+	conversation := func() Scope {
 		var sc Scope
 		var agent string
-		must(pool.QueryRow(ctx, `insert into tenants (slug, name) values ('files-' || gen_random_uuid(), 'f') returning id`).Scan(&sc.TenantID))
-		must(pool.QueryRow(ctx, `insert into agents (tenant_id, name, system_prompt, persona) values ($1, 'a', '', '{}') returning id`, sc.TenantID).Scan(&agent))
-		must(pool.QueryRow(ctx, `insert into conversations (tenant_id, agent_id, kind) values ($1, $2, 'web') returning id`, sc.TenantID, agent).Scan(&sc.ConversationID))
+		must(pool.QueryRow(ctx, `insert into agents (name, system_prompt, persona) values ('a', '', '{}') returning id`).Scan(&agent))
+		must(pool.QueryRow(ctx, `insert into conversations (agent_id, kind) values ($1, 'web') returning id`, agent).Scan(&sc.ConversationID))
 		return sc
 	}
-	a, b := tenant(), tenant()
+	a := conversation()
 	jobs := &fakeJobs{}
 	s := New(pool, noSandbox{})
 	s.Jobs = jobs
@@ -73,57 +69,42 @@ func TestFilesAndPreview(t *testing.T) {
 		}
 	})
 
-	t.Run("other tenant cannot see the file or its preview", func(t *testing.T) {
-		if _, err := s.PreviewFile(ctx, b.TenantID, sheetFile.ID); !errors.Is(err, apperr.ErrNotFound) {
-			t.Fatalf("PreviewFile from other tenant: err = %v, want not found", err)
-		}
-		must(s.generatePreview(ctx, PreviewArgs{TenantID: b.TenantID, FileID: sheetFile.ID}))
-		f, err := s.PreviewFile(ctx, a.TenantID, sheetFile.ID)
-		must(err)
-		if f.HasPreview != nil {
-			t.Fatal("job with another tenant's id generated a preview")
-		}
-	})
-
 	t.Run("sheet: pending, generated, then ready", func(t *testing.T) {
-		f, err := s.PreviewFile(ctx, a.TenantID, sheetFile.ID)
+		f, err := s.PreviewFile(ctx, sheetFile.ID)
 		must(err)
-		st, err := s.PreviewState(ctx, a.TenantID, f)
+		st, err := s.PreviewState(ctx, f)
 		must(err)
 		if st.Kind != PreviewSheet || st.Status != PreviewPending {
 			t.Fatalf("state = %+v, want sheet/pending", st)
 		}
 		opened := jobs.inserted[len(jobs.inserted)-1]
-		if !opened.Opened || opened.TenantID != a.TenantID {
-			t.Fatalf("last job = %+v, want an opened job for tenant A", opened)
+		if !opened.Opened || opened.FileID != sheetFile.ID {
+			t.Fatalf("last job = %+v, want an opened job for the sheet", opened)
 		}
 		must(s.generatePreview(ctx, opened))
-		f, err = s.PreviewFile(ctx, a.TenantID, sheetFile.ID)
+		f, err = s.PreviewFile(ctx, sheetFile.ID)
 		must(err)
-		st, err = s.PreviewState(ctx, a.TenantID, f)
+		st, err = s.PreviewState(ctx, f)
 		must(err)
 		if st.Status != PreviewReady {
 			t.Fatalf("state after generate = %+v, want ready", st)
 		}
-		c, err := s.PreviewContent(ctx, a.TenantID, f)
+		c, err := s.PreviewContent(ctx, f)
 		must(err)
 		var d sheetData
 		must(json.Unmarshal(c.Body, &d))
 		if c.Type != "application/json" || d.Sheets[0].Cells[0][0].V != "你好" {
 			t.Fatalf("content = %s %s", c.Type, c.Body)
 		}
-		if _, err := s.q.StoredPreview(ctx, query.StoredPreviewParams{FileID: sheetFile.ID, TenantID: b.TenantID}); !db.NoRows(err) {
-			t.Fatalf("stored preview visible to other tenant: err = %v", err)
-		}
 	})
 
 	t.Run("broken sheet becomes no preview", func(t *testing.T) {
 		f, _, err := s.SaveOutput(ctx, a, "outputs/坏.xlsx", []byte("broken"), false)
 		must(err)
-		must(s.generatePreview(ctx, PreviewArgs{TenantID: a.TenantID, FileID: f.ID}))
-		row, err := s.PreviewFile(ctx, a.TenantID, f.ID)
+		must(s.generatePreview(ctx, PreviewArgs{FileID: f.ID}))
+		row, err := s.PreviewFile(ctx, f.ID)
 		must(err)
-		st, err := s.PreviewState(ctx, a.TenantID, row)
+		st, err := s.PreviewState(ctx, row)
 		must(err)
 		if st.Status != PreviewUnavailable {
 			t.Fatalf("state = %+v, want none", st)
@@ -137,9 +118,9 @@ func TestFilesAndPreview(t *testing.T) {
 		if len(jobs.inserted) != before {
 			t.Fatal("queued a conversion although the sandbox is disabled")
 		}
-		row, err := s.PreviewFile(ctx, a.TenantID, f.ID)
+		row, err := s.PreviewFile(ctx, f.ID)
 		must(err)
-		if _, err := s.PreviewState(ctx, a.TenantID, row); !errors.Is(err, ErrNoConverter) {
+		if _, err := s.PreviewState(ctx, row); !errors.Is(err, ErrNoConverter) {
 			t.Fatalf("PreviewState err = %v, want ErrNoConverter", err)
 		}
 	})
@@ -147,14 +128,14 @@ func TestFilesAndPreview(t *testing.T) {
 	t.Run("html is served as plain text", func(t *testing.T) {
 		f, err := s.Upload(ctx, a, "页面.html", []byte("<script>alert(1)</script>"))
 		must(err)
-		row, err := s.PreviewFile(ctx, a.TenantID, f.ID)
+		row, err := s.PreviewFile(ctx, f.ID)
 		must(err)
-		st, err := s.PreviewState(ctx, a.TenantID, row)
+		st, err := s.PreviewState(ctx, row)
 		must(err)
 		if st.Kind != PreviewText || st.Status != PreviewReady {
 			t.Fatalf("state = %+v, want text/ready", st)
 		}
-		c, err := s.PreviewContent(ctx, a.TenantID, row)
+		c, err := s.PreviewContent(ctx, row)
 		must(err)
 		if c.Type != "text/plain; charset=utf-8" {
 			t.Fatalf("content type = %q", c.Type)

@@ -60,16 +60,11 @@ func (q *Queries) ConversationFiles(ctx context.Context, conversationID string) 
 }
 
 const deleteExpiredFiles = `-- name: DeleteExpiredFiles :execrows
-delete from files where tenant_id = $1 and last_used_at < now() - make_interval(days => $2::int)
+delete from files where last_used_at < now() - make_interval(days => $1::int)
 `
 
-type DeleteExpiredFilesParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
-
-func (q *Queries) DeleteExpiredFiles(ctx context.Context, arg DeleteExpiredFilesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredFiles, arg.TenantID, arg.Days)
+func (q *Queries) DeleteExpiredFiles(ctx context.Context, days int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredFiles, days)
 	if err != nil {
 		return 0, err
 	}
@@ -78,24 +73,18 @@ func (q *Queries) DeleteExpiredFiles(ctx context.Context, arg DeleteExpiredFiles
 
 const deliverRunFiles = `-- name: DeliverRunFiles :execrows
 update files set delivered = true, last_used_at = now()
-where tenant_id = $1 and conversation_id = $2 and run_id = $3
-and source = 'output' and not delivered and id = any($4::uuid[])
+where conversation_id = $1 and run_id = $2
+and source = 'output' and not delivered and id = any($3::uuid[])
 `
 
 type DeliverRunFilesParams struct {
-	TenantID       string   `json:"tenantId"`
 	ConversationID string   `json:"conversationId"`
 	RunID          *string  `json:"runId"`
 	Ids            []string `json:"ids"`
 }
 
 func (q *Queries) DeliverRunFiles(ctx context.Context, arg DeliverRunFilesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deliverRunFiles,
-		arg.TenantID,
-		arg.ConversationID,
-		arg.RunID,
-		arg.Ids,
-	)
+	result, err := q.db.Exec(ctx, deliverRunFiles, arg.ConversationID, arg.RunID, arg.Ids)
 	if err != nil {
 		return 0, err
 	}
@@ -103,13 +92,8 @@ func (q *Queries) DeliverRunFiles(ctx context.Context, arg DeliverRunFilesParams
 }
 
 const fileContent = `-- name: FileContent :one
-select f.id, f.conversation_id, f.name, f.mime_type, f.size, f.content from files f where f.id = $1 and f.tenant_id = $2
+select f.id, f.conversation_id, f.name, f.mime_type, f.size, f.content from files f where f.id = $1
 `
-
-type FileContentParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
 
 type FileContentRow struct {
 	ID             string `json:"id"`
@@ -120,8 +104,8 @@ type FileContentRow struct {
 	Content        []byte `json:"content"`
 }
 
-func (q *Queries) FileContent(ctx context.Context, arg FileContentParams) (FileContentRow, error) {
-	row := q.db.QueryRow(ctx, fileContent, arg.ID, arg.TenantID)
+func (q *Queries) FileContent(ctx context.Context, id string) (FileContentRow, error) {
+	row := q.db.QueryRow(ctx, fileContent, id)
 	var i FileContentRow
 	err := row.Scan(
 		&i.ID,
@@ -131,6 +115,22 @@ func (q *Queries) FileContent(ctx context.Context, arg FileContentParams) (FileC
 		&i.Size,
 		&i.Content,
 	)
+	return i, err
+}
+
+const fileStats = `-- name: FileStats :one
+select count(*)::int as files, coalesce(sum(size), 0)::bigint as bytes from files
+`
+
+type FileStatsRow struct {
+	Files int32 `json:"files"`
+	Bytes int64 `json:"bytes"`
+}
+
+func (q *Queries) FileStats(ctx context.Context) (FileStatsRow, error) {
+	row := q.db.QueryRow(ctx, fileStats)
+	var i FileStatsRow
+	err := row.Scan(&i.Files, &i.Bytes)
 	return i, err
 }
 
@@ -177,16 +177,15 @@ func (q *Queries) InputFiles(ctx context.Context, arg InputFilesParams) ([]Input
 }
 
 const insertFile = `-- name: InsertFile :one
-insert into files (tenant_id, conversation_id, run_id, user_id, source, path, version, name, mime_type, size, sha256,
+insert into files (conversation_id, run_id, user_id, source, path, version, name, mime_type, size, sha256,
   delivered, content)
-values ($1, $2, $3, $4, $5, $6,
-  coalesce((select max(f.version) from files f where f.conversation_id = $2 and f.path = $6), 0) + 1,
-  $7, $8, $9, $10, $11, $12)
+values ($1, $2, $3, $4, $5,
+  coalesce((select max(f.version) from files f where f.conversation_id = $1 and f.path = $5), 0) + 1,
+  $6, $7, $8, $9, $10, $11)
 returning id, version, created_at
 `
 
 type InsertFileParams struct {
-	TenantID       string  `json:"tenantId"`
 	ConversationID string  `json:"conversationId"`
 	RunID          *string `json:"runId"`
 	UserID         *string `json:"userId"`
@@ -208,7 +207,6 @@ type InsertFileRow struct {
 
 func (q *Queries) InsertFile(ctx context.Context, arg InsertFileParams) (InsertFileRow, error) {
 	row := q.db.QueryRow(ctx, insertFile,
-		arg.TenantID,
 		arg.ConversationID,
 		arg.RunID,
 		arg.UserID,
@@ -308,34 +306,24 @@ func (q *Queries) LatestFiles(ctx context.Context, conversationID string) ([]Lat
 }
 
 const originalContent = `-- name: OriginalContent :one
-select mime_type, content from files where id = $1 and tenant_id = $2
+select mime_type, content from files where id = $1
 `
-
-type OriginalContentParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
 
 type OriginalContentRow struct {
 	MimeType string `json:"mimeType"`
 	Content  []byte `json:"content"`
 }
 
-func (q *Queries) OriginalContent(ctx context.Context, arg OriginalContentParams) (OriginalContentRow, error) {
-	row := q.db.QueryRow(ctx, originalContent, arg.ID, arg.TenantID)
+func (q *Queries) OriginalContent(ctx context.Context, id string) (OriginalContentRow, error) {
+	row := q.db.QueryRow(ctx, originalContent, id)
 	var i OriginalContentRow
 	err := row.Scan(&i.MimeType, &i.Content)
 	return i, err
 }
 
 const previewFile = `-- name: PreviewFile :one
-select id, conversation_id, name, mime_type, size, has_preview from files where id = $1 and tenant_id = $2
+select id, conversation_id, name, mime_type, size, has_preview from files where id = $1
 `
-
-type PreviewFileParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
 
 type PreviewFileRow struct {
 	ID             string `json:"id"`
@@ -346,8 +334,8 @@ type PreviewFileRow struct {
 	HasPreview     *bool  `json:"hasPreview"`
 }
 
-func (q *Queries) PreviewFile(ctx context.Context, arg PreviewFileParams) (PreviewFileRow, error) {
-	row := q.db.QueryRow(ctx, previewFile, arg.ID, arg.TenantID)
+func (q *Queries) PreviewFile(ctx context.Context, id string) (PreviewFileRow, error) {
+	row := q.db.QueryRow(ctx, previewFile, id)
 	var i PreviewFileRow
 	err := row.Scan(
 		&i.ID,
@@ -361,13 +349,8 @@ func (q *Queries) PreviewFile(ctx context.Context, arg PreviewFileParams) (Previ
 }
 
 const previewSource = `-- name: PreviewSource :one
-select name, size, has_preview, content from files where id = $1 and tenant_id = $2
+select name, size, has_preview, content from files where id = $1
 `
-
-type PreviewSourceParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
 
 type PreviewSourceRow struct {
 	Name       string `json:"name"`
@@ -376,8 +359,8 @@ type PreviewSourceRow struct {
 	Content    []byte `json:"content"`
 }
 
-func (q *Queries) PreviewSource(ctx context.Context, arg PreviewSourceParams) (PreviewSourceRow, error) {
-	row := q.db.QueryRow(ctx, previewSource, arg.ID, arg.TenantID)
+func (q *Queries) PreviewSource(ctx context.Context, id string) (PreviewSourceRow, error) {
+	row := q.db.QueryRow(ctx, previewSource, id)
 	var i PreviewSourceRow
 	err := row.Scan(
 		&i.Name,
@@ -390,77 +373,45 @@ func (q *Queries) PreviewSource(ctx context.Context, arg PreviewSourceParams) (P
 
 const savePreview = `-- name: SavePreview :exec
 with saved as (
-  insert into file_previews (file_id, tenant_id, content_type, body) values ($1, $2, $3, $4)
+  insert into file_previews (file_id, content_type, body) values ($1, $2, $3)
   on conflict (file_id) do update set content_type = excluded.content_type, body = excluded.body
 )
-update files f set has_preview = true where f.id = $1 and f.tenant_id = $2
+update files f set has_preview = true where f.id = $1
 `
 
 type SavePreviewParams struct {
 	FileID      string `json:"fileId"`
-	TenantID    string `json:"tenantId"`
 	ContentType string `json:"contentType"`
 	Body        []byte `json:"body"`
 }
 
 func (q *Queries) SavePreview(ctx context.Context, arg SavePreviewParams) error {
-	_, err := q.db.Exec(ctx, savePreview,
-		arg.FileID,
-		arg.TenantID,
-		arg.ContentType,
-		arg.Body,
-	)
+	_, err := q.db.Exec(ctx, savePreview, arg.FileID, arg.ContentType, arg.Body)
 	return err
 }
 
 const setNoPreview = `-- name: SetNoPreview :exec
-update files set has_preview = false where id = $1 and tenant_id = $2
+update files set has_preview = false where id = $1
 `
 
-type SetNoPreviewParams struct {
-	ID       string `json:"id"`
-	TenantID string `json:"tenantId"`
-}
-
-func (q *Queries) SetNoPreview(ctx context.Context, arg SetNoPreviewParams) error {
-	_, err := q.db.Exec(ctx, setNoPreview, arg.ID, arg.TenantID)
+func (q *Queries) SetNoPreview(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, setNoPreview, id)
 	return err
 }
 
 const storedPreview = `-- name: StoredPreview :one
-select content_type, body from file_previews where file_id = $1 and tenant_id = $2
+select content_type, body from file_previews where file_id = $1
 `
-
-type StoredPreviewParams struct {
-	FileID   string `json:"fileId"`
-	TenantID string `json:"tenantId"`
-}
 
 type StoredPreviewRow struct {
 	ContentType string `json:"contentType"`
 	Body        []byte `json:"body"`
 }
 
-func (q *Queries) StoredPreview(ctx context.Context, arg StoredPreviewParams) (StoredPreviewRow, error) {
-	row := q.db.QueryRow(ctx, storedPreview, arg.FileID, arg.TenantID)
+func (q *Queries) StoredPreview(ctx context.Context, fileID string) (StoredPreviewRow, error) {
+	row := q.db.QueryRow(ctx, storedPreview, fileID)
 	var i StoredPreviewRow
 	err := row.Scan(&i.ContentType, &i.Body)
-	return i, err
-}
-
-const tenantFileStats = `-- name: TenantFileStats :one
-select count(*)::int as files, coalesce(sum(size), 0)::bigint as bytes from files where tenant_id = $1
-`
-
-type TenantFileStatsRow struct {
-	Files int32 `json:"files"`
-	Bytes int64 `json:"bytes"`
-}
-
-func (q *Queries) TenantFileStats(ctx context.Context, tenantID string) (TenantFileStatsRow, error) {
-	row := q.db.QueryRow(ctx, tenantFileStats, tenantID)
-	var i TenantFileStatsRow
-	err := row.Scan(&i.Files, &i.Bytes)
 	return i, err
 }
 

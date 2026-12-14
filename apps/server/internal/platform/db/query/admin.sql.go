@@ -19,17 +19,15 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   left join users u on u.id = l.user_id
   left join agents a on a.id = l.agent_id
   left join runs r on r.id = l.run_id
-  where l.tenant_id = $1
-    and ($2::timestamptz is null or l.created_at < $2::timestamptz)
-    and ($3::text is null or l.tool = $3::text)
-    and ($4::text is null or left(l.tool, length($4::text)) = $4::text)
+  where ($1::timestamptz is null or l.created_at < $1::timestamptz)
+    and ($2::text is null or l.tool = $2::text)
+    and ($3::text is null or left(l.tool, length($3::text)) = $3::text)
   order by l.created_at desc
-  limit $5::int
+  limit $4::int
 ) d
 `
 
 type AuditLogParams struct {
-	TenantID string     `json:"tenantId"`
 	Before   *time.Time `json:"before"`
 	Tool     *string    `json:"tool"`
 	Prefix   *string    `json:"prefix"`
@@ -38,7 +36,6 @@ type AuditLogParams struct {
 
 func (q *Queries) AuditLog(ctx context.Context, arg AuditLogParams) (json.RawMessage, error) {
 	row := q.db.QueryRow(ctx, auditLog,
-		arg.TenantID,
 		arg.Before,
 		arg.Tool,
 		arg.Prefix,
@@ -60,12 +57,12 @@ select coalesce(json_agg(d order by d."lastActiveAt" desc nulls last, d."created
          (select max(r.created_at) from runs r where r.user_id = u.id) as "lastActiveAt",
          (select count(*)::int from runs r where r.user_id = u.id) as runs,
          exists (select 1 from user_tokens t where t.user_id = u.id) as authorized
-  from users u where u.tenant_id = $1
+  from users u
 ) d
 `
 
-func (q *Queries) Members(ctx context.Context, tenantID string) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, members, tenantID)
+func (q *Queries) Members(ctx context.Context) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, members)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -75,18 +72,13 @@ const overviewByAgent = `-- name: OverviewByAgent :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select a.name, count(*)::int as runs, coalesce(sum(coalesce((r.usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
   from runs r join agents a on a.id = r.agent_id
-  where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
+  where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
   group by a.name order by 2 desc limit 10
 ) d
 `
 
-type OverviewByAgentParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
-
-func (q *Queries) OverviewByAgent(ctx context.Context, arg OverviewByAgentParams) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, overviewByAgent, arg.TenantID, arg.Days)
+func (q *Queries) OverviewByAgent(ctx context.Context, days int32) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, overviewByAgent, days)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -95,18 +87,13 @@ func (q *Queries) OverviewByAgent(ctx context.Context, arg OverviewByAgentParams
 const overviewBySource = `-- name: OverviewBySource :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select coalesce(source->>'type', 'other') as source, count(*)::int as runs
-  from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int) and status <> 'merged'
+  from runs where created_at > now() - make_interval(days => $1::int) and status <> 'merged'
   group by 1
 ) d
 `
 
-type OverviewBySourceParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
-
-func (q *Queries) OverviewBySource(ctx context.Context, arg OverviewBySourceParams) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, overviewBySource, arg.TenantID, arg.Days)
+func (q *Queries) OverviewBySource(ctx context.Context, days int32) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, overviewBySource, days)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -116,18 +103,13 @@ const overviewByUser = `-- name: OverviewByUser :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select u.name, count(*)::int as runs, coalesce(sum(coalesce((r.usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
   from runs r join users u on u.id = r.user_id
-  where r.tenant_id = $1 and r.created_at > now() - make_interval(days => $2::int) and r.status <> 'merged'
+  where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
   group by u.id, u.name order by 2 desc limit 10
 ) d
 `
 
-type OverviewByUserParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
-
-func (q *Queries) OverviewByUser(ctx context.Context, arg OverviewByUserParams) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, overviewByUser, arg.TenantID, arg.Days)
+func (q *Queries) OverviewByUser(ctx context.Context, days int32) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, overviewByUser, days)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -138,18 +120,13 @@ select coalesce(json_agg(d order by d.day), '[]')::json from (
   select to_char(date_trunc('day', created_at at time zone 'Asia/Shanghai'), 'YYYY-MM-DD') as day,
          count(*)::int as runs, count(distinct user_id)::int as users,
          coalesce(sum(coalesce((usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
-  from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int) and status <> 'merged'
+  from runs where created_at > now() - make_interval(days => $1::int) and status <> 'merged'
   group by 1
 ) d
 `
 
-type OverviewDailyParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
-
-func (q *Queries) OverviewDaily(ctx context.Context, arg OverviewDailyParams) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, overviewDaily, arg.TenantID, arg.Days)
+func (q *Queries) OverviewDaily(ctx context.Context, days int32) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, overviewDaily, days)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -157,21 +134,16 @@ func (q *Queries) OverviewDaily(ctx context.Context, arg OverviewDailyParams) (j
 
 const overviewToolTotals = `-- name: OverviewToolTotals :one
 select count(*)::int as calls, count(*) filter (where is_error)::int as errors
-from audit_logs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int)
+from audit_logs where created_at > now() - make_interval(days => $1::int)
 `
-
-type OverviewToolTotalsParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
 
 type OverviewToolTotalsRow struct {
 	Calls  int32 `json:"calls"`
 	Errors int32 `json:"errors"`
 }
 
-func (q *Queries) OverviewToolTotals(ctx context.Context, arg OverviewToolTotalsParams) (OverviewToolTotalsRow, error) {
-	row := q.db.QueryRow(ctx, overviewToolTotals, arg.TenantID, arg.Days)
+func (q *Queries) OverviewToolTotals(ctx context.Context, days int32) (OverviewToolTotalsRow, error) {
+	row := q.db.QueryRow(ctx, overviewToolTotals, days)
 	var i OverviewToolTotalsRow
 	err := row.Scan(&i.Calls, &i.Errors)
 	return i, err
@@ -184,13 +156,8 @@ select count(*)::int as runs,
        count(distinct user_id)::int as users,
        coalesce(sum(coalesce((usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens,
        coalesce(sum(coalesce((usage->>'cost')::float8, 0)), 0)::float8 as cost
-from runs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int) and status <> 'merged'
+from runs where created_at > now() - make_interval(days => $1::int) and status <> 'merged'
 `
-
-type OverviewTotalsParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
 
 type OverviewTotalsRow struct {
 	Runs      int32   `json:"runs"`
@@ -202,8 +169,8 @@ type OverviewTotalsRow struct {
 
 // 管理后台：用量概览、审计日志与成员列表。列表直接由 Postgres 组装为前端所需结构的 JSON 返回。
 // 已合并到其他回复中的消息（status = 'merged'）不计入统计，因为它们没有单独的回复。
-func (q *Queries) OverviewTotals(ctx context.Context, arg OverviewTotalsParams) (OverviewTotalsRow, error) {
-	row := q.db.QueryRow(ctx, overviewTotals, arg.TenantID, arg.Days)
+func (q *Queries) OverviewTotals(ctx context.Context, days int32) (OverviewTotalsRow, error) {
+	row := q.db.QueryRow(ctx, overviewTotals, days)
 	var i OverviewTotalsRow
 	err := row.Scan(
 		&i.Runs,
@@ -217,14 +184,9 @@ func (q *Queries) OverviewTotals(ctx context.Context, arg OverviewTotalsParams) 
 
 const toolStats = `-- name: ToolStats :many
 select tool, count(*)::int as calls, count(*) filter (where is_error)::int as errors
-from audit_logs where tenant_id = $1 and created_at > now() - make_interval(days => $2::int)
+from audit_logs where created_at > now() - make_interval(days => $1::int)
 group by tool order by 2 desc
 `
-
-type ToolStatsParams struct {
-	TenantID string `json:"tenantId"`
-	Days     int32  `json:"days"`
-}
 
 type ToolStatsRow struct {
 	Tool   string `json:"tool"`
@@ -232,8 +194,8 @@ type ToolStatsRow struct {
 	Errors int32  `json:"errors"`
 }
 
-func (q *Queries) ToolStats(ctx context.Context, arg ToolStatsParams) ([]ToolStatsRow, error) {
-	rows, err := q.db.Query(ctx, toolStats, arg.TenantID, arg.Days)
+func (q *Queries) ToolStats(ctx context.Context, days int32) ([]ToolStatsRow, error) {
+	rows, err := q.db.Query(ctx, toolStats, days)
 	if err != nil {
 		return nil, err
 	}
@@ -254,23 +216,17 @@ func (q *Queries) ToolStats(ctx context.Context, arg ToolStatsParams) ([]ToolSta
 
 const updateMember = `-- name: UpdateMember :execrows
 update users set role = coalesce($1, role), status = coalesce($2, status)
-where id = $3 and tenant_id = $4
+where id = $3
 `
 
 type UpdateMemberParams struct {
-	Role     *string `json:"role"`
-	Status   *string `json:"status"`
-	ID       string  `json:"id"`
-	TenantID string  `json:"tenantId"`
+	Role   *string `json:"role"`
+	Status *string `json:"status"`
+	ID     string  `json:"id"`
 }
 
 func (q *Queries) UpdateMember(ctx context.Context, arg UpdateMemberParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateMember,
-		arg.Role,
-		arg.Status,
-		arg.ID,
-		arg.TenantID,
-	)
+	result, err := q.db.Exec(ctx, updateMember, arg.Role, arg.Status, arg.ID)
 	if err != nil {
 		return 0, err
 	}

@@ -804,7 +804,6 @@ function IdentityKey({ d, onRegenerate }: { d: ConnectorDetail; onRegenerate: ()
             <code className="font-mono">feishu_app_id</code>：员工的飞书身份
           </li>
           <li>
-            <code className="font-mono">tenant</code>：企业 ID；
             <code className="font-mono">jti</code>：每次不同，可用来防重放
           </li>
         </ul>

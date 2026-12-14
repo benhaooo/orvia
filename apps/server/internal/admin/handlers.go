@@ -18,7 +18,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	a := h.Sessions.Admin
 	mux.Handle("GET /api/admin/overview", a(h.overview))
 	mux.Handle("GET /api/admin/tools", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-		c, err := h.Admin.Tools(r.Context(), u.TenantID)
+		c, err := h.Admin.Tools(r.Context())
 		if err != nil {
 			return err
 		}
@@ -45,7 +45,7 @@ func Clamp(r *http.Request, name string, def, lo, hi int) int {
 }
 
 func (h *Handlers) overview(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	o, err := h.Admin.Overview(r.Context(), u.TenantID, Clamp(r, "days", 30, 1, 365))
+	o, err := h.Admin.Overview(r.Context(), Clamp(r, "days", 30, 1, 365))
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func (h *Handlers) overview(w http.ResponseWriter, r *http.Request, u *auth.User
 }
 
 func (h *Handlers) listAgents(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	list, err := h.Admin.Agents(r.Context(), u.TenantID)
+	list, err := h.Admin.Agents(r.Context())
 	if err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (h *Handlers) createAgent(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	a, err := h.Admin.CreateAgent(r.Context(), u.TenantID, in)
+	a, err := h.Admin.CreateAgent(r.Context(), in)
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func (h *Handlers) updateAgent(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	a, err := h.Admin.UpdateAgent(r.Context(), u.TenantID, id, in)
+	a, err := h.Admin.UpdateAgent(r.Context(), id, in)
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (h *Handlers) audit(w http.ResponseWriter, r *http.Request, u *auth.User) e
 			f.Before = &t
 		}
 	}
-	rows, err := h.Admin.Audit(r.Context(), u.TenantID, f)
+	rows, err := h.Admin.Audit(r.Context(), f)
 	if err != nil {
 		return err
 	}
@@ -103,7 +103,7 @@ func (h *Handlers) audit(w http.ResponseWriter, r *http.Request, u *auth.User) e
 }
 
 func (h *Handlers) members(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	raw, err := h.Admin.Members(r.Context(), u.TenantID)
+	raw, err := h.Admin.Members(r.Context())
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func (h *Handlers) updateMember(w http.ResponseWriter, r *http.Request, me *auth
 	if err := httpx.Decode(r, &b); err != nil {
 		return err
 	}
-	if err := h.Admin.UpdateMember(r.Context(), me.TenantID, me.ID, id, b.Role, b.Status); err != nil {
+	if err := h.Admin.UpdateMember(r.Context(), me.ID, id, b.Role, b.Status); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})
@@ -133,7 +133,7 @@ func (h *Handlers) createAccount(w http.ResponseWriter, r *http.Request, me *aut
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	id, err := h.Admin.CreateAccount(r.Context(), me.TenantID, in)
+	id, err := h.Admin.CreateAccount(r.Context(), in)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (h *Handlers) setAccount(w http.ResponseWriter, r *http.Request, me *auth.U
 	if err := httpx.Decode(r, &b); err != nil {
 		return err
 	}
-	changed, err := h.Admin.SetAccount(r.Context(), me.TenantID, id, b.Email, b.Password)
+	changed, err := h.Admin.SetAccount(r.Context(), id, b.Email, b.Password)
 	if err != nil {
 		return err
 	}
@@ -173,7 +173,7 @@ func (h *Handlers) removePassword(w http.ResponseWriter, r *http.Request, me *au
 	if err != nil {
 		return err
 	}
-	if err := h.Admin.RemovePassword(r.Context(), me.TenantID, id); err != nil {
+	if err := h.Admin.RemovePassword(r.Context(), id); err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]bool{"ok": true})

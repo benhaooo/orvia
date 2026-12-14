@@ -43,7 +43,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 }
 
 func (h *Handlers) agents(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	list, err := h.Conversations.Agents(r.Context(), u.TenantID)
+	list, err := h.Conversations.Agents(r.Context())
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func (h *Handlers) timeline(w http.ResponseWriter, r *http.Request, u *auth.User
 		}
 		before = &v
 	}
-	snapshot, err := h.Conversations.Timeline(ctx, u.TenantID, id, limit, before)
+	snapshot, err := h.Conversations.Timeline(ctx, id, limit, before)
 	if err != nil {
 		return err
 	}
@@ -238,7 +238,7 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	}
 	var sent int64
 	if after == "" {
-		sent, err = h.Conversations.liveCursor(ctx, u.TenantID, id)
+		sent, err = h.Conversations.liveCursor(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -263,7 +263,7 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 
 	sse := httpx.OpenSSE(w)
 	send := func() error {
-		list, err := h.Conversations.Events(ctx, u.TenantID, id, sent)
+		list, err := h.Conversations.Events(ctx, id, sent)
 		if errors.Is(err, errResync) {
 			_ = sse.Reset("resync")
 			return err

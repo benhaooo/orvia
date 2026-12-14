@@ -63,40 +63,29 @@ func testService(t *testing.T) (*Service, *db.Pool) {
 	return New(pool, crypto.New("test")), pool
 }
 
-func newTenant(t *testing.T, pool *db.Pool) string {
+func newAgent(t *testing.T, pool *db.Pool, modelID *string) string {
 	t.Helper()
 	var id string
-	err := pool.QueryRow(context.Background(), `insert into tenants (slug, name)
-		values ('models-' || gen_random_uuid(), '模型测试') returning id`).Scan(&id)
+	err := pool.QueryRow(context.Background(), `insert into agents (name, system_prompt, model_id, persona) values ('a', 'p', $1, '{}') returning id`,
+		modelID).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return id
 }
 
-func newAgent(t *testing.T, pool *db.Pool, tenantID string, modelID *string) string {
+func mustService(t *testing.T, s *Service, name, base, key string) string {
 	t.Helper()
-	var id string
-	err := pool.QueryRow(context.Background(), `insert into agents (tenant_id, name, system_prompt, model_id, persona) values ($1, 'a', 'p', $2, '{}') returning id`,
-		tenantID, modelID).Scan(&id)
+	id, err := s.CreateService(context.Background(), ServiceInput{Name: name, Provider: ProviderCustom, API: ProtocolOpenAI, BaseURL: base, APIKey: key})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return id
 }
 
-func mustService(t *testing.T, s *Service, tenantID, name, base, key string) string {
+func mustModel(t *testing.T, s *Service, serviceID, model string) string {
 	t.Helper()
-	id, err := s.CreateService(context.Background(), tenantID, ServiceInput{Name: name, Provider: ProviderCustom, API: ProtocolOpenAI, BaseURL: base, APIKey: key})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
-
-func mustModel(t *testing.T, s *Service, tenantID, serviceID, model string) string {
-	t.Helper()
-	id, err := s.CreateModel(context.Background(), tenantID, serviceID, ModelInput{Model: model})
+	id, err := s.CreateModel(context.Background(), serviceID, ModelInput{Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,25 +93,24 @@ func mustModel(t *testing.T, s *Service, tenantID, serviceID, model string) stri
 }
 
 func TestKeyStaysWithItsService(t *testing.T) {
-	s, pool := testService(t)
+	s, _ := testService(t)
 	ctx := context.Background()
-	tenant := newTenant(t, pool)
 
-	a := mustService(t, s, tenant, "A", "https://a.example.com/v1", "key-a")
-	b := mustService(t, s, tenant, "B", "https://b.example.com/v1", "key-b")
-	ma := mustModel(t, s, tenant, a, "model-a")
-	mb := mustModel(t, s, tenant, b, "model-b")
+	a := mustService(t, s, "A", "https://a.example.com/v1", "key-a")
+	b := mustService(t, s, "B", "https://b.example.com/v1", "key-b")
+	ma := mustModel(t, s, a, "model-a")
+	mb := mustModel(t, s, b, "model-b")
 
-	cfg, err := s.Resolve(ctx, tenant, &mb)
+	cfg, err := s.Resolve(ctx, &mb)
 	if err != nil || cfg.APIKey != "key-b" || cfg.BaseURL != "https://b.example.com/v1" {
 		t.Fatalf("model of B: %+v %v", cfg, err)
 	}
-	cfg, err = s.Resolve(ctx, tenant, nil)
+	cfg, err = s.Resolve(ctx, nil)
 	if err != nil || cfg.Model != "model-a" || cfg.APIKey != "key-a" {
 		t.Fatalf("the first model becomes the default: %+v %v", cfg, err)
 	}
 
-	list, err := s.List(ctx, tenant)
+	list, err := s.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,17 +120,17 @@ func TestKeyStaysWithItsService(t *testing.T) {
 	}
 
 	in := ServiceInput{Name: "A", Provider: ProviderCustom, API: ProtocolOpenAI, BaseURL: "https://evil.example.com/v1"}
-	if err := s.UpdateService(ctx, tenant, a, in); err == nil {
+	if err := s.UpdateService(ctx, a, in); err == nil {
 		t.Fatal("base URL changed without a new key")
 	}
-	if _, err := s.Test(ctx, tenant, TestInput{ServiceID: a, Provider: ProviderCustom, API: ProtocolOpenAI, BaseURL: in.BaseURL, Model: "model-a"}); err == nil {
+	if _, err := s.Test(ctx, TestInput{ServiceID: a, Provider: ProviderCustom, API: ProtocolOpenAI, BaseURL: in.BaseURL, Model: "model-a"}); err == nil {
 		t.Fatal("test sent the stored key to a new base URL")
 	}
 	in.APIKey = "key-new"
-	if err := s.UpdateService(ctx, tenant, a, in); err != nil {
+	if err := s.UpdateService(ctx, a, in); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, _ := s.Resolve(ctx, tenant, &ma); cfg.APIKey != "key-new" || cfg.BaseURL != in.BaseURL {
+	if cfg, _ := s.Resolve(ctx, &ma); cfg.APIKey != "key-new" || cfg.BaseURL != in.BaseURL {
 		t.Fatalf("after the change: %+v", cfg)
 	}
 }
@@ -150,92 +138,76 @@ func TestKeyStaysWithItsService(t *testing.T) {
 func TestInUseCannotBeDisabledOrDeleted(t *testing.T) {
 	s, pool := testService(t)
 	ctx := context.Background()
-	tenant := newTenant(t, pool)
 
-	svc := mustService(t, s, tenant, "S", "https://s.example.com", "k")
-	def := mustModel(t, s, tenant, svc, "default")
-	used := mustModel(t, s, tenant, svc, "used")
-	free := mustModel(t, s, tenant, svc, "free")
-	newAgent(t, pool, tenant, &used)
+	svc := mustService(t, s, "S", "https://s.example.com", "k")
+	def := mustModel(t, s, svc, "default")
+	used := mustModel(t, s, svc, "used")
+	free := mustModel(t, s, svc, "free")
+	newAgent(t, pool, &used)
 
 	off := false
 	for _, id := range []string{def, used} {
-		if err := s.UpdateModel(ctx, tenant, id, ModelInput{Model: "x-" + id, Enabled: &off}); err == nil {
+		if err := s.UpdateModel(ctx, id, ModelInput{Model: "x-" + id, Enabled: &off}); err == nil {
 			t.Errorf("model %s in use was disabled", id)
 		}
-		if err := s.DeleteModel(ctx, tenant, id); err == nil {
+		if err := s.DeleteModel(ctx, id); err == nil {
 			t.Errorf("model %s in use was deleted", id)
 		}
 	}
 	in := ServiceInput{Name: "S", Provider: ProviderCustom, API: ProtocolOpenAI, BaseURL: "https://s.example.com", Enabled: &off}
-	if err := s.UpdateService(ctx, tenant, svc, in); err == nil {
+	if err := s.UpdateService(ctx, svc, in); err == nil {
 		t.Error("service in use was disabled")
 	}
-	if err := s.DeleteService(ctx, tenant, svc); err == nil {
+	if err := s.DeleteService(ctx, svc); err == nil {
 		t.Error("service in use was deleted")
 	}
 
-	if err := s.UpdateModel(ctx, tenant, free, ModelInput{Model: "free", Enabled: &off}); err != nil {
+	if err := s.UpdateModel(ctx, free, ModelInput{Model: "free", Enabled: &off}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Usable(ctx, tenant, free); err == nil {
+	if err := s.Usable(ctx, free); err == nil {
 		t.Error("a disabled model is usable")
 	}
-	if err := s.SetDefault(ctx, tenant, free); err == nil {
+	if err := s.SetDefault(ctx, free); err == nil {
 		t.Error("a disabled model became the default")
 	}
-	if _, err := s.Resolve(ctx, tenant, &free); err == nil {
+	if _, err := s.Resolve(ctx, &free); err == nil {
 		t.Error("a disabled model resolved")
 	} else if _, ok := IsUnavailable(err); !ok {
 		t.Errorf("want Unavailable, got %v", err)
 	}
-	if err := s.DeleteModel(ctx, tenant, free); err != nil {
+	if err := s.DeleteModel(ctx, free); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestOtherTenantsModelIsNotUsable(t *testing.T) {
-	s, pool := testService(t)
-	ctx := context.Background()
-	mine, theirs := newTenant(t, pool), newTenant(t, pool)
-	svc := mustService(t, s, theirs, "T", "https://t.example.com", "their-key")
-	id := mustModel(t, s, theirs, svc, "theirs")
-
-	if err := s.Usable(ctx, mine, id); err == nil {
-		t.Fatal("another tenant's model is usable")
-	}
-	if _, err := s.Resolve(ctx, mine, &id); err == nil {
-		t.Fatal("another tenant's model resolved")
-	}
-	if _, err := s.Resolve(ctx, mine, nil); err == nil {
-		t.Fatal("a tenant without models has a default")
+func TestNoModelsNoDefault(t *testing.T) {
+	s, _ := testService(t)
+	if _, err := s.Resolve(context.Background(), nil); err == nil {
+		t.Fatal("a deployment without models has a default")
 	} else if _, ok := IsUnavailable(err); !ok {
 		t.Errorf("want Unavailable, got %v", err)
-	}
-	if err := s.UpdateService(ctx, mine, svc, ServiceInput{Name: "T", Provider: ProviderCustom, API: ProtocolOpenAI, BaseURL: "https://t.example.com"}); err == nil {
-		t.Fatal("updated another tenant's service")
 	}
 }
 
 func TestImportEnvOnce(t *testing.T) {
 	s, pool := testService(t)
 	ctx := context.Background()
-	tenant := newTenant(t, pool)
 	q := query.New(pool)
 	llm := config.LLM{Provider: "deepseek", Model: "deepseek-v4-pro", APIKey: "env-key"}
 
-	if err := ImportEnv(ctx, q, s.box, llm, tenant); err != nil {
+	if err := ImportEnv(ctx, q, s.box, llm); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := s.Resolve(ctx, tenant, nil)
+	cfg, err := s.Resolve(ctx, nil)
 	if err != nil || cfg.APIKey != "env-key" || cfg.BaseURL != "https://api.deepseek.com" || cfg.ContextWindow != 1_048_576 || cfg.Price.Output == 0 {
 		t.Fatalf("imported: %+v %v", cfg, err)
 	}
 	llm.APIKey = "changed"
-	if err := ImportEnv(ctx, q, s.box, llm, tenant); err != nil {
+	if err := ImportEnv(ctx, q, s.box, llm); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, _ := s.Resolve(ctx, tenant, nil); cfg.APIKey != "env-key" {
+	if cfg, _ := s.Resolve(ctx, nil); cfg.APIKey != "env-key" {
 		t.Fatal("env imported twice")
 	}
 }

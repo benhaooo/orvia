@@ -263,7 +263,7 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 				return nil, disabled
 			}
 			s.refreshProfile(ctx, found.UserID, c)
-			return &Account{UserID: found.UserID, TenantID: p.TenantID}, nil
+			return &Account{UserID: found.UserID}, nil
 		}
 		if !db.NoRows(err) {
 			return nil, err
@@ -275,7 +275,7 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 		}
 		userID := ""
 		if email != "" {
-			u, err := s.q.UserByEmail(ctx, query.UserByEmailParams{TenantID: p.TenantID, Email: email})
+			u, err := s.q.UserByEmail(ctx, email)
 			switch {
 			case err == nil && u.Status != "active":
 				return nil, disabled
@@ -293,7 +293,7 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 			if email != "" {
 				emailPtr = &email
 			}
-			userID, err = s.q.CreateAccount(ctx, query.CreateAccountParams{TenantID: p.TenantID, Name: displayName(c), Role: "member", Email: emailPtr})
+			userID, err = s.q.CreateAccount(ctx, query.CreateAccountParams{Name: displayName(c), Role: "member", Email: emailPtr})
 			if err != nil {
 				// 并发请求恰好同时创建了同邮箱成员，重查一次即可。
 				if db.UniqueViolation(err) && attempt == 0 {
@@ -302,7 +302,7 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 				return nil, err
 			}
 		}
-		err = s.q.LinkIdentity(ctx, query.LinkIdentityParams{TenantID: p.TenantID, UserID: userID, Provider: "oidc", AppID: p.ID, ExternalID: c.Subject})
+		err = s.q.LinkIdentity(ctx, query.LinkIdentityParams{UserID: userID, Provider: "oidc", AppID: p.ID, ExternalID: c.Subject})
 		if db.UniqueViolation(err) && attempt == 0 {
 			continue // 同一用户并发登录时已被另一请求抢先绑定，重试以直接命中已有绑定
 		}
@@ -310,7 +310,7 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 			return nil, err
 		}
 		s.refreshProfile(ctx, userID, c)
-		return &Account{UserID: userID, TenantID: p.TenantID}, nil
+		return &Account{UserID: userID}, nil
 	}
 }
 

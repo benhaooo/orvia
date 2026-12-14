@@ -19,7 +19,7 @@ type Spec struct {
 	Description string `json:"description"`
 }
 
-// Computer 是单个智能体的沙箱覆盖配置；留空的字段沿用租户默认设置。
+// Computer 是单个智能体的沙箱覆盖配置；留空的字段沿用沙箱默认设置。
 type Computer struct {
 	Spec string `json:"spec,omitempty"`
 	// Network 取值为 open、allowlist 或 closed。
@@ -96,7 +96,7 @@ func (m machine) key() string {
 	return m.Network
 }
 
-// machine 结合租户默认设置解析智能体最终使用的沙箱配置；若智能体绑定的规格已被删除，则回退到租户默认模板。
+// machine 结合沙箱默认设置解析智能体最终使用的沙箱配置；若智能体绑定的规格已被删除，则回退到默认模板。
 func (st Settings) machine(c Computer) machine {
 	m := machine{Template: st.Template, Network: st.Network, AllowDomains: st.AllowDomains}
 	for _, sp := range st.Specs {
@@ -110,8 +110,8 @@ func (st Settings) machine(c Computer) machine {
 	return m
 }
 
-func (s *Service) Templates(ctx context.Context, tenantID string) ([]Template, error) {
-	st, err := s.Settings(ctx, tenantID)
+func (s *Service) Templates(ctx context.Context) ([]Template, error) {
+	st, err := s.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ type SpecsInput struct {
 	Default string `json:"default"`
 }
 
-func (s *Service) SaveSpecs(ctx context.Context, tenantID string, in SpecsInput) (Settings, error) {
+func (s *Service) SaveSpecs(ctx context.Context, in SpecsInput) (Settings, error) {
 	seen := map[string]bool{}
 	specs := []Spec{}
 	for _, sp := range in.Specs {
@@ -164,32 +164,32 @@ func (s *Service) SaveSpecs(ctx context.Context, tenantID string, in SpecsInput)
 	}
 	if len(specs) == 0 {
 		// 清空规格列表时保留当前默认模板不变，不在此处覆盖。
-		cur, err := s.Settings(ctx, tenantID)
+		cur, err := s.Settings(ctx)
 		if err != nil {
 			return Settings{}, err
 		}
 		def = cur.Template
 	}
-	if err := s.ensureRow(ctx, tenantID); err != nil {
+	if err := s.ensureRow(ctx); err != nil {
 		return Settings{}, err
 	}
 	raw, _ := json.Marshal(specs)
-	if _, err := s.q.SetSandboxSpecs(ctx, query.SetSandboxSpecsParams{TenantID: tenantID, Specs: raw, Template: def}); err != nil {
+	if _, err := s.q.SetSandboxSpecs(ctx, query.SetSandboxSpecsParams{Specs: raw, Template: def}); err != nil {
 		return Settings{}, err
 	}
-	return s.Settings(ctx, tenantID)
+	return s.Settings(ctx)
 }
 
-// ensureRow 在租户尚未保存过沙箱配置时，先把当前生效的默认配置落库，避免单独修改某一项时把其余默认值重置。
-func (s *Service) ensureRow(ctx context.Context, tenantID string) error {
-	if _, err := s.q.SandboxSettings(ctx, tenantID); !db.NoRows(err) {
+// ensureRow 在尚未保存过沙箱配置时，先把当前生效的默认配置落库，避免单独修改某一项时把其余默认值重置。
+func (s *Service) ensureRow(ctx context.Context) error {
+	if _, err := s.q.SandboxSettings(ctx); !db.NoRows(err) {
 		return err
 	}
-	st, err := s.Settings(ctx, tenantID)
+	st, err := s.Settings(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = s.Save(ctx, tenantID, Input{
+	_, err = s.Save(ctx, Input{
 		Enabled: st.Enabled, Network: st.Network, AllowDomains: st.AllowDomains,
 		MaxRunning: st.MaxRunning, IdleMinutes: st.IdleMinutes, KeepDays: st.KeepDays, MaxPaused: st.MaxPaused, FileDays: st.FileDays,
 	})

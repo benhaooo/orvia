@@ -22,7 +22,7 @@ func when(t *time.Time) string {
 
 func actionsRequest(c *Context, kind string, payload map[string]any, title, body string) actions.Request {
 	return actions.Request{
-		TenantID: c.TenantID, RunID: c.RunID, UserID: c.UserID, Kind: kind, Payload: payload,
+		RunID: c.RunID, UserID: c.UserID, Kind: kind, Payload: payload,
 		Shown: actions.Shown{Title: title, Body: body}, Present: c.Confirm,
 	}
 }
@@ -120,7 +120,7 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 				return agent.Text(msg, map[string]any{"decision": decision})
 			}
 			bg := context.WithoutCancel(ctx)
-			t, err := d.Tasks.Create(bg, tasks.CreateInput{TenantID: c.TenantID, UserID: c.UserID, AgentID: c.AgentID, Name: p.Name, Prompt: p.Instruction, Cron: p.Cron, Target: target})
+			t, err := d.Tasks.Create(bg, tasks.CreateInput{UserID: c.UserID, AgentID: c.AgentID, Name: p.Name, Prompt: p.Instruction, Cron: p.Cron, Target: target})
 			if err != nil {
 				act.Finish(bg, actions.StatusFailed, err.Error())
 				return agent.Result{}, err

@@ -11,70 +11,42 @@ import (
 )
 
 const activeMemberName = `-- name: ActiveMemberName :one
-select name from users where tenant_id = $1 and id = $2 and status = 'active' for share
+select name from users where id = $1 and status = 'active' for share
 `
 
-type ActiveMemberNameParams struct {
-	TenantID string `json:"tenantId"`
-	ID       string `json:"id"`
-}
-
-func (q *Queries) ActiveMemberName(ctx context.Context, arg ActiveMemberNameParams) (string, error) {
-	row := q.db.QueryRow(ctx, activeMemberName, arg.TenantID, arg.ID)
+func (q *Queries) ActiveMemberName(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, activeMemberName, id)
 	var name string
 	err := row.Scan(&name)
 	return name, err
 }
 
 const createSession = `-- name: CreateSession :exec
-insert into web_sessions (tenant_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)
+insert into web_sessions (user_id, token_hash, expires_at) values ($1, $2, $3)
 `
 
 type CreateSessionParams struct {
-	TenantID  string    `json:"tenantId"`
 	UserID    string    `json:"userId"`
 	TokenHash string    `json:"tokenHash"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
-	_, err := q.db.Exec(ctx, createSession,
-		arg.TenantID,
-		arg.UserID,
-		arg.TokenHash,
-		arg.ExpiresAt,
-	)
+	_, err := q.db.Exec(ctx, createSession, arg.UserID, arg.TokenHash, arg.ExpiresAt)
 	return err
 }
 
-const createTenant = `-- name: CreateTenant :one
-insert into tenants (slug, name) values ($1, $2) returning id
-`
-
-type CreateTenantParams struct {
-	Slug string `json:"slug"`
-	Name string `json:"name"`
-}
-
-func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (string, error) {
-	row := q.db.QueryRow(ctx, createTenant, arg.Slug, arg.Name)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
 const createUser = `-- name: CreateUser :one
-insert into users (tenant_id, name, role) values ($1, $2, $3) returning id
+insert into users (name, role) values ($1, $2) returning id
 `
 
 type CreateUserParams struct {
-	TenantID string `json:"tenantId"`
-	Name     string `json:"name"`
-	Role     string `json:"role"`
+	Name string `json:"name"`
+	Role string `json:"role"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (string, error) {
-	row := q.db.QueryRow(ctx, createUser, arg.TenantID, arg.Name, arg.Role)
+	row := q.db.QueryRow(ctx, createUser, arg.Name, arg.Role)
 	var id string
 	err := row.Scan(&id)
 	return id, err
@@ -104,26 +76,23 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, arg DeleteUserSessions
 	return err
 }
 
-const firstTenant = `-- name: FirstTenant :one
-select id from tenants order by created_at limit 1
+const ensureDeployment = `-- name: EnsureDeployment :exec
+insert into deployment (name) values ($1) on conflict do nothing
 `
 
-func (q *Queries) FirstTenant(ctx context.Context) (string, error) {
-	row := q.db.QueryRow(ctx, firstTenant)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+func (q *Queries) EnsureDeployment(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, ensureDeployment, name)
+	return err
 }
 
 const sessionUser = `-- name: SessionUser :one
-select u.id, u.tenant_id, u.name, u.avatar_url, u.role, u.email, (u.password_hash is not null)::bool as has_password
+select u.id, u.name, u.avatar_url, u.role, u.email, (u.password_hash is not null)::bool as has_password
 from web_sessions s join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.status = 'active'
 `
 
 type SessionUserRow struct {
 	ID          string  `json:"id"`
-	TenantID    string  `json:"tenantId"`
 	Name        string  `json:"name"`
 	AvatarUrl   *string `json:"avatarUrl"`
 	Role        string  `json:"role"`
@@ -136,7 +105,6 @@ func (q *Queries) SessionUser(ctx context.Context, tokenHash string) (SessionUse
 	var i SessionUserRow
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.Name,
 		&i.AvatarUrl,
 		&i.Role,
@@ -187,16 +155,11 @@ func (q *Queries) UserActive(ctx context.Context, id string) (bool, error) {
 }
 
 const userByName = `-- name: UserByName :one
-select id from users where tenant_id = $1 and name = $2
+select id from users where name = $1
 `
 
-type UserByNameParams struct {
-	TenantID string `json:"tenantId"`
-	Name     string `json:"name"`
-}
-
-func (q *Queries) UserByName(ctx context.Context, arg UserByNameParams) (string, error) {
-	row := q.db.QueryRow(ctx, userByName, arg.TenantID, arg.Name)
+func (q *Queries) UserByName(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRow(ctx, userByName, name)
 	var id string
 	err := row.Scan(&id)
 	return id, err

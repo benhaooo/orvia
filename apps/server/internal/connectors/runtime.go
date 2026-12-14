@@ -73,12 +73,12 @@ func (s *Service) ForRun(ctx context.Context, tc *tools.Context, names []string,
 	if len(names) == 0 || tc.UserID == "" {
 		return rt
 	}
-	rows, err := s.q.RunConnectorTools(ctx, query.RunConnectorToolsParams{TenantID: tc.TenantID, Keys: names})
+	rows, err := s.q.RunConnectorTools(ctx, names)
 	if err != nil {
 		slog.Warn("connector tools", "err", err)
 		return rt
 	}
-	p := s.PersonOf(ctx, tc.TenantID, tc.UserID, tc.UserName)
+	p := s.PersonOf(ctx, tc.UserID, tc.UserName)
 	byID := map[string]*liveConnector{}
 	var prompt []string
 	for _, r := range rows {
@@ -165,7 +165,7 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 			var act *actions.Action
 			if r.Confirm {
 				a, decision, err := deps.Actions.Request(ctx, actions.Request{
-					TenantID: tc.TenantID, RunID: tc.RunID, UserID: tc.UserID,
+					RunID: tc.RunID, UserID: tc.UserID,
 					Kind: "connector_tool", Payload: map[string]any{"connectorId": c.ID, "tool": r.Name, "args": args},
 					Shown: actions.Shown{Title: label, Body: confirmBody(c.Name, r.Label, meta, args)}, Present: tc.Confirm,
 				})

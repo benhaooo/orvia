@@ -1,43 +1,40 @@
--- 登录与认证：首次初始化设置、邮箱密码登录、OIDC 提供方及租户登录配置。
+-- 登录与认证：首次初始化设置、邮箱密码登录、OIDC 提供方及企业登录配置。
 
--- name: SignInTenant :one
-select id, name, member_password_login, sso_auto_redirect from tenants order by created_at limit 1;
-
--- name: TenantSettings :one
-select name, member_password_login, sso_auto_redirect from tenants where id = $1;
+-- name: Deployment :one
+select name, member_password_login, sso_auto_redirect from deployment;
 
 -- name: AdminLock :exec
 -- 在创建首个管理员或移除管理员登录方式时加锁，防止并发请求同时绕过校验。
-select pg_advisory_xact_lock(hashtext('orvia:admins:' || @tenant_id::text));
+select pg_advisory_xact_lock(hashtext('orvia:admins'));
 
 -- name: HasAdmin :one
-select exists (select 1 from users where tenant_id = $1 and role = 'admin')::bool;
+select exists (select 1 from users where role = 'admin')::bool;
 
 -- name: PasswordAdmins :one
 -- 统计可始终通过密码登录的活跃管理员数：保证 SSO 故障时仍保留管理员兜底入口。
-select count(*)::int from users where tenant_id = $1 and role = 'admin' and status = 'active' and password_hash is not null;
+select count(*)::int from users where role = 'admin' and status = 'active' and password_hash is not null;
 
--- name: SetTenantName :exec
-update tenants set name = $2 where id = $1;
+-- name: SetDeploymentName :exec
+update deployment set name = $1;
 
 -- name: SetSignInSettings :exec
-update tenants set member_password_login = $2, sso_auto_redirect = $3 where id = $1;
+update deployment set member_password_login = $1, sso_auto_redirect = $2;
 
 -- name: UserByEmail :one
-select id, tenant_id, role, status, password_hash from users where tenant_id = $1 and lower(email) = lower(@email::text);
+select id, role, status, password_hash from users where lower(email) = lower(@email::text);
 
 -- name: CreateAccount :one
-insert into users (tenant_id, name, role, email, password_hash) values ($1, $2, $3, sqlc.narg('email'), sqlc.narg('password_hash'))
+insert into users (name, role, email, password_hash) values ($1, $2, sqlc.narg('email'), sqlc.narg('password_hash'))
 returning id;
 
 -- name: UserPassword :one
 select password_hash from users where id = $1;
 
 -- name: SetUserPassword :execrows
-update users set password_hash = sqlc.narg('password_hash') where id = @id and tenant_id = @tenant_id;
+update users set password_hash = sqlc.narg('password_hash') where id = @id;
 
 -- name: SetUserEmail :execrows
-update users set email = sqlc.narg('email') where id = @id and tenant_id = @tenant_id;
+update users set email = sqlc.narg('email') where id = @id;
 
 -- name: CountSignInFailures :one
 select count(*)::int from sign_in_failures where key = $1 and created_at > now() - make_interval(mins => @minutes::int);
@@ -52,14 +49,14 @@ delete from sign_in_failures where key = $1;
 delete from sign_in_failures where created_at < now() - interval '1 day';
 
 -- name: IdentityProviders :many
-select * from identity_providers where tenant_id = $1 order by created_at;
+select * from identity_providers order by created_at;
 
 -- name: IdentityProvider :one
 select * from identity_providers where id = $1;
 
 -- name: CreateIdentityProvider :one
-insert into identity_providers (tenant_id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
-values (@tenant_id, 'oidc', @name, @issuer, @client_id, sqlc.narg('client_secret'), @scopes, @enabled, @auto_create, @allowed_domains::text[])
+insert into identity_providers (type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
+values ('oidc', @name, @issuer, @client_id, sqlc.narg('client_secret'), @scopes, @enabled, @auto_create, @allowed_domains::text[])
 returning *;
 
 -- name: UpdateIdentityProvider :one
@@ -67,11 +64,11 @@ returning *;
 update identity_providers set name = @name, issuer = @issuer, client_id = @client_id,
   client_secret = coalesce(sqlc.narg('client_secret'), client_secret), scopes = @scopes, enabled = @enabled,
   auto_create = @auto_create, allowed_domains = @allowed_domains::text[], updated_at = now()
-where id = @id and tenant_id = @tenant_id
+where id = @id
 returning *;
 
 -- name: DeleteIdentityProvider :execrows
-delete from identity_providers where id = $1 and tenant_id = $2;
+delete from identity_providers where id = $1;
 
 -- name: DeleteProviderIdentities :exec
 delete from external_identities where provider = 'oidc' and app_id = @provider_id::text;
@@ -81,7 +78,7 @@ select e.user_id, u.status from external_identities e join users u on u.id = e.u
 where e.provider = $1 and e.app_id = $2 and e.external_id = $3;
 
 -- name: LinkIdentity :exec
-insert into external_identities (tenant_id, user_id, provider, app_id, external_id) values ($1, $2, $3, $4, $5);
+insert into external_identities (user_id, provider, app_id, external_id) values ($1, $2, $3, $4);
 
 -- name: RefreshProfile :exec
 -- 若认证提供方未返回头像，则保留用户原有头像不变。

@@ -25,18 +25,17 @@ func (q *Queries) AbortQueuedRun(ctx context.Context, id string) (int64, error) 
 
 const advanceImagePrunedBefore = `-- name: AdvanceImagePrunedBefore :execrows
 update conversations set image_pruned_before_seq = greatest(image_pruned_before_seq, $1::int)
-where tenant_id = $2 and id = $3
+where id = $2
 `
 
 type AdvanceImagePrunedBeforeParams struct {
 	BeforeSeq int32  `json:"beforeSeq"`
-	TenantID  string `json:"tenantId"`
 	ID        string `json:"id"`
 }
 
 // 图片水位线只前移，不会后退。
 func (q *Queries) AdvanceImagePrunedBefore(ctx context.Context, arg AdvanceImagePrunedBeforeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, advanceImagePrunedBefore, arg.BeforeSeq, arg.TenantID, arg.ID)
+	result, err := q.db.Exec(ctx, advanceImagePrunedBefore, arg.BeforeSeq, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -78,11 +77,10 @@ func (q *Queries) ConversationMessagesFrom(ctx context.Context, arg Conversation
 }
 
 const createPendingAction = `-- name: CreatePendingAction :one
-insert into pending_actions (tenant_id, run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5, $6) returning id
+insert into pending_actions (run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5) returning id
 `
 
 type CreatePendingActionParams struct {
-	TenantID   string          `json:"tenantId"`
 	RunID      *string         `json:"runId"`
 	UserID     string          `json:"userId"`
 	Kind       string          `json:"kind"`
@@ -92,7 +90,6 @@ type CreatePendingActionParams struct {
 
 func (q *Queries) CreatePendingAction(ctx context.Context, arg CreatePendingActionParams) (string, error) {
 	row := q.db.QueryRow(ctx, createPendingAction,
-		arg.TenantID,
 		arg.RunID,
 		arg.UserID,
 		arg.Kind,
@@ -166,12 +163,11 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 }
 
 const insertAudit = `-- name: InsertAudit :exec
-insert into audit_logs (tenant_id, run_id, user_id, agent_id, tool, args, output, is_error, duration_ms)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+insert into audit_logs (run_id, user_id, agent_id, tool, args, output, is_error, duration_ms)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertAuditParams struct {
-	TenantID   string          `json:"tenantId"`
 	RunID      *string         `json:"runId"`
 	UserID     *string         `json:"userId"`
 	AgentID    *string         `json:"agentId"`
@@ -184,7 +180,6 @@ type InsertAuditParams struct {
 
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
 	_, err := q.db.Exec(ctx, insertAudit,
-		arg.TenantID,
 		arg.RunID,
 		arg.UserID,
 		arg.AgentID,
@@ -198,14 +193,13 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const insertFeishuRun = `-- name: InsertFeishuRun :one
-insert into runs (tenant_id, conversation_id, agent_id, user_id, prompt, source, external_message_id, status, error)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+insert into runs (conversation_id, agent_id, user_id, prompt, source, external_message_id, status, error)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 on conflict (external_message_id) do nothing
 returning id
 `
 
 type InsertFeishuRunParams struct {
-	TenantID          string          `json:"tenantId"`
 	ConversationID    string          `json:"conversationId"`
 	AgentID           string          `json:"agentId"`
 	UserID            *string         `json:"userId"`
@@ -219,7 +213,6 @@ type InsertFeishuRunParams struct {
 // 飞书事件重投会携带相同的 message_id，此时忽略冲突不重复插入。
 func (q *Queries) InsertFeishuRun(ctx context.Context, arg InsertFeishuRunParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertFeishuRun,
-		arg.TenantID,
 		arg.ConversationID,
 		arg.AgentID,
 		arg.UserID,
@@ -235,11 +228,10 @@ func (q *Queries) InsertFeishuRun(ctx context.Context, arg InsertFeishuRunParams
 }
 
 const insertMessage = `-- name: InsertMessage :exec
-insert into messages (tenant_id, conversation_id, run_id, seq, role, user_id, data) values ($1, $2, $3, $4, $5, $6, $7)
+insert into messages (conversation_id, run_id, seq, role, user_id, data) values ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertMessageParams struct {
-	TenantID       string          `json:"tenantId"`
 	ConversationID string          `json:"conversationId"`
 	RunID          *string         `json:"runId"`
 	Seq            int32           `json:"seq"`
@@ -250,7 +242,6 @@ type InsertMessageParams struct {
 
 func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) error {
 	_, err := q.db.Exec(ctx, insertMessage,
-		arg.TenantID,
 		arg.ConversationID,
 		arg.RunID,
 		arg.Seq,
@@ -262,12 +253,11 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 }
 
 const insertRun = `-- name: InsertRun :one
-insert into runs (tenant_id, conversation_id, agent_id, user_id, prompt, source, external_message_id)
-values ($1, $2, $3, $4, $5, $6, $7) returning id
+insert into runs (conversation_id, agent_id, user_id, prompt, source, external_message_id)
+values ($1, $2, $3, $4, $5, $6) returning id
 `
 
 type InsertRunParams struct {
-	TenantID          string          `json:"tenantId"`
 	ConversationID    string          `json:"conversationId"`
 	AgentID           string          `json:"agentId"`
 	UserID            *string         `json:"userId"`
@@ -278,7 +268,6 @@ type InsertRunParams struct {
 
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertRun,
-		arg.TenantID,
 		arg.ConversationID,
 		arg.AgentID,
 		arg.UserID,
@@ -309,7 +298,7 @@ func (q *Queries) LatestCompaction(ctx context.Context, conversationID string) (
 
 const mergeQueuedRuns = `-- name: MergeQueuedRuns :many
 update runs set status = 'merged', merged_into = $1, merged_after_seq = $2::int, started_at = now(), finished_at = now()
-where tenant_id = $3 and conversation_id = $4 and status = 'queued' and user_id = $5 and id <> $1
+where conversation_id = $3 and status = 'queued' and user_id = $4 and id <> $1
   and source ->> 'type' <> 'scheduled'
 returning id, prompt, source, created_at
 `
@@ -317,7 +306,6 @@ returning id, prompt, source, created_at
 type MergeQueuedRunsParams struct {
 	LeadID         *string `json:"leadId"`
 	AfterSeq       int32   `json:"afterSeq"`
-	TenantID       string  `json:"tenantId"`
 	ConversationID string  `json:"conversationId"`
 	UserID         *string `json:"userId"`
 }
@@ -334,7 +322,6 @@ func (q *Queries) MergeQueuedRuns(ctx context.Context, arg MergeQueuedRunsParams
 	rows, err := q.db.Query(ctx, mergeQueuedRuns,
 		arg.LeadID,
 		arg.AfterSeq,
-		arg.TenantID,
 		arg.ConversationID,
 		arg.UserID,
 	)
@@ -393,12 +380,11 @@ func (q *Queries) PendingAction(ctx context.Context, id string) (PendingActionRo
 }
 
 const run = `-- name: Run :one
-select id, tenant_id, conversation_id, agent_id, user_id, status, prompt, source from runs where id = $1
+select id, conversation_id, agent_id, user_id, status, prompt, source from runs where id = $1
 `
 
 type RunRow struct {
 	ID             string          `json:"id"`
-	TenantID       string          `json:"tenantId"`
 	ConversationID string          `json:"conversationId"`
 	AgentID        string          `json:"agentId"`
 	UserID         *string         `json:"userId"`
@@ -412,7 +398,6 @@ func (q *Queries) Run(ctx context.Context, id string) (RunRow, error) {
 	var i RunRow
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
 		&i.ConversationID,
 		&i.AgentID,
 		&i.UserID,
@@ -476,7 +461,7 @@ func (q *Queries) UnlockConversation(ctx context.Context, conversationID string)
 }
 
 const userRun = `-- name: UserRun :one
-select tenant_id, conversation_id, status, merged_into from runs where id = $1 and user_id = $2
+select conversation_id, status, merged_into from runs where id = $1 and user_id = $2
 `
 
 type UserRunParams struct {
@@ -485,7 +470,6 @@ type UserRunParams struct {
 }
 
 type UserRunRow struct {
-	TenantID       string  `json:"tenantId"`
 	ConversationID string  `json:"conversationId"`
 	Status         string  `json:"status"`
 	MergedInto     *string `json:"mergedInto"`
@@ -494,11 +478,6 @@ type UserRunRow struct {
 func (q *Queries) UserRun(ctx context.Context, arg UserRunParams) (UserRunRow, error) {
 	row := q.db.QueryRow(ctx, userRun, arg.ID, arg.UserID)
 	var i UserRunRow
-	err := row.Scan(
-		&i.TenantID,
-		&i.ConversationID,
-		&i.Status,
-		&i.MergedInto,
-	)
+	err := row.Scan(&i.ConversationID, &i.Status, &i.MergedInto)
 	return i, err
 }

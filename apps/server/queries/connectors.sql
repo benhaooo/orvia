@@ -1,23 +1,20 @@
--- name: TenantConnectors :many
+-- name: Connectors :many
 select sqlc.embed(c),
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null) as tool_count,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.enabled) as enabled_tools,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.is_new) as new_tools,
   (select count(*)::int from connector_tokens k where k.connector_id = c.id) as grants,
-  (select count(*)::int from audit_logs l where l.tenant_id = c.tenant_id and l.created_at > now() - interval '7 days'
+  (select count(*)::int from audit_logs l where l.created_at > now() - interval '7 days'
      and l.tool in (select t.key from connector_tools t where t.connector_id = c.id)) as calls7d
-from connectors c where c.tenant_id = $1 order by c.created_at;
-
--- name: TenantConnector :one
-select * from connectors where id = $1 and tenant_id = $2;
+from connectors c order by c.created_at;
 
 -- name: ConnectorByID :one
 select * from connectors where id = $1;
 
 -- name: CreateConnector :one
-insert into connectors (tenant_id, slug, name, description, template, url, transport, auth, credential, oauth, instructions,
+insert into connectors (slug, name, description, template, url, transport, auth, credential, oauth, instructions,
   timeout_seconds, enabled)
-values (@tenant_id, @slug, @name, @description, sqlc.narg('template'), @url, @transport, @auth, sqlc.narg('credential'),
+values (@slug, @name, @description, sqlc.narg('template'), @url, @transport, @auth, sqlc.narg('credential'),
   sqlc.narg('oauth'), @instructions, @timeout_seconds, @enabled)
 returning *;
 
@@ -26,7 +23,7 @@ returning *;
 update connectors set name = @name, description = @description, url = @url, transport = @transport, auth = @auth,
   credential = sqlc.narg('credential'), oauth = sqlc.narg('oauth'), instructions = @instructions,
   timeout_seconds = @timeout_seconds, enabled = @enabled, icon_url = sqlc.narg('icon_url'), updated_at = now()
-where id = @id and tenant_id = @tenant_id
+where id = @id
 returning *;
 
 -- name: SetConnectorOAuth :exec
@@ -46,7 +43,7 @@ where id = @id and (status <> @status or status_detail is distinct from sqlc.nar
 update connectors set tools_changed = @changed where id = @id;
 
 -- name: DeleteConnector :one
-delete from connectors where id = $1 and tenant_id = $2 returning slug;
+delete from connectors where id = $1 returning slug;
 
 -- name: ConnectorsToCheck :many
 -- 仅检查 MCP 服务：内置工具包无需建立外部连接。
@@ -77,28 +74,27 @@ where connector_id = @connector_id and name = @name;
 -- name: SeenConnectorTools :exec
 update connector_tools set is_new = false where connector_id = $1;
 
--- name: TenantConnectorTools :many
+-- name: AllConnectorTools :many
 select t.connector_id, t.name, t.key, t.label, t.description, t.title, t.enabled, t.confirm, t.read_only, t.removed_at, t.meta,
   c.name as connector_name, c.slug, c.auth, c.kind, c.enabled as connector_enabled, c.status, c.template, c.icon_url
 from connector_tools t join connectors c on c.id = t.connector_id
-where c.tenant_id = $1
 order by c.created_at, t.created_at, t.name;
 
 -- name: RunConnectorTools :many
 select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.confirm, t.meta, sqlc.embed(c)
 from connector_tools t join connectors c on c.id = t.connector_id
-where c.tenant_id = @tenant_id and c.enabled and t.enabled and t.removed_at is null and t.key = any(@keys::text[])
+where c.enabled and t.enabled and t.removed_at is null and t.key = any(@keys::text[])
 order by c.created_at, c.id, t.created_at, t.name;
 
 -- name: RemoveToolsFromAgents :exec
 update agents set tools = coalesce((select jsonb_agg(x) from jsonb_array_elements_text(tools) x where not (x = any(@keys::text[]))), '[]'::jsonb),
   updated_at = now()
-where tenant_id = @tenant_id and tools ?| @keys::text[];
+where tools ?| @keys::text[];
 
 -- name: ConnectorUsage :one
 select count(*)::int as calls, count(*) filter (where l.is_error)::int as errors, count(distinct l.user_id)::int as people
 from audit_logs l
-where l.tenant_id = @tenant_id and l.created_at > now() - make_interval(days => @days::int)
+where l.created_at > now() - make_interval(days => @days::int)
   and l.tool in (select t.key from connector_tools t where t.connector_id = @connector_id);
 
 -- name: OverviewConnectors :one
@@ -106,9 +102,8 @@ select coalesce(json_agg(d order by d.calls desc), '[]')::json from (
   select c.id, c.name, count(l.id)::int as calls, count(l.id) filter (where l.is_error)::int as errors,
          count(distinct l.user_id)::int as people
   from connectors c
-  left join audit_logs l on l.tenant_id = c.tenant_id and l.created_at > now() - make_interval(days => @days::int)
+  left join audit_logs l on l.created_at > now() - make_interval(days => @days::int)
     and l.tool in (select t.key from connector_tools t where t.connector_id = c.id)
-  where c.tenant_id = @tenant_id
   group by c.id, c.name
 ) d;
 
@@ -116,8 +111,8 @@ select coalesce(json_agg(d order by d.calls desc), '[]')::json from (
 select * from connector_tokens where connector_id = $1 and user_id = $2 for update;
 
 -- name: UpsertConnectorToken :exec
-insert into connector_tokens (connector_id, user_id, tenant_id, access_token, refresh_token, expires_at, scope)
-values (@connector_id, @user_id, @tenant_id, @access_token, sqlc.narg('refresh_token'), sqlc.narg('expires_at'), @scope)
+insert into connector_tokens (connector_id, user_id, access_token, refresh_token, expires_at, scope)
+values (@connector_id, @user_id, @access_token, sqlc.narg('refresh_token'), sqlc.narg('expires_at'), @scope)
 on conflict (connector_id, user_id) do update set access_token = excluded.access_token, refresh_token = excluded.refresh_token,
   expires_at = excluded.expires_at, scope = excluded.scope, updated_at = now();
 
@@ -140,8 +135,9 @@ left join identity_providers p on p.id::text = e.app_id
 where u.id = $1;
 
 -- name: IdentityForConnector :one
-select e.app_id, e.external_id, e.union_id from external_identities e
-where e.user_id = $1 and e.provider = 'feishu' order by e.created_at limit 1;
+-- 取成员在当前飞书应用下的身份（open_id 按应用区分）。
+select e.external_id, e.union_id from external_identities e
+where e.user_id = @user_id and e.provider = 'feishu' and e.app_id = @app_id;
 
 -- name: SetConnectorInstructions :exec
 update connectors set instructions = @instructions where id = @id and instructions = '';
@@ -149,18 +145,18 @@ update connectors set instructions = @instructions where id = @id and instructio
 -- name: DeleteConnectorTokens :exec
 delete from connector_tokens where connector_id = $1;
 
--- 内置工具包（kind <> 'mcp'）：每个租户与每个工具包对应一条 connectors 记录，工具定义由 Orvia 代码维护。
+-- 内置工具包（kind <> 'mcp'）：每个工具包对应一条 connectors 记录，工具定义由 Orvia 代码维护。
 
--- name: PackTenants :many
-select distinct tenant_id from channels where type = @channel_type;
+-- name: PackChannel :one
+select id, agent_id from channels where type = @channel_type;
 
 -- name: PackConnectorRow :one
-select * from connectors where tenant_id = @tenant_id and kind = @kind;
+select * from connectors where kind = @kind;
 
 -- name: CreatePackConnector :one
-insert into connectors (tenant_id, slug, name, description, template, url, transport, auth, instructions, kind)
-values (@tenant_id, @slug, @name, @description, @template, '', 'auto', 'platform', @instructions, @kind)
-on conflict (tenant_id, slug) do nothing
+insert into connectors (slug, name, description, template, url, transport, auth, instructions, kind)
+values (@slug, @name, @description, @template, '', 'auto', 'platform', @instructions, @kind)
+on conflict (slug) do nothing
 returning *;
 
 -- name: UpsertPackTool :exec

@@ -26,29 +26,29 @@ var reserved = map[string]bool{feishu.PackSlug: true}
 // saveToDriveSchema 仅用于同步工具包元数据落库，save_to_feishu 的实际工具实例由 sandbox 包构建。
 var saveToDriveSchema = json.RawMessage(`{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"description":"outputs/ 里的文件路径"}},"required":["paths"]}`)
 
-// SyncPacks 为所有已接入飞书的租户同步飞书工具包及其最新工具定义；在 gateway 启动和飞书配置变更时执行。
+// SyncPacks 在已接入飞书时同步飞书工具包及其最新工具定义；在 gateway 启动和飞书配置变更时执行。
 func (s *Service) SyncPacks(ctx context.Context) {
-	tenants, err := s.q.PackTenants(ctx, "feishu")
-	if err != nil {
-		slog.Warn("tool packs", "err", err)
-		return
-	}
-	for _, t := range tenants {
-		if err := s.syncFeishuPack(ctx, t); err != nil {
-			slog.Warn("sync the Feishu tool pack", "tenant", t, "err", err)
-		}
+	if err := s.syncFeishuPack(ctx); err != nil {
+		slog.Warn("sync the Feishu tool pack", "err", err)
 	}
 }
 
-func (s *Service) syncFeishuPack(ctx context.Context, tenantID string) error {
+func (s *Service) syncFeishuPack(ctx context.Context) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		c, err := q.PackConnectorRow(ctx, query.PackConnectorRowParams{TenantID: tenantID, Kind: feishu.PackKind})
+		channel, err := q.PackChannel(ctx, feishu.PackKind)
+		if db.NoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		c, err := q.PackConnectorRow(ctx, feishu.PackKind)
 		created := false
 		if db.NoRows(err) {
 			template := feishu.PackKind
 			c, err = q.CreatePackConnector(ctx, query.CreatePackConnectorParams{
-				TenantID: tenantID, Slug: feishu.PackSlug, Name: feishu.PackName,
+				Slug: feishu.PackSlug, Name: feishu.PackName,
 				Description: "飞书的文档、群聊、消息和云空间，以员工本人的飞书身份使用。", Template: &template,
 				Instructions: feishu.PackInstructions, Kind: feishu.PackKind,
 			})
@@ -82,15 +82,8 @@ func (s *Service) syncFeishuPack(ctx context.Context, tenantID string) error {
 		if !created {
 			return nil
 		}
-		// 首次接入飞书时，若首个智能体尚未配置任何飞书工具，则自动为其启用只读类飞书工具。
-		first, err := q.FirstAgent(ctx, tenantID)
-		if db.NoRows(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		agent, err := q.AgentByID(ctx, first.ID)
+		// 首次接入飞书时，若回复飞书消息的智能体尚未配置任何飞书工具，则自动为其启用只读类飞书工具。
+		agent, err := q.AgentByID(ctx, channel.AgentID)
 		if err != nil {
 			return err
 		}
@@ -107,6 +100,6 @@ func (s *Service) syncFeishuPack(ctx context.Context, tenantID string) error {
 				add = append(add, t.Name)
 			}
 		}
-		return q.AddToolsToAgent(ctx, query.AddToolsToAgentParams{ID: first.ID, Names: add})
+		return q.AddToolsToAgent(ctx, query.AddToolsToAgentParams{ID: agent.ID, Names: add})
 	})
 }

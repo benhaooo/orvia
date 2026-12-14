@@ -37,8 +37,8 @@ type PreviewContent struct {
 // producer 为一种预览方式生成预览内容。结果存进 file_previews，打开时直接读。
 type producer interface {
 	// ready 返回 nil 表示现在能生成；否则返回给员工看的原因。
-	ready(ctx context.Context, tenantID string) error
-	produce(ctx context.Context, tenantID string, f source) (PreviewContent, error)
+	ready(ctx context.Context) error
+	produce(ctx context.Context, f source) (PreviewContent, error)
 }
 
 type source struct {
@@ -55,8 +55,8 @@ var (
 	ErrNoConverter = apperr.Invalidf("沙箱没有启用，暂时不能预览，请下载后查看")
 )
 
-func (s *Service) PreviewFile(ctx context.Context, tenantID, fileID string) (query.PreviewFileRow, error) {
-	f, err := s.q.PreviewFile(ctx, query.PreviewFileParams{ID: fileID, TenantID: tenantID})
+func (s *Service) PreviewFile(ctx context.Context, fileID string) (query.PreviewFileRow, error) {
+	f, err := s.q.PreviewFile(ctx, fileID)
 	if db.NoRows(err) {
 		return f, apperr.ErrNotFound
 	}
@@ -64,7 +64,7 @@ func (s *Service) PreviewFile(ctx context.Context, tenantID, fileID string) (que
 }
 
 // PreviewState 返回文件的预览状态。预览内容还没生成时，投递一个最高优先级的任务，返回 pending。
-func (s *Service) PreviewState(ctx context.Context, tenantID string, f query.PreviewFileRow) (PreviewState, error) {
+func (s *Service) PreviewState(ctx context.Context, f query.PreviewFileRow) (PreviewState, error) {
 	kind := PreviewOf(f.Name, f.Size)
 	st := PreviewState{Kind: kind, Status: PreviewReady}
 	p, generated := s.producers[kind]
@@ -77,10 +77,10 @@ func (s *Service) PreviewState(ctx context.Context, tenantID string, f query.Pre
 			st.Status = PreviewUnavailable
 		}
 	default:
-		if err := p.ready(ctx, tenantID); err != nil {
+		if err := p.ready(ctx); err != nil {
 			return PreviewState{}, err
 		}
-		res, err := s.enqueuePreview(ctx, tenantID, f.ID, priorityOpened, true)
+		res, err := s.enqueuePreview(ctx, f.ID, priorityOpened, true)
 		if err != nil {
 			return PreviewState{}, err
 		}
@@ -93,10 +93,10 @@ func (s *Service) PreviewState(ctx context.Context, tenantID string, f query.Pre
 }
 
 // PreviewContent 返回可以显示的预览内容：生成的预览，或者原文件。
-func (s *Service) PreviewContent(ctx context.Context, tenantID string, f query.PreviewFileRow) (PreviewContent, error) {
+func (s *Service) PreviewContent(ctx context.Context, f query.PreviewFileRow) (PreviewContent, error) {
 	kind := PreviewOf(f.Name, f.Size)
 	if _, generated := s.producers[kind]; generated {
-		row, err := s.q.StoredPreview(ctx, query.StoredPreviewParams{FileID: f.ID, TenantID: tenantID})
+		row, err := s.q.StoredPreview(ctx, f.ID)
 		if db.NoRows(err) {
 			return PreviewContent{}, apperr.ErrNotFound
 		}
@@ -106,7 +106,7 @@ func (s *Service) PreviewContent(ctx context.Context, tenantID string, f query.P
 	if typ == "" {
 		return PreviewContent{}, apperr.ErrNotFound
 	}
-	row, err := s.q.OriginalContent(ctx, query.OriginalContentParams{ID: f.ID, TenantID: tenantID})
+	row, err := s.q.OriginalContent(ctx, f.ID)
 	if db.NoRows(err) {
 		return PreviewContent{}, apperr.ErrNotFound
 	}

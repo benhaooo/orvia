@@ -21,11 +21,10 @@ func TestDisabledOwnersTasksDoNotRun(t *testing.T) {
 		}
 		return v
 	}
-	tenant := scalar(`insert into tenants (slug, name) values ('tasks-' || gen_random_uuid(), 't') returning id`)
-	agent := scalar(`insert into agents (tenant_id, name, system_prompt, persona) values ($1, 'a', 'p', '{}') returning id`, tenant)
-	user := scalar(`insert into users (tenant_id, name, role, status) values ($1, '甲', 'member', 'disabled') returning id`, tenant)
-	task := scalar(`insert into scheduled_tasks (tenant_id, user_id, agent_id, name, prompt, cron, target, next_run_at)
-		values ($1, $2, $3, 'n', 'p', '0 9 * * *', '{}', now() - interval '1 minute') returning id`, tenant, user, agent)
+	agent := scalar(`insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
+	user := scalar(`insert into users (name, role, status) values ('甲', 'member', 'disabled') returning id`)
+	task := scalar(`insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, next_run_at)
+		values ($1, $2, 'n', 'p', '0 9 * * *', '{}', now() - interval '1 minute') returning id`, user, agent)
 
 	due := func() (string, error) {
 		var id string
