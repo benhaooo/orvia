@@ -331,7 +331,7 @@ func (a *UserAuth) SendCard(ctx context.Context, userID, appID, openID string) (
 	if recent {
 		return false, nil
 	}
-	if _, err := a.feishu.Send(ctx, appID, "open_id", openID, "interactive", AuthCard(a.Link(userID, appID))); err != nil {
+	if _, err := a.feishu.Send(ctx, appID, "open_id", openID, "interactive", AuthCard(a.Link(userID, appID)), ""); err != nil {
 		return false, err
 	}
 	a.mu.Lock()

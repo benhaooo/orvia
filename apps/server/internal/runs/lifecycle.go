@@ -133,7 +133,8 @@ func (w *Worker) start(ctx context.Context, r *run) (bool, error) {
 	return n == 1 && err == nil, err
 }
 
-func (w *Worker) fail(ctx context.Context, r *run, cause, message string) (bool, error) {
+// sink 可以为 nil（失败时还没有输出端，或网页来源被中断）。
+func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause, message string) (bool, error) {
 	var n int64
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		var err error
@@ -144,7 +145,13 @@ func (w *Worker) fail(ctx context.Context, r *run, cause, message string) (bool,
 		if err := query.New(tx).TouchConversation(ctx, r.ConversationID); err != nil {
 			return err
 		}
-		return r.emit(ctx, tx, events.RunEndData{Error: message})
+		if err := r.emit(ctx, tx, events.RunEndData{Error: message}); err != nil {
+			return err
+		}
+		if sink == nil {
+			return nil
+		}
+		return sink.Finish(ctx, tx, End{Error: message})
 	})
 	return n == 1 && err == nil, err
 }
@@ -162,25 +169,26 @@ func (w *Worker) failEarly(ctx context.Context, r *run, sink Sink, cause error) 
 			slog.Error("drain run events", "run", r.ID, "err", err)
 		}
 	}
-	changed, err := w.fail(ctx, r, cause.Error(), msg)
+	changed, err := w.fail(ctx, r, sink, cause.Error(), msg)
 	if err != nil || !changed {
 		return err
 	}
-	w.deliver(ctx, r, sink, StatusFailed, End{Error: msg})
+	w.done(ctx, r, StatusFailed)
 	return nil
 }
 
 func (w *Worker) interrupted(ctx context.Context, r *run) error {
 	const msg = "处理到一半服务重启了，请再发一次。"
-	changed, err := w.fail(ctx, r, "interrupted", msg)
+	var task *taskInfo
+	if r.Source.Type == SourceScheduled {
+		task = w.taskInfo(ctx, r.Source.TaskID)
+	}
+	// 原执行的占位卡片 id 只在内存里，随进程丢了：飞书来源会另回一张卡片。
+	changed, err := w.fail(ctx, r, w.platformSink(r, task), "interrupted", msg)
 	if err != nil || !changed {
 		return err
 	}
-	var sink Sink
-	if r.Source.Type == SourceFeishu {
-		sink = NewFeishuSink(w.Feishu, r.Source.AppID, r.Source.MessageID)
-	}
-	w.deliver(ctx, r, sink, StatusFailed, End{Error: msg})
+	w.done(ctx, r, StatusFailed)
 	return nil
 }
 
@@ -233,21 +241,19 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 				return err
 			}
 		}
-		return r.emit(ctx, tx, events.RunEndData{Error: end.Error, Aborted: end.Aborted, Usage: end.Usage})
+		if err := r.emit(ctx, tx, events.RunEndData{Error: end.Error, Aborted: end.Aborted, Usage: end.Usage}); err != nil {
+			return err
+		}
+		return sink.Finish(ctx, tx, end)
 	})
 	if err != nil {
 		return err
 	}
-	w.deliver(ctx, r, sink, status, end)
+	w.done(ctx, r, status)
 	slog.Info("run finished", "run", r.ID, "status", status, "tokens", res.Usage.TotalTokens)
 	return nil
 }
 
-func (w *Worker) deliver(ctx context.Context, r *run, sink Sink, status Status, end End) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	if sink != nil {
-		sink.Finish(ctx, end)
-	}
+func (w *Worker) done(ctx context.Context, r *run, status Status) {
 	w.activity(ctx, r, map[string]any{"type": "done", "status": status})
 }

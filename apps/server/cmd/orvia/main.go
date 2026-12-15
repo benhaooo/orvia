@@ -95,7 +95,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	if cfg.UsingDevSecret() {
 		slog.Warn("SECRET_KEY is not set; using an insecure development key")
 	}
-	pool, err := db.Open(ctx, cfg.DatabaseURL, int32(max(10, cfg.WorkerConcurrency*2+6)))
+	pool, err := db.Open(ctx, cfg.DatabaseURL, int32(max(10, cfg.WorkerConcurrency*2+cfg.DeliveryConcurrency+6)))
 	if err != nil {
 		return err
 	}
@@ -121,12 +121,14 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 
-	opts := queue.Options{Concurrency: cfg.WorkerConcurrency}
+	opts := queue.Options{Concurrency: cfg.WorkerConcurrency, DeliveryConcurrency: cfg.DeliveryConcurrency}
 	var worker *runs.Worker
 	if cfg.Worker {
 		worker = &runs.Worker{Pool: pool, Models: ms, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts, Connectors: cs, Sandbox: sbx}
 		workers := river.NewWorkers()
 		river.AddWorker(workers, worker)
+		river.AddWorker(workers, &runs.FeishuReplyWorker{Feishu: fs, Queries: query.New(pool)})
+		river.AddWorker(workers, &runs.TaskResultWorker{Feishu: fs, Queries: query.New(pool), Tasks: ts})
 		river.AddWorker(workers, &events.CleanupWorker{Queries: query.New(pool)})
 		river.AddWorker(workers, &tasks.TickWorker{Tasks: ts})
 		river.AddWorker(workers, &connectors.CheckWorker{Connectors: cs})
@@ -142,6 +144,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	ts.Queue = q
+	if worker != nil {
+		worker.Jobs = q.Client
+	}
 	sbx.Jobs = q.Client
 	fl.Jobs = q.Client
 

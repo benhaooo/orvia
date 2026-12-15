@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
+
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/files"
@@ -25,12 +27,14 @@ type ToolInfo struct {
 
 type Describe func(name string) ToolInfo
 
+// Start、Event、Show、Update 是执行中的实时输出，尽力而为；Finish 在结束 run 的事务里登记最终交付（如入队交付任务），
+// 由独立的交付任务发出，不在执行中直接调用外部平台。
 type Sink interface {
 	actions.Presenter
 	Start(ctx context.Context)
 	Event(e agent.Event, describe Describe)
 	Drain(ctx context.Context) error
-	Finish(ctx context.Context, end End)
+	Finish(ctx context.Context, tx pgx.Tx, end End) error
 }
 
 type TeeSink []Sink
@@ -47,10 +51,13 @@ func (t TeeSink) Event(e agent.Event, describe Describe) {
 	}
 }
 
-func (t TeeSink) Finish(ctx context.Context, end End) {
+func (t TeeSink) Finish(ctx context.Context, tx pgx.Tx, end End) error {
 	for _, s := range t {
-		s.Finish(ctx, end)
+		if err := s.Finish(ctx, tx, end); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func (t TeeSink) Show(ctx context.Context, c actions.ConfirmState) error {

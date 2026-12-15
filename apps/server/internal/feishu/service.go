@@ -182,7 +182,7 @@ func (s *Service) Client(appID string) (*Client, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.app == nil || s.app.AppID != appID {
-		return nil, fmt.Errorf("feishu app %s is not configured", appID)
+		return nil, fmt.Errorf("feishu app %s is not configured: %w", appID, ErrNotConfigured)
 	}
 	if s.client == nil {
 		s.client = NewClient(s.app.AppID, s.app.AppSecret, s.app.Edition)
@@ -254,7 +254,20 @@ type messageIDResponse struct {
 	} `json:"data"`
 }
 
-func (s *Service) ReplyCard(ctx context.Context, appID, messageID, card string) (string, error) {
+// withUUID 给发送、回复请求带上去重键：飞书对相同 uuid 的请求 1 小时内至多成功发送一条消息（最长 50 字符），
+// 但没有说明重复请求返回什么，所以调用方不能依赖重复请求返回的 message_id。uuid 为空表示不去重。
+func withUUID(body map[string]string, uuid string) map[string]string {
+	if uuid != "" {
+		body["uuid"] = uuid
+	}
+	return body
+}
+
+func (s *Service) ReplyCard(ctx context.Context, appID, messageID, card, uuid string) (string, error) {
+	return s.reply(ctx, appID, messageID, "interactive", card, uuid)
+}
+
+func (s *Service) reply(ctx context.Context, appID, messageID, msgType, content, uuid string) (string, error) {
 	c, err := s.Client(appID)
 	if err != nil {
 		return "", err
@@ -262,12 +275,12 @@ func (s *Service) ReplyCard(ctx context.Context, appID, messageID, card string) 
 	var out messageIDResponse
 	err = c.Do(ctx, Call{
 		Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reply",
-		Body: map[string]string{"msg_type": "interactive", "content": card},
+		Body: withUUID(map[string]string{"msg_type": msgType, "content": content}, uuid),
 	}, &out)
 	return out.Data.MessageID, err
 }
 
-func (s *Service) Send(ctx context.Context, appID, toType, toID, msgType, content string) (string, error) {
+func (s *Service) Send(ctx context.Context, appID, toType, toID, msgType, content, uuid string) (string, error) {
 	c, err := s.Client(appID)
 	if err != nil {
 		return "", err
@@ -275,14 +288,14 @@ func (s *Service) Send(ctx context.Context, appID, toType, toID, msgType, conten
 	var out messageIDResponse
 	err = c.Do(ctx, Call{
 		Method: http.MethodPost, Path: "/open-apis/im/v1/messages", Query: url.Values{"receive_id_type": {toType}},
-		Body: map[string]string{"receive_id": toID, "msg_type": msgType, "content": content},
+		Body: withUUID(map[string]string{"receive_id": toID, "msg_type": msgType, "content": content}, uuid),
 	}, &out)
 	return out.Data.MessageID, err
 }
 
 func (s *Service) SendText(ctx context.Context, appID, toType, toID, text string) (string, error) {
 	content, _ := json.Marshal(map[string]string{"text": text})
-	return s.Send(ctx, appID, toType, toID, "text", string(content))
+	return s.Send(ctx, appID, toType, toID, "text", string(content), "")
 }
 
 func (s *Service) PatchCard(ctx context.Context, appID, messageID, card string) error {

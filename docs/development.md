@@ -11,7 +11,21 @@
 
 消息或图片水位线写入失败时，agent 立即停止。worker 将 run 标记为 `failed`。启动失败或 worker 中断时，worker 在同一事务写入失败状态、`run_end` 和通知。
 
-收尾时，worker 先回收成品，再等待实时写入队列排空，最多等 10 秒。实时增量写入失败时，worker 记录告警。随后，worker 在同一事务更新 run、会话和文件交付标记，写入 `files`（有成品时）、`run_end` 和通知。只有成功更新一条 `running` 记录并提交后，worker 才投递飞书卡片、成品和定时任务结果。网页按 `runId` 结束工具和清除正在制作的成品。
+收尾时，worker 先回收成品，再等待实时写入队列排空，最多等 10 秒。实时增量写入失败时，worker 记录告警。随后，worker 在同一事务更新 run、会话和文件交付标记，写入 `files`（有成品时）、`run_end` 和通知。交付任务也在这个事务里入队：只有成功更新一条 `running` 记录，事务才会提交，交付才会发生。网页按 `runId` 结束工具和清除正在制作的成品。
+
+### 外部平台交付
+
+run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 worker 直接发送。因为交付任务和 run 在同一事务提交，所以进程在交付前崩溃也不会漏发；worker 提交后立即释放会话锁，飞书缓慢或不可用时不占执行槽位。交付失败不改变 run 的状态。
+
+- **范围**：飞书对话的最终回复卡片和成品（`feishu_reply`）、定时任务的结果、成品和失败通知（`task_result`）。流式更新、工具状态、表情回应仍由执行中的 worker 尽力发送；确认卡片保持实时交互。
+- **队列**：`delivery` 队列，每个 worker 进程的并发数由 `DELIVERY_CONCURRENCY` 设定（默认 4）。任务参数只记文件 id，交付时从 `files` 读内容。
+- **幂等**：任务失败时 River 从头重跑。每条消息带固定的 `uuid`（`<run id>:<步骤>`，例如 `:reply`、`:file0`），飞书 1 小时内对相同 `uuid` 至多成功发送一条，所以重跑不会重复发送已送达的部分。修改卡片本身幂等。飞书文档没有说明重复请求的返回值，代码不依赖它。
+- **占位卡片**：执行开始时发出的「思考中」卡片用 `:card`，发送失败时在之后的刷新中最多再试 2 次。最终回复先修改占位卡片；没有占位卡片，或它已被撤回、删除、超过 14 天时，回复一张新卡片（`:reply`）。两者用不同的 `uuid`，否则占位卡片超时但实际已发出时，新卡片会被飞书去重吞掉。
+- **重试与上限**：网络错误、超时、限流（230020）和其他未知错误按 15 秒起翻倍退避重试，单次间隔最多 5 分钟，最多 12 次。每次尝试最长 5 分钟。入队超过 45 分钟后不再重试，否则重发会超出飞书的去重窗口；45 分钟里留出了单次尝试的时长和 River 回收崩溃任务的延迟（35 分钟）。
+- **不可恢复的错误**：机器人不在群、消息已撤回或删除、接收者无效或不可用、群已解散、应用缺少权限（如上传文件的 `im:resource:upload`）、飞书未接入时立即停止（`feishu.Permanent`）。单个成品发不出去时，worker 回复一张提示卡片，让员工去网页下载，再继续发下一个成品。
+- **最终失败**：任务记为 `cancelled`。飞书对话里员工只看到停在半截的占位卡片，完整回复仍在网页会话里。定时任务的结果没送达时，worker 通知创建者（结果本来就私聊发给创建者时除外），并把任务的最近状态记为失败。
+- **顺序**：同一 run 的卡片和成品在一个任务里依次发送。跨 run 不另加串行锁：最终回复修改的是执行开始时按顺序发出的占位卡片，位置已经确定。
+- **保留**：交付任务的参数含最终回复全文。River 保留已完成和已取消的任务 24 小时后删除。
 
 ### 网页时间线
 
@@ -27,7 +41,7 @@
 
 | 机制 | 内容 |
 | --- | --- |
-| River 队列 | `default`：`run`、`scheduled_tick`（每分钟）、`connectors_check` 和 `live_events_cleanup`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`；`preview`（每 worker 串行）：`file_preview` |
+| River 队列 | `default`：`run`、`scheduled_tick`（每分钟）、`connectors_check` 和 `live_events_cleanup`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`；`preview`（每 worker 串行）：`file_preview`；`delivery`（`DELIVERY_CONCURRENCY`）：`feishu_reply`、`task_result` |
 | 定时调度 | `scheduled_tasks.next_run_at`，由 `scheduled_tick` 触发 |
 | LISTEN / NOTIFY | `orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（渠道变更）、`orvia_action`（确认结果） |
 | 长连接状态 | `integration_status` 表（30 秒心跳，超 90 秒视为断开） |

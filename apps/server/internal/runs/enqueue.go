@@ -45,7 +45,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	}
 	userID, err := e.feishuUser(ctx, m.AppID, m.OpenID, m.UnionID)
 	if errors.Is(err, errDisabled) {
-		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}))
+		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}), "")
 		return err
 	}
 	if err != nil {
@@ -119,7 +119,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		if m.Unsupported {
 			text = "暂时只能看懂文字、图片和文件消息。"
 		}
-		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: text}))
+		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: text}), "")
 		return err
 	}
 	return nil

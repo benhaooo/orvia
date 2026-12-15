@@ -27,7 +27,8 @@ type Config struct {
 	Feishu  Feishu
 	Sandbox Sandbox
 
-	WorkerConcurrency int
+	WorkerConcurrency   int
+	DeliveryConcurrency int
 	// WebDist 为前端构建产物目录；为空时使用二进制内置的静态资源。
 	WebDist string
 }
@@ -115,8 +116,9 @@ func Load() (*Config, error) {
 			AppSecret: env("FEISHU_APP_SECRET", ""),
 			Domain:    env("FEISHU_DOMAIN", "feishu"),
 		},
-		WorkerConcurrency: envInt("WORKER_CONCURRENCY", 4),
-		WebDist:           env("WEB_DIST", ""),
+		WorkerConcurrency:   envInt("WORKER_CONCURRENCY", 4),
+		DeliveryConcurrency: envInt("DELIVERY_CONCURRENCY", 4),
+		WebDist:             env("WEB_DIST", ""),
 	}
 	return c, nil
 }

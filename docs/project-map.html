@@ -347,7 +347,8 @@ ol.steps p { color: var(--muted); font-size: 14px; }
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">模型</span></div><h3>调用循环开始</h3><p>模型流式输出，卡片约每秒更新一次。模型决定调用 <code>read_chat</code> 读昨天的群聊。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书开放平台</span></div><h3>以员工本人的身份读群聊</h3><p>用他授权过的令牌调用飞书；还没授权的话，机器人会私聊他一张授权卡片，并让模型如实说明。每次工具调用都会写进审计。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>发消息前先确认</h3><p>模型调用 <code>send_message</code>，worker 在群里回一张确认卡片，然后等待（最多 10 分钟）。员工点了「确认」，接入层把决定写进待确认表，worker 读到后才真正发出。</p></div></li>
-      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答，卡片定稿；run 记为成功并记下用量。worker 在同一事务登记成品交付并发送结束通知。群成员再次打开会话时，网页从业务记录还原回复。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答；run 记为成功并记下用量。worker 在同一事务登记成品、发送结束通知并放入一个交付任务，随后释放会话。群成员再次打开会话时，网页从业务记录还原回复。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>交付</h3><p>交付任务在独立队列里定稿卡片、回复成品。飞书暂时不可用时，任务按退避重试，每条消息带固定的 uuid 由飞书去重，已送达的内容不会重复发送。</p></div></li>
     </ol>
   </section>
 
@@ -366,7 +367,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/agent</span><span>调用循环、三种模型接口、历史整理</span></div>
           <div class="row"><span class="mono">internal/models</span><span>模型服务与模型管理、默认模型、解析调用配置</span></div>
           <div class="row"><span class="mono">internal/feishu</span><span>飞书客户端、卡片、长连接、员工授权、OAuth</span></div>
-          <div class="row"><span class="mono">internal/runs</span><span>接入层入队。worker 领取 run，组装工具并调用模型。生命周期事务提交后，各输出端投递结果。</span></div>
+          <div class="row"><span class="mono">internal/runs</span><span>接入层入队。worker 领取 run，组装工具并调用模型。各输出端在结束 run 的事务里放入交付任务，由交付 worker 发到飞书。</span></div>
           <div class="row"><span class="mono">internal/tools</span><span>内置工具与工具目录</span></div>
           <div class="row"><span class="mono">internal/connectors</span><span>MCP 客户端、OAuth、身份透传、工具快照、原生工具包同步</span></div>
           <div class="row"><span class="mono">internal/sandbox</span><span>电脑沙箱客户端、工具、技能与名片、名额控制、Office 转 PDF、清理</span></div>

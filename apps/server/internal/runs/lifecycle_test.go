@@ -1,7 +1,6 @@
 package runs
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +23,7 @@ import (
 	"orvia/internal/platform/notify"
 	"orvia/internal/platform/queue"
 	"orvia/internal/sandbox"
+	"orvia/internal/tasks"
 )
 
 func queuedRun(t *testing.T) (*Worker, *run) {
@@ -33,7 +33,11 @@ func queuedRun(t *testing.T) (*Worker, *run) {
 	conv := scalar(t, pool, `insert into conversations(agent_id,kind) values ($1,'web') returning id`, ag)
 	box := crypto.New("test")
 	fs := feishu.NewService(pool, box, &config.Config{})
-	w := &Worker{Pool: pool, Notify: notify.New(pool), Models: models.New(pool, nil), Connectors: connectors.New(pool, box, fs, ""), Sandbox: &sandbox.Service{}, Feishu: fs}
+	jobs, err := queue.New(pool, queue.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Worker{Pool: pool, Notify: notify.New(pool), Models: models.New(pool, nil), Connectors: connectors.New(pool, box, fs, ""), Sandbox: &sandbox.Service{}, Feishu: fs, Tasks: tasks.New(pool), Jobs: jobs.Client}
 	w.Listen()
 	id, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: conv, AgentID: ag, Prompt: "你好", Source: []byte(`{"type":"web"}`)})
 	if err != nil {
@@ -148,53 +152,54 @@ func TestFailureBeforeModel(t *testing.T) {
 	}
 }
 
-type deliveryProbe struct {
-	*WebSink
-	deliver func()
-}
-
-func (s *deliveryProbe) Finish(context.Context, End) { s.deliver() }
-
-func TestFinishCommitsBeforeDelivery(t *testing.T) {
+func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
 	w, r := queuedRun(t)
 	ctx := t.Context()
+	r.Source = Source{Type: SourceFeishu, AppID: "cli_test", MessageID: "om_ask"}
 	if ok, err := w.start(ctx, r); err != nil || !ok {
 		t.Fatalf("start: %v %v", ok, err)
 	}
 	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
 	web.Event(agent.Event{Type: "text", Delta: "完成"}, nil)
-	calls := 0
-	sink := &deliveryProbe{web, func() {
-		calls++
-		assertState(t, w, r, StatusSucceeded, 1)
-		if got := scalar(t, w.Pool, `select string_agg(type,',' order by id) from live_events where run_id=$1`, r.ID); got != "run_start,text,files,run_end" {
-			t.Fatalf("events=%s", got)
-		}
-	}}
+	card := NewFeishuSink(newFakeFeishu(), w.Jobs, r.ID, "cli_test", "om_ask")
+	card.cardID = "om_card"
+	sink := TeeSink{card, web}
 	fileID := scalar(t, w.Pool, `insert into files (conversation_id,run_id,source,path,version,name,mime_type,size,sha256,content)
  values($1,$2,'output','outputs/r',1,'报告','text/plain',1,'digest','1') returning id`, r.ConversationID, r.ID)
 	delivered := []files.File{{ID: fileID, Name: "报告"}}
+	res := agent.RunResult{Text: "完成"}
 	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (type <> 'run_end')`)
-	if err := w.finish(ctx, r, sink, agent.RunResult{}, delivered); err == nil {
+	if err := w.finish(ctx, r, sink, res, delivered); err == nil {
 		t.Fatal("expected event write failure")
 	}
 	assertState(t, w, r, StatusRunning, 0)
-	if got := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and type='files'`, r.ID); got != "0" || calls != 0 {
-		t.Fatalf("files=%s deliveries=%d", got, calls)
+	if got := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and type='files'`, r.ID); got != "0" || countJobs(t, w.Pool, "feishu_reply") != 0 {
+		t.Fatalf("files=%s, delivery enqueued despite rollback", got)
 	}
 	if got := scalar(t, w.Pool, `select delivered::text from files where id=$1`, fileID); got != "false" {
 		t.Fatalf("file delivery survived rollback: %s", got)
 	}
 	execSQL(t, w.Pool, `alter table live_events drop constraint reject_end`)
-	if err := w.finish(ctx, r, sink, agent.RunResult{}, delivered); err != nil {
+	if err := w.finish(ctx, r, sink, res, delivered); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.finish(ctx, r, sink, agent.RunResult{}, delivered); err == nil {
+	if err := w.finish(ctx, r, sink, res, delivered); err == nil {
 		t.Fatal("duplicate finish succeeded")
 	}
 	assertState(t, w, r, StatusSucceeded, 1)
-	if calls != 1 {
-		t.Fatalf("deliveries=%d", calls)
+	if n := countJobs(t, w.Pool, "feishu_reply"); n != 1 {
+		t.Fatalf("deliveries=%d", n)
+	}
+
+	// 进程在交付前崩溃：新进程只凭队列里的任务完成交付，不需要执行时的内存状态。
+	args := jobArgs[FeishuReplyArgs](t, w.Pool, "feishu_reply")
+	f := newFakeFeishu()
+	worker := &FeishuReplyWorker{Feishu: f, Queries: query.New(w.Pool)}
+	if err := worker.Work(ctx, deliveryJob(args, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.delivered(); got != "patch om_card|reply_file "+r.ID+":file0" || !strings.Contains(f.patches["om_card"], "完成") {
+		t.Fatalf("delivered=%s card=%s", got, f.patches["om_card"])
 	}
 }
 
@@ -228,4 +233,7 @@ func TestInterruptedIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertState(t, w, r, StatusFailed, 1)
+	if n := countJobs(t, w.Pool, "feishu_reply"); n != 0 {
+		t.Fatalf("an already failed run enqueued %d deliveries", n)
+	}
 }
