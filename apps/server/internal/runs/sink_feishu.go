@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/feishu"
@@ -14,12 +16,17 @@ import (
 // 飞书对单条消息卡片的更新频率有限制，按此间隔节流更新可确保稳妥控制在限流阈值内。
 const patchInterval = 900 * time.Millisecond
 
+// 占位卡片发送失败后，在之后的刷新中最多再试这么多次（含第一次）。
+const placeholderTries = 3
+
 type FeishuSink struct {
-	feishu         *feishu.Service
-	appID, replyTo string
+	feishu                feishuSender
+	jobs                  Jobs
+	runID, appID, replyTo string
 
 	mu        sync.Mutex
 	cardID    string
+	tries     int
 	state     feishu.ReplyCardState
 	dirty     bool
 	lastFlush time.Time
@@ -30,22 +37,36 @@ type FeishuSink struct {
 	confirms  map[string]string
 }
 
-func NewFeishuSink(f *feishu.Service, appID, replyTo string) *FeishuSink {
+func NewFeishuSink(f feishuSender, jobs Jobs, runID, appID, replyTo string) *FeishuSink {
 	return &FeishuSink{
-		feishu: f, appID: appID, replyTo: replyTo, state: feishu.ReplyCardState{Streaming: true},
+		feishu: f, jobs: jobs, runID: runID, appID: appID, replyTo: replyTo, state: feishu.ReplyCardState{Streaming: true},
 		kick: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}), confirms: map[string]string{},
 	}
 }
 
 func (s *FeishuSink) Start(ctx context.Context) {
-	id, err := s.feishu.ReplyCard(ctx, s.appID, s.replyTo, feishu.ReplyCard(s.state))
-	if err != nil {
-		slog.Warn("could not send the placeholder card", "err", err)
-	}
+	s.placeholder(ctx)
 	s.mu.Lock()
-	s.cardID, s.lastFlush, s.started = id, time.Now(), true
+	s.lastFlush, s.started = time.Now(), true
 	s.mu.Unlock()
 	go s.loop()
+}
+
+// placeholder 用当前内容发出占位卡片。每次尝试用同一个 uuid：上次超时但其实已发出时，这次由飞书去重，不会多出一张卡片。
+func (s *FeishuSink) placeholder(ctx context.Context) {
+	s.mu.Lock()
+	s.tries++
+	card := feishu.ReplyCard(s.state)
+	s.mu.Unlock()
+	id, err := s.feishu.ReplyCard(ctx, s.appID, s.replyTo, card, msgUUID(s.runID, "card"))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil || id == "" {
+		slog.Warn("could not send the placeholder card", "run", s.runID, "err", err)
+		s.dirty = true
+		return
+	}
+	s.cardID = id
 }
 
 func (s *FeishuSink) Event(e agent.Event, describe Describe) {
@@ -96,9 +117,10 @@ func (s *FeishuSink) loop() {
 	}
 }
 
+// 失败时保留 dirty，下一个事件到来时再刷新。
 func (s *FeishuSink) flush(ctx context.Context) {
 	s.mu.Lock()
-	if !s.dirty || s.cardID == "" {
+	if !s.dirty || (s.cardID == "" && s.tries >= placeholderTries) {
 		s.mu.Unlock()
 		return
 	}
@@ -106,8 +128,15 @@ func (s *FeishuSink) flush(ctx context.Context) {
 	s.lastFlush = time.Now()
 	id, card := s.cardID, feishu.ReplyCard(s.state)
 	s.mu.Unlock()
+	if id == "" {
+		s.placeholder(ctx)
+		return
+	}
 	if err := s.feishu.PatchCard(ctx, s.appID, id, card); err != nil {
 		slog.Warn("patch failed", "err", err)
+		s.mu.Lock()
+		s.dirty = true
+		s.mu.Unlock()
 	}
 }
 
@@ -127,7 +156,8 @@ func (s *FeishuSink) Drain(ctx context.Context) error {
 	return nil
 }
 
-func (s *FeishuSink) Finish(ctx context.Context, end End) {
+// Finish 在 Drain 之后调用：刷新循环已停，交付任务改卡片时不会被晚到的流式更新覆盖。
+func (s *FeishuSink) Finish(ctx context.Context, tx pgx.Tx, end End) error {
 	text := end.Text
 	switch {
 	case end.Aborted && text == "":
@@ -138,28 +168,17 @@ func (s *FeishuSink) Finish(ctx context.Context, end End) {
 		text = "（没有回复内容）"
 	}
 	s.mu.Lock()
-	s.state = feishu.ReplyCardState{Text: text, Error: end.Error != "" && !end.Aborted}
-	s.dirty = true
 	id := s.cardID
 	s.mu.Unlock()
-	if id == "" {
-		if _, err := s.feishu.ReplyCard(ctx, s.appID, s.replyTo, feishu.ReplyCard(s.state)); err != nil {
-			slog.Warn("reply", "err", err)
-		}
-	} else {
-		s.flush(ctx)
-	}
-	for _, f := range end.Files {
-		if err := s.feishu.ReplyFile(ctx, s.appID, s.replyTo, f.Name, f.Data); err != nil {
-			slog.Warn("send file", "file", f.Name, "err", err)
-			msg := "文件「" + f.Name + "」没能发出来，可以在网页的对话里下载。"
-			_, _ = s.feishu.ReplyCard(ctx, s.appID, s.replyTo, feishu.ReplyCard(feishu.ReplyCardState{Text: msg, Error: true}))
-		}
-	}
+	_, err := s.jobs.InsertTx(ctx, tx, FeishuReplyArgs{
+		RunID: s.runID, AppID: s.appID, ReplyTo: s.replyTo, CardID: id,
+		Text: text, Error: end.Error != "" && !end.Aborted, Files: deliveryFiles(end.Files),
+	}, nil)
+	return err
 }
 
 func (s *FeishuSink) Show(ctx context.Context, c actions.ConfirmState) error {
-	id, err := s.feishu.ReplyCard(ctx, s.appID, s.replyTo, feishu.ConfirmCard(feishu.ConfirmState(c)))
+	id, err := s.feishu.ReplyCard(ctx, s.appID, s.replyTo, feishu.ConfirmCard(feishu.ConfirmState(c)), "")
 	if err != nil {
 		return err
 	}

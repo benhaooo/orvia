@@ -34,6 +34,7 @@ type Worker struct {
 	Tasks      *tasks.Service
 	Connectors *connectors.Service
 	Sandbox    *sandbox.Service
+	Jobs       Jobs
 
 	q       *query.Queries
 	mu      sync.Mutex

@@ -85,8 +85,10 @@ func (s *WebSink) flushText() {
 	}
 }
 
-func (s *WebSink) Start(context.Context)       {}
-func (s *WebSink) Finish(context.Context, End) {}
+func (s *WebSink) Start(context.Context) {}
+
+// 网页的结束事件由结束 run 的事务直接写入，这里无需另外交付。
+func (s *WebSink) Finish(context.Context, pgx.Tx, End) error { return nil }
 
 func (s *WebSink) Event(e agent.Event, describe Describe) {
 	s.mu.Lock()

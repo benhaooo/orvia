@@ -307,7 +307,7 @@ func (s *Service) sendAuthCard(ctx context.Context, c *query.Connector, userID, 
 	if recent {
 		return false, nil
 	}
-	if _, err := s.feishu.Send(ctx, appID, "open_id", openID, "interactive", feishu.ConnectorAuthCard(c.Name, link)); err != nil {
+	if _, err := s.feishu.Send(ctx, appID, "open_id", openID, "interactive", feishu.ConnectorAuthCard(c.Name, link), ""); err != nil {
 		return false, err
 	}
 	s.mu.Lock()

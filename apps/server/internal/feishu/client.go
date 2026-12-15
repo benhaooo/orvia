@@ -28,6 +28,18 @@ func Code(err error) int {
 	return 0
 }
 
+// 消息接口（发送、回复、更新卡片）里重试也不会成功的错误码：机器人不在群或能力未开、消息已撤回或删除、
+// 超过 14 天不能更新、接收者无效或不可用（离职、不在可用范围、屏蔽机器人、无发送权限）、群已解散、消息对机器人不可见或即将自毁。
+var permanentCodes = map[int]bool{
+	230002: true, 230006: true, 230011: true, 230013: true, 230029: true, 230031: true, 230034: true,
+	230035: true, 230050: true, 230053: true, 230110: true, 230111: true, 232009: true,
+}
+
+// Permanent 表示消息发送失败且重试无用；其余错误（网络、超时、限流 230020、服务端错误）可以重试。
+func Permanent(err error) bool {
+	return permanentCodes[Code(err)] || errors.Is(err, ErrNotConfigured)
+}
+
 // 表示当前用户令牌无法直接使用的飞书错误码：令牌无效、已过期，或用户从未授予对应 scope。
 var UserTokenUnusable = map[int]bool{99991663: true, 99991668: true, 99991677: true, CodeScopeMissing: true, 20005: true, 20026: true, 20037: true}
 

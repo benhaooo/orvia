@@ -22,7 +22,7 @@ import (
 	"orvia/internal/tools"
 )
 
-// 定时任务无人值守，无法等待确认。worker 统一投递结果。
+// 定时任务无人值守，无法等待确认；结果由交付任务统一发送。
 var unattendedExcluded = map[string]bool{"send_message": true, "create_scheduled_task": true, "manage_scheduled_task": true}
 
 func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
@@ -274,21 +274,24 @@ func (w *Worker) requester(ctx context.Context, r *run) (string, *tools.Identity
 }
 
 func (w *Worker) sinkFor(r *run, task *taskInfo, web *WebSink) Sink {
-	switch {
-	case r.Source.Type == SourceFeishu:
-		return TeeSink{NewFeishuSink(w.Feishu, r.Source.AppID, r.Source.MessageID), web}
-	case r.Source.Type == SourceScheduled && task != nil:
-		taskID := task.task.ID
-		return &ScheduledSink{
-			WebSink: web, Feishu: w.Feishu, Name: task.task.Name, Target: task.task.Target, OwnerOpenID: task.ownerOpenID,
-			OwnerName: task.ownerName, OnDone: func(ctx context.Context, ok bool) {
-				if err := w.Tasks.RecordResult(ctx, taskID, ok); err != nil {
-					slog.Warn("record task result", "err", err)
-				}
-			},
-		}
+	if p := w.platformSink(r, task); p != nil {
+		return TeeSink{p, web}
 	}
 	return web
+}
+
+// platformSink 返回来源平台的输出端，网页来源（或定时任务已被删除）时为 nil。
+func (w *Worker) platformSink(r *run, task *taskInfo) Sink {
+	switch {
+	case r.Source.Type == SourceFeishu:
+		return NewFeishuSink(w.Feishu, w.Jobs, r.ID, r.Source.AppID, r.Source.MessageID)
+	case r.Source.Type == SourceScheduled && task != nil:
+		return &ScheduledSink{
+			Jobs: w.Jobs, RunID: r.ID, TaskID: task.task.ID, Name: task.task.Name, Target: task.task.Target,
+			OwnerOpenID: task.ownerOpenID, OwnerName: task.ownerName,
+		}
+	}
+	return nil
 }
 
 func (w *Worker) taskInfo(ctx context.Context, taskID string) *taskInfo {

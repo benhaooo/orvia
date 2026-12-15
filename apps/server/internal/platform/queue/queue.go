@@ -41,6 +41,9 @@ const Background = "background"
 // Preview 队列用于生成文件预览（Office 转 PDF、表格解析），每个 worker 单并发串行处理，优先响应用户打开的文件。
 const Preview = "preview"
 
+// Delivery 队列承载外部平台的最终交付（飞书回复卡片、成品文件、定时任务结果），与执行任务分开限并发：平台缓慢或不可用时不占执行槽位和会话锁。
+const Delivery = "delivery"
+
 // UniqueWhileQueued 让同样参数的任务在排队或执行期间只有一个；已完成或已放弃的旧任务不会阻塞重新入队（例如技能被删后重装需要重新生成 profile）。
 var UniqueWhileQueued = river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
 	rivertype.JobStateAvailable, rivertype.JobStatePending,
@@ -52,9 +55,10 @@ const RunTimeout = 30 * time.Minute
 
 // Options 配置 River 客户端；未传 Workers 时仅用于入队（适用于仅作 gateway 的进程）。
 type Options struct {
-	Workers     *river.Workers
-	Periodic    []*river.PeriodicJob
-	Concurrency int
+	Workers             *river.Workers
+	Periodic            []*river.PeriodicJob
+	Concurrency         int
+	DeliveryConcurrency int
 }
 
 type Queue struct {
@@ -73,7 +77,10 @@ func New(pool *db.Pool, o Options) (*Queue, error) {
 	if o.Workers != nil {
 		cfg.Workers = o.Workers
 		cfg.PeriodicJobs = o.Periodic
-		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: max(o.Concurrency, 1)}, Background: {MaxWorkers: 1}, Preview: {MaxWorkers: 1}}
+		cfg.Queues = map[string]river.QueueConfig{
+			river.QueueDefault: {MaxWorkers: max(o.Concurrency, 1)}, Background: {MaxWorkers: 1}, Preview: {MaxWorkers: 1},
+			Delivery: {MaxWorkers: max(o.DeliveryConcurrency, 1)},
+		}
 	}
 	c, err := river.NewClient(riverpgxv5.New(pool), cfg)
 	if err != nil {

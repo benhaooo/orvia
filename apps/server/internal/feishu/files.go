@@ -152,27 +152,22 @@ func FileContent(fileKey string) string {
 	return string(b)
 }
 
-func (s *Service) ReplyFile(ctx context.Context, appID, messageID, name string, data []byte) error {
+// 重试时会重新上传：上传不去重，只多出一个用不到的 file_key；发送那一步靠 uuid 去重。
+func (s *Service) ReplyFile(ctx context.Context, appID, messageID, name string, data []byte, uuid string) error {
 	key, err := s.UploadFile(ctx, appID, name, data)
 	if err != nil {
 		return err
 	}
-	c, err := s.Client(appID)
-	if err != nil {
-		return err
-	}
-	return c.Do(ctx, Call{
-		Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reply",
-		Body: map[string]string{"msg_type": "file", "content": FileContent(key)},
-	}, nil)
+	_, err = s.reply(ctx, appID, messageID, "file", FileContent(key), uuid)
+	return err
 }
 
-func (s *Service) SendFile(ctx context.Context, appID, toType, toID, name string, data []byte) error {
+func (s *Service) SendFile(ctx context.Context, appID, toType, toID, name string, data []byte, uuid string) error {
 	key, err := s.UploadFile(ctx, appID, name, data)
 	if err != nil {
 		return err
 	}
-	_, err = s.Send(ctx, appID, toType, toID, "file", FileContent(key))
+	_, err = s.Send(ctx, appID, toType, toID, "file", FileContent(key), uuid)
 	return err
 }
 
