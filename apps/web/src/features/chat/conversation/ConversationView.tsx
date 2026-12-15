@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { panelVisible, usePanel } from "@/features/panel";
 import { PaneHeader } from "@/layout/PaneHeader";
@@ -11,6 +11,7 @@ import { convTitle, KIND_LABEL } from "../labels";
 import { useChat } from "../store";
 import { myOpenRuns } from "../timeline";
 import { FilesSheet } from "./Files";
+import { useFollowBottom } from "./followBottom";
 import { MessageList } from "./MessageList";
 
 /** 一个会话一个实例：换会话时由调用方用 key 重新挂载。 */
@@ -28,37 +29,7 @@ export function ConversationView({ id }: { id: string }) {
 
   useEffect(() => clear, [clear]);
 
-  // 停在底部时，内容变高（新消息、流式输出、图片加载）就跟着滚到底。
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  const anchor = useRef<{ node: Element; top: number } | null>(null);
-  function rememberPosition() {
-    const el = scroller.current;
-    if (!el) return;
-    const top = el.getBoundingClientRect().top;
-    const node = Array.from(el.querySelectorAll("[data-message-block]")).find(
-      (b) => b.getBoundingClientRect().bottom >= top,
-    );
-    if (node) {
-      stick.current = false;
-      anchor.current = { node, top: node.getBoundingClientRect().top };
-    }
-  }
-  useLayoutEffect(() => {
-    const saved = anchor.current;
-    if (saved && scroller.current && saved.node.isConnected)
-      scroller.current.scrollTop += saved.node.getBoundingClientRect().top - saved.top;
-    anchor.current = null;
-  });
-  const follow = useCallback((content: HTMLDivElement | null) => {
-    if (!content) return;
-    const ro = new ResizeObserver(() => {
-      const el = scroller.current;
-      if (el && stick.current) el.scrollTop = el.scrollHeight;
-    });
-    ro.observe(content);
-    return () => ro.disconnect();
-  }, []);
+  const { scrollerRef, contentRef, onScroll, toBottom, keepPosition } = useFollowBottom();
 
   const target =
     conv?.kind === "feishu_group"
@@ -113,22 +84,19 @@ export function ConversationView({ id }: { id: string }) {
         onOpenChange={setFilesOpen}
       />
       <div
-        ref={scroller}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
+        ref={scrollerRef}
+        onScroll={onScroll}
         className="page-scroll min-h-0 flex-1 overflow-y-auto"
       >
         {ready ? (
-          <div ref={follow}>
+          <div ref={contentRef}>
             {hasMore && (
               <div className="flex justify-center pt-3">
                 <Button
                   variant="ghost"
                   size="sm"
                   loading={loadingMore}
-                  onClick={() => void loadMore(rememberPosition)}
+                  onClick={() => void loadMore(keepPosition)}
                 >
                   加载更早消息
                 </Button>
@@ -151,7 +119,10 @@ export function ConversationView({ id }: { id: string }) {
               autoFocus
               running={running}
               attachments
-              onSend={(t, attached) => send(t, undefined, attached)}
+              onSend={(t, attached) => {
+                toBottom();
+                return send(t, undefined, attached);
+              }}
               onStop={() => void stop()}
               footer={[conv?.agentName, target].filter(Boolean).join(" · ")}
             />
