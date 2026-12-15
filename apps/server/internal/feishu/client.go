@@ -33,7 +33,11 @@ func Code(err error) int {
 var permanentCodes = map[int]bool{
 	230002: true, 230006: true, 230011: true, 230013: true, 230029: true, 230031: true, 230034: true,
 	230035: true, 230050: true, 230053: true, 230110: true, 230111: true, 232009: true,
+	CodeAppScopeMissing: true,
 }
+
+// 应用身份缺少接口所需的 scope（如上传文件要 im:resource:upload），要管理员在开放平台开通并发布版本，重试等不到。
+const CodeAppScopeMissing = 99991672
 
 // Permanent 表示消息发送失败且重试无用；其余错误（网络、超时、限流 230020、服务端错误）可以重试。
 func Permanent(err error) bool {

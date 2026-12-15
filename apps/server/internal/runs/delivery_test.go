@@ -206,6 +206,12 @@ func TestFeishuReplyPermanentFailures(t *testing.T) {
 			}
 			return nil
 		}, want: "reply %[1]s:reply|reply %[1]s:file0-failed"},
+		{name: "file upload not permitted", fail: func(op, _ string) error {
+			if op == "reply_file" {
+				return &feishu.Error{Code: feishu.CodeAppScopeMissing, Msg: "Access denied. One of the following scopes is required: [im:resource:upload, im:resource]."}
+			}
+			return nil
+		}, want: "reply %[1]s:reply|reply %[1]s:file0-failed"},
 		{name: "file gone", missingFile: true, want: "reply %[1]s:reply|reply %[1]s:file0-failed"},
 		{name: "question recalled", fail: func(op, _ string) error {
 			if op == "reply" {
