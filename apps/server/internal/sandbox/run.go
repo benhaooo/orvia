@@ -170,7 +170,7 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 	}
 	if live {
 		seat := &seat{conversationID: r.info.ConversationID, lastUsed: row.LastUsedAt}
-		sbx, err = r.s.withRoom(ctx, r.st, seat, func() (*Sandbox, error) { return c.Connect(ctx, row.SandboxID, r.st.idle()) })
+		sbx, err = r.s.withRoom(ctx, seat, waitForRoom, func() (*Sandbox, error) { return c.Connect(ctx, row.SandboxID, r.st.idle()) })
 		if errors.Is(err, ErrGone) {
 			sbx = nil
 		} else if err != nil {
@@ -179,7 +179,7 @@ func (r *Run) open(ctx context.Context) (*Sandbox, error) {
 	}
 	if sbx == nil {
 		seat := &seat{conversationID: r.info.ConversationID, create: &want}
-		sbx, err = r.s.withRoom(ctx, r.st, seat, func() (*Sandbox, error) {
+		sbx, err = r.s.withRoom(ctx, seat, waitForRoom, func() (*Sandbox, error) {
 			return c.Create(ctx, CreateOptions{
 				Template: r.st.Template, Idle: r.st.idle(), Network: r.st.Network,
 				AllowDomains: r.st.AllowDomains, Metadata: map[string]string{"app": "orvia", "conversationId": r.info.ConversationID},

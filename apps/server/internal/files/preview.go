@@ -80,7 +80,7 @@ func (s *Service) PreviewState(ctx context.Context, f query.PreviewFileRow) (Pre
 		if err := p.ready(ctx); err != nil {
 			return PreviewState{}, err
 		}
-		res, err := s.enqueuePreview(ctx, f.ID, priorityOpened, true)
+		res, err := s.enqueuePreview(ctx, f.ID, priorityOpened)
 		if err != nil {
 			return PreviewState{}, err
 		}

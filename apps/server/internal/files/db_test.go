@@ -6,18 +6,36 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/rivertype"
+	"github.com/jackc/pgx/v5"
 	"github.com/xuri/excelize/v2"
 
+	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
+	"orvia/internal/platform/queue"
 )
 
-type fakeJobs struct{ inserted []PreviewArgs }
+// queuedPreviews 返回某个文件排队中的预览任务优先级。
+func queuedPreviews(t *testing.T, pool *db.Pool, fileID string) []int {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), `select priority from river_job where kind = 'file_preview' and args->>'fileId' = $1
+		and state in ('available', 'scheduled', 'retryable') order by id`, fileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
 
-func (f *fakeJobs) Insert(_ context.Context, args river.JobArgs, _ *river.InsertOpts) (*rivertype.JobInsertResult, error) {
-	f.inserted = append(f.inserted, args.(PreviewArgs))
-	return &rivertype.JobInsertResult{Job: &rivertype.JobRow{}}, nil
+func countPreviews(t *testing.T, pool *db.Pool) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(t.Context(), `select count(*) from river_job where kind = 'file_preview'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 type noSandbox struct{}
@@ -44,9 +62,10 @@ func TestFilesAndPreview(t *testing.T) {
 		return sc
 	}
 	a := conversation()
-	jobs := &fakeJobs{}
+	jobs, err := queue.New(pool, queue.Options{})
+	must(err)
 	s := New(pool, noSandbox{})
-	s.Jobs = jobs
+	s.Jobs = jobs.Client
 
 	x := excelize.NewFile()
 	must(x.SetCellValue("Sheet1", "A1", "你好"))
@@ -59,13 +78,13 @@ func TestFilesAndPreview(t *testing.T) {
 		if !isNew || sheetFile.Version != 1 || sheetFile.Preview != PreviewSheet {
 			t.Fatalf("first save = %+v isNew=%v", sheetFile, isNew)
 		}
-		if len(jobs.inserted) != 1 || jobs.inserted[0].Opened || jobs.inserted[0].FileID != sheetFile.ID {
-			t.Fatalf("jobs = %+v, want one ingest job for the sheet", jobs.inserted)
+		if q := queuedPreviews(t, pool, sheetFile.ID); len(q) != 1 || q[0] != priorityOutput {
+			t.Fatalf("queued = %v, want one output-priority job for the sheet", q)
 		}
 		again, isNew, err := s.SaveOutput(ctx, a, "outputs/表.xlsx", buf.Bytes(), true)
 		must(err)
-		if isNew || again.ID != sheetFile.ID || len(jobs.inserted) != 1 {
-			t.Fatalf("same content saved again: %+v isNew=%v jobs=%d", again, isNew, len(jobs.inserted))
+		if q := queuedPreviews(t, pool, sheetFile.ID); isNew || again.ID != sheetFile.ID || len(q) != 1 {
+			t.Fatalf("same content saved again: %+v isNew=%v queued=%v", again, isNew, q)
 		}
 	})
 
@@ -77,11 +96,13 @@ func TestFilesAndPreview(t *testing.T) {
 		if st.Kind != PreviewSheet || st.Status != PreviewPending {
 			t.Fatalf("state = %+v, want sheet/pending", st)
 		}
-		opened := jobs.inserted[len(jobs.inserted)-1]
-		if !opened.Opened || opened.FileID != sheetFile.ID {
-			t.Fatalf("last job = %+v, want an opened job for the sheet", opened)
+		// 打开文件不新增任务，而是把排队中的那一个提到最前；反复打开（前端轮询）也只有这一个。
+		_, err = s.PreviewState(ctx, f)
+		must(err)
+		if q := queuedPreviews(t, pool, sheetFile.ID); len(q) != 1 || q[0] != priorityOpened {
+			t.Fatalf("queued after opening = %v, want one opened-priority job", q)
 		}
-		must(s.generatePreview(ctx, opened))
+		must(s.generatePreview(ctx, PreviewArgs{FileID: sheetFile.ID}))
 		f, err = s.PreviewFile(ctx, sheetFile.ID)
 		must(err)
 		st, err = s.PreviewState(ctx, f)
@@ -112,10 +133,10 @@ func TestFilesAndPreview(t *testing.T) {
 	})
 
 	t.Run("office without sandbox is unavailable and not queued", func(t *testing.T) {
-		before := len(jobs.inserted)
+		before := countPreviews(t, pool)
 		f, err := s.Upload(ctx, a, "周报.docx", []byte("doc"))
 		must(err)
-		if len(jobs.inserted) != before {
+		if countPreviews(t, pool) != before {
 			t.Fatal("queued a conversion although the sandbox is disabled")
 		}
 		row, err := s.PreviewFile(ctx, f.ID)

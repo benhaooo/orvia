@@ -21,11 +21,9 @@ const (
 	priorityInput  = 3
 )
 
-// PreviewArgs 为一个文件生成预览内容。文件入库时投递一次；员工打开时还没生成好，再带 Opened 投递一次排到最前。
-// 两个任务谁先执行谁生成，另一个看到已经生成就直接结束。
+// PreviewArgs 为一个文件生成预览内容。文件入库时投递；同一文件排队或执行期间只有一个任务，员工打开时把排队中的任务提到最前。
 type PreviewArgs struct {
 	FileID string `json:"fileId"`
-	Opened bool   `json:"opened,omitempty"`
 }
 
 func (PreviewArgs) Kind() string { return "file_preview" }
@@ -62,16 +60,30 @@ func (s *Service) queuePreview(ctx context.Context, f File, source string) {
 	if source == SourceInput {
 		priority = priorityInput
 	}
-	if _, err := s.enqueuePreview(ctx, f.ID, priority, false); err != nil {
+	if _, err := s.enqueuePreview(ctx, f.ID, priority); err != nil {
 		slog.Warn("queue preview", "file", f.ID, "err", err)
 	}
 }
 
-func (s *Service) enqueuePreview(ctx context.Context, fileID string, priority int, opened bool) (*rivertype.JobInsertResult, error) {
+func (s *Service) enqueuePreview(ctx context.Context, fileID string, priority int) (*rivertype.JobInsertResult, error) {
 	if s.Jobs == nil {
 		return nil, ErrNoConverter
 	}
-	return s.Jobs.Insert(ctx, PreviewArgs{FileID: fileID, Opened: opened}, &river.InsertOpts{Priority: priority})
+	res, err := s.Jobs.Insert(ctx, PreviewArgs{FileID: fileID}, &river.InsertOpts{Priority: priority})
+	if err != nil || !res.UniqueSkippedAsDuplicate || res.Job.Priority <= priority || res.Job.State == rivertype.JobStateRunning {
+		return res, err
+	}
+	// River 不能修改已入队任务的优先级：删掉还在排队的旧任务，按新优先级重新投递。
+	// 删除时旧任务恰好开始执行会返回 ErrJobRunning，这时让它跑完即可。
+	if _, err := s.Jobs.JobDelete(ctx, res.Job.ID); err != nil {
+		if errors.Is(err, rivertype.ErrJobRunning) {
+			return res, nil
+		}
+		if !errors.Is(err, rivertype.ErrNotFound) {
+			return nil, err
+		}
+	}
+	return s.Jobs.Insert(ctx, PreviewArgs{FileID: fileID}, &river.InsertOpts{Priority: priority})
 }
 
 func (s *Service) generatePreview(ctx context.Context, a PreviewArgs) error {

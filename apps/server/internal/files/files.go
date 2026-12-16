@@ -32,6 +32,7 @@ type Service struct {
 
 type Jobs interface {
 	Insert(ctx context.Context, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+	JobDelete(ctx context.Context, id int64) (*rivertype.JobRow, error)
 }
 
 // New 创建文件库。conv 用来把 Office 文件转成 PDF 预览，可以为 nil（这时 Office 文件不能预览）。

@@ -12,6 +12,9 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
+// 测试会把 roomPoll 调短。
+var roomPoll = 5 * time.Second
+
 // seat 代表并发运行上限中的一个名额占位。会话沙箱通过 sandboxes 表行占位：新建时先写入无 sandbox_id 的占位行（create != nil），
 // 恢复暂停沙箱时刷新 last_used_at；不属于任何会话的一次性沙箱（ephemeral）则写入 sandbox_ephemeral 表，有效期为 ephemeral。
 type seat struct {
@@ -23,11 +26,16 @@ type seat struct {
 	ephemeralID string
 }
 
-// withRoom 先抢占名额（名额满或服务端资源不足时最多等待重试 waitForRoom），随后在锁外执行 start。
+// withRoom 先抢占名额（名额满或服务端资源不足时最多等待重试 wait，wait 为 0 时只试一次），随后在锁外执行 start。
+// 每次抢占前重读配置，等待期间管理员调高上限对正在等的任务立即生效。
 // 若 start 失败会归还名额；一次性沙箱的名额在结束后通过 release 主动释放。
-func (s *Service) withRoom(ctx context.Context, st Settings, seat *seat, start func() (*Sandbox, error)) (*Sandbox, error) {
-	deadline := time.Now().Add(waitForRoom)
+func (s *Service) withRoom(ctx context.Context, seat *seat, wait time.Duration, start func() (*Sandbox, error)) (*Sandbox, error) {
+	deadline := time.Now().Add(wait)
 	for {
+		st, err := s.Settings(ctx)
+		if err != nil {
+			return nil, err
+		}
 		claimed, err := s.claim(ctx, st, seat)
 		if err != nil {
 			return nil, err
@@ -42,13 +50,13 @@ func (s *Service) withRoom(ctx context.Context, st Settings, seat *seat, start f
 				return nil, err
 			}
 		}
-		if time.Now().After(deadline) {
+		if !time.Now().Before(deadline) {
 			return nil, ErrNoCapacity
 		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-time.After(roomPoll):
 		}
 	}
 }

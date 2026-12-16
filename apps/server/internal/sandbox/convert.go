@@ -85,7 +85,9 @@ func (s *Service) ephemeral(ctx context.Context, purpose string, fn func(*Sandbo
 	}
 	c := st.client()
 	seat := &seat{ephemeral: ephemeralHold}
-	sbx, err := s.withRoom(ctx, st, seat, func() (*Sandbox, error) {
+	// 不在这里等名额：等待会吃掉调用方自己的超时（如转换的 3 分钟），超时错误又不算「名额满」。
+	// 名额满时立即返回 ErrBusy，由预览任务延后重试，等待期间也不占 worker。
+	sbx, err := s.withRoom(ctx, seat, 0, func() (*Sandbox, error) {
 		return c.Create(ctx, CreateOptions{
 			Template: st.Template, Idle: 3 * time.Minute, Network: NetworkClosed,
 			Metadata: map[string]string{"app": "orvia", "purpose": purpose},
