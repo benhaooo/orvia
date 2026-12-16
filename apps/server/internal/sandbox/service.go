@@ -127,11 +127,14 @@ type Input struct {
 	FileDays     int      `json:"fileDays"`
 }
 
+func trimURL(u string) string { return strings.TrimRight(strings.TrimSpace(u), "/") }
+
 var domainRe = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 
 func (in *Input) clean() error {
+	in.APIKey = strings.TrimSpace(in.APIKey)
 	for _, u := range []*string{&in.APIURL, &in.ProxyURL} {
-		*u = strings.TrimRight(strings.TrimSpace(*u), "/")
+		*u = trimURL(*u)
 		if *u == "" {
 			continue
 		}
@@ -178,6 +181,12 @@ func (in *Input) clean() error {
 func (s *Service) Save(ctx context.Context, in Input) (Settings, error) {
 	if err := in.clean(); err != nil {
 		return Settings{}, err
+	}
+	// 未保存过配置时，页面回显的是部署默认值（Settings 补上的），原样提交回来说明管理员沿用默认部署：
+	// 连接字段存空，读取时继续整套取部署默认值（含 API Key 和默认模板），不把它们拆开固化进库。
+	if in.APIKey == "" && s.def.APIURL != "" && in.APIURL == trimURL(s.def.APIURL) &&
+		in.ProxyURL == trimURL(s.def.ProxyURL) && in.Domain == strings.TrimSpace(s.def.Domain) {
+		in.APIURL, in.ProxyURL, in.Domain = "", "", ""
 	}
 	var key *string
 	if k := strings.TrimSpace(in.APIKey); k != "" {
