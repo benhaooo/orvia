@@ -14,14 +14,8 @@ import (
 	"orvia/internal/platform/queue"
 )
 
-// 任务优先级（数字越小越优先）：员工正在打开的文件 > 智能体做的成品 > 员工上传的附件。
-const (
-	priorityOpened = 1
-	priorityOutput = 2
-	priorityInput  = 3
-)
-
-// PreviewArgs 为一个文件生成预览内容。文件入库时投递；同一文件排队或执行期间只有一个任务，员工打开时把排队中的任务提到最前。
+// PreviewArgs 为一个文件生成预览内容。文件入库时投递，按先来后到执行；同一文件排队或执行期间只有一个任务，
+// 员工打开时只在没有任务（例如之前的任务失败放弃了）时补投。
 type PreviewArgs struct {
 	FileID string `json:"fileId"`
 }
@@ -51,39 +45,22 @@ func (w *PreviewWorker) Work(ctx context.Context, job *river.Job[PreviewArgs]) e
 }
 
 // queuePreview 在文件入库后投递预览任务。只有需要生成预览内容的方式才投递。
-func (s *Service) queuePreview(ctx context.Context, f File, source string) {
+func (s *Service) queuePreview(ctx context.Context, f File) {
 	p, generated := s.producers[f.Preview]
 	if !generated || s.Jobs == nil || p.ready(ctx) != nil {
 		return
 	}
-	priority := priorityOutput
-	if source == SourceInput {
-		priority = priorityInput
-	}
-	if _, err := s.enqueuePreview(ctx, f.ID, priority); err != nil {
+	if _, err := s.enqueuePreview(ctx, f.ID); err != nil {
 		slog.Warn("queue preview", "file", f.ID, "err", err)
 	}
 }
 
-func (s *Service) enqueuePreview(ctx context.Context, fileID string, priority int) (*rivertype.JobInsertResult, error) {
+// enqueuePreview 投递预览任务；同一文件已有任务在排队或执行时不会新增，返回的是那个任务。
+func (s *Service) enqueuePreview(ctx context.Context, fileID string) (*rivertype.JobInsertResult, error) {
 	if s.Jobs == nil {
 		return nil, ErrNoConverter
 	}
-	res, err := s.Jobs.Insert(ctx, PreviewArgs{FileID: fileID}, &river.InsertOpts{Priority: priority})
-	if err != nil || !res.UniqueSkippedAsDuplicate || res.Job.Priority <= priority || res.Job.State == rivertype.JobStateRunning {
-		return res, err
-	}
-	// River 不能修改已入队任务的优先级：删掉还在排队的旧任务，按新优先级重新投递。
-	// 删除时旧任务恰好开始执行会返回 ErrJobRunning，这时让它跑完即可。
-	if _, err := s.Jobs.JobDelete(ctx, res.Job.ID); err != nil {
-		if errors.Is(err, rivertype.ErrJobRunning) {
-			return res, nil
-		}
-		if !errors.Is(err, rivertype.ErrNotFound) {
-			return nil, err
-		}
-	}
-	return s.Jobs.Insert(ctx, PreviewArgs{FileID: fileID}, &river.InsertOpts{Priority: priority})
+	return s.Jobs.Insert(ctx, PreviewArgs{FileID: fileID}, nil)
 }
 
 func (s *Service) generatePreview(ctx context.Context, a PreviewArgs) error {

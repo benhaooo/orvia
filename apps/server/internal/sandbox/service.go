@@ -30,7 +30,6 @@ type Service struct {
 	pool *db.Pool
 	q    *query.Queries
 	box  *crypto.Box
-	def  config.Sandbox
 
 	Describe func(ctx context.Context, system, prompt string) (string, error)
 	Jobs     Jobs
@@ -38,8 +37,22 @@ type Service struct {
 	Files *files.Service
 }
 
-func New(pool *db.Pool, box *crypto.Box, def config.Sandbox) *Service {
-	return &Service{pool: pool, q: query.New(pool), box: box, def: def}
+func New(pool *db.Pool, box *crypto.Box) *Service {
+	return &Service{pool: pool, q: query.New(pool), box: box}
+}
+
+// ImportEnv 在首次启动时用 SANDBOX_* 环境变量建出沙箱配置行（没配沙箱地址时也建，只是不启用）；
+// 已有配置行时什么都不做，之后配置只由管理后台维护。
+func ImportEnv(ctx context.Context, q *query.Queries, box *crypto.Box, env config.Sandbox) error {
+	var key *string
+	if k := strings.TrimSpace(env.APIKey); k != "" {
+		sealed := box.Encrypt(k)
+		key = &sealed
+	}
+	return q.InitSandboxSettings(ctx, query.InitSandboxSettingsParams{
+		Enabled: env.APIURL != "", ApiUrl: trimURL(env.APIURL), ApiKey: key, ProxyUrl: trimURL(env.ProxyURL),
+		Domain: strings.TrimSpace(env.Domain), Template: strings.TrimSpace(env.Template),
+	})
 }
 
 type Settings struct {
@@ -63,13 +76,7 @@ type Settings struct {
 
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	row, err := s.q.SandboxSettings(ctx)
-	if db.NoRows(err) {
-		// 尚未保存过配置时，只要部署环境变量配置了沙箱服务地址就默认启用。
-		row = query.SandboxSetting{
-			Enabled: s.def.APIURL != "", Network: NetworkOpen, AllowDomains: []string{}, MaxRunning: 2, IdleMinutes: 10, KeepDays: 7,
-			MaxPaused: 20, FileDays: 90,
-		}
-	} else if err != nil {
+	if err != nil {
 		return Settings{}, err
 	}
 	st := Settings{
@@ -88,13 +95,6 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 			slog.Warn("sandbox api key cannot be decrypted (SECRET_KEY changed?)")
 		}
 	}
-	// 默认部署配置必须整套使用，不能拆开混用：把默认部署的 proxy、domain 或 key 配到自定义的服务地址上既无法工作，也会有密钥泄露风险。
-	if st.APIURL == "" {
-		st.APIURL, st.apiKey, st.ProxyURL, st.Domain = s.def.APIURL, s.def.APIKey, s.def.ProxyURL, s.def.Domain
-		if st.Template == "" {
-			st.Template = s.def.Template
-		}
-	}
 	st.HasKey = st.apiKey != ""
 	return st, nil
 }
@@ -111,13 +111,11 @@ func (st Settings) idle() time.Duration { return time.Duration(max(st.IdleMinute
 
 // Input 是管理后台提交的配置更新；APIKey 留空表示沿用已保存的密钥。
 type Input struct {
-	Enabled  bool   `json:"enabled"`
-	APIURL   string `json:"apiUrl"`
-	APIKey   string `json:"apiKey"`
-	ProxyURL string `json:"proxyUrl"`
-	Domain   string `json:"domain"`
-	// Template 仅在首次保存配置时生效，之后统一由规格配置（SaveSpecs）维护。
-	Template     string   `json:"template"`
+	Enabled      bool     `json:"enabled"`
+	APIURL       string   `json:"apiUrl"`
+	APIKey       string   `json:"apiKey"`
+	ProxyURL     string   `json:"proxyUrl"`
+	Domain       string   `json:"domain"`
 	Network      string   `json:"network"`
 	AllowDomains []string `json:"allowDomains"`
 	MaxRunning   int      `json:"maxRunning"`
@@ -144,7 +142,6 @@ func (in *Input) clean() error {
 		}
 	}
 	in.Domain = strings.TrimSpace(in.Domain)
-	in.Template = strings.TrimSpace(in.Template)
 	switch in.Network {
 	case NetworkOpen, NetworkAllowlist, NetworkClosed:
 	default:
@@ -182,33 +179,30 @@ func (s *Service) Save(ctx context.Context, in Input) (Settings, error) {
 	if err := in.clean(); err != nil {
 		return Settings{}, err
 	}
-	// 未保存过配置时，页面回显的是部署默认值（Settings 补上的），原样提交回来说明管理员沿用默认部署：
-	// 连接字段存空，读取时继续整套取部署默认值（含 API Key 和默认模板），不把它们拆开固化进库。
-	if in.APIKey == "" && s.def.APIURL != "" && in.APIURL == trimURL(s.def.APIURL) &&
-		in.ProxyURL == trimURL(s.def.ProxyURL) && in.Domain == strings.TrimSpace(s.def.Domain) {
-		in.APIURL, in.ProxyURL, in.Domain = "", "", ""
-	}
 	var key *string
-	if k := strings.TrimSpace(in.APIKey); k != "" {
-		sealed := s.box.Encrypt(k)
+	if in.APIKey != "" {
+		sealed := s.box.Encrypt(in.APIKey)
 		key = &sealed
-	} else if row, err := s.q.SandboxSettings(ctx); err == nil {
-		// 已存储的密钥只绑定原先的服务地址；若修改了 APIURL 且未提供新密钥，则不沿用旧密钥。
+	} else {
+		row, err := s.q.SandboxSettings(ctx)
+		if err != nil {
+			return Settings{}, err
+		}
+		// 已存的密钥只发给原来的服务地址：改了地址又没填新密钥时，不沿用旧密钥。
 		if row.ApiUrl == in.APIURL {
 			key = row.ApiKey
 		}
-	} else if !db.NoRows(err) {
-		// 此时继续保存会意外丢掉原本存着的密钥，必须中止并返回错误。
-		return Settings{}, err
 	}
-	_, err := s.q.UpsertSandboxSettings(ctx, query.UpsertSandboxSettingsParams{
-		Enabled: in.Enabled, ApiUrl: in.APIURL,
-		ApiKey: key, ProxyUrl: in.ProxyURL, Domain: in.Domain, Template: in.Template, Network: in.Network, AllowDomains: in.AllowDomains,
-		MaxRunning: int32(in.MaxRunning), IdleMinutes: int32(in.IdleMinutes), KeepDays: int32(in.KeepDays), MaxPaused: int32(in.MaxPaused),
-		FileDays: int32(in.FileDays),
+	n, err := s.q.UpdateSandboxSettings(ctx, query.UpdateSandboxSettingsParams{
+		Enabled: in.Enabled, ApiUrl: in.APIURL, ApiKey: key, ProxyUrl: in.ProxyURL, Domain: in.Domain,
+		Network: in.Network, AllowDomains: in.AllowDomains, MaxRunning: int32(in.MaxRunning), IdleMinutes: int32(in.IdleMinutes),
+		KeepDays: int32(in.KeepDays), MaxPaused: int32(in.MaxPaused), FileDays: int32(in.FileDays),
 	})
 	if err != nil {
 		return Settings{}, err
+	}
+	if n != 1 {
+		return Settings{}, fmt.Errorf("sandbox settings row missing (updated %d)", n)
 	}
 	return s.Settings(ctx)
 }

@@ -14,6 +14,7 @@ import (
 )
 
 // 一次性沙箱在并发上限里占的名额最多保留这么久，进程中途退出时名额也会到期自动归还。
+// 不能短于预览任务的时限（files.PreviewWorker 的 4 分钟），否则任务还在用沙箱，名额就被别人抢走了。
 const ephemeralHold = 4 * time.Minute
 
 const maxPDF = 50 << 20
@@ -33,9 +34,8 @@ func (s *Service) CanConvert(ctx context.Context) (bool, error) {
 }
 
 // ConvertToPDF 实现 files.Converter：在一次性沙箱里用 LibreOffice 把 Office 文件转成 PDF。
+// 防卡住的是转换命令自己的时限；开沙箱、传文件这些网络步骤由调用方的时限（预览任务 4 分钟）兜底。
 func (s *Service) ConvertToPDF(ctx context.Context, name string, data []byte) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
 	ext := strings.ToLower(path.Ext(name))
 	target := "pdf"
 	if spreadsheets[ext] {
@@ -85,7 +85,7 @@ func (s *Service) ephemeral(ctx context.Context, purpose string, fn func(*Sandbo
 	}
 	c := st.client()
 	seat := &seat{ephemeral: ephemeralHold}
-	// 不在这里等名额：等待会吃掉调用方自己的超时（如转换的 3 分钟），超时错误又不算「名额满」。
+	// 不在这里等名额：等待会吃掉调用方的时限，超时报出来的又不是「名额满」，预览任务就会当成失败。
 	// 名额满时立即返回 ErrBusy，由预览任务延后重试，等待期间也不占 worker。
 	sbx, err := s.withRoom(ctx, seat, 0, func() (*Sandbox, error) {
 		return c.Create(ctx, CreateOptions{

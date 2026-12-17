@@ -1,20 +1,20 @@
 -- name: SandboxSettings :one
 select * from sandbox_settings;
 
--- name: UpsertSandboxSettings :one
--- template（默认规格）仅在首次保存时写入；后续变更由 SetSandboxSpecs 负责更新。
-insert into sandbox_settings (enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains,
-  max_running, idle_minutes, keep_days, max_paused, file_days, updated_at)
-values (@enabled, @api_url, sqlc.narg('api_key'), @proxy_url, @domain, @template, @network, @allow_domains,
-  @max_running, @idle_minutes, @keep_days, @max_paused, @file_days, now())
-on conflict (id) do update set enabled = excluded.enabled, api_url = excluded.api_url, api_key = excluded.api_key,
-  proxy_url = excluded.proxy_url, domain = excluded.domain, network = excluded.network,
-  allow_domains = excluded.allow_domains, max_running = excluded.max_running, idle_minutes = excluded.idle_minutes,
-  keep_days = excluded.keep_days, max_paused = excluded.max_paused, file_days = excluded.file_days, updated_at = now()
-returning *;
+-- name: InitSandboxSettings :exec
+-- 首次启动时用部署环境变量建出唯一的配置行；已有配置行时不动，之后由管理后台维护。
+insert into sandbox_settings (enabled, api_url, api_key, proxy_url, domain, template)
+values (@enabled, @api_url, sqlc.narg('api_key'), @proxy_url, @domain, @template)
+on conflict (id) do nothing;
+
+-- name: UpdateSandboxSettings :execrows
+-- template（默认规格）由 SetSandboxSpecs 维护，这里不改。
+update sandbox_settings set enabled = @enabled, api_url = @api_url, api_key = sqlc.narg('api_key'),
+  proxy_url = @proxy_url, domain = @domain, network = @network, allow_domains = @allow_domains,
+  max_running = @max_running, idle_minutes = @idle_minutes, keep_days = @keep_days, max_paused = @max_paused,
+  file_days = @file_days, updated_at = now();
 
 -- name: SetSandboxSpecs :execrows
--- 要求配置行已存在（调用前 service 会先保存当前配置）。
 update sandbox_settings set specs = @specs, template = @template, updated_at = now();
 
 -- name: ConversationSandbox :one

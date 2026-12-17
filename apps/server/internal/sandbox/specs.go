@@ -3,13 +3,13 @@ package sandbox
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"orvia/internal/platform/apperr"
-	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
 
@@ -170,28 +170,13 @@ func (s *Service) SaveSpecs(ctx context.Context, in SpecsInput) (Settings, error
 		}
 		def = cur.Template
 	}
-	if err := s.ensureRow(ctx); err != nil {
+	raw, _ := json.Marshal(specs)
+	n, err := s.q.SetSandboxSpecs(ctx, query.SetSandboxSpecsParams{Specs: raw, Template: def})
+	if err != nil {
 		return Settings{}, err
 	}
-	raw, _ := json.Marshal(specs)
-	if _, err := s.q.SetSandboxSpecs(ctx, query.SetSandboxSpecsParams{Specs: raw, Template: def}); err != nil {
-		return Settings{}, err
+	if n != 1 {
+		return Settings{}, fmt.Errorf("sandbox settings row missing (updated %d)", n)
 	}
 	return s.Settings(ctx)
-}
-
-// ensureRow 在尚未保存过沙箱配置时，先把当前生效的默认配置落库，避免单独修改某一项时把其余默认值重置。
-func (s *Service) ensureRow(ctx context.Context) error {
-	if _, err := s.q.SandboxSettings(ctx); !db.NoRows(err) {
-		return err
-	}
-	st, err := s.Settings(ctx)
-	if err != nil {
-		return err
-	}
-	_, err = s.Save(ctx, Input{
-		Enabled: st.Enabled, Network: st.Network, AllowDomains: st.AllowDomains,
-		MaxRunning: st.MaxRunning, IdleMinutes: st.IdleMinutes, KeepDays: st.KeepDays, MaxPaused: st.MaxPaused, FileDays: st.FileDays,
-	})
-	return err
 }

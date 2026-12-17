@@ -16,6 +16,7 @@ import (
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/runs"
+	"orvia/internal/sandbox"
 	"orvia/internal/tasks"
 )
 
@@ -52,6 +53,9 @@ func Prepare(ctx context.Context, pool *db.Pool, cfg *config.Config, box *crypto
 		}
 
 		if err := importFeishuApp(ctx, q, cfg, box, agentID); err != nil {
+			return err
+		}
+		if err := sandbox.ImportEnv(ctx, q, box, cfg.Sandbox); err != nil {
 			return err
 		}
 		return models.ImportEnv(ctx, q, box, cfg.LLM)
