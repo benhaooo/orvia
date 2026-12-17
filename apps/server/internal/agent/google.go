@@ -48,12 +48,19 @@ func (m *googleModel) Stream(ctx context.Context, req Request, onDelta func(Delt
 	if req.System != "" {
 		body["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": req.System}}}
 	}
+	var tools []map[string]any
 	if len(req.Tools) > 0 {
 		decls := make([]map[string]any, len(req.Tools))
 		for i, t := range req.Tools {
 			decls[i] = map[string]any{"name": t.Name, "description": t.Description, "parametersJsonSchema": t.Parameters}
 		}
-		body["tools"] = []map[string]any{{"functionDeclarations": decls}}
+		tools = append(tools, map[string]any{"functionDeclarations": decls})
+	}
+	if req.WebSearch {
+		tools = append(tools, map[string]any{"google_search": map[string]any{}})
+	}
+	if len(tools) > 0 {
+		body["tools"] = tools
 	}
 	if m.maxTokens > 0 {
 		body["generationConfig"] = map[string]any{"maxOutputTokens": m.maxTokens}

@@ -103,11 +103,12 @@ func (r *Run) tools() []*agent.Tool {
 		{
 			Name: "present_files", Label: Labels["present_files"],
 			Description: "把 /workspace/outputs/ 里做好的文件交给员工：回复结束后，飞书里会发出这些文件，网页上会显示在回复下面。" +
-				"只交员工真正需要的成品（比如最终的 PPT），中间文件不用交。一次最多 10 个。",
+				"员工只会收到用它交付的文件。交员工真正需要的成品（比如最终的 PPT），一次最多 10 个。",
 			Parameters: agent.ObjectSchema(agent.Schema{
 				"paths": agent.Schema{"type": "array", "items": agent.Schema{"type": "string"}, "description": "outputs/ 里的文件路径"},
 			}, "paths"),
 			Sequential: true,
+			Wrapup:     true,
 			Execute:    r.presentFiles,
 		},
 	}
@@ -157,7 +158,7 @@ func (r *Run) saveToFeishu(ctx context.Context, args json.RawMessage) (agent.Res
 		if !strings.HasPrefix(full, outputsDir+"/") {
 			return agent.Result{}, fmt.Errorf("%s 不在 %s/ 里：先把文件放进 outputs/", full, outputsDir)
 		}
-		f, _, err := r.keep(ctx, sbx, full, false)
+		f, err := r.keep(ctx, sbx, full, false)
 		if NotFound(err) {
 			return agent.Result{}, fmt.Errorf("%s 不存在", full)
 		}
@@ -411,7 +412,7 @@ func (r *Run) presentFiles(ctx context.Context, args json.RawMessage) (agent.Res
 		if !strings.HasPrefix(full, outputsDir+"/") {
 			return agent.Result{}, fmt.Errorf("%s 不在 %s/ 里：先把成品放进 outputs/ 再交付", full, outputsDir)
 		}
-		f, _, err := r.keep(ctx, sbx, full, true)
+		f, err := r.keep(ctx, sbx, full, true)
 		if NotFound(err) {
 			return agent.Result{}, fmt.Errorf("%s 不存在", full)
 		}
@@ -429,7 +430,7 @@ func (r *Run) presentFiles(ctx context.Context, args json.RawMessage) (agent.Res
 		r.mu.Unlock()
 		names = append(names, f.Name)
 	}
-	return agent.Result{Text: "已交付：" + strings.Join(names, "、") + "。回复结束后会发给员工，回复里不用再贴文件内容。"}, nil
+	return agent.Result{Text: "已交付：" + strings.Join(names, "、") + "。回复结束后发给员工，回复里说明文件名和做了什么即可。"}, nil
 }
 
 // chineseDocs 补充中文文档的排版约定：具体操作技巧由技能提供（多为英文撰写），中文版式与字体规范由此处统一约束。
@@ -445,7 +446,8 @@ func prompt(st Settings, vision bool, list []runSkill) string {
 	b.WriteString("\n\n## 电脑\n\n你有一台 Linux 电脑（沙箱），用 bash、view、create_file、str_replace 在里面工作，工作目录 /workspace。\n\n")
 	b.WriteString("- 员工发来的文件在 /workspace/inputs/。\n")
 	b.WriteString("- 要交给员工的成品放在 /workspace/outputs/；脚本、草稿和中间文件放在 /workspace 的其他位置。\n")
-	b.WriteString("- 做完后用 present_files 交付成品，回复里用一两句话说明做了什么，不要重复文件内容。\n")
+	b.WriteString("- 员工只会收到用 present_files 交付的文件。成品做好后交付，回复里用一两句话说明做了什么、交付了哪些文件。\n")
+	b.WriteString("- 回复员工时用日常说法讲做了什么、结果怎样，比如「文件已经发给你了」「电脑暂时出了故障，稍后再试」；提到文件时说文件名。\n")
 	b.WriteString("- 已装好 Python 3.12（python-pptx、python-docx、openpyxl、pandas、matplotlib、pypdf、pdfplumber、reportlab、markitdown 等）、" +
 		"Node 22（pptxgenjs、docx、exceljs、react-icons、sharp、playwright）、pandoc、LibreOffice、.NET 9 和中文字体。\n")
 	b.WriteString(chineseDocs)

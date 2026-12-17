@@ -53,10 +53,18 @@ var Catalog = []Info{
 	{"list_scheduled_tasks", "查看定时任务", "列出员工自己的定时任务", "—", false},
 	{"manage_scheduled_task", "管理定时任务", "暂停、恢复、删除或立即运行自己的定时任务", "—", false},
 	{Computer, "电脑", "一台临时电脑（沙箱）：执行命令、读写文件，做 PPT、Word、Excel 并交付给员工", "—", false},
+	{WebSearch, "联网搜索", "用模型服务自带的搜索查公开信息，回答附出处", "—", false},
 }
 
 // Computer 为沙箱能力总开关（对应 bash、view、create_file、str_replace、present_files 等），实际工具由 sandbox 包构建。
 const Computer = "computer"
+
+// WebSearch 打开模型服务自带的联网搜索：搜索在模型服务端执行，不是本地工具，各协议的写法见 agent 包。
+const WebSearch = "web_search"
+
+// WebSearchPrompt 在打开联网搜索时拼到 system prompt 末尾。
+const WebSearchPrompt = "\n\n## 联网搜索\n\n公开信息（新闻、价格、政策、行业数据、产品资料等）优先联网搜索；公司内部的资料、流程、文档用接入系统的工具查。" +
+	"分不清时先查内部，再联网补充。回答里附上出处。\n"
 
 func Label(name string) string {
 	for _, t := range Catalog {

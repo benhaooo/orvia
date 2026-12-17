@@ -79,12 +79,16 @@ func (p *runProjection) messages(r query.Run) error {
 					if b.Text != "" {
 						p.items = append(p.items, &assistantItem{itemBase{"assistant", fmt.Sprintf("message-%s-%d-%d", r.ID, row.Seq, i)}, r.ID, b.Text, row.Seq})
 					}
-				case "toolCall":
+				case "toolCall", agent.BlockServerToolCall:
 					meta := agent.ToolMeta{Label: tools.Label(b.Name)}
 					if b.Meta != nil {
 						meta = *b.Meta
 					}
 					p.tool(b.ID, b.Name, b.Arguments, meta)
+				case agent.BlockServerToolResult:
+					if t := p.tools[b.ID]; t != nil {
+						t.complete(!b.IsError, b.Text, 0)
+					}
 				}
 			}
 		case agent.RoleToolResult:

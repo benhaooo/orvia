@@ -100,6 +100,45 @@ func TestToolSnapshotAndAuditTransaction(t *testing.T) {
 	}
 }
 
+func TestServerSearchIsAudited(t *testing.T) {
+	w, r := queuedRun(t)
+	describe := func(string) ToolInfo {
+		return ToolInfo{Label: "联网搜索", Desc: tooldesc.Desc{Kind: "read", Summary: "query"}}
+	}
+	m := agent.Message{Seq: 1, Role: agent.RoleAssistant, Content: agent.Content{
+		{Type: agent.BlockServerToolCall, Name: "web_search", ID: "srv", Arguments: map[string]any{"query": "北京天气"}},
+		{Type: agent.BlockServerToolResult, Name: "web_search", ID: "srv", Text: "1. 北京天气 https://w.example", Raw: []byte(`{"type":"web_search_tool_result"}`)},
+		{Type: "text", Text: "晴"},
+	}}
+	if err := w.recordMessage(t.Context(), r, m, describe); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, w.Pool, "select args->>'query' || ' | ' || output from audit_logs where run_id=$1 and tool='web_search'", r.ID); got != "北京天气 | 1. 北京天气 https://w.example" {
+		t.Fatal(got)
+	}
+	if got := scalar(t, w.Pool, "select data->'content'->0->'meta'->>'summary' from messages where run_id=$1", r.ID); got != "北京天气" {
+		t.Fatal(got)
+	}
+}
+
+// 回归：以前运行失败或被中止时，模型已经用 present_files 交付的文件也不发。
+func TestFailedRunStillDeliversPresentedFiles(t *testing.T) {
+	w, r := queuedRun(t)
+	f, _, err := files.New(w.Pool, nil).SaveOutput(t.Context(), files.Scope{ConversationID: r.ConversationID, RunID: r.ID}, "outputs/report.xlsx", []byte("x"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := w.start(t.Context(), r); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if err := w.finish(t.Context(), r, NewWebSink(w.Pool, r.ConversationID, r.ID), agent.RunResult{Error: "model failed"}, []files.File{f}); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, w.Pool, "select status || ' ' || (select delivered::text from files where run_id=runs.id) from runs where id=$1", r.ID); got != "failed true" {
+		t.Fatal(got)
+	}
+}
+
 func TestDeliveryOfSameFileInTwoRuns(t *testing.T) {
 	w, r := queuedRun(t)
 	service := files.New(w.Pool, nil)

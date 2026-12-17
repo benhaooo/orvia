@@ -23,8 +23,10 @@
 
 | `api` | 接口协议 | 示例 |
 | --- | --- | --- |
-| `openai` | Chat Completions | OpenAI、DeepSeek、通义、豆包、vLLM |
-| `anthropic` | Messages | Claude |
+| `openai` | Chat Completions | OpenAI、通义、豆包、vLLM |
+| `anthropic` | Messages | Claude、DeepSeek（`https://api.deepseek.com/anthropic`） |
 | `google` | Gemini | Gemini |
 
 对话历史存在 `messages.data`，采用与厂商无关的格式（`user`、`assistant`、`toolResult`、`compaction`），切换模型或协议后会话可继续。
+
+智能体打开「联网搜索」后，各协议按自己的标准写法声明搜索：`anthropic` 加 `web_search_20250305` 工具，`openai` 加 `web_search_options`，`google` 加 `google_search` 工具。服务不支持时由服务决定忽略还是报错；DeepSeek 只在 Anthropic 兼容接口上认这个写法。

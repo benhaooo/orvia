@@ -17,6 +17,7 @@ import (
 	"orvia/internal/files"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tooldesc"
 	"orvia/internal/sandbox"
 	"orvia/internal/tasks"
 	"orvia/internal/tools"
@@ -153,6 +154,9 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	descs := w.Connectors.Descs(ctx)
 	describe := func(name string) ToolInfo {
 		info := ToolInfo{Label: tools.Label(name), Desc: descs[name]}
+		if name == tools.WebSearch {
+			info.Desc = tooldesc.Desc{Kind: tooldesc.KindRead, Summary: "query"}
+		}
 		if l, ok := labels[name]; ok {
 			info.Label = l
 		} else if l, ok := sandbox.Labels[name]; ok {
@@ -179,13 +183,19 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	}
 	prompt := strings.Join(parts, "\n\n")
 
+	webSearch := slices.Contains(toolNames, tools.WebSearch)
+	system := ag.SystemPrompt + conn.Prompt + box.Prompt
+	if webSearch {
+		system += tools.WebSearchPrompt
+	}
 	res := agent.Run(ctx, agent.RunOptions{
-		MaxTurns: int(ag.MaxTurns),
-		Model:    llm,
-		System:   ag.SystemPrompt + conn.Prompt + box.Prompt + RunContext(kind, userName, taskCtx),
-		Tools:    toolset,
-		History:  modelHistory(history, cfg.Vision),
-		Seq:      seq,
+		MaxTurns:  int(ag.MaxTurns),
+		Model:     llm,
+		System:    system + RunContext(kind, userName, taskCtx),
+		Tools:     toolset,
+		WebSearch: webSearch,
+		History:   modelHistory(history, cfg.Vision),
+		Seq:       seq,
 		// 同一会话同时只执行一个 run，开始时读到的水位线就是最新值。
 		ImagePrunedBefore: int(conv.ImagePrunedBeforeSeq),
 		Room:              cfg.Room(),
@@ -214,7 +224,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	})
 	fctx, cancel := context.WithTimeout(bg, 2*time.Minute)
 	defer cancel()
-	return res, box.Finish(fctx, res.Error == "" && !res.Aborted), nil
+	return res, box.Finish(fctx), nil
 }
 
 func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) string {

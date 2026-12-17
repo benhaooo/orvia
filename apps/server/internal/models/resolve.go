@@ -193,10 +193,10 @@ func envProtocol(api, provider string) Protocol {
 	case "gemini":
 		return ProtocolGoogle
 	}
-	switch provider {
-	case "anthropic":
-		return ProtocolAnthropic
-	case "google", "gemini":
+	if p := presetOf(provider); p != nil && p.API != "" {
+		return p.API
+	}
+	if provider == "gemini" {
 		return ProtocolGoogle
 	}
 	return ProtocolOpenAI

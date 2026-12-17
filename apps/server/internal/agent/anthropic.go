@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -25,14 +26,19 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 		"messages":   cacheTail(m.convert(req.Messages)),
 		"stream":     true,
 	}
+	// 不传时 DeepSeek 等兼容服务默认开启思考，显式关闭以保持各服务行为一致。
+	body["thinking"] = map[string]any{"type": "disabled"}
 	if req.System != "" {
 		body["system"] = req.System
 	}
-	if len(req.Tools) > 0 {
-		tools := make([]map[string]any, len(req.Tools))
-		for i, t := range req.Tools {
-			tools[i] = map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Parameters}
-		}
+	tools := make([]map[string]any, 0, len(req.Tools)+1)
+	for _, t := range req.Tools {
+		tools = append(tools, map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Parameters})
+	}
+	if req.WebSearch {
+		tools = append(tools, map[string]any{"type": "web_search_20250305", "name": "web_search"})
+	}
+	if len(tools) > 0 {
 		body["tools"] = tools
 	}
 
@@ -62,10 +68,11 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 				Usage anthropicUsage `json:"usage"`
 			} `json:"message"`
 			ContentBlock struct {
-				Type string `json:"type"`
-				ID   string `json:"id"`
-				Name string `json:"name"`
-				Data string `json:"data"`
+				Type      string `json:"type"`
+				ID        string `json:"id"`
+				Name      string `json:"name"`
+				Data      string `json:"data"`
+				ToolUseID string `json:"tool_use_id"`
 			} `json:"content_block"`
 			Delta struct {
 				Type        string `json:"type"`
@@ -83,6 +90,9 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 		if json.Unmarshal(data, &ev) != nil {
 			return nil //nolint:nilerr // 跳过解析不了的事件，不中断整个流。
 		}
+		var raw struct {
+			ContentBlock json.RawMessage `json:"content_block"`
+		}
 		switch ev.Type {
 		case "message_start":
 			ev.Message.Usage.apply(msg.Usage)
@@ -95,6 +105,17 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 				b = Block{Type: "thinking", Thinking: "[Reasoning redacted]", ThinkingSignature: ev.ContentBlock.Data, Redacted: true}
 			case "tool_use":
 				b = Block{Type: "toolCall", ID: ev.ContentBlock.ID, Name: ev.ContentBlock.Name}
+			case "server_tool_use":
+				b = Block{Type: BlockServerToolCall, ID: ev.ContentBlock.ID, Name: ev.ContentBlock.Name}
+			default:
+				// 服务端工具的结果块（如 web_search_tool_result）一次性完整到达，没有增量。
+				if strings.HasSuffix(ev.ContentBlock.Type, "_tool_result") {
+					_ = json.Unmarshal(data, &raw)
+					b = serverResult(raw.ContentBlock, ev.ContentBlock.ToolUseID, msg.Content)
+					msg.Content = append(msg.Content, b)
+					onDelta(Delta{Server: &b})
+					return nil
+				}
 			}
 			msg.Content = append(msg.Content, b)
 			open[ev.Index] = &acc{block: len(msg.Content) - 1}
@@ -117,8 +138,15 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 				a.args.WriteString(ev.Delta.PartialJSON)
 			}
 		case "content_block_stop":
-			if a := open[ev.Index]; a != nil && msg.Content[a.block].Type == "toolCall" {
-				msg.Content[a.block].Arguments = parseArgs(a.args.String())
+			if a := open[ev.Index]; a != nil {
+				switch b := &msg.Content[a.block]; b.Type {
+				case "toolCall":
+					b.Arguments = parseArgs(a.args.String())
+				case BlockServerToolCall:
+					b.Arguments = parseArgs(a.args.String())
+					call := *b
+					onDelta(Delta{Server: &call})
+				}
 			}
 		case "message_delta":
 			if ev.Delta.StopReason != "" {
@@ -133,7 +161,7 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 		return nil
 	})
 	for i := range msg.Content {
-		if msg.Content[i].Type == "toolCall" && msg.Content[i].Arguments == nil {
+		if t := msg.Content[i].Type; (t == "toolCall" || t == BlockServerToolCall) && msg.Content[i].Arguments == nil {
 			msg.Content[i].Arguments = map[string]any{}
 		}
 	}
@@ -230,6 +258,13 @@ func (m *anthropicModel) convert(msgs []Message) []map[string]any {
 		case RoleAssistant:
 			var blocks []map[string]any
 			sameAPI := msg.API == APIAnthropic
+			// 服务端工具的调用和结果必须成对回传；中途被打断只有调用的，两块都不发。
+			answered := map[string]bool{}
+			for _, b := range msg.Content {
+				if b.Type == BlockServerToolResult && len(b.Raw) > 0 {
+					answered[b.ID] = true
+				}
+			}
 			for _, b := range msg.Content {
 				switch b.Type {
 				case "text":
@@ -252,6 +287,17 @@ func (m *anthropicModel) convert(msgs []Message) []map[string]any {
 						args = map[string]any{}
 					}
 					blocks = append(blocks, map[string]any{"type": "tool_use", "id": toolID(b.ID), "name": b.Name, "input": args})
+				case BlockServerToolCall:
+					if sameAPI && answered[b.ID] {
+						blocks = append(blocks, map[string]any{"type": "server_tool_use", "id": b.ID, "name": b.Name, "input": b.Arguments})
+					}
+				case BlockServerToolResult:
+					if sameAPI && answered[b.ID] {
+						var raw map[string]any
+						if json.Unmarshal(b.Raw, &raw) == nil {
+							blocks = append(blocks, raw)
+						}
+					}
 				}
 			}
 			add("assistant", blocks)
@@ -270,4 +316,44 @@ func (m *anthropicModel) convert(msgs []Message) []map[string]any {
 		}
 	}
 	return out
+}
+
+// serverResult 把服务端工具的结果块整理成 serverToolResult：原始块留作回传，标题、网址和摘要拼成可读文本。
+func serverResult(raw json.RawMessage, id string, content Content) Block {
+	b := Block{Type: BlockServerToolResult, ID: id, Raw: raw}
+	for _, c := range content {
+		if c.Type == BlockServerToolCall && c.ID == id {
+			b.Name = c.Name
+		}
+	}
+	var r struct {
+		Content json.RawMessage `json:"content"`
+	}
+	_ = json.Unmarshal(raw, &r)
+	var items []struct {
+		Title   string `json:"title"`
+		URL     string `json:"url"`
+		Snippet string `json:"snippet"`
+	}
+	if json.Unmarshal(r.Content, &items) != nil {
+		// 出错时 content 是 {type: "..._tool_result_error", error_code} 对象。
+		var e struct {
+			ErrorCode string `json:"error_code"`
+		}
+		_ = json.Unmarshal(r.Content, &e)
+		b.IsError, b.Text = true, "搜索失败："+e.ErrorCode
+		return b
+	}
+	var t strings.Builder
+	for i, it := range items {
+		fmt.Fprintf(&t, "%d. %s %s\n", i+1, it.Title, it.URL)
+		if s := strings.TrimSpace(it.Snippet); s != "" {
+			t.WriteString("   " + s + "\n")
+		}
+	}
+	b.Text = strings.TrimSpace(t.String())
+	if b.Text == "" {
+		b.Text = "没有搜到结果"
+	}
+	return b
 }
