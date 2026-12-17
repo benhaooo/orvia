@@ -90,6 +90,34 @@ func (q *Queries) DeleteExpiredEphemeral(ctx context.Context) error {
 	return err
 }
 
+const initSandboxSettings = `-- name: InitSandboxSettings :exec
+insert into sandbox_settings (enabled, api_url, api_key, proxy_url, domain, template)
+values ($1, $2, $3, $4, $5, $6)
+on conflict (id) do nothing
+`
+
+type InitSandboxSettingsParams struct {
+	Enabled  bool    `json:"enabled"`
+	ApiUrl   string  `json:"apiUrl"`
+	ApiKey   *string `json:"apiKey"`
+	ProxyUrl string  `json:"proxyUrl"`
+	Domain   string  `json:"domain"`
+	Template string  `json:"template"`
+}
+
+// 首次启动时用部署环境变量建出唯一的配置行；已有配置行时不动，之后由管理后台维护。
+func (q *Queries) InitSandboxSettings(ctx context.Context, arg InitSandboxSettingsParams) error {
+	_, err := q.db.Exec(ctx, initSandboxSettings,
+		arg.Enabled,
+		arg.ApiUrl,
+		arg.ApiKey,
+		arg.ProxyUrl,
+		arg.Domain,
+		arg.Template,
+	)
+	return err
+}
+
 const killSandboxRow = `-- name: KillSandboxRow :exec
 update sandboxes set killed_at = now() where conversation_id = $1
 `
@@ -282,7 +310,6 @@ type SetSandboxSpecsParams struct {
 	Template string          `json:"template"`
 }
 
-// 要求配置行已存在（调用前 service 会先保存当前配置）。
 func (q *Queries) SetSandboxSpecs(ctx context.Context, arg SetSandboxSpecsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setSandboxSpecs, arg.Specs, arg.Template)
 	if err != nil {
@@ -300,25 +327,19 @@ func (q *Queries) TouchSandbox(ctx context.Context, conversationID string) error
 	return err
 }
 
-const upsertSandboxSettings = `-- name: UpsertSandboxSettings :one
-insert into sandbox_settings (enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains,
-  max_running, idle_minutes, keep_days, max_paused, file_days, updated_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8,
-  $9, $10, $11, $12, $13, now())
-on conflict (id) do update set enabled = excluded.enabled, api_url = excluded.api_url, api_key = excluded.api_key,
-  proxy_url = excluded.proxy_url, domain = excluded.domain, network = excluded.network,
-  allow_domains = excluded.allow_domains, max_running = excluded.max_running, idle_minutes = excluded.idle_minutes,
-  keep_days = excluded.keep_days, max_paused = excluded.max_paused, file_days = excluded.file_days, updated_at = now()
-returning id, enabled, api_url, api_key, proxy_url, domain, template, network, allow_domains, max_running, idle_minutes, keep_days, max_paused, file_days, updated_at, specs
+const updateSandboxSettings = `-- name: UpdateSandboxSettings :execrows
+update sandbox_settings set enabled = $1, api_url = $2, api_key = $3,
+  proxy_url = $4, domain = $5, network = $6, allow_domains = $7,
+  max_running = $8, idle_minutes = $9, keep_days = $10, max_paused = $11,
+  file_days = $12, updated_at = now()
 `
 
-type UpsertSandboxSettingsParams struct {
+type UpdateSandboxSettingsParams struct {
 	Enabled      bool     `json:"enabled"`
 	ApiUrl       string   `json:"apiUrl"`
 	ApiKey       *string  `json:"apiKey"`
 	ProxyUrl     string   `json:"proxyUrl"`
 	Domain       string   `json:"domain"`
-	Template     string   `json:"template"`
 	Network      string   `json:"network"`
 	AllowDomains []string `json:"allowDomains"`
 	MaxRunning   int32    `json:"maxRunning"`
@@ -328,15 +349,14 @@ type UpsertSandboxSettingsParams struct {
 	FileDays     int32    `json:"fileDays"`
 }
 
-// template（默认规格）仅在首次保存时写入；后续变更由 SetSandboxSpecs 负责更新。
-func (q *Queries) UpsertSandboxSettings(ctx context.Context, arg UpsertSandboxSettingsParams) (SandboxSetting, error) {
-	row := q.db.QueryRow(ctx, upsertSandboxSettings,
+// template（默认规格）由 SetSandboxSpecs 维护，这里不改。
+func (q *Queries) UpdateSandboxSettings(ctx context.Context, arg UpdateSandboxSettingsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateSandboxSettings,
 		arg.Enabled,
 		arg.ApiUrl,
 		arg.ApiKey,
 		arg.ProxyUrl,
 		arg.Domain,
-		arg.Template,
 		arg.Network,
 		arg.AllowDomains,
 		arg.MaxRunning,
@@ -345,24 +365,8 @@ func (q *Queries) UpsertSandboxSettings(ctx context.Context, arg UpsertSandboxSe
 		arg.MaxPaused,
 		arg.FileDays,
 	)
-	var i SandboxSetting
-	err := row.Scan(
-		&i.ID,
-		&i.Enabled,
-		&i.ApiUrl,
-		&i.ApiKey,
-		&i.ProxyUrl,
-		&i.Domain,
-		&i.Template,
-		&i.Network,
-		&i.AllowDomains,
-		&i.MaxRunning,
-		&i.IdleMinutes,
-		&i.KeepDays,
-		&i.MaxPaused,
-		&i.FileDays,
-		&i.UpdatedAt,
-		&i.Specs,
-	)
-	return i, err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

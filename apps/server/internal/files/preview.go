@@ -63,7 +63,7 @@ func (s *Service) PreviewFile(ctx context.Context, fileID string) (query.Preview
 	return f, err
 }
 
-// PreviewState 返回文件的预览状态。预览内容还没生成时，投递一个最高优先级的任务，返回 pending。
+// PreviewState 返回文件的预览状态。预览内容还没生成时确保有一个预览任务，返回 pending。
 func (s *Service) PreviewState(ctx context.Context, f query.PreviewFileRow) (PreviewState, error) {
 	kind := PreviewOf(f.Name, f.Size)
 	st := PreviewState{Kind: kind, Status: PreviewReady}
@@ -80,7 +80,7 @@ func (s *Service) PreviewState(ctx context.Context, f query.PreviewFileRow) (Pre
 		if err := p.ready(ctx); err != nil {
 			return PreviewState{}, err
 		}
-		res, err := s.enqueuePreview(ctx, f.ID, priorityOpened)
+		res, err := s.enqueuePreview(ctx, f.ID)
 		if err != nil {
 			return PreviewState{}, err
 		}

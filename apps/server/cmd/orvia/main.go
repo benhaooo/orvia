@@ -109,7 +109,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	acts := actions.New(pool, hub)
 	ts := tasks.New(pool)
 	cs := connectors.New(pool, box, fs, cfg.PublicURL)
-	sbx := sandbox.New(pool, box, cfg.Sandbox)
+	sbx := sandbox.New(pool, box)
 	ms := models.New(pool, box)
 	sbx.Describe = ms.Complete
 	fl := files.New(pool, sbx)

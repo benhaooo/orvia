@@ -27,16 +27,11 @@ type seat struct {
 }
 
 // withRoom 先抢占名额（名额满或服务端资源不足时最多等待重试 wait，wait 为 0 时只试一次），随后在锁外执行 start。
-// 每次抢占前重读配置，等待期间管理员调高上限对正在等的任务立即生效。
 // 若 start 失败会归还名额；一次性沙箱的名额在结束后通过 release 主动释放。
 func (s *Service) withRoom(ctx context.Context, seat *seat, wait time.Duration, start func() (*Sandbox, error)) (*Sandbox, error) {
 	deadline := time.Now().Add(wait)
 	for {
-		st, err := s.Settings(ctx)
-		if err != nil {
-			return nil, err
-		}
-		claimed, err := s.claim(ctx, st, seat)
+		claimed, err := s.claim(ctx, seat)
 		if err != nil {
 			return nil, err
 		}
@@ -61,21 +56,25 @@ func (s *Service) withRoom(ctx context.Context, seat *seat, wait time.Duration, 
 	}
 }
 
-// claim 在持有全局 advisory lock 的单个事务内统计占用并抢占名额，确保跨进程并发启动的对话和一次性沙箱不会超卖名额。
-// 锁仅覆盖这两条数据库语句，实际创建沙箱在释放锁后进行。
-func (s *Service) claim(ctx context.Context, st Settings, seat *seat) (bool, error) {
+// claim 在持有全局 advisory lock 的单个事务内读上限、统计占用并抢占名额，确保跨进程并发启动的对话和一次性沙箱不会超卖名额；
+// 上限每次现读，等待中的任务也按管理员刚改的上限抢。锁只覆盖这几条数据库语句，实际创建沙箱在释放锁后进行。
+func (s *Service) claim(ctx context.Context, seat *seat) (bool, error) {
 	claimed := false
 	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		if err := q.LockSandboxRoom(ctx); err != nil {
 			return err
 		}
+		st, err := q.SandboxSettings(ctx)
+		if err != nil {
+			return err
+		}
 		conv := seat.conversationID
 		if conv == "" {
 			conv = "00000000-0000-0000-0000-000000000000"
 		}
-		n, err := q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{ConversationID: conv, IdleMinutes: int32(st.IdleMinutes)})
-		if err != nil || int(n) >= st.MaxRunning {
+		n, err := q.ActiveSandboxes(ctx, query.ActiveSandboxesParams{ConversationID: conv, IdleMinutes: st.IdleMinutes})
+		if err != nil || n >= st.MaxRunning {
 			return err
 		}
 		switch {

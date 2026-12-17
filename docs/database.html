@@ -295,7 +295,7 @@ const TABLES = [
     ["connector_id", "uuid", "pk fk", "", "connectors"], ["user_id", "uuid", "pk fk", "授权的员工", "users"],
     ["access_token", "text", "", "加密"], ["refresh_token", "text", "null", "加密"], ["expires_at", "timestamptz", "null", ""], ["scope", "text", "", ""], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
 
-  { id: "sandbox_settings", d: "box", cn: "沙箱设置", desc: "只有一行：沙箱服务的地址和密钥、规格（智能体可选的模板）和默认规格、默认网络策略，以及运行上限、暂停和销毁时间、文件保留天数。没保存过时用部署环境里的默认值。", cols: [
+  { id: "sandbox_settings", d: "box", cn: "沙箱设置", desc: "只有一行：沙箱服务的地址和密钥、规格（智能体可选的模板）和默认规格、默认网络策略，以及运行上限、暂停和销毁时间、文件保留天数。首次启动时由 SANDBOX_* 环境变量建出（没配沙箱时也建，只是不启用），之后只由管理后台修改。", cols: [
     ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["enabled", "boolean", "", "是否启用"], ["api_url", "text", "", "兼容 E2B 的控制地址"], ["api_key", "text", "null", "加密"],
     ["proxy_url", "text", "", "访问沙箱内部服务的入口"], ["domain", "text", "", "路由域名"], ["template", "text", "", "默认规格的模板"], ["specs", "jsonb", "", "规格：[{template, name, description}]"], ["network", "text", "", "open / allowlist / closed"],
     ["allow_domains", "text[]", "", "白名单域名"], ["max_running", "integer", "", "同时运行上限"], ["idle_minutes", "integer", "", "空闲多久暂停"], ["keep_days", "integer", "", "多久不用销毁"],

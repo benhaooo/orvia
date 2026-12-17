@@ -10,11 +10,23 @@ import (
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db/dbtest"
+	"orvia/internal/platform/db/query"
 )
 
 var deploymentSandbox = config.Sandbox{
 	APIURL: "https://cube.example.com/", APIKey: "deploy-key", ProxyURL: "https://proxy.example.com",
 	Domain: "sbx.example.com", Template: "tpl-default",
+}
+
+// newService 返回一个已按 env 完成首次启动导入的沙箱服务。
+func newService(t *testing.T, env config.Sandbox) *Service {
+	t.Helper()
+	pool := dbtest.Pool(t)
+	box := crypto.New("test")
+	if err := ImportEnv(context.Background(), query.New(pool), box, env); err != nil {
+		t.Fatal(err)
+	}
+	return New(pool, box)
 }
 
 // formOf 模拟管理后台：把读到的配置原样回填表单，API Key 留空。
@@ -26,42 +38,59 @@ func formOf(st Settings) Input {
 	}
 }
 
-func TestFirstSaveKeepsDeploymentDefaults(t *testing.T) {
+func TestEnvImportedOnceThenSavedAsIs(t *testing.T) {
 	ctx := context.Background()
-	s := New(dbtest.Pool(t), crypto.New("test"), deploymentSandbox)
+	s := newService(t, deploymentSandbox)
 
-	before, err := s.Settings(ctx)
+	st, err := s.Settings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := formOf(before)
+	if st.APIURL != "https://cube.example.com" || st.apiKey != "deploy-key" || st.Template != "tpl-default" || !st.Ready() {
+		t.Fatalf("imported = %+v key=%q", st, st.apiKey)
+	}
+
+	in := formOf(st)
 	in.MaxRunning = 5
-	after, err := s.Save(ctx, in)
+	saved, err := s.Save(ctx, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.apiKey != "deploy-key" || after.Template != "tpl-default" || !after.Ready() || after.MaxRunning != 5 {
-		t.Fatalf("after first save = %+v key=%q, want deployment key and template kept", after, after.apiKey)
+	if saved.apiKey != "deploy-key" || saved.Template != "tpl-default" || saved.MaxRunning != 5 {
+		t.Fatalf("saving the form as shown lost settings: %+v key=%q", saved, saved.apiKey)
 	}
 
-	// 再存一次（此时已有配置行）结果不变。
-	again, err := s.Save(ctx, formOf(after))
+	// 再次启动（环境变量变了）不覆盖后台改过的配置。
+	if err := ImportEnv(ctx, s.q, s.box, config.Sandbox{APIURL: "https://changed.example.com", APIKey: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.Settings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.apiKey != "deploy-key" || again.Template != "tpl-default" {
-		t.Fatalf("second save lost defaults: %+v", again)
+	if again.APIURL != "https://cube.example.com" || again.apiKey != "deploy-key" || again.MaxRunning != 5 {
+		t.Fatalf("restart overwrote settings: %+v key=%q", again, again.apiKey)
 	}
 
-	// 改用自己的服务地址时不能带走部署的密钥。
+	// 改了服务地址又没填新密钥时，不把旧密钥发给新地址。
 	in = formOf(again)
 	in.APIURL = "https://other.example.com"
-	own, err := s.Save(ctx, in)
+	moved, err := s.Save(ctx, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if own.apiKey != "" || own.HasKey {
-		t.Fatal("deployment key went to a custom sandbox address")
+	if moved.HasKey {
+		t.Fatal("the stored key went to a different sandbox address")
+	}
+}
+
+func TestNoSandboxEnvImportsDisabledRow(t *testing.T) {
+	st, err := newService(t, config.Sandbox{}).Settings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Enabled || st.Ready() || st.MaxRunning != 2 {
+		t.Fatalf("settings without SANDBOX_* = %+v, want a disabled row with defaults", st)
 	}
 }
 
@@ -69,13 +98,7 @@ func TestFirstSaveKeepsDeploymentDefaults(t *testing.T) {
 func fillRoom(t *testing.T, s *Service) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := s.Settings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	in := formOf(st)
-	in.MaxRunning = 1
-	if _, err := s.Save(ctx, in); err != nil {
+	if _, err := s.pool.Exec(ctx, `update sandbox_settings set max_running = 1`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.q.ClaimEphemeral(ctx, 600); err != nil {
@@ -84,7 +107,7 @@ func fillRoom(t *testing.T, s *Service) {
 }
 
 func TestConvertDoesNotWaitForRoom(t *testing.T) {
-	s := New(dbtest.Pool(t), crypto.New("test"), deploymentSandbox)
+	s := newService(t, deploymentSandbox)
 	fillRoom(t, s)
 
 	start := time.Now()
@@ -99,8 +122,7 @@ func TestConvertDoesNotWaitForRoom(t *testing.T) {
 
 func TestWaitingSeesRaisedLimit(t *testing.T) {
 	ctx := context.Background()
-	pool := dbtest.Pool(t)
-	s := New(pool, crypto.New("test"), deploymentSandbox)
+	s := newService(t, deploymentSandbox)
 	fillRoom(t, s)
 	roomPoll = 50 * time.Millisecond
 	t.Cleanup(func() { roomPoll = 5 * time.Second })
@@ -111,7 +133,7 @@ func TestWaitingSeesRaisedLimit(t *testing.T) {
 		done <- err
 	}()
 	time.Sleep(200 * time.Millisecond)
-	if _, err := pool.Exec(ctx, `update sandbox_settings set max_running = 2`); err != nil {
+	if _, err := s.pool.Exec(ctx, `update sandbox_settings set max_running = 2`); err != nil {
 		t.Fatal(err)
 	}
 	select {
