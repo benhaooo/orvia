@@ -74,13 +74,38 @@ func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, des
 	if m.Role == agent.RoleUser {
 		userID = r.UserID
 	}
-	if m.Role == agent.RoleAssistant {
+	var audits []query.InsertAuditParams
+	audit := func(tool string, argsOf map[string]any, output string, isError bool, ms *int32) error {
+		args, err := json.Marshal(argsOf)
+		if err != nil {
+			return err
+		}
+		out := []rune(output)
+		text := string(out[:min(len(out), 20_000)])
+		audits = append(audits, query.InsertAuditParams{RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID, Tool: tool, Args: args, Output: &text, IsError: isError, DurationMs: ms})
+		return nil
+	}
+	switch m.Role {
+	case agent.RoleAssistant:
+		calls := map[string]map[string]any{}
 		for i := range m.Content {
 			b := &m.Content[i]
-			if b.Type == "toolCall" {
+			switch b.Type {
+			case "toolCall", agent.BlockServerToolCall:
 				info := describe(b.Name)
 				b.Meta = &agent.ToolMeta{Label: info.Label, Kind: info.Desc.Kind, Summary: info.Desc.SummaryOf(b.Arguments)}
+				calls[b.ID] = b.Arguments
+			case agent.BlockServerToolResult:
+				// 服务端搜索没有单独的工具结果消息，在这里记审计。
+				if err := audit(b.Name, calls[b.ID], b.Text, b.IsError, nil); err != nil {
+					return err
+				}
 			}
+		}
+	case agent.RoleToolResult:
+		ms := int32(m.DurationMs)
+		if err := audit(m.ToolName, m.ToolArgs, m.Content[0].Text, m.IsError, &ms); err != nil {
+			return err
 		}
 	}
 	data, err := json.Marshal(m.Stored())
@@ -88,22 +113,20 @@ func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, des
 		return err
 	}
 	msg := query.InsertMessageParams{ConversationID: r.ConversationID, RunID: &r.ID, Seq: int32(m.Seq), Role: m.Role, UserID: userID, Data: data}
-	if m.Role != agent.RoleToolResult {
+	if len(audits) == 0 {
 		return w.q.InsertMessage(ctx, msg)
 	}
-	args, err := json.Marshal(m.ToolArgs)
-	if err != nil {
-		return err
-	}
-	output := []rune(m.Content[0].Text)
-	out := string(output[:min(len(output), 20_000)])
-	ms := int32(m.DurationMs)
 	return db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
 		if err := q.InsertMessage(ctx, msg); err != nil {
 			return err
 		}
-		return q.InsertAudit(ctx, query.InsertAuditParams{RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID, Tool: m.ToolName, Args: args, Output: &out, IsError: m.IsError, DurationMs: &ms})
+		for _, a := range audits {
+			if err := q.InsertAudit(ctx, a); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

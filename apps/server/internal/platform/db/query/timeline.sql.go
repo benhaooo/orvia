@@ -148,8 +148,8 @@ func (q *Queries) TimelineMerged(ctx context.Context, arg TimelineMergedParams) 
 
 const timelineMessages = `-- name: TimelineMessages :many
 select m.run_id, m.seq, m.role,
-  jsonb_build_object('content', (select jsonb_agg(b order by ord) from jsonb_array_elements(nullif(m.data->'content','null'::jsonb)) with ordinality as blk(b,ord)
-    where m.role in ('assistant','toolResult') and b->>'type' in ('text','toolCall')), 'toolCallId', m.data->'toolCallId',
+  jsonb_build_object('content', (select jsonb_agg(b - 'raw' order by ord) from jsonb_array_elements(nullif(m.data->'content','null'::jsonb)) with ordinality as blk(b,ord)
+    where m.role in ('assistant','toolResult') and b->>'type' in ('text','toolCall','serverToolCall','serverToolResult')), 'toolCallId', m.data->'toolCallId',
     'isError', m.data->'isError', 'durationMs', m.data->'durationMs')::jsonb as data
 from messages m where m.conversation_id = $1 and m.run_id = any($2::uuid[])
 order by m.seq

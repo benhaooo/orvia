@@ -40,6 +40,8 @@ type Request struct {
 	System   string
 	Messages []Message
 	Tools    []ToolSpec
+	// 打开模型服务自带的联网搜索，各协议按自己的标准写法声明；服务不支持时由服务决定忽略还是报错。
+	WebSearch bool
 }
 
 type ToolSpec struct {
@@ -71,6 +73,8 @@ func EnumProp(desc string, values ...string) Schema {
 type Delta struct {
 	Thinking bool
 	Text     string
+	// 服务端工具调用参数接收完（serverToolCall），或拿到结果（serverToolResult）时各推送一次。
+	Server *Block
 }
 
 // 流式生成一条 assistant 消息。接口本身不返回 error：请求失败会通过 StopReason=error（或 ctx 取消时为 aborted）体现在返回消息中，以便像正常轮次一样持久化。
@@ -92,7 +96,7 @@ func (c ModelConfig) Room() Room {
 }
 
 var defaultBaseURLs = map[string]string{
-	"deepseek":  "https://api.deepseek.com",
+	"deepseek":  "https://api.deepseek.com/anthropic",
 	"openai":    "https://api.openai.com/v1",
 	"anthropic": "https://api.anthropic.com",
 	"google":    "https://generativelanguage.googleapis.com/v1beta",
@@ -140,7 +144,7 @@ func resolveAPI(cfg ModelConfig) string {
 		return APIOpenAI
 	}
 	switch cfg.Provider {
-	case "anthropic":
+	case "anthropic", "deepseek":
 		return APIAnthropic
 	case "google", "gemini":
 		return APIGoogle

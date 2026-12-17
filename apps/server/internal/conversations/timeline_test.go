@@ -143,6 +143,26 @@ func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	}
 }
 
+// 回归：时间线查询只取 text 和 toolCall 块，模型服务端做的联网搜索在网页上看不到。
+func TestTimelineShowsServerSearch(t *testing.T) {
+	f := fixture(t)
+	r := f.run("查天气", runs.StatusSucceeded, `{"type":"web"}`)
+	f.message(r, 1, "user", `{"content":[{"type":"text","text":"查天气"}]}`)
+	f.message(r, 2, "assistant", `{"content":[`+
+		`{"type":"serverToolCall","id":"srv","name":"web_search","arguments":{"query":"北京天气"},"meta":{"label":"联网搜索","kind":"read","summary":"北京天气"}},`+
+		`{"type":"serverToolResult","id":"srv","name":"web_search","text":"1. 北京天气 https://w.example","raw":{"type":"web_search_tool_result","content":[{"encrypted_content":"big"}]}},`+
+		`{"type":"text","text":"晴"}]}`)
+	var search *toolItem
+	for _, it := range f.page(100, nil).Items {
+		if x, ok := it.(*toolItem); ok && x.ID == "srv" {
+			search = x
+		}
+	}
+	if search == nil || search.Label != "联网搜索" || search.Summary != "北京天气" || !search.Done || !search.OK || search.Output != "1. 北京天气 https://w.example" {
+		t.Fatalf("search step = %+v", search)
+	}
+}
+
 func TestTimelineLiveTail(t *testing.T) {
 	f := fixture(t)
 	id := f.run("查看", runs.StatusRunning, `{"type":"web"}`)

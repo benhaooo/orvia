@@ -32,6 +32,9 @@ func (m *openaiModel) Stream(ctx context.Context, req Request, onDelta func(Delt
 		// 部分网关要求当历史消息包含工具调用时，请求体必须显式带有 tools 字段。
 		body["tools"] = []any{}
 	}
+	if req.WebSearch {
+		body["web_search_options"] = map[string]any{}
+	}
 	if m.deepseek {
 		body["thinking"] = map[string]any{"type": "disabled"}
 	}

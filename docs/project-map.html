@@ -191,7 +191,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <!-- externals -->
         <rect class="b-ext" x="1070" y="70" width="150" height="100" rx="12"/>
         <text class="t" x="1088" y="100">模型</text>
-        <text class="t-sub" x="1088" y="122">OpenAI 兼容</text><text class="t-sub" x="1088" y="140">Anthropic · Gemini</text><text class="t-sub" x="1088" y="158">（DeepSeek 等）</text>
+        <text class="t-sub" x="1088" y="122">OpenAI 兼容</text><text class="t-sub" x="1088" y="140">Anthropic 兼容 · Gemini</text><text class="t-sub" x="1088" y="158">（DeepSeek 等）</text>
         <rect class="b-ext" x="1070" y="186" width="150" height="88" rx="12"/>
         <text class="t" x="1088" y="214">公司系统 · MCP</text>
         <text class="t-sub" x="1088" y="236">连接器：ERP、CRM、</text><text class="t-sub" x="1088" y="254">Notion、Jira …</text>
@@ -347,7 +347,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">模型</span></div><h3>调用循环开始</h3><p>模型流式输出，卡片约每秒更新一次。模型决定调用 <code>read_chat</code> 读昨天的群聊。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书开放平台</span></div><h3>以员工本人的身份读群聊</h3><p>用他授权过的令牌调用飞书；还没授权的话，机器人会私聊他一张授权卡片，并让模型如实说明。每次工具调用都会写进审计。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>发消息前先确认</h3><p>模型调用 <code>send_message</code>，worker 在群里回一张确认卡片，然后等待（最多 10 分钟）。员工点了「确认」，接入层把决定写进待确认表，worker 读到后才真正发出。</p></div></li>
-      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答；run 记为成功并记下用量。worker 在同一事务登记成品、发送结束通知并放入一个交付任务，随后释放会话。群成员再次打开会话时，网页从业务记录还原回复。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答；run 记为成功并记下用量。worker 在同一事务登记模型交付的成品、发送结束通知并放入一个交付任务，随后释放会话。群成员再次打开会话时，网页从业务记录还原回复。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>交付</h3><p>交付任务在独立队列里定稿卡片、回复成品。飞书暂时不可用时，任务按退避重试，每条消息带固定的 uuid 由飞书去重，已送达的内容不会重复发送。</p></div></li>
     </ol>
   </section>

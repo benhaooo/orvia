@@ -50,9 +50,10 @@ type PresetModel struct {
 
 // 只写核实过的模型参数（窗口以服务商报错为准）。没有核实的服务商只给地址，模型由管理员填写。
 var Presets = []Preset{
-	{Provider: ProviderDeepSeek, Name: "DeepSeek", API: ProtocolOpenAI, BaseURL: "https://api.deepseek.com", Models: []PresetModel{
-		{Name: "DeepSeek V4 Flash", Model: "deepseek-v4-flash", ContextWindow: 1_048_576, Price: &agent.Price{Input: 0.14, Output: 0.28, CacheRead: 0.0028}},
-		{Name: "DeepSeek V4 Pro", Model: "deepseek-v4-pro", ContextWindow: 1_048_576, Price: &agent.Price{Input: 0.435, Output: 0.87, CacheRead: 0.003625}},
+	// DeepSeek 只在 Anthropic 兼容接口上认标准的联网搜索写法；OpenAI 兼容接口会忽略它。价格取非高峰时段。
+	{Provider: ProviderDeepSeek, Name: "DeepSeek", API: ProtocolAnthropic, BaseURL: "https://api.deepseek.com/anthropic", Models: []PresetModel{
+		{Name: "DeepSeek Flash", Model: "deepseek-flash", ContextWindow: 1_048_576, Price: &agent.Price{Input: 0.15, Output: 0.6, CacheRead: 0.003}},
+		{Name: "DeepSeek V4 Pro", Model: "deepseek-v4-pro", ContextWindow: 1_048_576, Price: &agent.Price{Input: 0.66, Output: 1.98, CacheRead: 0.022}},
 	}},
 	{Provider: ProviderOpenAI, Name: "OpenAI", API: ProtocolOpenAI, BaseURL: "https://api.openai.com/v1"},
 	{Provider: ProviderAnthropic, Name: "Anthropic", API: ProtocolAnthropic, BaseURL: "https://api.anthropic.com"},

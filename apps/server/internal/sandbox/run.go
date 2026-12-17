@@ -253,13 +253,13 @@ func (r *Run) prepare(ctx context.Context, sbx *Sandbox, fresh bool) error {
 	return nil
 }
 
-// Finish 在本次运行结束时收尾：成功时把 outputs/ 中新增或修改的文件落库保存，并返回待交付的文件列表
-// （优先返回模型显式调用 present_files 交付的文件；若模型未交付任何文件，则自动交付所有新增或修改的文件）。
-func (r *Run) Finish(ctx context.Context, ok bool) []files.File {
+// Finish 在本次运行结束时收尾：把 outputs/ 中新增或修改的文件落库（沙箱重建后靠它恢复文件），返回模型用 present_files 交付的文件。
+// 运行失败或被中止时同样处理：模型交付过的文件照发。
+func (r *Run) Finish(ctx context.Context) []files.File {
 	r.mu.Lock()
 	sbx, presented := r.sbx, r.presented
 	r.mu.Unlock()
-	if sbx == nil || !ok {
+	if sbx == nil {
 		return nil
 	}
 	_ = r.s.q.TouchSandbox(ctx, r.info.ConversationID)
@@ -268,11 +268,6 @@ func (r *Run) Finish(ctx context.Context, ok bool) []files.File {
 		slog.Warn("list outputs", "conversation", r.info.ConversationID, "err", err)
 		return presented
 	}
-	done := map[string]bool{}
-	for _, f := range presented {
-		done[f.ID] = true
-	}
-	var changed []files.File
 	for _, e := range entries {
 		if e.Dir || e.Size > files.MaxSize || strings.HasPrefix(e.Name, ".") {
 			continue
@@ -282,28 +277,20 @@ func (r *Run) Finish(ctx context.Context, ok bool) []files.File {
 			latest.Size == e.Size && !e.Modified.After(latest.CreatedAt) {
 			continue
 		}
-		f, isNew, err := r.keep(ctx, sbx, e.Path, false)
-		if err != nil {
+		if _, err := r.keep(ctx, sbx, e.Path, false); err != nil {
 			slog.Warn("keep output", "path", e.Path, "err", err)
-			continue
-		}
-		// 只为仍有可能自动交付的文件保留内存中的文件内容，避免无谓占用内存。
-		if isNew && !done[f.ID] && len(presented) == 0 && len(changed) < maxDelivered {
-			changed = append(changed, f)
 		}
 	}
-	if len(presented) > 0 || len(changed) == 0 {
-		return presented
-	}
-	return changed
+	return presented
 }
 
-func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered bool) (files.File, bool, error) {
+func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered bool) (files.File, error) {
 	data, err := sbx.ReadFile(ctx, full, files.MaxSize)
 	if err != nil {
-		return files.File{}, false, err
+		return files.File{}, err
 	}
-	return r.s.Files.SaveOutput(ctx, r.scope(), strings.TrimPrefix(full, workspace+"/"), data, delivered)
+	f, _, err := r.s.Files.SaveOutput(ctx, r.scope(), strings.TrimPrefix(full, workspace+"/"), data, delivered)
+	return f, err
 }
 
 func (r *Run) scope() files.Scope {

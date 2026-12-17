@@ -126,9 +126,11 @@ func estimate(msgs []Message) int {
 				n += utf8.RuneCountInString(b.Text) / 2
 			case "thinking":
 				n += utf8.RuneCountInString(b.Thinking) / 2
-			case "toolCall":
+			case "toolCall", BlockServerToolCall:
 				raw, _ := json.Marshal(b.Arguments)
 				n += (utf8.RuneCount(raw) + len(b.Name)) / 2
+			case BlockServerToolResult:
+				n += len(b.Raw) / 2
 			case "image":
 				if b.Data != "" {
 					n += imageTokens
@@ -250,9 +252,11 @@ func transcript(msgs []Message, earlier string, clip int) string {
 				text.WriteString(c.Text)
 			case "image":
 				images++
-			case "toolCall":
+			case "toolCall", BlockServerToolCall:
 				raw, _ := json.Marshal(c.Arguments)
 				fmt.Fprintf(&text, "\n【调用工具 %s】%s", c.Name, clipRunes(string(raw), 500))
+			case BlockServerToolResult:
+				fmt.Fprintf(&text, "\n【%s 的结果】%s", c.Name, clipRunes(c.Text, clip))
 			}
 		}
 		body := strings.TrimSpace(text.String())

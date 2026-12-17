@@ -97,7 +97,7 @@ func Load() (*Config, error) {
 			API:           env("LLM_API", ""),
 			Provider:      env("LLM_PROVIDER", "deepseek"),
 			BaseURL:       env("LLM_BASE_URL", ""),
-			Model:         env("LLM_MODEL", "deepseek-v4-flash"),
+			Model:         env("LLM_MODEL", "deepseek-flash"),
 			APIKey:        env("LLM_API_KEY", ""),
 			MaxTokens:     envInt("LLM_MAX_TOKENS", 0),
 			Vision:        env("LLM_VISION", "") == "true",

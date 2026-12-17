@@ -17,7 +17,9 @@ type Tool struct {
 	Parameters  map[string]any
 	// 若设为 true，只要模型本轮调用了该工具，整批工具调用都会串行逐个执行（例如需要用户确认的工具）。
 	Sequential bool
-	Execute    func(ctx context.Context, args json.RawMessage) (Result, error)
+	// 步数用完后的最后一次回复里仍会执行（例如交付文件）；其余工具调用在那次回复里被丢弃。
+	Wrapup  bool
+	Execute func(ctx context.Context, args json.RawMessage) (Result, error)
 }
 
 type Result struct {
@@ -61,6 +63,8 @@ type RunOptions struct {
 	Seq      int
 	Room     Room
 	MaxTurns int
+	// 打开模型服务自带的联网搜索，搜索在模型服务端执行，调用和结果记在 assistant 消息里。
+	WebSearch bool
 	// 若设置了 Inbox，每轮工具调用结束后都会拉取用户在执行期间新发来的消息，并在下次调用模型前加入对话。
 	// 若本轮即将结束（模型不再调用工具或步数已用完），则不再拉取，留待下一次独立运行处理。
 	Inbox func() []string
@@ -182,7 +186,22 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			return Message{}, err
 		}
 		msgs := append(append([]Message{}, convo...), extra...)
-		return o.Model.Stream(ctx, Request{System: o.System, Messages: msgs, Tools: specs}, onDelta), nil
+		return o.Model.Stream(ctx, Request{System: o.System, Messages: msgs, Tools: specs, WebSearch: o.WebSearch}, onDelta), nil
+	}
+	// 服务端工具（联网搜索）在流式回复中途开始和结束，按普通工具的开始、结束事件推给界面。
+	started := map[string]time.Time{}
+	server := func(b *Block) {
+		seq := o.Seq + len(res.Messages) + 1
+		if b.Type == BlockServerToolCall {
+			started[b.ID] = time.Now()
+			emit(Event{Type: "tool_start", Seq: seq, ToolCallID: b.ID, Name: b.Name, Args: b.Arguments})
+			return
+		}
+		e := Event{Type: "tool_end", Seq: seq, ToolCallID: b.ID, Name: b.Name, Output: b.Text, IsError: b.IsError}
+		if t, ok := started[b.ID]; ok {
+			e.DurationMs = time.Since(t).Milliseconds()
+		}
+		emit(e)
 	}
 
 	var last Message
@@ -192,6 +211,10 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		}
 		text := ""
 		am, err := ask(nil, func(d Delta) {
+			if d.Server != nil {
+				server(d.Server)
+				return
+			}
 			if d.Thinking {
 				emit(Event{Type: "thinking", Delta: d.Text})
 				return
@@ -239,9 +262,13 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			}
 		}
 		if turn == maxTurns-1 && ctx.Err() == nil {
-			// 步数耗尽时仍在调用工具：再追加一次模型调用要求立即停止并汇报进度，确保最终以助手回复而非工具结果收尾；此次即便返回工具调用也不会执行。
+			// 步数耗尽时仍在调用工具：再追加一次模型调用要求收尾并汇报进度。这次回复里只执行收尾工具（如交付文件），其余工具调用丢弃。
 			text := ""
-			am, err := ask([]Message{UserMessage(outOfTurns)}, func(d Delta) {
+			am, err := ask([]Message{UserMessage(outOfTurnsNote(o.Tools))}, func(d Delta) {
+				if d.Server != nil {
+					server(d.Server)
+					return
+				}
 				if d.Thinking {
 					return
 				}
@@ -253,15 +280,16 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			}
 			kept := Content{}
 			for _, b := range am.Content {
-				if b.Type != "toolCall" {
+				if b.Type != "toolCall" || (tools[b.Name] != nil && tools[b.Name].Wrapup) {
 					kept = append(kept, b)
 				}
 			}
 			am.Content = kept
-			if am.StopReason == StopToolUse {
+			calls := am.ToolCalls()
+			if am.StopReason == StopToolUse && len(calls) == 0 {
 				am.StopReason = StopDone
 			}
-			if (am.StopReason == StopDone || am.StopReason == StopLength) && strings.TrimSpace(am.Text()) == "" {
+			if am.StopReason != StopError && am.StopReason != StopAborted && strings.TrimSpace(am.Text()) == "" {
 				am.Content = append(am.Content, Block{Type: "text", Text: "这次能用的步骤用完了，事情还没做完。回复「继续」我接着做。"})
 				emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: am.Text(), Text: am.Text()})
 			}
@@ -269,6 +297,13 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 				return failed(err)
 			}
 			last = am
+			// 回复文字已经写好，收尾工具的结果不再交给模型，运行以工具结果结束。
+			for _, r := range execute(ctx, calls, tools, func(e Event) { e.Seq = am.Seq; emit(e) }) {
+				if err := record(&r); err != nil {
+					return failed(err)
+				}
+				emit(Event{Type: "tool_end", ToolCallID: r.ToolCallID, Name: r.ToolName, Args: r.ToolArgs, Output: r.Content[0].Text, Details: r.Details, IsError: r.IsError, DurationMs: r.DurationMs})
+			}
 		}
 	}
 
@@ -285,8 +320,20 @@ const fewTurnsLeft = 5
 
 const fewTurnsNote = "\n\n（系统提示：这次回复只剩 %d 步了。请尽快收尾：先把已经做好的成品交付，再说明完成了什么、还差什么。）"
 
-const outOfTurns = "（系统提示：这次能用的步骤已经用完，不能再调用工具。请直接回复：已经完成了什么、还差什么、" +
-	"做到一半的文件在哪里，以及员工接下来可以怎么让你继续。）"
+// 步数用完时追加的收尾要求；智能体有收尾工具（如交付文件）时提示它在这次回复里一并调用。
+func outOfTurnsNote(tools []*Tool) string {
+	var names []string
+	for _, t := range tools {
+		if t.Wrapup {
+			names = append(names, t.Name)
+		}
+	}
+	if len(names) == 0 {
+		return "（系统提示：这次的步数已经用完，这是最后一次回复。直接写总结：完成了什么、还差什么。）"
+	}
+	return "（系统提示：这次的步数已经用完，这是最后一次回复。已经做好的成果用 " + strings.Join(names, "、") +
+		" 交给员工，同时写总结：完成了什么、还差什么。）"
+}
 
 // 执行单轮内的工具调用：除非其中包含需串行的工具，否则并发执行，并按原调用顺序返回结果。
 func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit func(Event)) []Message {

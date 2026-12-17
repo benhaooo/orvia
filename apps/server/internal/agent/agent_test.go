@@ -126,7 +126,7 @@ func TestOpenAILoop(t *testing.T) {
 	}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	m, err := NewModel(ModelConfig{Provider: "deepseek", Model: "deepseek-v4-flash", BaseURL: srv.URL, APIKey: "key", Price: Price{Input: 0.14, Output: 0.28, CacheRead: 0.0028}})
+	m, err := NewModel(ModelConfig{API: "openai", Provider: "deepseek", Model: "deepseek-flash", BaseURL: srv.URL, APIKey: "key", Price: Price{Input: 0.14, Output: 0.28, CacheRead: 0.0028}})
 	if err != nil {
 		t.Fatal(err)
 	}

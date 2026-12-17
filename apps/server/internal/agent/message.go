@@ -3,13 +3,14 @@
 // 消息以 JSON 形式存储在 messages.data 中：
 //
 //	user:       { role, content: [{type:"text", text}], timestamp }
-//	assistant:  { role, content: [text | thinking | toolCall], api, provider, model, usage, stopReason, errorMessage?, timestamp }
+//	assistant:  { role, content: [text | thinking | toolCall | serverToolCall | serverToolResult], api, provider, model, usage, stopReason, errorMessage?, timestamp }
 //	toolResult: { role, toolCallId, toolName, content: [{type:"text", text} | {type:"image", data, mimeType}], details?, isError, timestamp }
 //
 // 图片数据均为 base64 编码。
 package agent
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 )
@@ -38,7 +39,7 @@ type ToolMeta struct {
 
 type Block struct {
 	Meta *ToolMeta `json:"meta,omitempty"`
-	// 块类型：text | thinking | toolCall | image
+	// 块类型：text | thinking | toolCall | image | serverToolCall | serverToolResult
 	Type string `json:"type"`
 
 	Text string `json:"text,omitempty"`
@@ -54,7 +55,18 @@ type Block struct {
 
 	Data     string `json:"data,omitempty"`
 	MimeType string `json:"mimeType,omitempty"`
+
+	// serverToolResult：Raw 是提供商返回的原始结果块，只原样回传给同一种 API；Text 是标题、网址和摘要的可读版本，
+	// 用于界面、审计和上下文压缩。ID 与对应 serverToolCall 的 ID 相同。
+	Raw     json.RawMessage `json:"raw,omitempty"`
+	IsError bool            `json:"isError,omitempty"`
 }
+
+// 模型服务自己执行的工具（联网搜索）：调用和结果都在同一条 assistant 消息里，不经过工具循环。
+const (
+	BlockServerToolCall   = "serverToolCall"
+	BlockServerToolResult = "serverToolResult"
+)
 
 type Content []Block
 

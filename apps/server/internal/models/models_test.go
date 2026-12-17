@@ -44,11 +44,13 @@ func TestModelInputLimits(t *testing.T) {
 
 func TestEnvProtocol(t *testing.T) {
 	cases := map[[2]string]Protocol{
-		{"", "deepseek"}:  ProtocolOpenAI,
-		{"", "anthropic"}: ProtocolAnthropic,
-		{"", "gemini"}:    ProtocolGoogle,
-		{"gemini", ""}:    ProtocolGoogle,
-		{"openai", "x"}:   ProtocolOpenAI,
+		{"", "deepseek"}:       ProtocolAnthropic,
+		{"openai", "deepseek"}: ProtocolOpenAI,
+		{"", "qwen"}:           ProtocolOpenAI,
+		{"", "anthropic"}:      ProtocolAnthropic,
+		{"", "gemini"}:         ProtocolGoogle,
+		{"gemini", ""}:         ProtocolGoogle,
+		{"openai", "x"}:        ProtocolOpenAI,
 	}
 	for in, want := range cases {
 		if got := envProtocol(in[0], in[1]); got != want {
@@ -200,7 +202,7 @@ func TestImportEnvOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := s.Resolve(ctx, nil)
-	if err != nil || cfg.APIKey != "env-key" || cfg.BaseURL != "https://api.deepseek.com" || cfg.ContextWindow != 1_048_576 || cfg.Price.Output == 0 {
+	if err != nil || cfg.APIKey != "env-key" || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.API != "anthropic" || cfg.ContextWindow != 1_048_576 || cfg.Price.Output == 0 {
 		t.Fatalf("imported: %+v %v", cfg, err)
 	}
 	llm.APIKey = "changed"

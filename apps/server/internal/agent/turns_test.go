@@ -13,7 +13,7 @@ func (m *toolLover) Stream(_ context.Context, req Request, _ func(Delta)) Messag
 	m.calls++
 	last := req.Messages[len(req.Messages)-1]
 	content := Content{{Type: "toolCall", ID: "c", Name: "noop", Arguments: map[string]any{}}}
-	if last.Role == RoleUser && strings.Contains(last.Text(), "步骤已经用完") {
+	if last.Role == RoleUser && strings.Contains(last.Text(), "步数已经用完") {
 		content = append(Content{{Type: "text", Text: "做到一半：表格已生成，图表还没画。"}}, content...)
 	}
 	return Message{Role: RoleAssistant, Content: content, StopReason: StopToolUse}
@@ -32,6 +32,50 @@ func TestOutOfTurnsWrapsUp(t *testing.T) {
 	lastMsg := res.Messages[len(res.Messages)-1]
 	if len(lastMsg.ToolCalls()) != 0 || lastMsg.StopReason != StopDone {
 		t.Fatalf("wrap-up keeps tool calls or stop reason: %+v", lastMsg)
+	}
+}
+
+// 回归：以前步数用完时整条回复的工具调用都被丢弃，模型只能告诉员工「回复『交付文件』我再发」。
+func TestOutOfTurnsRunsWrapupTools(t *testing.T) {
+	m := &scripted{turn: func(n int, req Request) Message {
+		last := req.Messages[len(req.Messages)-1]
+		if !strings.Contains(last.Text(), "步数已经用完") {
+			return toolTurn("c", 10)
+		}
+		if !strings.Contains(last.Text(), "deliver") {
+			t.Errorf("wrap-up note does not name the wrap-up tool: %q", last.Text())
+		}
+		return Message{Role: RoleAssistant, StopReason: StopToolUse, Content: Content{
+			{Type: "text", Text: "表格已经发给你了，图表还没画。"},
+			{Type: "toolCall", ID: "d", Name: "deliver", Arguments: map[string]any{}},
+			{Type: "toolCall", ID: "n", Name: "noop", Arguments: map[string]any{}},
+		}}
+	}}
+	delivered, nooped := 0, 0
+	deliver := &Tool{Name: "deliver", Wrapup: true, Execute: func(context.Context, json.RawMessage) (Result, error) {
+		delivered++
+		return Text("已交付", nil)
+	}}
+	noop := &Tool{Name: "noop", Execute: func(context.Context, json.RawMessage) (Result, error) {
+		nooped++
+		return Text("ok", nil)
+	}}
+	res := Run(context.Background(), RunOptions{Model: m, Tools: []*Tool{noop, deliver}, Prompt: "做个表", MaxTurns: 2})
+	if delivered != 1 || nooped != 2 {
+		t.Fatalf("delivered %d, noop %d (want 1 and 2: only during the two normal turns)", delivered, nooped)
+	}
+	if res.Text != "表格已经发给你了，图表还没画。" || len(m.requests) != 3 {
+		t.Fatalf("text = %q after %d model calls", res.Text, len(m.requests))
+	}
+	wrap := res.Messages[len(res.Messages)-2]
+	if calls := wrap.ToolCalls(); len(calls) != 1 || calls[0].Name != "deliver" {
+		t.Fatalf("wrap-up keeps %+v", calls)
+	}
+	if last := res.Messages[len(res.Messages)-1]; last.Role != RoleToolResult || last.ToolCallID != "d" {
+		t.Fatalf("run ends with %+v", last)
+	}
+	if got := PrepareHistory(res.Messages); len(got) != len(res.Messages) {
+		t.Fatalf("history drops %d messages", len(res.Messages)-len(got))
 	}
 }
 
