@@ -15,7 +15,8 @@ type Tool struct {
 	Label       string
 	Description string
 	Parameters  map[string]any
-	// 若设为 true，只要模型本轮调用了该工具，整批工具调用都会串行逐个执行（例如需要用户确认的工具）。
+	// 若设为 true，该调用在同一批里单独执行：等排在它前面的调用都结束才开始，排在它后面的调用等它结束才开始
+	// （例如修改沙箱状态或需要用户确认的工具）。
 	Sequential bool
 	// 步数用完后的最后一次回复里仍会执行（例如交付文件）；其余工具调用在那次回复里被丢弃。
 	Wrapup  bool
@@ -335,14 +336,9 @@ func outOfTurnsNote(tools []*Tool) string {
 		" 交给员工，同时写总结：完成了什么、还差什么。）"
 }
 
-// 执行单轮内的工具调用：除非其中包含需串行的工具，否则并发执行，并按原调用顺序返回结果。
+// 执行单轮内的工具调用，按原调用顺序返回结果。需串行的调用把这一批切成几段：相邻的普通调用并发执行，
+// 需串行的调用单独执行，段与段之间按模型给出的顺序先后进行（例如先写脚本再运行、先生成文件再查看）。
 func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit func(Event)) []Message {
-	sequential := false
-	for _, c := range calls {
-		if t := tools[c.Name]; t != nil && t.Sequential {
-			sequential = true
-		}
-	}
 	out := make([]Message, len(calls))
 	run := func(i int) {
 		c := calls[i]
@@ -366,14 +362,13 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 		msg.ToolArgs, msg.DurationMs = c.Arguments, time.Since(start).Milliseconds()
 		out[i] = msg
 	}
-	if sequential {
-		for i := range calls {
-			run(i)
-		}
-		return out
-	}
 	var wg sync.WaitGroup
-	for i := range calls {
+	for i, c := range calls {
+		if t := tools[c.Name]; t != nil && t.Sequential {
+			wg.Wait()
+			run(i)
+			continue
+		}
 		wg.Go(func() {
 			run(i)
 		})
