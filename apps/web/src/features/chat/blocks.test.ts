@@ -28,7 +28,7 @@ describe("blocks.toBlocks", () => {
       kind: "reply",
       runId: "r1",
       live: true,
-      tools: [],
+      steps: [],
       parts: [],
       startedAt: "2026-12-13T00:00:02Z",
     });
@@ -90,6 +90,64 @@ describe("blocks.toBlocks", () => {
       startedAt: "2026-12-13T00:00:02Z",
       endedAt: "2026-12-13T00:00:03Z",
     });
+  });
+});
+
+const user = (id: number) =>
+  ev(id, { type: "user", data: { via: "web", text: "q", name: "Alice", userId: "u1" } }, "r1");
+const tool = (id: number, tid: string): UiEvent[] => [
+  ev(id, { type: "tool_start", data: { id: tid, name: "bash", label: "执行命令", args: null } }),
+  ev(id + 1, { type: "tool_end", data: { id: tid, name: "bash", ok: true, output: "", ms: 5 } }),
+];
+const text = (id: number, delta: string) => ev(id, { type: "text", data: { delta } });
+const kinds = (b: ReturnType<typeof build>[number]) =>
+  b.kind === "reply"
+    ? {
+        steps: b.steps.map((s) => (s.kind === "tool" ? `tool:${s.id}` : `note:${s.text}`)),
+        answer: replyText(b),
+      }
+    : null;
+
+describe("blocks reply process", () => {
+  it("keeps narration between tool calls in the process, in order, and only the tail as the answer", () => {
+    const blocks = build([
+      user(1),
+      ev(2, { type: "run_start", data: {} }),
+      text(3, "我先查一下"),
+      ...tool(4, "t1"),
+      text(6, "接下来修正脚本"),
+      ...tool(7, "t2"),
+      text(9, "## 已完成"),
+      ev(10, { type: "run_end", data: { aborted: false } }),
+    ]);
+    expect(kinds(blocks[1])).toEqual({
+      steps: ["note:我先查一下", "tool:t1", "note:接下来修正脚本", "tool:t2"],
+      answer: "## 已完成",
+    });
+  });
+
+  it("moves streamed text into the process once a tool call follows it", () => {
+    const events = [user(1), ev(2, { type: "run_start", data: {} }), text(3, "我先查一下")];
+    expect(kinds(build(events)[1])).toEqual({ steps: [], answer: "我先查一下" });
+    expect(kinds(build([...events, ...tool(4, "t1")])[1])).toEqual({
+      steps: ["note:我先查一下", "tool:t1"],
+      answer: "",
+    });
+  });
+
+  it("keeps confirm cards out of the process", () => {
+    const blocks = build([
+      user(1),
+      text(2, "需要你确认"),
+      ev(3, {
+        type: "confirm",
+        data: { actionId: "a1", title: "发消息", body: "b", status: "pending" },
+      }),
+      ...tool(4, "t1"),
+    ]);
+    const reply = blocks[1];
+    expect(reply.kind === "reply" && reply.parts.map((p) => p.kind)).toEqual(["confirm"]);
+    expect(kinds(reply)?.steps).toEqual(["note:需要你确认", "tool:t1"]);
   });
 });
 
