@@ -12,6 +12,7 @@ import { useChat } from "../store";
 import { myOpenRuns } from "../timeline";
 import { FilesSheet } from "./Files";
 import { useFollowBottom } from "./followBottom";
+import { JumpToBottom } from "./JumpToBottom";
 import { MessageList } from "./MessageList";
 
 /** 一个会话一个实例：换会话时由调用方用 key 重新挂载。 */
@@ -29,7 +30,8 @@ export function ConversationView({ id }: { id: string }) {
 
   useEffect(() => clear, [clear]);
 
-  const { scrollerRef, contentRef, onScroll, toBottom, keepPosition } = useFollowBottom();
+  const { scrollerRef, contentRef, onScroll, toBottom, jump, keepPosition, away } =
+    useFollowBottom();
 
   const target =
     conv?.kind === "feishu_group"
@@ -83,30 +85,33 @@ export function ConversationView({ id }: { id: string }) {
         open={filesOpen}
         onOpenChange={setFilesOpen}
       />
-      <div
-        ref={scrollerRef}
-        onScroll={onScroll}
-        className="page-scroll min-h-0 flex-1 overflow-y-auto"
-      >
-        {ready ? (
-          <div ref={contentRef}>
-            {hasMore && (
-              <div className="flex justify-center pt-3">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  loading={loadingMore}
-                  onClick={() => void loadMore(keepPosition)}
-                >
-                  加载更早消息
-                </Button>
-              </div>
-            )}
-            <MessageList persona={persona} />
-          </div>
-        ) : (
-          <Loading className="h-full" />
-        )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollerRef}
+          onScroll={onScroll}
+          className="page-scroll min-h-0 flex-1 overflow-y-auto"
+        >
+          {ready ? (
+            <div ref={contentRef}>
+              {hasMore && (
+                <div className="flex justify-center pt-3">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={loadingMore}
+                    onClick={() => void loadMore(keepPosition)}
+                  >
+                    加载更早消息
+                  </Button>
+                </div>
+              )}
+              <MessageList persona={persona} />
+            </div>
+          ) : (
+            <Loading className="h-full" />
+          )}
+        </div>
+        {ready && <JumpToBottom away={away} onJump={jump} />}
       </div>
       <div className="shrink-0 px-4 pt-1 pb-4 md:px-8">
         <div className="mx-auto max-w-[760px]">
