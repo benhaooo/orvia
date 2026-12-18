@@ -43,6 +43,14 @@ select id from conversations where id = $1 and user_id = $2 and kind = 'web' and
 -- name: SetConversationTitle :exec
 update conversations set title = $2 where id = $1;
 
+-- name: FirstRunPrompt :one
+select prompt from runs where conversation_id = $1 order by created_at, id limit 1;
+
+-- name: ReplaceDraftTitle :execrows
+-- 只替换发第一条消息时写入的截取标题；员工期间改过名或删了对话则不动。
+update conversations set title = @title
+where id = @id and title = @draft and deleted_at is null;
+
 -- name: TouchConversation :exec
 update conversations set updated_at = now() where id = $1;
 

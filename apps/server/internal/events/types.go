@@ -68,6 +68,10 @@ type RunEndData struct {
 	Usage   *agent.RunUsage `json:"usage,omitempty"`
 }
 
+type TitleData struct {
+	Title string `json:"title"`
+}
+
 func (UserData) eventType() string { return "user" }
 
 func (TextData) eventType() string { return "text" }
@@ -87,3 +91,5 @@ func (RunStartData) eventType() string { return "run_start" }
 func (RunMergedData) eventType() string { return "run_merged" }
 
 func (RunEndData) eventType() string { return "run_end" }
+
+func (TitleData) eventType() string { return "title" }

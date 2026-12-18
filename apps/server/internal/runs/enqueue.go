@@ -208,6 +208,9 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 			if err := q.SetConversationTitle(ctx, query.SetConversationTitleParams{ID: conv.ID, Title: &t}); err != nil {
 				return err
 			}
+			if err := e.queue.EnqueueTitle(ctx, tx, conv.ID, t); err != nil {
+				return err
+			}
 		}
 		if _, err := events.Emit(ctx, tx, conv.ID, &runID, source.User(text, &u.ID)); err != nil {
 			return err

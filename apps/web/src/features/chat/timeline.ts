@@ -155,6 +155,9 @@ export function apply(t: Timeline, ev: UiEvent): Timeline {
       if (i >= 0) items.push(...items.splice(i, 1));
       break;
     }
+    case "title":
+      // 标题显示在对话列表里，由 store 收到事件后刷新列表
+      break;
     case "run_end":
       open = open.filter((r) => r !== ev.runId);
       if (ev.runId && ev.runId in liveOutputsByRun) {

@@ -98,6 +98,7 @@ export type EventPayload =
   | { type: "files"; data: { files: DeliveredFile[] } }
   | { type: "outputs"; data: { files: LiveOutput[] | null } }
   | { type: "run_start"; data: Record<string, never> }
+  | { type: "title"; data: { title: string } }
   | { type: "run_merged"; data: { into: string } }
   | {
       type: "run_end";
