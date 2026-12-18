@@ -3,6 +3,8 @@ import type { Item, Timeline } from "./timeline";
 export type UserItem = Extract<Item, { kind: "user" }>;
 export type ToolItem = Extract<Item, { kind: "tool" }>;
 export type ConfirmItem = Extract<Item, { kind: "confirm" }>;
+/** 处理过程中的一步：工具调用，或模型在两次工具调用之间说的话。 */
+export type StepItem = Extract<Item, { kind: "tool" | "assistant" }>;
 type ReplyPart = Extract<Item, { kind: "assistant" | "confirm" | "notice" | "files" }>;
 
 export type Block =
@@ -11,7 +13,8 @@ export type Block =
       kind: "reply";
       key: string;
       runId: string | null;
-      tools: ToolItem[];
+      steps: StepItem[];
+      /** 最后一次工具调用之后的文字是正式回答；确认卡片、文件和提示无论出现在何时都放在这里。 */
       parts: ReplyPart[];
       live: boolean;
       writing?: boolean;
@@ -36,11 +39,14 @@ export function toBlocks(t: Timeline): Block[] {
     }
     let reply = blocks.at(-1);
     if (reply?.kind !== "reply") {
-      reply = { kind: "reply", key: `r-${it.key}`, runId: null, tools: [], parts: [], live: false };
+      reply = { kind: "reply", key: `r-${it.key}`, runId: null, steps: [], parts: [], live: false };
       blocks.push(reply);
     }
-    if (it.kind === "tool") reply.tools.push(it);
-    else reply.parts.push(it);
+    if (it.kind === "tool") {
+      // 工具调用之前说的话都是过程，移入步骤
+      reply.steps.push(...reply.parts.filter((p) => p.kind === "assistant"), it);
+      reply.parts = reply.parts.filter((p) => p.kind !== "assistant");
+    } else reply.parts.push(it);
     reply.writing = it.kind === "assistant";
     reply.runId ??= "runId" in it ? it.runId : null;
   }
@@ -71,7 +77,7 @@ export function toBlocks(t: Timeline): Block[] {
       kind: "reply",
       key: `r-${last.key}`,
       runId: last.item.runId,
-      tools: [],
+      steps: [],
       parts: [],
       live: true,
       startedAt: t.runs[last.item.runId]?.start,
