@@ -149,7 +149,8 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 		Label:       label,
 		Description: cutRunes(desc, 4000),
 		Parameters:  params,
-		Sequential:  r.Confirm,
+		// 串行只看是否只读，与是否需要确认无关：串行保护的是有副作用的调用之间的先后顺序；只读标记来自 MCP 的 readOnlyHint，未声明按非只读处理。
+		Sequential: !r.ReadOnly,
 		Execute: func(ctx context.Context, args json.RawMessage) (agent.Result, error) {
 			if len(args) == 0 || string(args) == "null" {
 				args = json.RawMessage("{}")
