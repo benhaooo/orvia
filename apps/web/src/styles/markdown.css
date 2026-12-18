@@ -84,21 +84,38 @@
   font-size: 0.84em;
   line-height: 1.65;
 }
+/* 正文允许任意位置断行（长网址），但表格单元格若也如此，自动列宽会把短列挤成一字一行。 */
 .md table {
-  border-collapse: collapse;
-  margin: 0.8em 0;
-  font-size: 0.93em;
   display: block;
+  width: max-content;
+  max-width: 100%;
   overflow-x: auto;
+  margin: 0.9em 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.93em;
+  overflow-wrap: break-word;
 }
 .md th {
   font-weight: 600;
   text-align: left;
+  background: var(--sunken);
 }
 .md th,
 .md td {
   border-bottom: 1px solid var(--line);
-  padding: 0.55em 0.9em 0.55em 0;
+  padding: 0.5em 0.9em;
+  vertical-align: top;
+}
+.md tr:last-child td {
+  border-bottom: 0;
+}
+/* 第一列通常是项目名，保持一行 */
+.md th:first-child,
+.md td:first-child {
+  white-space: nowrap;
 }
 .md blockquote {
   border-left: 3px solid var(--line-strong);

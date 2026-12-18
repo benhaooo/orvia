@@ -43,8 +43,8 @@ function toolState(name: string, kind?: string): AvatarState {
 
 function liveState(b: ReplyBlock): AvatarState {
   if (b.parts.some((p) => p.kind === "confirm" && p.status === "pending")) return "ask";
-  const tool = b.tools.findLast((t) => !t.done);
-  if (tool) return toolState(tool.name, tool.toolKind);
+  const tool = b.steps.findLast((t) => t.kind === "tool" && !t.done);
+  if (tool?.kind === "tool") return toolState(tool.name, tool.toolKind);
   return b.writing ? "write" : "think";
 }
 

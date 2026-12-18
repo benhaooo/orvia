@@ -12,13 +12,21 @@ import { DeliveredFiles } from "./Files";
 
 type ReplyBlock = Extract<Block, { kind: "reply" }>;
 
-export function Reply({ block, persona }: { block: ReplyBlock; persona: Persona | undefined }) {
+export function Reply({
+  block,
+  persona,
+  latest,
+}: {
+  block: ReplyBlock;
+  persona: Persona | undefined;
+  latest: boolean;
+}) {
   const lastText = block.parts.findLast((p) => p.kind === "assistant");
-  const showActivity = block.tools.length > 0 || block.live;
+  const showActivity = block.steps.length > 0 || block.live;
   const avatar = useReplyAvatar(block);
 
   return (
-    <div className="fade-up flex gap-3.5">
+    <div className="group/reply fade-up flex gap-3.5">
       <PixelAvatar
         persona={persona}
         state={avatar.state}
@@ -29,7 +37,7 @@ export function Reply({ block, persona }: { block: ReplyBlock; persona: Persona 
       <div className="min-w-0 flex-1 space-y-4 pt-1">
         {showActivity && (
           <Activity
-            tools={block.tools}
+            steps={block.steps}
             live={block.live}
             writing={!!block.writing}
             startedAt={block.startedAt}
@@ -57,7 +65,18 @@ export function Reply({ block, persona }: { block: ReplyBlock; persona: Persona 
             </p>
           ),
         )}
-        {!block.live && lastText && <CopyButton text={replyText(block)} />}
+        {!block.live && lastText && (
+          // 有鼠标时只在悬停或最新一条回复上显示；触屏没有悬停，始终显示
+          <div
+            className={cx(
+              "-mt-1 flex items-center gap-0.5 transition-opacity",
+              !latest &&
+                "group-hover/reply:opacity-100 focus-within:opacity-100 [@media(hover:hover)]:opacity-0",
+            )}
+          >
+            <CopyButton text={replyText(block)} />
+          </div>
+        )}
       </div>
     </div>
   );
