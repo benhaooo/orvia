@@ -234,6 +234,17 @@ func (q *Queries) EventsAfter(ctx context.Context, arg EventsAfterParams) ([]Eve
 	return items, nil
 }
 
+const firstRunPrompt = `-- name: FirstRunPrompt :one
+select prompt from runs where conversation_id = $1 order by created_at, id limit 1
+`
+
+func (q *Queries) FirstRunPrompt(ctx context.Context, conversationID string) (string, error) {
+	row := q.db.QueryRow(ctx, firstRunPrompt, conversationID)
+	var prompt string
+	err := row.Scan(&prompt)
+	return prompt, err
+}
+
 const groupConversations = `-- name: GroupConversations :many
 select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where kind = 'feishu_group' and deleted_at is null
 `
@@ -477,6 +488,26 @@ func (q *Queries) OwnWebConversation(ctx context.Context, arg OwnWebConversation
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const replaceDraftTitle = `-- name: ReplaceDraftTitle :execrows
+update conversations set title = $1
+where id = $2 and title = $3 and deleted_at is null
+`
+
+type ReplaceDraftTitleParams struct {
+	Title *string `json:"title"`
+	ID    string  `json:"id"`
+	Draft *string `json:"draft"`
+}
+
+// 只替换发第一条消息时写入的截取标题；员工期间改过名或删了对话则不动。
+func (q *Queries) ReplaceDraftTitle(ctx context.Context, arg ReplaceDraftTitleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replaceDraftTitle, arg.Title, arg.ID, arg.Draft)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setConversationTitle = `-- name: SetConversationTitle :exec

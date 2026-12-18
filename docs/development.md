@@ -41,7 +41,7 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 | 机制 | 内容 |
 | --- | --- |
-| River 队列 | `default`：`run`、`scheduled_tick`（每分钟）、`connectors_check` 和 `live_events_cleanup`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`；`preview`（每 worker 串行）：`file_preview`；`delivery`（`DELIVERY_CONCURRENCY`）：`feishu_reply`、`task_result` |
+| River 队列 | `default`：`run`、`scheduled_tick`（每分钟）、`connectors_check` 和 `live_events_cleanup`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`、`conversation_title`；`preview`（每 worker 串行）：`file_preview`；`delivery`（`DELIVERY_CONCURRENCY`）：`feishu_reply`、`task_result` |
 | 定时调度 | `scheduled_tasks.next_run_at`，由 `scheduled_tick` 触发 |
 | LISTEN / NOTIFY | `orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（渠道变更）、`orvia_action`（确认结果） |
 | 长连接状态 | `integration_status` 表（30 秒心跳，超 90 秒视为断开） |
@@ -50,7 +50,8 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 ### 模型管理
 
-- **默认模型**：恰好一个（`models.is_default` 部分唯一索引保证），首个模型自动设为默认；未选模型的智能体、整理上下文、技能名片生成均使用默认模型。
+- **默认模型**：恰好一个（`models.is_default` 部分唯一索引保证），首个模型自动设为默认；未选模型的智能体、整理上下文、技能名片和对话标题生成均使用默认模型。
+- **对话标题**：网页对话发出第一条消息时，标题先取消息前 40 个字，同事务投递 `conversation_title` 任务；默认模型据第一条消息起不超过 12 个字的短标题，仅在标题仍是这段截取文字时写回（不覆盖员工改名），并在同一事务发 `title` 网页事件让侧栏刷新。没有默认模型或调用失败时保留截取标题。
 - **地址与密钥绑定**：运行时由 `models.Resolve` 从同一服务行组装地址与密钥；修改服务地址时必须重填密钥，防止旧密钥发往新地址（「测试连接」同此规则）。
 - **不可用即失败**：默认模型及被智能体引用的模型（及其所属服务）不可停用或删除；运行时若模型不可用直接报错，不静默降级到其他模型。
 - **费用统计**：填了单价的模型按服务商返回的 token 数计费并汇总到概览页，未填记为 0。

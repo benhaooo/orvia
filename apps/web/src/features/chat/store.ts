@@ -123,7 +123,8 @@ export const useChat = create<ChatState>((set, get) => ({
         if (source !== es) return;
         const ev = JSON.parse(m.data) as UiEvent;
         set((s) => ({ timeline: apply(s.timeline, ev), connected: true }));
-        if (ev.type === "run_end" || ev.type === "user") scheduleListRefresh();
+        if (ev.type === "run_end" || ev.type === "user" || ev.type === "title")
+          scheduleListRefresh();
         if (ev.type === "run_end" || ev.type === "files")
           void queryClient.invalidateQueries({ queryKey: chatKeys.files(conversationId) });
         if (ev.type === "files" && get().ready) showDelivered(ev.data.files ?? []);

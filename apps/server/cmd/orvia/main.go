@@ -136,6 +136,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		river.AddWorker(workers, &sandbox.ProfileWorker{Sandbox: sbx})
 		river.AddWorker(workers, &sandbox.ProfileBackfillWorker{Sandbox: sbx})
 		river.AddWorker(workers, &files.PreviewWorker{Files: fl})
+		river.AddWorker(workers, &conversations.TitleWorker{Pool: pool, Complete: ms.Complete})
 		opts.Workers = workers
 		opts.Periodic = []*river.PeriodicJob{queue.EveryMinute(), events.Hourly(), connectors.Hourly(), sandbox.Every10Minutes()}
 	}

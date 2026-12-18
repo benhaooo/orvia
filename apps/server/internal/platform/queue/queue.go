@@ -31,8 +31,20 @@ func (TickArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 1}
 }
 
+// TitleArgs 让 worker 为新的网页对话起短标题。Draft 是入队时写入的截取标题，生成结果只在标题仍是它时写回。
+type TitleArgs struct {
+	ConversationID string `json:"conversationId"`
+	Draft          string `json:"draft"`
+}
+
+func (TitleArgs) Kind() string { return "conversation_title" }
+func (TitleArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: Background, MaxAttempts: 3}
+}
+
 type Enqueuer interface {
 	EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error
+	EnqueueTitle(ctx context.Context, tx pgx.Tx, conversationID, draft string) error
 }
 
 // Background 队列承载无需实时等待的后台慢任务（如生成技能画像），单并发执行，避免挤占对话回复资源。
@@ -91,6 +103,11 @@ func New(pool *db.Pool, o Options) (*Queue, error) {
 
 func (q *Queue) EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error {
 	_, err := q.Client.InsertTx(ctx, tx, RunArgs{RunID: runID}, nil)
+	return err
+}
+
+func (q *Queue) EnqueueTitle(ctx context.Context, tx pgx.Tx, conversationID, draft string) error {
+	_, err := q.Client.InsertTx(ctx, tx, TitleArgs{ConversationID: conversationID, Draft: draft}, nil)
 	return err
 }
 
