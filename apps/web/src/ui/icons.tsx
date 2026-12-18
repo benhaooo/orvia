@@ -37,6 +37,7 @@ export const Refresh = icon(L.RefreshCw);
 
 export const ArrowLeft = icon(L.ArrowLeft);
 export const ArrowUp = icon(L.ArrowUp);
+export const ArrowDown = icon(L.ArrowDown);
 export const Chevron = icon(L.ChevronRight);
 export const ChevronDown = icon(L.ChevronDown);
 export const PanelLeft = icon(L.PanelLeft);

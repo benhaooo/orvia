@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type UIEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type UIEvent } from "react";
 
 const NEAR_BOTTOM = 80;
 
@@ -24,6 +24,7 @@ export function useFollowBottom() {
   const stick = useRef(true);
   const lastTop = useRef(0);
   const anchor = useRef<{ node: Element; top: number } | null>(null);
+  const [away, setAway] = useState(false);
 
   const follow = useCallback(() => {
     const el = scroller.current;
@@ -57,13 +58,24 @@ export function useFollowBottom() {
     const p = { top: el.scrollTop, height: el.scrollHeight, client: el.clientHeight };
     stick.current = nextStick(stick.current, lastTop.current, p);
     lastTop.current = p.top;
+    setAway(!stick.current);
   }, []);
 
   /** 员工自己发消息：不管之前翻到哪里，都回到底部并重新贴底。 */
   const toBottom = useCallback(() => {
     stick.current = true;
+    setAway(false);
     follow();
   }, [follow]);
+
+  /** 「回到底部」按钮：平滑滚到底并重新贴底。滚动途中 scrollTop 只增不减，nextStick 会保持贴底。 */
+  const jump = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    stick.current = true;
+    setAway(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, []);
 
   /** 在列表顶部插入更早的消息前调用：记住首个可见消息的位置，插入后保持它不动。 */
   const keepPosition = useCallback(() => {
@@ -86,5 +98,5 @@ export function useFollowBottom() {
     anchor.current = null;
   });
 
-  return { scrollerRef, contentRef: observe, onScroll, toBottom, keepPosition };
+  return { scrollerRef, contentRef: observe, onScroll, toBottom, jump, keepPosition, away };
 }
