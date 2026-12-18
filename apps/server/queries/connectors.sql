@@ -81,7 +81,7 @@ from connector_tools t join connectors c on c.id = t.connector_id
 order by c.created_at, t.created_at, t.name;
 
 -- name: RunConnectorTools :many
-select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.confirm, t.meta, sqlc.embed(c)
+select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.read_only, t.confirm, t.meta, sqlc.embed(c)
 from connector_tools t join connectors c on c.id = t.connector_id
 where c.enabled and t.enabled and t.removed_at is null and t.key = any(@keys::text[])
 order by c.created_at, c.id, t.created_at, t.name;
