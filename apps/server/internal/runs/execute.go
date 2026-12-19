@@ -15,6 +15,7 @@ import (
 	"orvia/internal/events"
 	"orvia/internal/feishu"
 	"orvia/internal/files"
+	"orvia/internal/platform/clock"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/tooldesc"
@@ -174,7 +175,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		if kind == "feishu_group" {
 			text = userName + "：" + text
 		}
-		return Stamp(time.Now()) + text + w.attachments(ctx, m, box)
+		return Stamp(clock.Now()) + text + w.attachments(ctx, m, box)
 	}
 	// 排队时合并进来的消息接在后面，一起作为这次的提问。
 	parts := []string{say(r)}
