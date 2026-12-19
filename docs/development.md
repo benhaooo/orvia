@@ -72,7 +72,7 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 智能体工具分三类，后两类在「连接器」页统一管理（开关、中文名、补充说明、执行前确认、审计）：
 
-1. **内置通用工具**（`internal/tools`）：`current_time`、定时任务管理（`create_scheduled_task` 执行前需确认），以及「电脑」「联网搜索」两个开关。
+1. **内置通用工具**（`internal/tools`）：`current_time`、定时任务管理（`create_scheduled_task` 执行前需确认），以及「电脑」「联网搜索」两个开关。模型看到的「现在」（消息开头的时间戳和 `current_time`）统一从 `internal/platform/clock` 取；评测时设置 `FIXED_DATE` 可把日期固定为某一天，系统逻辑（定时任务、令牌过期）仍用真实时间。
 2. **原生工具包**（目前为飞书，`internal/feishu/pack.go`）：在 `connectors` 中占一行（`kind = 'feishu'`、`auth = 'platform'`），工具不加前缀，无地址与凭据、不可删除只能停用。接入层启动及飞书配置变更时由 `connectors.SyncPacks` 同步：保留管理员的开关与备注，确认属性由代码决定（如 `send_message` 强制确认）。
 3. **MCP 连接器**：管理员接入的外部 MCP 服务，模型看到的名字为 `连接器标识__工具名`。
 

@@ -36,6 +36,7 @@ import (
 	"orvia/internal/integrations"
 	"orvia/internal/models"
 	"orvia/internal/persona"
+	"orvia/internal/platform/clock"
 	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
@@ -94,6 +95,10 @@ func run() int {
 func serve(ctx context.Context, cfg *config.Config) error {
 	if cfg.UsingDevSecret() {
 		slog.Warn("SECRET_KEY is not set; using an insecure development key")
+	}
+	if !cfg.FixedDate.IsZero() {
+		clock.Fix(cfg.FixedDate)
+		slog.Warn("FIXED_DATE is set; the model sees this date instead of today", "date", cfg.FixedDate.Format("2006-01-02"))
 	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL, int32(max(10, cfg.WorkerConcurrency*2+cfg.DeliveryConcurrency+6)))
 	if err != nil {
