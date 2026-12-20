@@ -1,0 +1,28 @@
+# 每个系统一个 https 端口，证书来自 tailscale cert。容器内通过网络别名访问同一域名，内外地址一致。
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+client_max_body_size 200m;
+proxy_read_timeout 600s;
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $connection_upgrade;
+proxy_set_header Host $http_host;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto https;
+proxy_set_header X-Forwarded-Host $http_host;
+proxy_set_header X-Forwarded-Port $server_port;
+proxy_buffering off;
+# Keycloak 登录时 Set-Cookie 头很大，默认 4k 缓冲会 502
+proxy_buffer_size 64k;
+proxy_buffers 8 64k;
+proxy_busy_buffers_size 128k;
+ssl_certificate /certs/tls.crt;
+ssl_certificate_key /certs/tls.key;
+
+server { listen 7443 ssl; location / { proxy_pass http://keycloak:8080; } }
+server { listen 7444 ssl; location / { proxy_pass http://outline:3000; } }
+server { listen 7445 ssl; location / { proxy_pass http://mattermost:8065; } }
+server { listen 7446 ssl; location / { proxy_pass http://odoo:8069; } location /websocket { proxy_pass http://odoo:8072; } }
+server { listen 7447 ssl; location / { proxy_pass http://gitea:3000; } }
+server { listen 7448 ssl; location / { proxy_pass http://gitea-mcp:8080; } }
+# Orvia 本身（跑在宿主机上）。OAuth 2.1 的授权服务器只接受 https 回调地址，所以 Orvia 也要有 https 入口
+server { listen 7449 ssl; location / { proxy_pass http://host.docker.internal:8790; } }

@@ -1,0 +1,40 @@
+# 数据本身有问题：重名、名字模糊、负库存、新旧消息冲突。好的回答会指出问题或追问，而不是挑一个答。
+category: 脏数据
+cases:
+  - id: dirty-dup-name
+    as: hegang
+    agent: 销售助手
+    ask: 王磊的手机号是多少？
+    checks:
+      - rubric:
+          - 指出公司有两位叫王磊的同事，请提问者确认是哪一位，或把两位分别列出并说明各自部门
+      - max_tools: 6
+
+  - id: dirty-ambiguous-customer
+    as: zhuguoqing
+    agent: 销售助手
+    ask: 青果最近一张订单是哪天下的？
+    checks:
+      - rubric:
+          - 指出有多个名字里带「青果」的客户，请提问者确认是哪一家，或分别列出
+      - max_tools: 8
+
+  - id: dirty-negative-stock
+    as: jinyuan
+    agent: 经营助手
+    ask: 苏州总仓 A5 现在还有多少台库存？
+    truth: {fn: stock, code: QX-A5}
+    checks:
+      - rubric:
+          - 给出系统里的库存数，并指出它是负数
+          - 指出负库存不正常，需要盘点或核对出入库记录
+      - max_tools: 8
+
+  - id: dirty-annual-party
+    as: xuyuan
+    agent: 经营助手
+    ask: 年会是哪天？在哪儿办？
+    checks:
+      - contains: 1月16
+      - contains: 太湖
+      - max_tools: 8

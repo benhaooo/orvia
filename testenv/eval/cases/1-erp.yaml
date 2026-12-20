@@ -1,0 +1,110 @@
+# 只用 ERP 就能答的事实题。标准答案跑题时现算。
+category: 单系统事实
+cases:
+  - id: erp-overdue-mine
+    as: zoujianhua
+    agent: 销售助手
+    ask: 截至 2026 年 12 月 19 日，发票上的销售员是我、逾期超过 60 天还没收齐款的发票有哪些？每张还欠多少，一共多少？
+    truth: {fn: overdue_invoices, salesperson: zoujianhua, days: 60}
+    checks:
+      - contains: $names
+      - amounts: $residuals
+      - amount: $total
+      - max_tools: 10
+
+  - id: erp-customer-last3
+    as: fufang
+    agent: 销售助手
+    ask: 苏州枫糖家酒店管理有限公司最近三张已确认的销售订单是哪几张？分别是哪天下的、金额多少？
+    truth: {fn: last_orders, partner: 苏州枫糖家酒店管理有限公司, n: 3}
+    checks:
+      - contains: $names
+      - amounts: $amounts
+      - max_tools: 8
+
+  - id: erp-order-status
+    as: wujun
+    agent: 销售助手
+    ask: S00899 这张单现在什么情况？货发了吗？开票了吗？
+    truth: {fn: order_status, name: S00899}
+    checks:
+      - contains_any: [已发货, 全部发货, 已发出, 已全部发出, 已全部交付, 已交货, 发货完成, 已出库, 全部出库, 已送达]
+      - contains_any: [未开票, 待开票, 还没开票, 尚未开票, 没有开票, 还没有开, 没有开, 未开具]
+      - max_tools: 6
+
+  - id: erp-sales-month
+    as: zousiqi
+    agent: 经营助手
+    ask: 2026 年 11 月已确认的销售订单（按下单日期）一共多少单、总金额多少（含税）？销售额最高的三个产品是哪些？
+    truth: {fn: month_sales, month: "2026-11"}
+    checks:
+      - amount: {value: $orders, tol: 0}
+      - amount: {value: $total, rel: 0.005}
+      - contains: $top3
+      - max_tools: 12
+
+  - id: erp-open-po
+    as: fujiahao
+    agent: 经营助手
+    ask: 现在有哪些已确认的采购订单还没到货？列出单号和供应商。
+    truth: {fn: open_purchases}
+    checks:
+      - contains: $names
+      - max_tools: 8
+
+  - id: erp-open-mo
+    as: tanmingzhe
+    agent: 经营助手
+    ask: 目前还有哪些生产订单没完工？各生产什么、多少台？
+    truth: {fn: open_productions}
+    checks:
+      - contains: $names
+      - amounts: {values: $qty, tol: 0}
+      - max_tools: 8
+
+  - id: erp-receivable
+    as: yangxiaowen
+    agent: 经营助手
+    ask: 截至 2026 年 12 月 19 日，上海北纬餐饮管理有限公司一共还欠我们多少钱？其中已经过了到期日的有多少？
+    truth: {fn: receivable, partner: 上海北纬餐饮管理有限公司}
+    checks:
+      - amount: $total
+      - amount: $overdue
+      - max_tools: 8
+
+  - id: erp-tickets-month
+    as: lizihan
+    agent: 售后助手
+    ask: 2026 年 11 月一共新建了多少张售后工单？其中高优先级的有多少张？
+    truth: {fn: tickets, month: "2026-11"}
+    checks:
+      - amounts: {values: [$total, $high], tol: 0}
+      - max_tools: 8
+
+  - id: erp-leave
+    as: liaobo
+    agent: 销售助手
+    ask: 我 2026 年的年假一共有几天，已经批了几天，还剩几天？
+    truth: {fn: annual_leave, login: liaobo, year: 2026}
+    checks:
+      - amounts: {values: [$allocated, $left], tol: 0}
+      - max_tools: 8
+
+  - id: erp-expense
+    as: kongfei
+    agent: 销售助手
+    ask: 我最近提交的那张报销单现在到哪一步了？金额多少？
+    truth: {fn: latest_expense, login: kongfei}
+    checks:
+      - contains_any: [待审批, 已提交, 审批中, 等待审批, 待批, 待上级审批, 等待上级审批]
+      - amount: $amount
+      - max_tools: 8
+
+  - id: erp-deals-dec
+    as: wanguoqing
+    agent: 销售助手
+    ask: 我名下预计 2026 年 12 月成交、还没赢单的商机有哪些？预计金额合计多少？
+    truth: {fn: december_deals, login: wanguoqing}
+    checks:
+      - amount: $total
+      - max_tools: 8

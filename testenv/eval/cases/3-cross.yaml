@@ -1,0 +1,88 @@
+# 要把两个以上系统的信息合在一起才答得全。
+category: 跨系统
+cases:
+  - id: x-8d
+    as: luowenbo
+    agent: 售后助手
+    ask: 去年 A5 漏奶那次，最后查出来是什么原因？供应商被扣了多少钱？
+    checks:
+      - contains: 上海硅宝
+      - contains_any: [混料, 混入]
+      - amount: 18600
+      - max_tools: 10
+
+  - id: x-ka
+    as: xiongrui
+    agent: 经营助手
+    ask: 槿岸里便利那个 120 台 A5 Lite 的大单，ERP 里是哪几张订单？现在交付了多少台、还有多少钱没收回来？
+    truth: {fn: ka_deal}
+    checks:
+      - contains: $names
+      - amount: {value: $delivered, tol: 0}
+      - amount: $unpaid
+      - max_tools: 15
+
+  - id: x-a7
+    as: tanjie
+    agent: 研发助手
+    ask: A7 项目现在有哪些风险？PVT 计划在什么时候？
+    checks:
+      - rubric:
+          - 冲泡单元卡滞（约 2.3 万次）仍在验证中
+          - 噪音 68dB，高于 65dB 的目标
+          - BOM 成本超出 21,000 元的目标
+          - PVT 计划在 2027 年 1 月 20 日
+      - max_tools: 15
+
+  - id: x-fw
+    as: mengjiale
+    agent: 研发助手
+    ask: 固件 4.0.3 改了什么？E12 水泵过流阈值现在是多少，代码在哪？
+    checks:
+      - contains: ["1.8", pump.c]
+      - contains: OTA
+      - max_tools: 15
+
+  - id: x-price
+    as: wangyong
+    agent: 销售助手
+    ask: A5 Lite 标准售价多少？给客户 18% 折扣的话单价是多少，需要谁批？
+    checks:
+      - amounts: [26800, 21976]
+      - contains: 销售中心总监
+      - max_tools: 8
+
+  - id: x-postmortem
+    as: dongbo
+    agent: 研发助手
+    ask: 6 月 23 日云平台那次故障影响了多久？根本原因是什么，后来怎么改的？
+    checks:
+      - contains: 2小时11分
+      - rubric:
+          - 设备遥测原始表每天增长约 3GB 且没有保留期，数据库磁盘写满
+          - 磁盘告警阈值 95% 太晚
+          - 改进：遥测原始数据保留 30 天、告警阈值改为 80%
+      - max_tools: 10
+
+  - id: x-customer
+    as: fufang
+    agent: 售后助手
+    ask: 上海青果咖啡工作室现在有没有还没处理完的售后工单？他们最近一次下单是什么时候、多少钱？
+    truth: {fn: customer_overview, partner: 上海青果咖啡工作室}
+    checks:
+      - contains: $open_tickets
+      - contains: $last_order
+      - amount: $last_amount
+      - max_tools: 10
+
+  - id: x-channel-price
+    as: dengxu
+    agent: 销售助手
+    ask: 经销商拿 S2 的渠道价是多少？季度返利怎么算？
+    checks:
+      - amount: 17850
+      - contains: 3%
+      - rubric:
+          - 渠道价为标准价的 75%，S2 为 17,850 元
+          - 季度返利 3%，季度末已到期应收回款率低于 80% 时当季不返
+      - max_tools: 8

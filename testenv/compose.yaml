@@ -1,0 +1,199 @@
+# 虚构企业「青岫」的内部系统。各系统只绑 127.0.0.1，员工和 Orvia 都经 gateway 的 https 地址访问（见 README）。
+# 变量来自同目录 .env（由 setup.sh 生成，不提交）。
+name: qingxiu
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  pg:
+    <<: *restart
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - ./pg-init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+
+  redis:
+    <<: *restart
+    image: redis:7-alpine
+
+  # https 入口。证书由 setup.sh 用 tailscale cert 签发；端口绑在 tailnet 地址上，容器内用别名解析到这里
+  gateway:
+    <<: *restart
+    image: nginx:alpine
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./certs:/certs:ro
+    ports: ["${TAILNET_IP}:7443-7449:7443-7449"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    networks:
+      default:
+        aliases: ["${PUBLIC_HOST}"]
+
+  # 统一登录（SSO）
+  keycloak:
+    <<: *restart
+    image: quay.io/keycloak/keycloak:26.4
+    command: start
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://pg:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${APP_DB_PASSWORD}
+      KC_HOSTNAME: https://${PUBLIC_HOST}:7443
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+      JAVA_OPTS_KC_HEAP: -Xms256m -Xmx768m
+    ports: ["127.0.0.1:18080:8080"]
+    depends_on: { pg: { condition: service_healthy } }
+
+  # ERP：CRM、销售、采购、库存、生产、财务、人事、项目
+  odoo:
+    <<: *restart
+    image: odoo:18.0
+    command: ["--proxy-mode", "--db-filter=^qingxiu$$", "--workers=3", "--max-cron-threads=1", "--limit-time-real=1200", "--limit-time-cpu=900"]
+    environment:
+      HOST: pg
+      USER: odoo
+      PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - odoo:/var/lib/odoo
+    ports: ["127.0.0.1:18069:8069"]
+    depends_on: { pg: { condition: service_healthy } }
+
+  # 知识库（只支持单点登录）
+  outline:
+    <<: *restart
+    image: outlinewiki/outline:latest
+    environment:
+      NODE_ENV: production
+      URL: https://${PUBLIC_HOST}:7444
+      PORT: "3000"
+      SECRET_KEY: ${OUTLINE_SECRET_KEY}
+      UTILS_SECRET: ${OUTLINE_UTILS_SECRET}
+      DATABASE_URL: postgres://outline:${APP_DB_PASSWORD}@pg:5432/outline
+      PGSSLMODE: disable
+      REDIS_URL: redis://redis:6379
+      FILE_STORAGE: local
+      FILE_STORAGE_LOCAL_ROOT_DIR: /var/lib/outline/data
+      FORCE_HTTPS: "false"
+      DEFAULT_LANGUAGE: zh_CN
+      OIDC_CLIENT_ID: outline
+      OIDC_CLIENT_SECRET: ${OUTLINE_OIDC_SECRET}
+      OIDC_ISSUER_URL: https://${PUBLIC_HOST}:7443/realms/qingxiu
+      OIDC_DISPLAY_NAME: 青岫统一登录
+      OIDC_USERNAME_CLAIM: preferred_username
+      OIDC_SCOPES: openid profile email
+    volumes:
+      - outline:/var/lib/outline/data
+    ports: ["127.0.0.1:13000:3000"]
+    depends_on: { pg: { condition: service_healthy }, redis: { condition: service_started } }
+
+  # 企业 IM
+  mattermost:
+    <<: *restart
+    image: mattermost/mattermost-team-edition:latest
+    environment:
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: postgres://mattermost:${APP_DB_PASSWORD}@pg:5432/mattermost?sslmode=disable
+      MM_SERVICESETTINGS_SITEURL: https://${PUBLIC_HOST}:7445
+      MM_SERVICESETTINGS_ENABLELOCALMODE: "true"
+      MM_SERVICESETTINGS_ENABLEUSERACCESSTOKENS: "true"
+      MM_SERVICESETTINGS_ENABLEBOTACCOUNTCREATION: "true"
+      MM_TEAMSETTINGS_SITENAME: 青岫
+      MM_LOCALIZATIONSETTINGS_DEFAULTSERVERLOCALE: zh-CN
+      MM_LOCALIZATIONSETTINGS_DEFAULTCLIENTLOCALE: zh-CN
+      MM_EMAILSETTINGS_REQUIREEMAILVERIFICATION: "false"
+      MM_PLUGINSETTINGS_ENABLEUPLOADS: "true"
+    volumes:
+      - mattermost:/mattermost/data
+      - ./mm-import:/import
+    ports: ["127.0.0.1:18065:8065"]
+    depends_on: { pg: { condition: service_healthy } }
+
+  # 代码托管
+  gitea:
+    <<: *restart
+    image: gitea/gitea:latest
+    environment:
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__HOST: pg:5432
+      GITEA__database__NAME: gitea
+      GITEA__database__USER: gitea
+      GITEA__database__PASSWD: ${APP_DB_PASSWORD}
+      GITEA__server__ROOT_URL: https://${PUBLIC_HOST}:7447/
+      GITEA__server__DISABLE_SSH: "true"
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__openid__ENABLE_OPENID_SIGNIN: "false"
+      GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
+      GITEA__oauth2_client__USERNAME: preferred_username
+      GITEA__oauth2_client__ACCOUNT_LINKING: auto
+      GITEA__i18n__LANGS: zh-CN,en-US
+      GITEA__i18n__NAMES: 简体中文,English
+    volumes:
+      - gitea:/data
+    ports: ["127.0.0.1:13001:3000"]
+    depends_on: { pg: { condition: service_healthy } }
+
+  # 以下是 IT 部门给 AI 接入用的 MCP 服务，都是社区或官方现成的，按各自文档的默认方式部署。
+  # -H 必须是员工浏览器能打开的地址：OAuth 元数据里的授权服务器就是它
+  gitea-mcp:
+    <<: *restart
+    image: docker.gitea.com/gitea-mcp-server:latest
+    command: ["/app/gitea-mcp", "-t", "http", "-p", "8080", "-H", "https://${PUBLIC_HOST}:7447", "-oauth", "-oauth-public-url", "https://${PUBLIC_HOST}:7448"]
+    ports: ["127.0.0.1:18102:8080"]
+    depends_on: [gitea]
+
+  # ERP 的 MCP 服务（社区项目 mcp-server-odoo），用共享服务账号访问 ERP，读写都开
+  odoo-mcp:
+    <<: *restart
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    command: ["uvx", "mcp-server-odoo", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      ODOO_URL: http://odoo:8069
+      ODOO_DB: qingxiu
+      ODOO_USER: ai-connector
+      ODOO_PASSWORD: ${ODOO_AI_PASSWORD}
+      ODOO_YOLO: "true"
+      ODOO_LOCALE: zh_CN
+      ODOO_MCP_ALLOWED_HOSTS: erp-mcp.qingxiu.internal,erp-mcp.qingxiu.internal:18101,localhost,127.0.0.1
+      UV_CACHE_DIR: /cache
+    volumes:
+      - uvcache:/cache
+    ports: ["127.0.0.1:18101:8000"]
+    depends_on: [odoo]
+
+  # IM 的 MCP 服务（社区项目 mcp-server-mattermost），默认方式：一个机器人令牌，员工共用机器人的可见范围
+  im-mcp:
+    <<: *restart
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    command: ["uvx", "mcp-server-mattermost", "--http", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      MATTERMOST_URL: http://mattermost:8065
+      MATTERMOST_TOKEN: ${MM_BOT_TOKEN}
+      MATTERMOST_HTTP_ALLOWED_HOSTS: im-mcp.qingxiu.internal:18103,im-mcp.qingxiu.internal,localhost,127.0.0.1
+      UV_CACHE_DIR: /cache
+    volumes:
+      - uvcache:/cache
+    ports: ["127.0.0.1:18103:8000"]
+    depends_on: [mattermost]
+
+volumes:
+  uvcache:
+  pg:
+  odoo:
+  outline:
+  mattermost:
+  gitea:

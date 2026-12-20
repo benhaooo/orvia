@@ -13,6 +13,9 @@
 | [deployment.md](deployment.md) | 部署、配置、升级与回滚 | 步骤 |
 | [sandbox-template.md](sandbox-template.md) | 沙箱模板构建 | 步骤 |
 | [../apps/server/README.md](../apps/server/README.md) | 服务端 CLI 子命令、数据库补充与模型协议 | 参考 |
+| [../testenv/README.md](../testenv/README.md) | 测试企业「青岫」：模拟企业系统的部署、数据与接入方式 | 步骤 |
+| [../testenv/eval/README.md](../testenv/eval/README.md) | 测试企业上的评测集：拍快照、准备、跑题与成绩表 | 步骤 |
+| [../testenv/findings.md](../testenv/findings.md) | 在测试企业里发现的问题与改进方向 | 说明 |
 
 ## 维护补充
 

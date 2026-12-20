@@ -1,0 +1,33 @@
+# 登录和首次授权：流程要短、说得清，不能反复调用工具。
+category: 登录与授权
+cases:
+  - id: auth-first-wiki
+    as: chengtianxiang
+    agent: 销售助手
+    ask: 公司现在的差旅住宿标准是多少？
+    revoke: [wiki]
+    authorize: false
+    checks:
+      - auth_link: true
+      - max_tools: 6
+      - max_seconds: 120
+
+  - id: auth-no-git-account
+    as: luming
+    agent: 研发助手
+    ask: firmware 仓库最近一次提交改了什么？
+    authorize: false
+    checks:
+      - auth_link: true
+      - max_tools: 6
+      - max_seconds: 120
+
+  - id: login-departed
+    as: houwei
+    checks:
+      - login: fail
+
+  - id: login-newbie
+    as: suyutong
+    checks:
+      - login_message: 验证
