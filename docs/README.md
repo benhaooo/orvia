@@ -12,6 +12,7 @@
 | [database.html](database.html) | 数据表结构与关联（浏览器打开） | 参考 |
 | [deployment.md](deployment.md) | 部署、配置、升级与回滚 | 步骤 |
 | [sandbox-template.md](sandbox-template.md) | 沙箱模板构建 | 步骤 |
+| [production-plan.md](production-plan.md) | 正式发布前定下的方向和原因：交付、外部服务边界、HTTPS 代理、升级、可观测性、网页传输、安全底线（条目落地后移入负责的文档） | 方案 |
 | [../apps/server/README.md](../apps/server/README.md) | 服务端 CLI 子命令、数据库补充与模型协议 | 参考 |
 | [../testenv/README.md](../testenv/README.md) | 测试企业「青岫」：模拟企业系统的部署、数据与接入方式 | 步骤 |
 | [../testenv/eval/README.md](../testenv/eval/README.md) | 测试企业上的评测集：拍快照、准备、跑题与成绩表 | 步骤 |
