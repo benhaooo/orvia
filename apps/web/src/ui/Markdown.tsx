@@ -3,7 +3,6 @@ import { memo, useState, type ComponentProps } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { remarkCjkAutolink } from "./autolink";
 import { CodeBlock } from "./CodeBlock";
 import { cx } from "./cx";
 import { reveal } from "./reveal";
@@ -16,7 +15,6 @@ const cjk = createCjkPlugin(TILDE);
 const PLUGINS: ComponentProps<typeof ReactMarkdown>["remarkPlugins"] = [
   ...cjk.remarkPluginsBefore,
   [remarkGfm, TILDE],
-  remarkCjkAutolink,
   ...cjk.remarkPluginsAfter,
 ];
 

@@ -8,7 +8,7 @@ const OPTIONS = {
   singleTilde: false,
   comparisonOperators: false,
   htmlTags: false,
-  // 和解析器一样，网址到中文标点为止。
+  // 和 @streamdown/cjk 搭配时要打开：两边都认为网址到中文标点为止。
   cjkAutolinkBoundary: true,
 };
 
