@@ -3,6 +3,8 @@ import { create } from "zustand";
 import { navigate } from "@/app/router";
 import type { Me } from "@/features/auth";
 import { fileTab, usePanel } from "@/features/panel";
+import { unsentStates, useVisualStates } from "@/features/visuals";
+import { asideFits } from "@/layout/AppFrame";
 import { api, ApiError } from "@/lib/api";
 import { queryClient } from "@/lib/query";
 import { toast } from "@/ui";
@@ -183,7 +185,11 @@ export const useChat = create<ChatState>((set, get) => ({
     }
     const conversationId = id;
     const ids = await Promise.all(files.map(async (f) => (await upload(conversationId, f)).id));
-    await api(`/api/conversations/${id}/messages`, { body: { text, files: ids } });
+    const states = unsentStates(id);
+    await api(`/api/conversations/${id}/messages`, {
+      body: { text, files: ids, ui: states.map((s) => ({ values: s.state, shown: s.shown })) },
+    });
+    useVisualStates.getState().markSent(states);
   },
 
   async stop() {
@@ -197,6 +203,8 @@ export const useChat = create<ChatState>((set, get) => ({
 }));
 
 function showDelivered(files: DeliveredFile[]) {
+  // 面板会盖住聊天时不自动打开，回复还没看就被挡住了；员工点文件卡片时再打开。
+  if (!asideFits()) return;
   usePanel.getState().showAll(files.filter((f) => f.preview !== "none").map((f) => fileTab(f)));
 }
 

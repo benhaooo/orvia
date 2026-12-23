@@ -31,9 +31,14 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	me := auth.User{ID: f.user, Name: "小王"}
-	id, err := e.EnqueueWeb(ctx, &me, f.conv, "", []string{file.ID})
+	id, err := e.EnqueueWeb(ctx, &me, f.conv, runs.WebMessage{Files: []string{file.ID}, UI: []runs.UIState{{Values: []byte(`{"budget": 80}`), Shown: "总费用 ¥80"}}})
 	if err != nil || id == "" {
 		t.Fatal(id, err)
+	}
+
+	// 界面里改过的值只给模型看：存在 run 上，下面断言时间线里的消息不带它。
+	if got := f.id("select source->'ui'->0->'values'->>'budget' from runs where id=$1", id); got != "80" {
+		t.Fatal(got)
 	}
 
 	f.exec("insert into channels(agent_id,type,name,app_id) values($1,'feishu','机器人','cli_test')", f.agent)

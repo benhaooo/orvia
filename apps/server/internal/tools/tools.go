@@ -54,6 +54,7 @@ var Catalog = []Info{
 	{"manage_scheduled_task", "管理定时任务", "暂停、恢复、删除或立即运行自己的定时任务", "—", false},
 	{Computer, "电脑", "一台临时电脑（沙箱）：执行命令、读写文件，做 PPT、Word、Excel 并交付给员工", "—", false},
 	{WebSearch, "联网搜索", "用模型服务自带的搜索查公开信息，回答附出处", "—", false},
+	{Visuals, "可视化表达", "在网页对话的回复里用流程图、步骤、图表、关键数字等帮助理解，需要时加上能操作的控件", "—", false},
 }
 
 // Computer 为沙箱能力总开关（对应 bash、view、create_file、str_replace、present_files 等），实际工具由 sandbox 包构建。

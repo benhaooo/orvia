@@ -26,12 +26,15 @@ export function Activity({
   writing,
   startedAt,
   endedAt,
+  className,
 }: {
   steps: StepItem[];
   live: boolean;
   writing?: boolean;
   startedAt?: string;
   endedAt?: string;
+  /** 摘要那一行的样式。 */
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const tools = steps.filter((s): s is ToolItem => s.kind === "tool");
@@ -47,7 +50,10 @@ export function Activity({
         disabled={!expandable}
         aria-expanded={live || open}
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 text-[14px] text-faint enabled:hover:text-muted"
+        className={cx(
+          "flex items-center gap-1.5 text-[14px] text-faint enabled:hover:text-muted",
+          className,
+        )}
       >
         {live ? (
           <span className="shimmer">

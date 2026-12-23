@@ -55,7 +55,7 @@ func TestFirstWebMessageQueuesTitleJob(t *testing.T) {
 	f.exec("update conversations set kind='web' where id=$1", f.conv)
 	me := auth.User{ID: f.user, Name: "小王"}
 	for _, text := range []string{"帮我查一下\n环境", "再问一句"} {
-		if _, err := e.EnqueueWeb(ctx, &me, f.conv, text, nil); err != nil {
+		if _, err := e.EnqueueWeb(ctx, &me, f.conv, runs.WebMessage{Text: text}); err != nil {
 			t.Fatal(err)
 		}
 	}

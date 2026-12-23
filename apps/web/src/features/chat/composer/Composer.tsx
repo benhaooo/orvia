@@ -1,4 +1,12 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { flushSync } from "react-dom";
 
 import { Tooltip, cx } from "@/ui";
 import { ArrowUp, Paperclip, Spinner, Stop, X } from "@/ui/icons";
@@ -18,7 +26,13 @@ function fit(el: HTMLTextAreaElement) {
   el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
 }
 
+export interface ComposerHandle {
+  /** 把一句话接在已有内容后面。上一次放进来的话没被改过时换成新的，反复点按钮不会越积越多。 */
+  fill: (text: string) => void;
+}
+
 export function Composer({
+  ref: handle,
   running = false,
   disabled,
   placeholder = "有什么可以帮你？",
@@ -28,6 +42,7 @@ export function Composer({
   onStop,
   attachments = false,
 }: {
+  ref?: Ref<ComposerHandle>;
   running?: boolean;
   disabled?: boolean;
   placeholder?: string;
@@ -53,6 +68,23 @@ export function Composer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const filled = useRef("");
+
+  useImperativeHandle(handle, () => ({
+    fill(added) {
+      const el = ref.current;
+      if (!el) return;
+      const last = filled.current;
+      const own = (last && text.endsWith(last) ? text.slice(0, -last.length) : text).trimEnd();
+      const next = own ? `${own}\n${added}` : added;
+      filled.current = added;
+      // 高度要按新内容算，先让它显示出来。
+      flushSync(() => setText(next));
+      fit(el);
+      el.focus();
+      el.setSelectionRange(next.length, next.length);
+    },
+  }));
 
   async function submit() {
     const t = text.trim();
@@ -168,8 +200,9 @@ export function Composer({
             fit(e.target);
           }}
           onKeyDown={onKey}
-          placeholder={running ? "可以继续补充，会接着一起处理" : placeholder}
-          className="max-h-[240px] min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15.5px] leading-relaxed outline-none placeholder:text-faint"
+          // 字号小于 16px 时，iPhone 上点进输入框会把整页放大，所以触屏上用 16px。
+          placeholder={running ? "继续补充，会一起处理" : placeholder}
+          className="max-h-[240px] min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15.5px] leading-relaxed outline-none placeholder:text-faint pointer-coarse:text-[16px]"
         />
         {running && onStop && (
           <Tooltip content="停止" side="top">

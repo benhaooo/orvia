@@ -23,6 +23,17 @@
   --ok: #15803d;
   --warn: #c2620a;
   --bad: #d92d20;
+  /* 图表各系列的颜色，按固定顺序取用；相邻两色对色觉障碍者也分得开，改动后要重新核对。 */
+  --chart-1: #3a6be0;
+  --chart-2: #ec8347;
+  --chart-3: #1f9e8a;
+  --chart-4: #dfa72c;
+  --chart-5: #c9659a;
+  --chart-6: #4d8f3c;
+  --chart-7: #7c66d9;
+  --chart-8: #d4524c;
+  /* 用上面的颜色铺浅底时掺多少。 */
+  --tint: 18%;
   --shadow-soft: 0 1px 2px rgb(28 27 25 / 0.04), 0 1px 1px rgb(28 27 25 / 0.02);
   --shadow-float: 0 1px 2px rgb(28 27 25 / 0.05), 0 12px 32px -12px rgb(28 27 25 / 0.18);
   color-scheme: light;
@@ -46,6 +57,15 @@
     --ok: #4ade80;
     --warn: #fbbf24;
     --bad: #f87171;
+    --chart-1: #5b86f0;
+    --chart-2: #dd7538;
+    --chart-3: #22a390;
+    --chart-4: #bf8f1f;
+    --chart-5: #cc5f97;
+    --chart-6: #5a9e47;
+    --chart-7: #9080ea;
+    --chart-8: #dc6660;
+    --tint: 26%;
     --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px -12px rgb(0 0 0 / 0.6);
     color-scheme: dark;

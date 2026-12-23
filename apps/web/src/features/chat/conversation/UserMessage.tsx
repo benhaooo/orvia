@@ -38,12 +38,16 @@ export function UserMessage({
 }) {
   if (!mine) {
     return (
-      <div className="fade-up flex gap-3">
-        <Avatar name={item.name} className="h-8 w-8 text-[11px]" />
-        <div className="max-w-[80%] min-w-0">
-          <div className="mb-1 text-[13px] text-faint">{item.name}</div>
+      // 聊天区窄时头像和名字同一行，消息用满整行。
+      <div className="fade-up grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 @max-lg:gap-x-2">
+        <Avatar
+          name={item.name}
+          className="row-span-2 h-8 w-8 text-[11px] @max-lg:row-span-1 @max-lg:h-6 @max-lg:w-6 @max-lg:text-[10px]"
+        />
+        <div className="self-center text-[13px] text-faint">{item.name}</div>
+        <div className="max-w-[80%] min-w-0 justify-self-start @max-lg:col-span-2 @max-lg:max-w-[90%]">
           {item.text && (
-            <div className="rounded-[20px] rounded-tl-md border border-line px-4 py-2.5 text-[15.5px] leading-relaxed whitespace-pre-wrap">
+            <div className="rounded-[20px] rounded-tl-md border border-line px-4 py-2.5 text-[15.5px] leading-relaxed wrap-anywhere whitespace-pre-wrap">
               {item.text}
             </div>
           )}
@@ -63,7 +67,7 @@ export function UserMessage({
   return (
     <div className="fade-up flex flex-col items-end">
       {item.text && (
-        <div className="max-w-[80%] rounded-[22px] bg-sunken px-5 py-3 text-[15.5px] leading-relaxed whitespace-pre-wrap">
+        <div className="max-w-[80%] rounded-[22px] bg-sunken px-5 py-3 text-[15.5px] leading-relaxed wrap-anywhere whitespace-pre-wrap @max-lg:max-w-[88%] @max-lg:px-4 @max-lg:py-2.5">
           {item.text}
         </div>
       )}

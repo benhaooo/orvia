@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { panelVisible, usePanel } from "@/features/panel";
 import { PaneHeader } from "@/layout/PaneHeader";
@@ -6,7 +6,7 @@ import { Badge, Button, IconButton, Loading } from "@/ui";
 import { Folder, PanelRight } from "@/ui/icons";
 
 import { useAgentSummaries, useConversationFiles, useConversations } from "../api";
-import { Composer } from "../composer/Composer";
+import { Composer, type ComposerHandle } from "../composer/Composer";
 import { convTitle, KIND_LABEL } from "../labels";
 import { useChat } from "../store";
 import { myOpenRuns } from "../timeline";
@@ -29,6 +29,9 @@ export function ConversationView({ id }: { id: string }) {
   const [filesOpen, setFilesOpen] = useState(false);
 
   useEffect(() => clear, [clear]);
+
+  const composer = useRef<ComposerHandle>(null);
+  const ask = useCallback((text: string) => composer.current?.fill(text), []);
 
   const { scrollerRef, contentRef, onScroll, toBottom, jump, keepPosition, away } =
     useFollowBottom();
@@ -105,7 +108,12 @@ export function ConversationView({ id }: { id: string }) {
                   </Button>
                 </div>
               )}
-              <MessageList persona={persona} />
+              <MessageList
+                conversationId={id}
+                agentName={conv?.agentName}
+                persona={persona}
+                onAsk={ask}
+              />
             </div>
           ) : (
             <Loading className="h-full" />
@@ -121,6 +129,7 @@ export function ConversationView({ id }: { id: string }) {
             </p>
           ) : (
             <Composer
+              ref={composer}
               autoFocus
               running={running}
               attachments

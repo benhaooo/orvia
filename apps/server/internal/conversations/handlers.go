@@ -100,14 +100,31 @@ func (h *Handlers) remove(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	return httpx.OK(w, map[string]bool{"ok": true})
 }
 
+const (
+	maxUIStates     = 10
+	maxUIStateBytes = 32 << 10
+)
+
+func validUIStates(states []runs.UIState) bool {
+	size := 0
+	for _, s := range states {
+		size += len(s.Values) + len(s.Shown)
+		if len(s.Values) == 0 || s.Values[0] != '{' {
+			return false
+		}
+	}
+	return len(states) <= maxUIStates && size <= maxUIStateBytes
+}
+
 func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	id, err := httpx.UUID(r, "id")
 	if err != nil {
 		return err
 	}
 	var body struct {
-		Text  string   `json:"text"`
-		Files []string `json:"files"`
+		Text  string         `json:"text"`
+		Files []string       `json:"files"`
+		UI    []runs.UIState `json:"ui"`
 	}
 	if err := httpx.Decode(r, &body); err != nil {
 		return err
@@ -134,7 +151,10 @@ func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	if utf8.RuneCountInString(text) > maxMessage {
 		return httpx.BadRequest("消息太长了")
 	}
-	runID, err := h.Runs.EnqueueWeb(r.Context(), u, id, text, body.Files)
+	if !validUIStates(body.UI) {
+		return httpx.BadRequest("图形里填的内容太多了，请直接写在消息里")
+	}
+	runID, err := h.Runs.EnqueueWeb(r.Context(), u, id, runs.WebMessage{Text: text, Files: body.Files, UI: body.UI})
 	if err != nil {
 		if _, ok := apperr.As(err); ok && !errors.Is(err, runs.ErrScheduled) {
 			return err
