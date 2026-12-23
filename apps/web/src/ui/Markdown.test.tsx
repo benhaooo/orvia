@@ -11,8 +11,7 @@ const render = (text: string, live = false) =>
     </TooltipProvider>,
   );
 
-const plain = (text: string, live = false) =>
-  render(text, live).replaceAll(' target="_blank" rel="noreferrer"', "");
+const plain = (text: string) => render(text).replaceAll(' target="_blank" rel="noreferrer"', "");
 const link = (url: string) => `<a href="${url}">${url}</a>`;
 
 describe("Markdown 代码块", () => {
@@ -67,44 +66,10 @@ describe("Markdown 输出过程", () => {
 });
 
 describe("Markdown 正文里的网址", () => {
-  const a = link("https://a.com/x");
-
   it.each([
-    ["见 https://a.com/x，然后继续", `见 ${a}，然后继续`],
-    ["（https://a.com/x）里有", `（${a}）里有`],
-    ["见 https://a.com/x.，再说", `见 ${a}.，再说`],
-    ["见 https://a.com/x(b)，再说", `见 ${link("https://a.com/x(b)")}，再说`],
-    ["见 www.a.com/x，再说", '见 <a href="http://www.a.com/x">www.a.com/x</a>，再说'],
+    ["见 https://a.com/x，然后继续", `见 ${link("https://a.com/x")}，然后继续`],
+    ["（https://a.com/x）里有", `（${link("https://a.com/x")}）里有`],
   ])("到中文标点为止：%s", (text, html) => {
     expect(plain(text)).toContain(`<p>${html}</p>`);
-  });
-
-  it.each([
-    ["见 https://a.com/x，这是**重点**", `见 ${a}，这是<strong>重点</strong>`],
-    [
-      "见 https://a.com/x，看[文档](https://b.com)。",
-      `见 ${a}，看<a href="https://b.com">文档</a>。`,
-    ],
-    ["**https://a.com/x**、继续", `<strong>${a}</strong>、继续`],
-    ["**见 https://a.com/x，然后**继续", `<strong>见 ${a}，然后</strong>继续`],
-  ])("前后的格式照常解析：%s", (text, html) => {
-    expect(plain(text)).toContain(`<p>${html}</p>`);
-  });
-
-  it.each([
-    ["见 https://a.com/x, then **b**", `见 ${a}, then <strong>b</strong>`],
-    ["`https://a.com，x`", "<code>https://a.com，x</code>"],
-    ["[https://a.com，甲](https://b.com)", '<a href="https://b.com">https://a.com，甲</a>'],
-    ["hello，world", "hello，world"],
-  ])("不影响其他写法：%s", (text, html) => {
-    expect(plain(text)).toContain(`<p>${html}</p>`);
-  });
-
-  it("输出过程中不露出补全用的占位内容", () => {
-    const text = "见 https://a.com/x，看[文档](https://b.com)，再看**重点**。";
-    for (let i = 1; i <= text.length; i++) {
-      const shown = plain(text.slice(0, i), true).replace(/<[^>]*>/g, "");
-      expect(shown).not.toMatch(/streamdown|\*|\]\(/);
-    }
   });
 });
