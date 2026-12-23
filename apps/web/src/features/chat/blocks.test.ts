@@ -104,7 +104,7 @@ const kinds = (b: ReturnType<typeof build>[number]) =>
   b.kind === "reply"
     ? {
         steps: b.steps.map((s) => (s.kind === "tool" ? `tool:${s.id}` : `note:${s.text}`)),
-        answer: replyText(b),
+        answer: replyText(b, (id) => `[图 ${id}]`),
       }
     : null;
 
@@ -133,6 +133,27 @@ describe("blocks reply process", () => {
       steps: ["note:我先查一下", "tool:t1"],
       answer: "",
     });
+  });
+
+  it("keeps a reply with an interactive UI out of the process", () => {
+    const ui = "试算如下\n```ui\n<box/>\n```";
+    const blocks = build([user(1), text(2, ui), ...tool(3, "t1"), text(5, "好了")]);
+    const reply = blocks[1];
+    expect(kinds(reply)).toEqual({ steps: ["tool:t1"], answer: "试算如下\n\n[图 r1:0]\n\n好了" });
+    expect(reply.kind === "reply" && reply.parts).toMatchObject([{ text: ui }, { text: "好了" }]);
+  });
+
+  it("numbers interactive UIs across the segments of one run", () => {
+    const ui = "```ui\n<box/>\n```";
+    const blocks = build([
+      user(1),
+      ev(2, { type: "run_start", data: {} }),
+      text(3, `${ui}\n${ui}`),
+      ev(4, { type: "user", data: { via: "web", text: "补充", name: "A", userId: "u1" } }, "r2"),
+      ev(5, { type: "run_merged", data: { into: "r1" } }, "r2"),
+      text(6, ui),
+    ]);
+    expect(blocks.flatMap((b) => (b.kind === "reply" ? [b.visualStart] : []))).toEqual([0, 2]);
   });
 
   it("keeps confirm cards out of the process", () => {
@@ -168,7 +189,7 @@ describe("blocks.replyText", () => {
     const reply = blocks[1];
     expect(reply.kind).toBe("reply");
     if (reply.kind === "reply") {
-      expect(replyText(reply)).toBe("第一段\n\n第二段");
+      expect(replyText(reply, () => "")).toBe("第一段\n\n第二段");
     }
   });
 });

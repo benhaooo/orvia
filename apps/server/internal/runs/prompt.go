@@ -2,6 +2,7 @@ package runs
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -40,6 +41,15 @@ type TaskContext struct {
 }
 
 const stampNote = "消息开头方括号里是发送时间（北京时间），最新一条的时间就是现在。"
+
+// 告诉模型员工在图形的控件上改过什么，接在员工的消息后面。上面显示的数字已经算好，一并带上，免得模型自己重算出错。
+func uiNote(states []UIState) string {
+	var b strings.Builder
+	for _, s := range states {
+		fmt.Fprintf(&b, "\n\n（员工在你给出的图形里改过这些值：%s\n现在显示：\n%s）", s.Values, s.Shown)
+	}
+	return b.String()
+}
 
 const feishuFormat = "回复显示在飞书消息卡片里，可以用 Markdown 的加粗、列表、链接和代码块，不要用表格和标题。\n"
 

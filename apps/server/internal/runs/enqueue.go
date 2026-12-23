@@ -134,9 +134,17 @@ const disabledText = "你的账号已停用，暂时不能使用。有问题请�
 
 var ErrScheduled = errors.New("这是定时任务的运行记录，不能在这里发消息")
 
+type WebMessage struct {
+	Text  string
+	Files []string
+	// 含义见 Source.UI；只用于网页会话，其他会话忽略。
+	UI []UIState
+}
+
 // 处理网页端发送的消息：网页会话直接在网页运行并回复；若目标为飞书会话，机器人会先代发一条消息到飞书群/单聊，再按飞书消息流程回复，保证两端聊天记录一致。
 // 若会话不属于当前用户，返回空 runID。
-func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID, text string, fileIDs []string) (string, error) {
+func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID string, msg WebMessage) (string, error) {
+	text, fileIDs := msg.Text, msg.Files
 	conv, err := e.access.Conversation(ctx, u, conversationID)
 	if err != nil || conv == nil {
 		return "", err
@@ -161,7 +169,7 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID,
 		}
 		text = "（发来了文件：" + strings.Join(names, "、") + "）"
 	}
-	source := Source{Type: SourceWeb}
+	source := Source{Type: SourceWeb, UI: msg.UI}
 	var externalID *string
 	if conv.Kind != "web" {
 		if conv.ChannelID == nil || conv.ExternalID == nil {

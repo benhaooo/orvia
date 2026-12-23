@@ -1,6 +1,10 @@
 package source
 
-import "orvia/internal/events"
+import (
+	"encoding/json"
+
+	"orvia/internal/events"
+)
 
 type SourceType string
 
@@ -24,6 +28,15 @@ type Source struct {
 	TaskID      string              `json:"taskId,omitempty"`
 	Attachments []Attachment        `json:"attachments,omitempty"`
 	Uploads     []string            `json:"uploads,omitempty"`
+	// 发消息前员工改过的可视化内容。只给模型看，不显示在对话里。
+	UI []UIState `json:"ui,omitempty"`
+}
+
+type UIState struct {
+	// 改过的值，JSON 对象：变量名 → 值。
+	Values json.RawMessage `json:"values"`
+	// 按这些值算出来的界面内容，纯文字。
+	Shown string `json:"shown,omitempty"`
 }
 
 type Attachment struct {

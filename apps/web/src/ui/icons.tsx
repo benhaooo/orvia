@@ -36,6 +36,7 @@ export const Pencil = icon(L.PenLine);
 export const Refresh = icon(L.RefreshCw);
 
 export const ArrowLeft = icon(L.ArrowLeft);
+export const ArrowRight = icon(L.ArrowRight);
 export const ArrowUp = icon(L.ArrowUp);
 export const ArrowDown = icon(L.ArrowDown);
 export const Chevron = icon(L.ChevronRight);
@@ -79,6 +80,16 @@ export const Calendar = icon(L.Calendar);
 export const Translate = icon(L.Languages);
 export const Sparkles = icon(L.Sparkles);
 export const Star = icon(L.Star);
+export const Alert = icon(L.TriangleAlert);
+export const Info = icon(L.Info);
+export const Success = icon(L.CircleCheck);
+export const TrendUp = icon(L.TrendingUp);
+export const TrendDown = icon(L.TrendingDown);
+export const Wallet = icon(L.Wallet);
+export const Target = icon(L.Target);
+export const Lightbulb = icon(L.Lightbulb);
+export const Zap = icon(L.Zap);
+export const TableIcon = icon(L.Table);
 
 export const Chart = icon(L.ChartColumn);
 export const Orbit = icon(L.Orbit);
