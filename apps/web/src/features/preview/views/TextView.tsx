@@ -46,7 +46,7 @@ function MarkdownText({ text }: { text: string }) {
       {source ? (
         <Raw text={text} />
       ) : (
-        <Markdown highlight className="mx-auto max-w-3xl rounded-lg bg-panel px-6 py-5 shadow-sm">
+        <Markdown className="mx-auto max-w-3xl rounded-lg bg-panel px-6 py-5 shadow-sm">
           {text}
         </Markdown>
       )}

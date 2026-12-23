@@ -47,6 +47,8 @@ let source: EventSource | null = null;
 let generation = 0;
 let retryTimer: number | undefined;
 let listTimer: number | undefined;
+/** 已建好、但第一条消息没发成功的会话；重试时接着用，不多留一个空会话。 */
+let draft: ConversationSummary | null = null;
 
 export const useChat = create<ChatState>((set, get) => ({
   me: null,
@@ -170,26 +172,33 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   async send(text, agentId, files = []) {
-    let id = get().activeId;
-    if (!id) {
-      const conv = await api<ConversationSummary>("/api/conversations", {
-        body: { agentId },
-      });
-      queryClient.setQueryData<ConversationSummary[]>(chatKeys.conversations, (list) => [
-        conv,
-        ...(list ?? []),
-      ]);
-      navigate(`/c/${conv.id}`);
-      get().open(conv.id);
-      id = conv.id;
+    const { activeId } = get();
+    if (activeId) return post(activeId, text, files);
+
+    const from = location.pathname;
+    const conv =
+      draft && draft.agentId === agentId
+        ? draft
+        : await api<ConversationSummary>("/api/conversations", { body: { agentId } });
+    draft = conv;
+    // 发成功了再跳过去：先跳的话会看到一个空会话，发送失败时写好的内容也跟着首页一起没了。
+    try {
+      await post(conv.id, text, files);
+    } catch (e) {
+      // 这个会话已经在侧栏里被删掉了，下次重试要新建。
+      if (e instanceof ApiError && e.status === 404) draft = null;
+      throw e;
     }
-    const conversationId = id;
-    const ids = await Promise.all(files.map(async (f) => (await upload(conversationId, f)).id));
-    const states = unsentStates(id);
-    await api(`/api/conversations/${id}/messages`, {
-      body: { text, files: ids, ui: states.map((s) => ({ values: s.state, shown: s.shown })) },
-    });
-    useVisualStates.getState().markSent(states);
+    draft = null;
+    queryClient.setQueryData<ConversationSummary[]>(chatKeys.conversations, (list) => [
+      { ...conv, running: true },
+      ...(list ?? []).filter((c) => c.id !== conv.id),
+    ]);
+    scheduleListRefresh();
+    // 等待期间员工可能已经去了别的页面，不把人拉回来。
+    if (location.pathname !== from) return;
+    navigate(`/c/${conv.id}`);
+    get().open(conv.id);
   },
 
   async stop() {
@@ -216,6 +225,15 @@ function scheduleListRefresh() {
   );
 }
 
+async function post(conversationId: string, text: string, files: File[]) {
+  const ids = await Promise.all(files.map(async (f) => (await upload(conversationId, f)).id));
+  const states = unsentStates(conversationId);
+  await api(`/api/conversations/${conversationId}/messages`, {
+    body: { text, files: ids, ui: states.map((s) => ({ values: s.state, shown: s.shown })) },
+  });
+  useVisualStates.getState().markSent(states);
+}
+
 async function upload(
   conversationId: string,
   file: File,
@@ -227,6 +245,6 @@ async function upload(
     body: form,
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.message ?? `上传「${file.name}」失败`);
+  if (!res.ok) throw new ApiError(res.status, body.message ?? `上传「${file.name}」失败`);
   return body;
 }

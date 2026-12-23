@@ -28,6 +28,18 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
   const { data: tasks } = useMyTasks();
   const action = useTaskAction();
   const [busy, setBusy] = useState<string | null>(null);
+  const [trying, setTrying] = useState(false);
+
+  async function tryExample() {
+    setTrying(true);
+    try {
+      await onTry(EXAMPLE);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setTrying(false);
+    }
+  }
 
   async function act(t: ScheduledTask, what: TaskAction) {
     if (
@@ -63,8 +75,9 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
               说清楚什么时候、做什么、结果发给谁。创建前会让你确认，之后按时以你的权限运行，结果发到飞书。
             </p>
             <button
-              onClick={() => void onTry(EXAMPLE)}
-              className="mt-3 text-left text-[14px] text-accent underline decoration-accent/30 underline-offset-[3px] hover:decoration-accent"
+              disabled={trying}
+              onClick={() => void tryExample()}
+              className="mt-3 text-left text-[14px] text-accent underline decoration-accent/30 underline-offset-[3px] hover:decoration-accent disabled:opacity-50"
             >
               试试：{EXAMPLE}
             </button>

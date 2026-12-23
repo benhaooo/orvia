@@ -37,7 +37,7 @@ export function ready(parent: ElementNode): UiNode[] {
   return open && moves ? children.slice(0, -1) : children;
 }
 
-/** 只有布局标签，还没有能看见的内容。正在输出时继续显示光标，写完了仍是这样就是没画出来。 */
+/** 只有布局标签，还没有能看见的内容。正在输出时先不画，写完了仍是这样就是没画出来。 */
 export const isBlank = (n: UiNode): boolean =>
   "tag" in n &&
   LAYOUT.has(n.tag) &&

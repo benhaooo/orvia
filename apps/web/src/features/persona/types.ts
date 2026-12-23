@@ -57,6 +57,7 @@ export type AvatarState =
   | "write"
   | "ask"
   | "happy"
+  | "held"
   | "error";
 
 export type Fidget = "blink" | "left" | "right" | "ear" | "swish" | "yawn";

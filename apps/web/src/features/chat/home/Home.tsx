@@ -1,6 +1,9 @@
+import { useState } from "react";
+
 import type { Me } from "@/features/auth";
 import { PixelAvatar } from "@/features/persona";
-import { PaneHeader } from "@/layout/PaneHeader";
+import { FullBleedPane } from "@/layout/FullBleedPane";
+import { toast } from "@/ui";
 import { Clock, Doc, Message } from "@/ui/icons";
 
 import { useCurrentAgent } from "../api";
@@ -16,12 +19,23 @@ const EXAMPLES = [
 export function Home({ me }: { me: Me }) {
   const { agent, loaded } = useCurrentAgent();
   const send = useChat((s) => s.send);
+  const [starting, setStarting] = useState(false);
+
+  async function start(text: string) {
+    setStarting(true);
+    try {
+      await send(text, agent?.id);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setStarting(false);
+    }
+  }
 
   return (
-    <>
-      <PaneHeader title="新对话" />
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center px-5 pb-10">
+    <FullBleedPane>
+      <div className="flex h-full flex-col overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col justify-center px-5 pt-(--head) pb-10">
           <div className="fade-up text-center">
             {agent && (
               <PixelAvatar
@@ -49,15 +63,14 @@ export function Home({ me }: { me: Me }) {
               disabled={!agent}
               attachments
               onSend={(t, files) => send(t, agent?.id, files)}
-              footer={agent?.name}
             />
           </div>
           <ul className="mt-6 space-y-1">
             {EXAMPLES.map(({ icon: Icon, text }) => (
               <li key={text}>
                 <button
-                  disabled={!agent}
-                  onClick={() => void send(text, agent?.id)}
+                  disabled={!agent || starting}
+                  onClick={() => void start(text)}
                   className="flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-left text-[14.5px] text-muted transition hover:bg-sunken hover:text-fg disabled:opacity-50"
                 >
                   <Icon className="h-4 w-4 shrink-0 text-faint" />
@@ -68,7 +81,7 @@ export function Home({ me }: { me: Me }) {
           </ul>
         </div>
       </div>
-    </>
+    </FullBleedPane>
   );
 }
 

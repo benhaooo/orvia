@@ -45,6 +45,34 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/*
+ * 内容滚到顶栏和输入区时渐隐：盖一层由实到透的主表面颜色。
+ * 只写首尾两个颜色时，渐变的起止处看得出一条边，所以中间按缓动曲线取点。
+ */
+
+/* 最后 40px 渐隐，再往上全部盖住。 */
+@utility fade-down {
+  background: linear-gradient(
+    to bottom,
+    var(--panel) calc(100% - 40px),
+    color-mix(in srgb, var(--panel) 84%, transparent) calc(100% - 30px),
+    color-mix(in srgb, var(--panel) 50%, transparent) calc(100% - 20px),
+    color-mix(in srgb, var(--panel) 16%, transparent) calc(100% - 10px),
+    transparent
+  );
+}
+/* 前 52px 在输入框上方；到输入框下沿（距底 `--below`）才全部盖住，所以输入框背后还隐约看得到内容。 */
+@utility fade-dock {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--panel) 10%, transparent) 16px,
+    color-mix(in srgb, var(--panel) 32%, transparent) 32px,
+    color-mix(in srgb, var(--panel) 58%, transparent) 52px,
+    var(--panel) calc(100% - var(--below))
+  );
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;

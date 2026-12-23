@@ -153,7 +153,7 @@ export function Composer({
       )}
       <div
         className={cx(
-          "flex items-end gap-2 rounded-[24px] border bg-panel py-2 pr-2 shadow-float transition focus-within:border-line-strong",
+          "flex items-end gap-2 rounded-[24px] border bg-panel/70 py-2 pr-2 shadow-float backdrop-blur-sm transition focus-within:border-line-strong",
           attachments ? "pl-2" : "pl-5",
           dragging ? "border-accent" : "border-line",
         )}

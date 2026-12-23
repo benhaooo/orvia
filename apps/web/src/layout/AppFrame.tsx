@@ -4,11 +4,17 @@ import { useStoredState } from "@/lib/storage";
 import { cx } from "@/ui";
 
 interface Frame {
+  /** 桌面上侧栏是否收起；手机上侧栏是抽屉，不看这个值。 */
+  collapsed: boolean;
   toggleSidebar: () => void;
   closeDrawer: () => void;
 }
 
-const FrameContext = createContext<Frame>({ toggleSidebar() {}, closeDrawer() {} });
+const FrameContext = createContext<Frame>({
+  collapsed: false,
+  toggleSidebar() {},
+  closeDrawer() {},
+});
 export const useFrame = () => useContext(FrameContext);
 
 const isPhone = () => window.matchMedia("(max-width: 767px)").matches;
@@ -44,6 +50,7 @@ export function AppFrame({
 
   const frame = useMemo<Frame>(
     () => ({
+      collapsed,
       toggleSidebar: () => (isPhone() ? setDrawer(true) : setCollapsed(!collapsed)),
       closeDrawer: () => setDrawer(false),
     }),

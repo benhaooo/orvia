@@ -2,9 +2,7 @@ import { useEffect, useState } from "react";
 
 import type { AvatarState } from "@/features/persona";
 
-import type { Block } from "../blocks";
-
-type ReplyBlock = Extract<Block, { kind: "reply" }>;
+import type { ReplyBlock } from "../blocks";
 
 const BY_TOOL: Record<string, AvatarState> = {
   search_docs: "search",
@@ -56,20 +54,25 @@ function endState(b: ReplyBlock): AvatarState | null {
   return "happy";
 }
 
-export function useReplyAvatar(b: ReplyBlock): { state: AvatarState; animate: boolean } {
+/** 最新一段回复对应的头像动作；没有回复或回复早已结束时静止不动。 */
+export function useAvatarState(b: ReplyBlock | undefined): {
+  state: AvatarState;
+  animate: boolean;
+} {
+  const live = !!b?.live;
   // live 从 true 变为 false 的那一刻，短暂展示结束态。
-  const [wasLive, setWasLive] = useState(b.live);
+  const [wasLive, setWasLive] = useState(live);
   const [ended, setEnded] = useState<AvatarState | null>(null);
-  if (wasLive !== b.live) {
-    setWasLive(b.live);
-    setEnded(wasLive ? endState(b) : null);
+  if (wasLive !== live) {
+    setWasLive(live);
+    setEnded(wasLive && b ? endState(b) : null);
   }
   useEffect(() => {
     if (!ended) return;
     const timer = setTimeout(() => setEnded(null), ended === "error" ? 2400 : 1600);
     return () => clearTimeout(timer);
   }, [ended]);
-  if (b.live) return { state: liveState(b), animate: true };
+  if (b?.live) return { state: liveState(b), animate: true };
   if (ended) return { state: ended, animate: true };
   return { state: "idle", animate: false };
 }

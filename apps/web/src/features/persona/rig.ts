@@ -281,6 +281,16 @@ export function frame(
         after.push(() => A.sparkles.forEach(([x, y], i) => sparkle(fixed, x, y, (t + i * 3) % 8)));
       break;
     }
+    case "held":
+      Object.assign(p, {
+        eyes: "wide",
+        mouth: "open",
+        ears: "perk",
+        tail: every(t, 2) ? "b" : "down",
+        armL: "up",
+        armR: "up",
+      });
+      break;
     case "error": {
       Object.assign(p, { eyes: "cross", ears: "flat", tail: "down" });
       if (t < 6) dx = [-1, 1, -1, 1, -1, 0][t];
@@ -293,7 +303,8 @@ export function frame(
     }
   }
 
-  if (shadow) {
+  // 被拎起来时脚不着地，没有影子。
+  if (shadow && state !== "held") {
     const [x0, row, x1] = A.shadow;
     const inset = dy <= -3 ? 2 : dy < 0 ? 1 : 0;
     for (let x = x0 + inset; x <= x1 - inset; x++) fixed(x, row, ART.shadow);

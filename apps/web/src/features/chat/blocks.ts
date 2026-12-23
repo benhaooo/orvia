@@ -110,7 +110,7 @@ export function toBlocks(t: Timeline): Block[] {
 
 export const visualCount = (p: ReplyPart) => (p.kind === "assistant" ? countVisuals(p.text) : 0);
 
-type ReplyBlock = Extract<Block, { kind: "reply" }>;
+export type ReplyBlock = Extract<Block, { kind: "reply" }>;
 
 /** 一段回复里第 n 个可视化内容的 id，刷新前后不变。 */
 export const visualId = (b: ReplyBlock, n: number) => `${b.runId}:${b.visualStart + n}`;
