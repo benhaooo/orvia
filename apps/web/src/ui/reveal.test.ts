@@ -40,7 +40,7 @@ describe("split", () => {
 
 describe("reveal", () => {
   it("正在写的段落按更新分段，写完一阵子的段落恢复成普通文字", () => {
-    const cuts = Array.from({ length: 12 }, (_, i) => i + 1);
+    const cuts = Array.from({ length: 14 }, (_, i) => i + 1);
     const done = p("一", 0);
     const writing = p("二三", 10);
     reveal(cuts)({ children: [done, writing] });

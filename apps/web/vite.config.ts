@@ -78,7 +78,10 @@ export default defineConfig({
           groups: [
             { name: "react", test: /node_modules[\\/]react-dom[\\/]/ },
             { name: "primitives", test: /node_modules[\\/]@radix-ui[\\/]/ },
-            { name: "markdown", test: /node_modules[\\/](react-markdown|remark-gfm)[\\/]/ },
+            {
+              name: "markdown",
+              test: /node_modules[\\/](react-markdown|remark-gfm|@streamdown[\\/]cjk|remend)[\\/]/,
+            },
           ],
         },
       },
