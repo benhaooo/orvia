@@ -15,6 +15,7 @@ import (
 	"orvia/internal/events"
 	"orvia/internal/feishu"
 	"orvia/internal/files"
+	"orvia/internal/platform/clock"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/tooldesc"
@@ -174,7 +175,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		if kind == "feishu_group" {
 			text = userName + "：" + text
 		}
-		return Stamp(time.Now()) + text + w.attachments(ctx, m, box)
+		return Stamp(clock.Now()) + text + uiNote(m.Source.UI) + w.attachments(ctx, m, box)
 	}
 	// 排队时合并进来的消息接在后面，一起作为这次的提问。
 	parts := []string{say(r)}
@@ -187,6 +188,10 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	system := ag.SystemPrompt + conn.Prompt + box.Prompt
 	if webSearch {
 		system += tools.WebSearchPrompt
+	}
+	// 只有网页能画出来；定时任务的结果发到飞书，也不用。
+	if kind == "web" && task == nil && slices.Contains(toolNames, tools.Visuals) {
+		system += tools.VisualsPrompt
 	}
 	res := agent.Run(ctx, agent.RunOptions{
 		MaxTurns:  int(ag.MaxTurns),

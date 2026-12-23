@@ -12,6 +12,8 @@ const FrameContext = createContext<Frame>({ toggleSidebar() {}, closeDrawer() {}
 export const useFrame = () => useContext(FrameContext);
 
 const isPhone = () => window.matchMedia("(max-width: 767px)").matches;
+/** 右侧面板能不能和主区域并排；窗口再窄时（下面的 `max-lg`）面板会全屏盖住主区域。 */
+export const asideFits = () => window.matchMedia("(min-width: 1024px)").matches;
 
 export function AppFrame({
   rail,

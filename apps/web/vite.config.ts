@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { build, defineConfig, type Plugin } from "vite";
 
 /**
  * pdf.js 运行时需按需加载部分静态资源：用于未内嵌字体的中日韩字符集映射（cmaps）、PDF 标准字体以及扫描图像解码器。
@@ -36,8 +36,40 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+/**
+ * `import code from "./x.ts?script"`：把模块连同依赖打包成一段独立脚本，以字符串导入。
+ * 用于放进沙箱 iframe 的 Worker：那里没有网络，也不与主站同源，加载不了普通的脚本文件。
+ */
+function bundledScript(): Plugin {
+  const suffix = "?script";
+  return {
+    name: "bundled-script",
+    enforce: "pre",
+    async resolveId(id, importer) {
+      if (!id.endsWith(suffix)) return null;
+      const file = await this.resolve(id.slice(0, -suffix.length), importer, { skipSelf: true });
+      return file && file.id + suffix;
+    },
+    async load(id) {
+      if (!id.endsWith(suffix)) return null;
+      const result = await build({
+        configFile: false,
+        logLevel: "warn",
+        build: {
+          write: false,
+          rolldownOptions: { input: id.slice(0, -suffix.length), output: { format: "iife" } },
+        },
+      });
+      const [entry] = [result].flat().flatMap((r) => ("output" in r ? r.output : []));
+      if (entry?.type !== "chunk") throw new Error(`no script built for ${id}`);
+      for (const file of entry.moduleIds) this.addWatchFile(file);
+      return `export default ${JSON.stringify(entry.code)}`;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pdfjsAssets()],
+  plugins: [react(), tailwindcss(), pdfjsAssets(), bundledScript()],
   build: {
     rolldownOptions: {
       output: {

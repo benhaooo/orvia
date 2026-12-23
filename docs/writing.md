@@ -101,6 +101,7 @@
 | 技能 | 带 `SKILL.md` 的文件夹（Agent Skills 格式） | `skills` | — |
 | 名片 | 技能的中文介绍 | `skills.profile` | 画像 |
 | 电脑 | 智能体使用沙箱的能力（产品文字） | `tools.Computer` | — |
+| 可视化表达 | 回复里帮助理解的图形、图表和控件 | `tools.Visuals`、`features/visuals` | 交互界面、卡片、小程序 |
 | 沙箱 | 电脑背后的隔离环境（技术文字） | `sandboxes` | 容器、虚拟机 |
 | 规格 | 管理员为沙箱模板起名后的选项 | `sandbox` 设置中的 specs | 套餐 |
 | 附件 | 员工发来的文件 | `files.source = 'input'`、`inputs/` | 输入文件 |

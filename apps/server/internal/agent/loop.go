@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -344,7 +346,7 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 		c := calls[i]
 		start := time.Now()
 		emit(Event{Type: "tool_start", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments})
-		r, err := call(WithToolCallID(ctx, c.ID), tools[c.Name], c)
+		r, err := call(WithToolCallID(ctx, c.ID), tools, c)
 		msg := Message{Role: RoleToolResult, ToolCallID: c.ID, ToolName: c.Name, Details: r.Details, Timestamp: now()}
 		text := r.Text
 		if err != nil {
@@ -377,9 +379,10 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 	return out
 }
 
-func call(ctx context.Context, t *Tool, c Block) (r Result, err error) {
+func call(ctx context.Context, tools map[string]*Tool, c Block) (r Result, err error) {
+	t := tools[c.Name]
 	if t == nil {
-		return r, fmt.Errorf("Tool %s not found", c.Name)
+		return r, fmt.Errorf("Tool %s not found. Available tools: %s", c.Name, strings.Join(slices.Sorted(maps.Keys(tools)), ", "))
 	}
 	if ctx.Err() != nil {
 		return r, errors.New("aborted")

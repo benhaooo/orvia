@@ -72,3 +72,12 @@ func TestExecuteSplitsBatchAtSequentialTools(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownToolListsTheAvailableOnes(t *testing.T) {
+	tools := map[string]*Tool{"search": {}, "bash": {}}
+	out := execute(t.Context(), []Block{{Type: "toolCall", ID: "1", Name: "ui"}}, tools, func(Event) {})
+	const want = "Tool ui not found. Available tools: bash, search"
+	if got := out[0].Content[0].Text; !out[0].IsError || got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

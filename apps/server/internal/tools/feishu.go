@@ -14,6 +14,7 @@ import (
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/feishu"
+	"orvia/internal/platform/clock"
 )
 
 var shanghai = func() *time.Location {
@@ -42,7 +43,7 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 			if err != nil {
 				return agent.Result{}, fmt.Errorf("未知的时区：%s", tz)
 			}
-			now := time.Now().In(loc)
+			now := clock.Now().In(loc)
 			text := fmt.Sprintf("%d年%d月%d日星期%s %02d:%02d（%s）", now.Year(), int(now.Month()), now.Day(), weekdays[now.Weekday()], now.Hour(), now.Minute(), tz)
 			return agent.Text(text, map[string]any{"iso": now.UTC().Format("2006-01-02T15:04:05.000Z"), "timeZone": tz})
 		}),

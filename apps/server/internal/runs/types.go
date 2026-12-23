@@ -18,6 +18,7 @@ type (
 	SourceType        = source.SourceType
 	Attachment        = source.Attachment
 	AttachmentSummary = source.AttachmentSummary
+	UIState           = source.UIState
 )
 
 const (

@@ -1,3 +1,5 @@
+import { countVisuals, splitReply } from "@/features/visuals";
+
 import type { Item, Timeline } from "./timeline";
 
 export type UserItem = Extract<Item, { kind: "user" }>;
@@ -5,6 +7,7 @@ export type ToolItem = Extract<Item, { kind: "tool" }>;
 export type ConfirmItem = Extract<Item, { kind: "confirm" }>;
 /** 处理过程中的一步：工具调用，或模型在两次工具调用之间说的话。 */
 export type StepItem = Extract<Item, { kind: "tool" | "assistant" }>;
+type AssistantItem = Extract<Item, { kind: "assistant" }>;
 type ReplyPart = Extract<Item, { kind: "assistant" | "confirm" | "notice" | "files" }>;
 
 export type Block =
@@ -16,6 +19,8 @@ export type Block =
       steps: StepItem[];
       /** 最后一次工具调用之后的文字是正式回答；确认卡片、文件和提示无论出现在何时都放在这里。 */
       parts: ReplyPart[];
+      /** 同一个 run 里，这一段之前已经有几个可视化内容。 */
+      visualStart: number;
       live: boolean;
       writing?: boolean;
       startedAt?: string;
@@ -39,13 +44,22 @@ export function toBlocks(t: Timeline): Block[] {
     }
     let reply = blocks.at(-1);
     if (reply?.kind !== "reply") {
-      reply = { kind: "reply", key: `r-${it.key}`, runId: null, steps: [], parts: [], live: false };
+      reply = {
+        kind: "reply",
+        key: `r-${it.key}`,
+        runId: null,
+        steps: [],
+        parts: [],
+        visualStart: 0,
+        live: false,
+      };
       blocks.push(reply);
     }
     if (it.kind === "tool") {
-      // 工具调用之前说的话都是过程，移入步骤
-      reply.steps.push(...reply.parts.filter((p) => p.kind === "assistant"), it);
-      reply.parts = reply.parts.filter((p) => p.kind !== "assistant");
+      // 工具调用之前说的话都是过程，移入步骤；带图形的留在外面，那是给员工看的内容
+      const notes = reply.parts.filter((p) => p.kind === "assistant" && countVisuals(p.text) === 0);
+      reply.steps.push(...(notes as AssistantItem[]), it);
+      reply.parts = reply.parts.filter((p) => !notes.includes(p));
     } else reply.parts.push(it);
     reply.writing = it.kind === "assistant";
     reply.runId ??= "runId" in it ? it.runId : null;
@@ -66,6 +80,12 @@ export function toBlocks(t: Timeline): Block[] {
   // 一轮回复可能因插入了被合并的消息而被拆成多段
   const lastOfRun = new Map<string, Block>();
   for (const b of blocks) if (b.kind === "reply" && b.runId) lastOfRun.set(b.runId, b);
+  const uis = new Map<string, number>();
+  for (const b of blocks) {
+    if (b.kind !== "reply" || !b.runId) continue;
+    b.visualStart = uis.get(b.runId) ?? 0;
+    uis.set(b.runId, b.visualStart + b.parts.reduce((n, p) => n + visualCount(p), 0));
+  }
   // 仅最后一段代表仍在进行中的部分，并承载整轮回复的起止时间
   for (const b of blocks)
     if (b.kind === "reply" && b.runId && lastOfRun.get(b.runId) !== b)
@@ -79,6 +99,7 @@ export function toBlocks(t: Timeline): Block[] {
       runId: last.item.runId,
       steps: [],
       parts: [],
+      visualStart: 0,
       live: true,
       startedAt: t.runs[last.item.runId]?.start,
     });
@@ -87,8 +108,19 @@ export function toBlocks(t: Timeline): Block[] {
   return blocks;
 }
 
-export const replyText = (b: Extract<Block, { kind: "reply" }>) =>
-  b.parts
-    .filter((p) => p.kind === "assistant")
-    .map((p) => (p as { text: string }).text)
+export const visualCount = (p: ReplyPart) => (p.kind === "assistant" ? countVisuals(p.text) : 0);
+
+type ReplyBlock = Extract<Block, { kind: "reply" }>;
+
+/** 一段回复里第 n 个可视化内容的 id，刷新前后不变。 */
+export const visualId = (b: ReplyBlock, n: number) => `${b.runId}:${b.visualStart + n}`;
+
+/** 回复的文字，用于复制。图形由 visualText 换成文字。 */
+export function replyText(b: ReplyBlock, visualText: (id: string) => string): string {
+  let n = 0;
+  return b.parts
+    .flatMap((p) => (p.kind === "assistant" ? splitReply(p.text) : []))
+    .map((s) => (s.kind === "markdown" ? s.text.trim() : visualText(visualId(b, n++))))
+    .filter(Boolean)
     .join("\n\n");
+}

@@ -7,6 +7,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
+
+	"orvia/internal/platform/clock"
 )
 
 const devSecret = "dev-only-secret-change-me"
@@ -31,6 +34,8 @@ type Config struct {
 	DeliveryConcurrency int
 	// WebDist 为前端构建产物目录；为空时使用二进制内置的静态资源。
 	WebDist string
+	// FixedDate 非零时，模型看到的日期固定为这一天（见 clock 包），仅用于评测。
+	FixedDate time.Time
 }
 
 type LLM struct {
@@ -119,6 +124,13 @@ func Load() (*Config, error) {
 		WorkerConcurrency:   envInt("WORKER_CONCURRENCY", 4),
 		DeliveryConcurrency: envInt("DELIVERY_CONCURRENCY", 4),
 		WebDist:             env("WEB_DIST", ""),
+	}
+	if v := env("FIXED_DATE", ""); v != "" {
+		d, err := clock.ParseDate(v)
+		if err != nil {
+			return nil, fmt.Errorf("FIXED_DATE must be YYYY-MM-DD, got %q", v)
+		}
+		c.FixedDate = d
 	}
 	return c, nil
 }

@@ -253,7 +253,7 @@ const TABLES = [
   { id: "runs", d: "conv", cn: "run", desc: "一次 run：成员发消息到智能体回复结束。先排队（queued）。部分唯一索引 runs_one_running_per_conversation 限制同一会话最多有一条 running 记录。进行中同一成员再发的消息并入当前 run（merged）。", cols: [
     ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
     ["user_id", "uuid", "fk null", "提问的人", "users"], ["status", "text", "", "queued / running / succeeded / failed / aborted / merged"], ["prompt", "text", "", "成员这句话"],
-    ["source", "jsonb", "null", "入口、发言时的姓名、展示文字和网页附件摘要", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
+    ["source", "jsonb", "null", "入口、发言时的姓名、展示文字、网页附件摘要，以及员工改过的可视化内容（值和显示的文字）", "~scheduled_tasks"], ["external_message_id", "text", "uq null", "飞书消息 ID，防止重复处理"],
     ["merged_into", "uuid", "fk null", "并入了哪次 run（status = merged 时）", "runs"], ["merged_after_seq", "integer", "null", "主 run 采纳消息时的序号，0 表示开跑前"], ["error", "text", "null", "内部错误"], ["user_error", "text", "null", "员工看到的失败提示"], ["usage", "jsonb", "null", "token 用量和费用"], ["created_at", "timestamptz", "", ""], ["started_at", "timestamptz", "null", ""], ["finished_at", "timestamptz", "null", ""]] },
   { id: "messages", d: "conv", cn: "消息历史", desc: "对话历史，按 seq 排序。含成员消息、模型回复、工具结果及整理上下文摘要（role = compaction）。只追加不改写；清理旧图片只前移会话的 image_pruned_before_seq，原图保留在 data 中。", cols: [
     ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
