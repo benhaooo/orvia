@@ -8,6 +8,7 @@ import { replyText, visualCount, visualId, type ReplyBlock } from "../blocks";
 import { Activity } from "./Activity";
 import { ConfirmCard } from "./ConfirmCard";
 import { DeliveredFiles } from "./Files";
+import { useSteadyText } from "./steadyText";
 
 export function Reply({
   block,
@@ -83,8 +84,8 @@ export function Reply({
 
 /** 一段回答：文字和图形按写出的顺序排列。 */
 function Answer({
-  text,
-  writing,
+  text: received,
+  writing: receiving,
   visualId: idOf,
   conversationId,
   onAsk,
@@ -96,11 +97,13 @@ function Answer({
   conversationId: string;
   onAsk: (text: string) => void;
 }) {
+  const text = useSteadyText(received, receiving);
+  // 收完了但还没显示完，也算在写。
+  const writing = receiving || text.length < received.length;
   const segments = splitReply(text);
-  let count = 0;
   return segments.map((s, i) => {
     if (s.kind === "ui") {
-      const id = idOf(count++);
+      const id = idOf(segments.slice(0, i).filter((q) => q.kind === "ui").length);
       return (
         <Visual
           key={id}

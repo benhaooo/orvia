@@ -7,7 +7,7 @@
 - **同会话串行、跨会话并行**：worker 用 Postgres 会话级 advisory lock 锁住会话，处理该会话最早一条排队消息；拿不到锁的任务由 River 推迟 3 秒重试（等待不占 worker 槽位）。
 - **合并消息**：回复进行中，同一成员再发消息时，worker 在回复开始及每步工具调用后将其并入当前 run（状态记为 `merged`，`merged_into` 指向当前 run）。飞书端可加「OK」表情回应（需可选权限 `im:message.reactions:write_only`）。群聊中他人的消息不合并，因为工具须用提问人本人的身份。
 - **确认与停止**：有副作用的工具先在入口弹确认，接入层写入 `pending_actions` 并在同一事务发送 `orvia_action` NOTIFY 唤醒 worker（最多等 10 分钟）。网页点停止时，接入层发 `orvia_abort` NOTIFY 中断当前 run 及该成员排队中的消息。
-- **实时推送**：飞书入口流式更新卡片；网页从快照游标开始接收 SSE 增量。
+- **实时推送**：飞书入口流式更新卡片；网页从快照游标开始接收 SSE 增量。服务端约 60 毫秒推一批文字。网页再把它平缓地放出来（`steadyText.ts`），只影响显示。
 
 消息或图片水位线写入失败时，agent 立即停止。worker 将 run 标记为 `failed`。启动失败或 worker 中断时，worker 在同一事务写入失败状态、`run_end` 和通知。
 

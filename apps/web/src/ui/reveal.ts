@@ -4,8 +4,8 @@ type Element = NonNullable<ExtraProps["node"]>;
 type Node = Element["children"][number];
 type Parent = { children: Node[] };
 
-/** 淡入最多持续这么多次更新（服务端约 60 毫秒推一次），之后就不用再单独包着了。 */
-const FADING = 10;
+/** 淡入（0.4 秒）最多持续这么多次更新，之后就不用再单独包着了。会话里的文字最快 40 毫秒更新一次。 */
+const FADING = 12;
 
 /** 在 `cuts`（每次更新后的原文长度）处把文字切开。原文有转义或缩进时位置会有些偏差，只影响淡入的分段。 */
 export function split(value: string, start: number, cuts: number[]): string[] {
