@@ -226,9 +226,7 @@ function Viewer({ skill, path }: { skill: string; path: string }) {
         ) : !f.text && f.size > 0 ? (
           <Empty>文件太大，不能在这里查看</Empty>
         ) : md && mode === "render" ? (
-          <Markdown highlight className="px-6 py-5 text-[13.5px]">
-            {body(f.text)}
-          </Markdown>
+          <Markdown className="px-6 py-5 text-[13.5px]">{body(f.text)}</Markdown>
         ) : (
           <Code
             code={f.text}

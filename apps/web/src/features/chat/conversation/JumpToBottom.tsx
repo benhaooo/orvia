@@ -27,8 +27,8 @@ export function JumpToBottom({ away, onJump }: { away: boolean; onJump: () => vo
       tabIndex={away ? 0 : -1}
       onClick={onJump}
       className={cx(
-        "absolute bottom-3 left-1/2 z-10 grid h-9 w-9 -translate-x-1/2 place-items-center rounded-full border border-line bg-panel/85 text-muted shadow-float backdrop-blur-md transition duration-200 ease-out hover:text-fg",
-        away ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-2 opacity-0",
+        "absolute bottom-full left-1/2 mb-2 grid h-9 w-9 -translate-x-1/2 place-items-center rounded-full border border-line bg-panel/85 text-muted shadow-float backdrop-blur-md transition duration-200 ease-out hover:text-fg",
+        away ? "pointer-events-auto translate-y-0 opacity-100" : "translate-y-2 opacity-0",
       )}
     >
       <ArrowDown className="h-4 w-4" />

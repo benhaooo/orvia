@@ -1,9 +1,10 @@
-import type { ComponentProps } from "react";
+import { memo, useState, type ComponentProps } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { FencedCode } from "./Code";
+import { CodeBlock } from "./CodeBlock";
 import { cx } from "./cx";
+import { reveal } from "./reveal";
 
 const PLUGINS = [remarkGfm];
 
@@ -15,31 +16,42 @@ function Link({ node: _node, children, ...props }: ComponentProps<"a"> & ExtraPr
   );
 }
 
-function CodeSpan({ node: _node, className, children }: ComponentProps<"code"> & ExtraProps) {
-  return /language-/.test(className ?? "") && typeof children === "string" ? (
-    <FencedCode className={className} code={children} />
-  ) : (
-    <code className={className}>{children}</code>
-  );
+function Fence({ node, children }: ComponentProps<"pre"> & ExtraProps) {
+  const code = node?.children[0];
+  if (code?.type !== "element") return <pre>{children}</pre>;
+  const text = code.children[0]?.type === "text" ? code.children[0].value : "";
+  const lang = /language-(\S+)/.exec(String(code.properties.className ?? ""))?.[1] ?? "";
+  return <CodeBlock code={text.replace(/\n$/, "")} lang={lang} />;
 }
 
-const PLAIN: Components = { a: Link };
-const HIGHLIGHTED: Components = { a: Link, code: CodeSpan };
+const COMPONENTS: Components = { a: Link, pre: Fence };
 
-export function Markdown({
+/**
+ * 解析 Markdown 是渲染消息里最费时的一步。回复输出时整个会话每秒重新渲染十几次，
+ * 用 memo 让文字没变的消息直接跳过；所以 props 只收字符串和布尔值，不要加每次都新建的对象或函数。
+ */
+export const Markdown = memo(function Markdown({
   children,
   className,
-  highlight,
+  live = false,
 }: {
   children: string;
   className?: string;
-  highlight?: boolean;
+  /** 文字还在输出：新到的部分淡入。 */
+  live?: boolean;
 }) {
+  // 每次变长后的长度，也就是新文字从哪里开始。
+  const [cuts, setCuts] = useState<number[]>([]);
+  if (live && children.length > (cuts.at(-1) ?? 0)) setCuts([...cuts, children.length]);
   return (
-    <div className={cx("md", className)}>
-      <ReactMarkdown remarkPlugins={PLUGINS} components={highlight ? HIGHLIGHTED : PLAIN}>
+    <div className={cx("md", live && "md-live", className)}>
+      <ReactMarkdown
+        remarkPlugins={PLUGINS}
+        rehypePlugins={live ? [[reveal, cuts]] : undefined}
+        components={COMPONENTS}
+      >
         {children}
       </ReactMarkdown>
     </div>
   );
-}
+});

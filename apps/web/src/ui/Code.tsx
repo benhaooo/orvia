@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { cx } from "./cx";
 import type * as Highlight from "./highlight";
@@ -49,30 +49,38 @@ const ALIAS: Record<string, string> = {
   sh: "bash",
   shell: "bash",
   console: "bash",
+  zsh: "bash",
+  c: "cpp",
   yml: "yaml",
   html: "xml",
   cs: "csharp",
   "c#": "csharp",
 };
 
-let loading: Promise<typeof Highlight> | null = null;
+let loaded: typeof Highlight | null = null;
+let loading: Promise<void> | null = null;
 
-function useHighlight(code: string, lang: string): string | null {
-  // 高亮结果只属于算出它的那段代码；代码或语言变了，在新结果出来之前显示纯文本。
-  const [done, setDone] = useState<{ code: string; name: string; html: string | null } | null>(
-    null,
-  );
-  const name = ALIAS[lang] ?? lang;
+/** 返回上好色的 HTML；高亮程序第一次用到时才下载，下载完之前和不认识的语言返回 null。 */
+export function useHighlight(code: string, lang: string): string | null {
+  const name = ALIAS[lang.toLowerCase()] ?? lang.toLowerCase();
+  const wanted = !!name && code.length <= 300_000;
+  const [ready, setReady] = useState(loaded !== null);
   useEffect(() => {
-    if (!name || code.length > 300_000) return;
+    if (!wanted || ready) return;
     let live = true;
-    loading ??= import("./highlight");
-    void loading.then((m) => live && setDone({ code, name, html: m.highlight(code, name) }));
+    loading ??= import("./highlight").then((m) => {
+      loaded = m;
+    });
+    void loading.then(() => live && setReady(true));
     return () => {
       live = false;
     };
-  }, [code, name]);
-  return done?.code === code && done.name === name ? done.html : null;
+  }, [wanted, ready]);
+  // 下载好以后在渲染时直接算，不放进 effect：否则代码每变长一次都会先闪一下没上色的样子。
+  return useMemo(
+    () => (wanted && ready && loaded ? loaded.highlight(code, name) : null),
+    [wanted, ready, code, name],
+  );
 }
 
 export function Code({
@@ -93,16 +101,5 @@ export function Code({
     <pre className={cx("hljs", className)}>
       <code>{code}</code>
     </pre>
-  );
-}
-
-export function FencedCode({ className, code }: { className?: string; code: string }) {
-  const lang = /language-([\w#+-]+)/.exec(className ?? "")?.[1] ?? "";
-  const text = code.replace(/\n$/, "");
-  const html = useHighlight(text, lang);
-  return html ? (
-    <code className={className} dangerouslySetInnerHTML={{ __html: html }} />
-  ) : (
-    <code className={className}>{code}</code>
   );
 }

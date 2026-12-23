@@ -18,7 +18,7 @@ export function nextStick(stick: boolean, prevTop: number, p: ScrollPosition): b
   return stick;
 }
 
-/** 停在底部时，内容变高（新消息、流式输出、图片加载）或列表变矮（输入框变高）就跟着滚到底。 */
+/** 停在底部时，内容变高（新消息、流式输出、图片加载）、列表变矮（窗口变小）或输入框变高，就跟着滚到底。 */
 export function useFollowBottom() {
   const scroller = useRef<HTMLDivElement | null>(null);
   const stick = useRef(true);
@@ -51,6 +51,25 @@ export function useFollowBottom() {
       };
     },
     [observe],
+  );
+
+  /**
+   * 浮在列表上方、贴着底边的输入区。列表用 `--dock`（输入区高度）在末尾留白，最后一条消息才不会被盖住。
+   * 要放在列表之后渲染：挂上时读列表的滚动条宽度，让输入区和消息对齐，也不盖住滚动条。
+   */
+  const dockRef = useCallback(
+    (dock: HTMLDivElement | null) => {
+      const el = scroller.current;
+      if (!dock || !el) return;
+      dock.style.right = `${el.offsetWidth - el.clientWidth}px`;
+      const ro = new ResizeObserver(() => {
+        el.style.setProperty("--dock", `${dock.offsetHeight}px`);
+        follow();
+      });
+      ro.observe(dock);
+      return () => ro.disconnect();
+    },
+    [follow],
   );
 
   const onScroll = useCallback((e: UIEvent<HTMLDivElement>) => {
@@ -98,5 +117,14 @@ export function useFollowBottom() {
     anchor.current = null;
   });
 
-  return { scrollerRef, contentRef: observe, onScroll, toBottom, jump, keepPosition, away };
+  return {
+    scrollerRef,
+    contentRef: observe,
+    dockRef,
+    onScroll,
+    toBottom,
+    jump,
+    keepPosition,
+    away,
+  };
 }

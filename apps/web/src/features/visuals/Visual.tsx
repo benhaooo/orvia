@@ -90,16 +90,11 @@ export const Visual = memo(function Visual({
 
   const broken = failed || tree?.every(isBlank);
   if (!live && broken) return <Broken />;
-  // 图形和文字一样是回复的一部分：第一项出现之前，光标停在这里，和等下一个字时一样。
-  const waiting = live && (
-    <div className="caret">
-      <p />
-    </div>
-  );
-  if (!tree || broken) return waiting;
+  // 第一项出现之前什么也不画，和等下一个字时一样；正在回复由页面顶部的头像表示。
+  if (!tree || broken) return null;
   return (
     <ErrorBoundary fallback={<Broken />}>
-      <Suspense fallback={waiting}>
+      <Suspense>
         <UiTree
           tree={tree}
           drawing={writing}

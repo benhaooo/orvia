@@ -69,13 +69,16 @@
   padding: 0.08em 0.38em;
   border-radius: 6px;
 }
-.md pre {
+.code-block {
   background: var(--sunken);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 0.9em 1em;
-  overflow-x: auto;
+  overflow: hidden;
   margin: 0.8em 0;
+}
+.md pre {
+  padding: 0 1em 0.9em;
+  overflow-x: auto;
 }
 .md pre code {
   background: none;
@@ -129,14 +132,18 @@
   margin: 1.2em 0;
 }
 
-@keyframes blink {
-  50% {
+/* 回复正在输出时，新到的文字（ui/reveal.ts 包的 span）和新出现的列表项、表格行、代码块淡入。 */
+@keyframes reveal {
+  from {
     opacity: 0;
   }
 }
-.caret > :last-child::after {
-  content: "▍";
-  animation: blink 1s steps(1) infinite;
-  color: var(--accent);
-  margin-left: 1px;
+@media (prefers-reduced-motion: no-preference) {
+  .md-live :is(span, li, tr, hr, .code-block) {
+    animation: reveal 0.4s ease-out;
+  }
+  /* 代码上色用的 span 每次更新都会重建，不能跟着闪。 */
+  .md-live .code-block span {
+    animation: none;
+  }
 }
