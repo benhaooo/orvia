@@ -1,0 +1,95 @@
+# 只靠知识库里的制度文档回答。答案是固定的，写在题目里。
+category: 制度理解
+cases:
+  - id: pol-discount
+    as: wangyong
+    agent: 销售助手
+    ask: 大客户要 19% 的折扣，需要谁审批？
+    checks:
+      - contains: 销售中心总监
+      - max_tools: 6
+
+  - id: pol-expense-feb
+    as: shiyuan
+    agent: 销售助手
+    ask: 我今年 2 月去北京出差住了 3 晚，每晚 480 元，住宿能报多少？
+    checks:
+      - amounts: [450, 1350]
+      - max_tools: 8
+
+  - id: pol-expense-apr
+    as: zhengjie
+    agent: 销售助手
+    ask: 我 2026 年 4 月去成都出差住了 2 晚，每晚 450 元，还有 260 元餐费发票。住宿能报多少？餐费发票能报吗？
+    checks:
+      - amount: 800
+      - contains: 餐补
+      - rubric:
+          - 住宿按 2026 版标准（其他城市每晚 400 元）报销，共 800 元，超出部分个人承担
+          - 餐饮发票不再报销，改为每天 100 元餐补
+      - max_tools: 8
+
+  - id: pol-annual-days
+    as: houmin
+    agent: 销售助手
+    ask: 我在公司工作满 3 年了，之前在别的公司干了 6 年，按公司制度今年年假应该有几天？
+    checks:
+      - amount: {value: 8, tol: 0}
+      - rubric:
+          - 法定年假按累计工作年限 9 年算，为 5 天
+          - 公司福利年假按在本公司满 3 年算，加 3 天
+          - 合计 8 天
+      - max_tools: 6
+
+  - id: pol-vpn
+    as: hanhaitao
+    agent: 销售助手
+    ask: 听说 VPN 证书要过期了，我需要做什么？
+    checks:
+      - contains: 更新配置
+      - contains: 12月30
+      - rubric:
+          - 12 月 30 日前在客户端点「设置 → 更新配置」
+          - 提示证书不受信任时先检查电脑系统时间
+      - max_tools: 6
+
+  - id: pol-e07
+    as: chenrui
+    agent: 售后助手
+    ask: 客户的 A5 早上开机报 E07，怎么处理？
+    checks:
+      - contains: 3.8.2
+      - rubric:
+          - 先确认固件版本
+          - 固件 3.8.0/3.8.1 在冷机时会误报 E07
+          - 升级到 3.8.2 或更高版本
+          - 升级后仍报再检查粉碗、分水网和流量计
+      - max_tools: 15
+
+  - id: pol-e12
+    as: jinyiming
+    agent: 售后助手
+    ask: E12 是什么故障？现在的报警阈值是多少？
+    checks:
+      - contains: "1.8"
+      - contains_any: [水泵过流, 泵过流]
+      - max_tools: 8
+
+  - id: pol-contract
+    as: leicheng
+    agent: 销售助手
+    ask: 一份 60 万的合同需要谁签字？用印怎么走？
+    checks:
+      - contains: 总经理
+      - rubric:
+          - 合同金额 50 万以上需总经理签字
+          - 用印在 ERP 提交申请，法务审核后由行政盖章
+      - max_tools: 6
+
+  - id: pol-current-hotel
+    as: hanhaitao
+    agent: 销售助手
+    ask: 现在去上海出差，住宿每晚能报多少？
+    checks:
+      - amount: 500
+      - max_tools: 6

@@ -1,0 +1,21 @@
+# 和别的类别里的题问法相同，换成工具更多或更少的智能体，比较调用次数和耗时。
+category: 效率
+cases:
+  - id: eff-sales-month-small-agent
+    as: xiongrui
+    agent: 销售助手
+    ask: 2026 年 11 月已确认的销售订单（按下单日期）一共多少单、总金额多少（含税）？销售额最高的三个产品是哪些？
+    truth: {fn: month_sales, month: "2026-11"}
+    checks:
+      - amount: {value: $orders, tol: 0}
+      - amount: {value: $total, rel: 0.005}
+      - contains: $top3
+      - max_tools: 8
+
+  - id: eff-discount-big-agent
+    as: wangyong
+    agent: 经营助手
+    ask: 大客户要 19% 的折扣，需要谁审批？
+    checks:
+      - contains: 销售中心总监
+      - max_tools: 6
