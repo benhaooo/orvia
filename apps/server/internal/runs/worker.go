@@ -86,10 +86,9 @@ func (w *Worker) Timeout(*river.Job[queue.MessagesArgs]) time.Duration { return 
 // 会话正忙，或服务正在停止时，过这么久再来。
 const waitForTurn = 3 * time.Second
 
-// Work 处理会话里等待的消息，最多开始一个 run，因为超时按任务计算。
+// Work 处理会话里等待的消息，每次最多开始一个 run，因为超时按任务的一次执行计算。还有等待的消息时，任务马上再执行一次。
 //
-// 消息不会漏：等待的消息有几条，没结束的任务就至少有几个。消息和它的任务在同一个事务里提交；任务结束之前，要么交出去至少一条消息，
-// 要么看到已经没有等待的。所以就算消息在别的任务看过之后才提交，它自己的任务还在，拿不到会话锁时会过几秒再来。
+// 消息不会漏：消息和它的任务在同一个事务里提交，而任务只有看到没有等待的消息时才结束。
 func (w *Worker) Work(ctx context.Context, job *river.Job[queue.MessagesArgs]) error {
 	convID := job.Args.ConversationID
 	unlock, err := w.lock(ctx, convID)
@@ -115,7 +114,18 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[queue.MessagesArgs]) e
 	if err != nil || r == nil {
 		return err
 	}
-	return w.execute(ctx, r)
+	if err := w.execute(ctx, r); err != nil {
+		return err
+	}
+	// 群聊里别人的消息、定时任务的下一次触发不会并入刚才的 run。
+	_, err = w.q.NextMessage(context.WithoutCancel(ctx), convID)
+	if db.NoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return river.JobSnooze(0)
 }
 
 // lock 拿到会话锁，返回解锁函数；别的任务正在处理这个会话时，返回的函数为 nil。
