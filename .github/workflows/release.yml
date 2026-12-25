@@ -50,4 +50,11 @@ jobs:
           docker pull -q caddy:2-alpine
           docker save "ghcr.io/benhaooo/orvia:$VERSION" postgres:16-alpine caddy:2-alpine | gzip > "orvia-images-$VERSION.tar.gz"
 
-      - run: gh release create "$VERSION" --verify-tag --generate-notes "orvia-$VERSION.tar.gz" "orvia-images-$VERSION.tar.gz"
+      # 版本号带 - 的是预览版，例如 v0.1.0-preview.1。
+      - name: Create the release
+        run: |
+          args=(--verify-tag --generate-notes)
+          if [[ "$VERSION" == *-* ]]; then
+            args+=(--prerelease --notes "预览版，仅供试用。后续版本可能需要清空数据重新安装，不要存放正式数据。")
+          fi
+          gh release create "$VERSION" "${args[@]}" "orvia-$VERSION.tar.gz" "orvia-images-$VERSION.tar.gz"
