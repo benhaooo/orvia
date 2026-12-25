@@ -87,7 +87,7 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 	}
 	agentList := make([]map[string]any, len(agents))
 	for i, a := range agents {
-		agentList[i] = map[string]any{"id": a.ID, "name": a.Name}
+		agentList[i] = map[string]any{"id": a.Agent.ID, "name": a.Agent.Name}
 	}
 	toolScopes, err := tools.FeishuScopes(ctx, h.q)
 	if err != nil {
@@ -323,7 +323,7 @@ func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
 			return err
 		}
 		if first {
-			if err := giveReadingTools(ctx, q, next.AgentID); err != nil {
+			if err := giveDefaultTools(ctx, q, next.AgentID); err != nil {
 				return err
 			}
 		}

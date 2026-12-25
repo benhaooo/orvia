@@ -25,12 +25,11 @@ const text = (value: string, runId = "r1"): Item => ({
   text: value,
   done: true,
 });
-const tool = (name: string, rest: Partial<Kind<"tool">> = {}): Item => ({
+const tool = (label: string, rest: Partial<Kind<"tool">> = {}): Item => ({
   kind: "tool",
-  key: name,
+  key: label,
   runId: "r1",
-  name,
-  label: name,
+  label,
   done: true,
   ok: true,
   output: "",
@@ -65,7 +64,7 @@ const show = (b: Block) =>
     ? `${b.item.text}${b.waiting ? "（待处理）" : ""}`
     : [
         b.live ? "进行中" : "回复",
-        ...b.steps.map((s) => (s.kind === "tool" ? `[${s.name}]` : `[${s.text}]`)),
+        ...b.steps.map((s) => (s.kind === "tool" ? `[${s.label}]` : `[${s.text}]`)),
         ...b.parts.map((p) => ("text" in p ? p.text : p.kind)),
       ].join(" ");
 const shown = (items: Item[], ...runs: Run[]) => build(items, ...runs).map(show);

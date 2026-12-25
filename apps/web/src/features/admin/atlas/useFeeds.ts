@@ -111,7 +111,7 @@ export function useDemo(
     const people = graph.nodes.filter((n) => n.kind === "person" && n.id !== "p:others");
     const tools = data.resources
       .filter((r) => r.connected)
-      .flatMap((r) => r.toolStats.filter((t) => t.enabled).map((t) => t.name));
+      .flatMap((r) => r.tools.filter((t) => t.enabled));
     const entries = data.entries.map((e) => e.id).filter((e) => e !== "scheduled");
     if (people.length === 0 || tools.length === 0) return;
     let n = 0;
@@ -130,11 +130,13 @@ export function useDemo(
         },
         new Date(),
       );
-      for (let i = 0, k = 1 + Math.floor(Math.random() * 3); i < k; i++)
+      for (let i = 0, k = 1 + Math.floor(Math.random() * 3); i < k; i++) {
+        const { name, label } = pick(tools);
         director.play(
-          { type: "tool", runId, userId, tool: pick(tools), ok: Math.random() > 0.04 },
+          { type: "tool", runId, userId, tool: name, label, ok: Math.random() > 0.04 },
           new Date(),
         );
+      }
       director.play({ type: "done", runId, userId, status: "succeeded" }, new Date());
       timer = window.setTimeout(next, 900 + Math.random() * 1700);
     };

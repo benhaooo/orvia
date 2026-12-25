@@ -11,63 +11,29 @@ import (
 	"time"
 )
 
-const allConnectorTools = `-- name: AllConnectorTools :many
-select t.connector_id, t.name, t.key, t.label, t.description, t.title, t.enabled, t.confirm, t.read_only, t.removed_at, t.meta,
-  c.name as connector_name, c.slug, c.auth, c.enabled as connector_enabled, c.status, c.template, c.icon_url
-from connector_tools t join connectors c on c.id = t.connector_id
-order by c.created_at, t.created_at, t.name
+const connectorAgents = `-- name: ConnectorAgents :many
+select a.id, a.name, count(*)::int as tools
+from agent_tools t join agents a on a.id = t.agent_id
+where t.connector_id = $1::uuid
+group by a.id order by a.created_at
 `
 
-type AllConnectorToolsRow struct {
-	ConnectorID      string          `json:"connectorId"`
-	Name             string          `json:"name"`
-	Key              string          `json:"key"`
-	Label            string          `json:"label"`
-	Description      string          `json:"description"`
-	Title            string          `json:"title"`
-	Enabled          bool            `json:"enabled"`
-	Confirm          bool            `json:"confirm"`
-	ReadOnly         bool            `json:"readOnly"`
-	RemovedAt        *time.Time      `json:"removedAt"`
-	Meta             json.RawMessage `json:"meta"`
-	ConnectorName    string          `json:"connectorName"`
-	Slug             string          `json:"slug"`
-	Auth             string          `json:"auth"`
-	ConnectorEnabled bool            `json:"connectorEnabled"`
-	Status           string          `json:"status"`
-	Template         *string         `json:"template"`
-	IconUrl          *string         `json:"iconUrl"`
+type ConnectorAgentsRow struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Tools int32  `json:"tools"`
 }
 
-func (q *Queries) AllConnectorTools(ctx context.Context) ([]AllConnectorToolsRow, error) {
-	rows, err := q.db.Query(ctx, allConnectorTools)
+func (q *Queries) ConnectorAgents(ctx context.Context, connectorID string) ([]ConnectorAgentsRow, error) {
+	rows, err := q.db.Query(ctx, connectorAgents, connectorID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AllConnectorToolsRow{}
+	items := []ConnectorAgentsRow{}
 	for rows.Next() {
-		var i AllConnectorToolsRow
-		if err := rows.Scan(
-			&i.ConnectorID,
-			&i.Name,
-			&i.Key,
-			&i.Label,
-			&i.Description,
-			&i.Title,
-			&i.Enabled,
-			&i.Confirm,
-			&i.ReadOnly,
-			&i.RemovedAt,
-			&i.Meta,
-			&i.ConnectorName,
-			&i.Slug,
-			&i.Auth,
-			&i.ConnectorEnabled,
-			&i.Status,
-			&i.Template,
-			&i.IconUrl,
-		); err != nil {
+		var i ConnectorAgentsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Tools); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -156,13 +122,12 @@ func (q *Queries) ConnectorTools(ctx context.Context, connectorID string) ([]Con
 const connectorUsage = `-- name: ConnectorUsage :one
 select count(*)::int as calls, count(*) filter (where l.is_error)::int as errors, count(distinct l.user_id)::int as people
 from audit_logs l
-where l.created_at > now() - make_interval(days => $1::int)
-  and l.tool in (select t.key from connector_tools t where t.connector_id = $2)
+where l.connector_id = $1::uuid and l.created_at > now() - make_interval(days => $2::int)
 `
 
 type ConnectorUsageParams struct {
-	Days        int32  `json:"days"`
 	ConnectorID string `json:"connectorId"`
+	Days        int32  `json:"days"`
 }
 
 type ConnectorUsageRow struct {
@@ -172,7 +137,7 @@ type ConnectorUsageRow struct {
 }
 
 func (q *Queries) ConnectorUsage(ctx context.Context, arg ConnectorUsageParams) (ConnectorUsageRow, error) {
-	row := q.db.QueryRow(ctx, connectorUsage, arg.Days, arg.ConnectorID)
+	row := q.db.QueryRow(ctx, connectorUsage, arg.ConnectorID, arg.Days)
 	var i ConnectorUsageRow
 	err := row.Scan(&i.Calls, &i.Errors, &i.People)
 	return i, err
@@ -184,8 +149,7 @@ select c.id, c.slug, c.name, c.description, c.template, c.url, c.transport, c.au
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.enabled) as enabled_tools,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.is_new) as new_tools,
   (select count(*)::int from connector_tokens k where k.connector_id = c.id) as grants,
-  (select count(*)::int from audit_logs l where l.created_at > now() - interval '7 days'
-     and l.tool in (select t.key from connector_tools t where t.connector_id = c.id)) as calls7d
+  (select count(*)::int from audit_logs l where l.connector_id = c.id and l.created_at > now() - interval '7 days') as calls7d
 from connectors c order by c.created_at
 `
 
@@ -358,15 +322,16 @@ func (q *Queries) CreateConnector(ctx context.Context, arg CreateConnectorParams
 	return i, err
 }
 
-const deleteConnector = `-- name: DeleteConnector :one
-delete from connectors where id = $1 returning slug
+const deleteConnector = `-- name: DeleteConnector :execrows
+delete from connectors where id = $1
 `
 
-func (q *Queries) DeleteConnector(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRow(ctx, deleteConnector, id)
-	var slug string
-	err := row.Scan(&slug)
-	return slug, err
+func (q *Queries) DeleteConnector(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteConnector, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteConnectorToken = `-- name: DeleteConnectorToken :execrows
@@ -420,13 +385,69 @@ func (q *Queries) LockConnectorToken(ctx context.Context, arg LockConnectorToken
 	return i, err
 }
 
+const offeredConnectorTools = `-- name: OfferedConnectorTools :many
+select t.connector_id, t.key, t.label, t.description, t.title, t.confirm,
+  c.name as connector_name, c.auth, c.enabled as connector_enabled, c.status, c.template, c.icon_url
+from connector_tools t join connectors c on c.id = t.connector_id
+where t.enabled and t.removed_at is null
+order by c.created_at, c.id, t.created_at, t.name
+`
+
+type OfferedConnectorToolsRow struct {
+	ConnectorID      string  `json:"connectorId"`
+	Key              string  `json:"key"`
+	Label            string  `json:"label"`
+	Description      string  `json:"description"`
+	Title            string  `json:"title"`
+	Confirm          bool    `json:"confirm"`
+	ConnectorName    string  `json:"connectorName"`
+	Auth             string  `json:"auth"`
+	ConnectorEnabled bool    `json:"connectorEnabled"`
+	Status           string  `json:"status"`
+	Template         *string `json:"template"`
+	IconUrl          *string `json:"iconUrl"`
+}
+
+// 智能体可以勾选的连接器工具：管理员开着，服务端也没有下线。
+func (q *Queries) OfferedConnectorTools(ctx context.Context) ([]OfferedConnectorToolsRow, error) {
+	rows, err := q.db.Query(ctx, offeredConnectorTools)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OfferedConnectorToolsRow{}
+	for rows.Next() {
+		var i OfferedConnectorToolsRow
+		if err := rows.Scan(
+			&i.ConnectorID,
+			&i.Key,
+			&i.Label,
+			&i.Description,
+			&i.Title,
+			&i.Confirm,
+			&i.ConnectorName,
+			&i.Auth,
+			&i.ConnectorEnabled,
+			&i.Status,
+			&i.Template,
+			&i.IconUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const overviewConnectors = `-- name: OverviewConnectors :one
 select coalesce(json_agg(d order by d.calls desc), '[]')::json from (
   select c.id, c.name, count(l.id)::int as calls, count(l.id) filter (where l.is_error)::int as errors,
          count(distinct l.user_id)::int as people
   from connectors c
-  left join audit_logs l on l.created_at > now() - make_interval(days => $1::int)
-    and l.tool in (select t.key from connector_tools t where t.connector_id = c.id)
+  left join audit_logs l on l.connector_id = c.id and l.created_at > now() - make_interval(days => $1::int)
   group by c.id, c.name
 ) d
 `
@@ -488,17 +509,6 @@ func (q *Queries) RemoveMissingConnectorTools(ctx context.Context, arg RemoveMis
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const removeToolsFromAgents = `-- name: RemoveToolsFromAgents :exec
-update agents set tools = coalesce((select jsonb_agg(x) from jsonb_array_elements_text(tools) x where not (x = any($1::text[]))), '[]'::jsonb),
-  updated_at = now()
-where tools ?| $1::text[]
-`
-
-func (q *Queries) RemoveToolsFromAgents(ctx context.Context, keys []string) error {
-	_, err := q.db.Exec(ctx, removeToolsFromAgents, keys)
-	return err
 }
 
 const runConnectorTools = `-- name: RunConnectorTools :many

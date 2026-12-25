@@ -40,7 +40,7 @@ func installed(t *testing.T, names ...string) (*Service, *db.Pool) {
 func addAgent(t *testing.T, pool *db.Pool, name, skills string) string {
 	t.Helper()
 	var id string
-	err := pool.QueryRow(t.Context(), `insert into agents (name, system_prompt, persona, tools, skills) values ($1, 'p', '{}', '["computer"]', $2::jsonb) returning id`,
+	err := pool.QueryRow(t.Context(), `insert into agents (name, system_prompt, persona, computer_enabled, skills) values ($1, 'p', '{}', true, $2::jsonb) returning id`,
 		name, skills).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
@@ -134,8 +134,8 @@ func TestDetailCountsUses(t *testing.T) {
 	_, err := pool.Exec(t.Context(), `with c as (insert into conversations (agent_id, kind, title) values ($1, 'web', '做汇报') returning id),
 		u as (insert into users (name) values ('甲') returning id),
 		r as (insert into runs (conversation_id, agent_id, user_id, status) select c.id, $1, u.id, 'succeeded' from c, u returning id)
-		insert into audit_logs (run_id, agent_id, tool, args)
-		select r.id, $1::uuid, x.tool, x.args::jsonb from r, (values
+		insert into audit_logs (run_id, agent_id, tool, label, summary, args)
+		select r.id, $1::uuid, x.tool, '', '', x.args::jsonb from r, (values
 			('view', '{"path":"/skills/deck/SKILL.md"}'), ('bash', '{"command":"python /skills/deck/make.py"}'),
 			('search', '{"path":"/skills/notes/SKILL.md"}')) x(tool, args)`, agent)
 	if err != nil {

@@ -44,7 +44,7 @@ func sse(events ...string) string {
 
 func echoTool(calls *[]string) *Tool {
 	return &Tool{
-		Name: "echo", Description: "echo text",
+		Name: "echo", Label: "回声", Description: "echo text",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}},
 		Execute: func(_ context.Context, args json.RawMessage) (Result, error) {
 			var p struct{ Text string }
@@ -99,6 +99,15 @@ func checkLoop(t *testing.T, res RunResult, rec *recorder, calls []string) {
 	}
 	if !strings.Contains(rec.types(), "tool_start,tool_end") || !strings.HasSuffix(rec.types(), "text") {
 		t.Fatalf("events = %s", rec.types())
+	}
+	// 开始、结束的事件，存下的调用，和审计用的调用，名称都一样。
+	for _, e := range rec.events {
+		if e.Name == "echo" && e.Meta.Label != "回声" {
+			t.Fatalf("%s has no label: %+v", e.Type, e)
+		}
+	}
+	if call := rec.messages[2].Call; call.Name != "echo" || call.Meta.Label != "回声" || call.Arguments["text"] != "abc" || rec.messages[1].ToolCalls()[0].Meta != call.Meta {
+		t.Fatalf("call = %+v", call)
 	}
 	if res.Usage.TotalTokens == 0 {
 		t.Fatalf("no usage: %+v", res.Usage)

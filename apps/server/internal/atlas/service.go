@@ -4,60 +4,43 @@ package atlas
 import (
 	"context"
 	"encoding/json"
-	"maps"
-	"slices"
 
+	"orvia/internal/admin"
 	"orvia/internal/chat"
-	"orvia/internal/connectors"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/tools"
 )
 
 type Service struct {
-	q          *query.Queries
-	connectors *connectors.Service
+	q     *query.Queries
+	admin *admin.Service
 }
 
-func New(pool *db.Pool, cs *connectors.Service) *Service {
-	return &Service{q: query.New(pool), connectors: cs}
-}
-
-var identityText = map[string]string{
-	connectors.AuthNone:      "无需认证",
-	connectors.AuthShared:    "使用公司统一的凭据访问",
-	connectors.AuthUserOAuth: "以员工本人的账号访问，看不到他本来看不到的内容",
-	connectors.AuthIdentity:  "带上签名的员工身份，由公司系统按员工权限返回",
+func New(pool *db.Pool, a *admin.Service) *Service {
+	return &Service{q: query.New(pool), admin: a}
 }
 
 type Picture struct {
-	Days       int                        `json:"days"`
-	Agents     []map[string]any           `json:"agents"`
-	Totals     map[string]any             `json:"totals"`
-	Entries    []map[string]any           `json:"entries"`
-	Resources  []map[string]any           `json:"resources"`
-	People     json.RawMessage            `json:"people"`
-	Flows      []query.AtlasFlowsRow      `json:"flows"`
-	Names      map[string]string          `json:"names"`
-	ToolLabels map[string]string          `json:"toolLabels"`
-	Replay     map[string]json.RawMessage `json:"replay"`
+	Days      int                        `json:"days"`
+	Agents    []map[string]any           `json:"agents"`
+	Totals    map[string]any             `json:"totals"`
+	Entries   []map[string]any           `json:"entries"`
+	Resources []Resource                 `json:"resources"`
+	People    json.RawMessage            `json:"people"`
+	Flows     []query.AtlasFlowsRow      `json:"flows"`
+	Names     map[string]string          `json:"names"`
+	Replay    map[string]json.RawMessage `json:"replay"`
 }
 
 func (s *Service) Picture(ctx context.Context, days int) (*Picture, error) {
 	d := int32(days)
-	agents, err := s.q.Agents(ctx)
+	p := &Picture{Days: days, Names: map[string]string{}}
+	stats, err := s.q.ToolStats(ctx, d)
 	if err != nil {
 		return nil, err
 	}
-	p := &Picture{Days: days, Names: map[string]string{}, ToolLabels: map[string]string{}}
-	enabled := map[string]bool{}
-	for _, a := range agents {
-		var names []string
-		_ = json.Unmarshal(a.Tools, &names)
-		for _, x := range names {
-			enabled[x] = true
-		}
-		p.Agents = append(p.Agents, map[string]any{"id": a.ID, "name": a.Name, "tools": len(names)})
+	if err := s.agentsAndResources(ctx, p, stats); err != nil {
+		return nil, err
 	}
 
 	totals, err := s.q.AtlasTotals(ctx, d)
@@ -65,10 +48,6 @@ func (s *Service) Picture(ctx context.Context, days int) (*Picture, error) {
 		return nil, err
 	}
 	members, err := s.q.ActiveMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	stats, err := s.q.ToolStats(ctx, d)
 	if err != nil {
 		return nil, err
 	}
@@ -94,15 +73,9 @@ func (s *Service) Picture(ctx context.Context, days int) (*Picture, error) {
 	for _, n := range names {
 		p.Names[n.ID] = n.Name
 	}
-	for _, x := range slices.Concat(tools.General, tools.Feishu) {
-		p.ToolLabels[x.Name] = x.FullLabel()
-	}
-	maps.Copy(p.ToolLabels, s.connectors.Labels(ctx))
 
-	stat := map[string]query.ToolStatsRow{}
 	var calls int32
 	for _, st := range stats {
-		stat[st.Tool] = st
 		calls += st.Calls
 	}
 	p.Totals = map[string]any{"runs": totals.Runs, "users": totals.Users, "tokens": totals.Tokens, "members": members, "toolCalls": calls}
@@ -114,61 +87,6 @@ func (s *Service) Picture(ctx context.Context, days int) (*Picture, error) {
 			}
 		}
 		p.Entries = append(p.Entries, map[string]any{"id": e.ID, "label": e.Label, "icon": e.Icon, "runs": n})
-	}
-	groups, err := s.connectors.Catalog(ctx)
-	if err != nil {
-		return nil, err
-	}
-	resources := make([]Resource, 0, len(Resources)+len(groups))
-	for _, res := range Resources {
-		// 公司接入自有系统后，用实际连接器替换掉默认的“业务系统”占位项。
-		if res.ID == "business" && len(groups) > 0 {
-			continue
-		}
-		resources = append(resources, res)
-	}
-	connectorLabels := map[string]string{}
-	for i, g := range groups {
-		names := make([]string, len(g.Tools))
-		for j, t := range g.Tools {
-			names[j] = t.Name
-			connectorLabels[t.Name] = g.Name + " · " + t.Label
-		}
-		res := Resource{
-			ID: "connector:" + g.ID, Label: g.Name, Description: "公司接入的连接器（MCP）", Icon: "database", Tools: names,
-			Identity: identityText[g.Auth],
-		}
-		// 插在尚未接入的占位资源之前。
-		at := len(Resources) - 5 + i
-		if at > len(resources) || at < 0 {
-			at = len(resources)
-		}
-		resources = append(resources[:at], append([]Resource{res}, resources[at:]...)...)
-	}
-	toolLabel := func(name string) string {
-		if l, ok := connectorLabels[name]; ok {
-			return l
-		}
-		return tools.Label(name)
-	}
-	for _, res := range resources {
-		connected := false
-		var c, errs int32
-		ts := make([]map[string]any, len(res.Tools))
-		for j, x := range res.Tools {
-			connected = connected || enabled[x]
-			c += stat[x].Calls
-			errs += stat[x].Errors
-			ts[j] = map[string]any{"name": x, "label": toolLabel(x), "enabled": enabled[x], "calls": stat[x].Calls, "errors": stat[x].Errors}
-		}
-		m := map[string]any{
-			"id": res.ID, "label": res.Label, "description": res.Description, "icon": res.Icon, "tools": res.Tools,
-			"connected": connected, "calls": c, "errors": errs, "toolStats": ts,
-		}
-		if res.Identity != "" {
-			m["identity"] = res.Identity
-		}
-		p.Resources = append(p.Resources, m)
 	}
 	return p, nil
 }

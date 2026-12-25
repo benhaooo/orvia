@@ -1,9 +1,7 @@
 package runs
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -51,8 +49,10 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	if err != nil {
 		return agent.RunResult{}, nil, err
 	}
-	var toolNames []string
-	_ = json.Unmarshal(ag.Tools, &toolNames)
+	toolNames, err := w.q.AgentTools(ctx, r.AgentID)
+	if err != nil {
+		return agent.RunResult{}, nil, err
+	}
 
 	cfg, err := w.Models.Resolve(ctx, ag.ModelID)
 	if err != nil {
@@ -72,7 +72,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	box := w.Sandbox.ForRun(ctx, sandbox.RunInfo{
 		ConversationID: r.ConversationID, RunID: r.ID, UserID: r.UserID, Vision: cfg.Vision,
 		OnOutputs: web.Outputs,
-	}, slices.Contains(toolNames, tools.Computer), ag.Skills, sandbox.ParseComputer(ag.Computer))
+	}, ag.ComputerEnabled, ag.Skills, sandbox.ParseComputer(ag.Computer))
 	tc := &tools.Context{
 		RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
 		UserID: r.UserID, UserName: userName, FeishuOpenID: w.openID(ctx, r.UserID), Confirm: sink,
@@ -93,14 +93,6 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	external := slices.Concat(feishuTools, conn.Tools)
 	toolset := slices.Concat(tools.Build(toolNames, tc, deps), external, box.Tools)
 	guides := append([]tools.Guide{feishuGuide}, conn.Guides...)
-	labels := w.Connectors.Labels(ctx)
-	descs := w.Connectors.Descs(ctx)
-	describe := func(name string) ToolInfo {
-		if d := tools.Find(name); d != nil {
-			return ToolInfo{Label: d.FullLabel(), Desc: d.Desc}
-		}
-		return ToolInfo{Label: cmp.Or(labels[name], sandbox.Labels[name], name), Desc: descs[name]}
-	}
 
 	say := func(m query.UserMessage) string {
 		speaker := ""
@@ -117,21 +109,20 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	}
 	prompt := strings.Join(parts, "\n\n")
 
-	webSearch := slices.Contains(toolNames, tools.WebSearch)
 	system := ag.SystemPrompt + externalPrompt(external, guides) + box.Prompt
-	if webSearch {
-		system += tools.WebSearchPrompt
+	if ag.WebSearch {
+		system += webSearchPrompt
 	}
 	// 只有网页能画出来；定时任务的结果可能发到飞书，也不用。
-	if kind == chat.KindWeb && slices.Contains(toolNames, tools.Visuals) {
-		system += tools.VisualsPrompt
+	if kind == chat.KindWeb && ag.Visuals {
+		system += visualsPrompt
 	}
 	res := agent.Run(ctx, agent.RunOptions{
 		MaxTurns:  int(ag.MaxTurns),
 		Model:     llm,
 		System:    system + RunContext(kind, userName, task),
 		Tools:     toolset,
-		WebSearch: webSearch,
+		WebSearch: ag.WebSearch,
 		History:   modelHistory(history, cfg.Vision),
 		Seq:       seq,
 		// 同一会话同时只执行一个 run，开始时读到的水位线就是最新值。
@@ -152,13 +143,13 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 			return more
 		},
 		OnEvent: func(e agent.Event) {
-			sink.Event(e, describe)
+			sink.Event(e)
 			if e.Type == "tool_end" {
-				w.activity(bg, r, map[string]any{"type": "tool", "tool": e.Name, "ok": !e.IsError, "ms": e.DurationMs})
+				w.activity(bg, r, map[string]any{"type": "tool", "tool": e.Name, "label": e.Meta.Label, "ok": !e.IsError, "ms": e.DurationMs})
 			}
 		},
 		OnMessage: func(m agent.Message) error {
-			err := w.recordMessage(bg, r, m, describe)
+			err := w.recordMessage(bg, r, m)
 			if err == nil {
 				web.Recorded(m)
 			}

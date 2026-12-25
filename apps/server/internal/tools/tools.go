@@ -56,37 +56,49 @@ type Definition struct {
 	// 以谁的身份执行；空表示和身份无关。
 	Identity string `json:"identity"`
 	// 执行前请发起人确认。由代码决定，管理员不能关。
-	Confirm  bool `json:"confirm"`
-	ReadOnly bool `json:"-"`
+	Confirm bool `json:"confirm"`
+	// 新建智能体时默认勾上；飞书工具在首次接入飞书时，也给回复飞书消息的智能体勾上。
+	Default bool `json:"default"`
 	// 需要有人在对话，定时任务里不提供。
 	Attended bool `json:"-"`
 	// 要读「电脑」里的文件，沙箱可用时才提供。
 	Computer bool `json:"-"`
-	// 飞书工具在接入页上的分组；通用工具为零值。
+	// 飞书工具必填。通用工具填了才在全景里显示。
 	Group Group `json:"-"`
 	// 要员工授权的飞书权限。
 	Scopes []feishu.Scope `json:"scopes,omitempty"`
-	Desc   tooldesc.Desc  `json:"-"`
-	// 名称由定义填，不在这里写。nil 表示它只是一个开关，不是模型调用的工具。
+	// 含义见 agent.Tool。
+	Kind    tooldesc.Kind                    `json:"-"`
+	Summary func(args map[string]any) string `json:"-"`
+	// 返回的工具不用写名称和展示信息，由 tool 从定义里填。
 	build func(c *Context, d *Deps) *agent.Tool
+}
+
+// Group 是一组相关的工具：接入页按它分组，全景里一组是一个资源。
+type Group struct {
+	// 所属的系统；通用工具为空。
+	System      string `json:"-"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// 全景里的图标，取值见前端 atlas/NodeView.tsx。
+	Icon string `json:"-"`
 }
 
 // FullLabel 是单独出现时的名字，飞书工具带上「飞书」。
 func (d *Definition) FullLabel() string {
-	if d.Group != (Group{}) {
-		return feishuName + " · " + d.Label
+	if d.Group.System != "" {
+		return d.Group.System + " · " + d.Label
 	}
 	return d.Label
 }
 
 func (d *Definition) usable(names []string, c *Context) bool {
-	return slices.Contains(names, d.Name) && d.build != nil &&
-		(!d.Attended || !c.Unattended()) && (!d.Computer || c.Outputs != nil)
+	return slices.Contains(names, d.Name) && (!d.Attended || !c.Unattended()) && (!d.Computer || c.Outputs != nil)
 }
 
 func (d *Definition) tool(c *Context, deps *Deps) *agent.Tool {
 	t := d.build(c, deps)
-	t.Name, t.Label = d.Name, d.FullLabel()
+	t.Name, t.Label, t.Kind, t.Summary = d.Name, d.FullLabel(), d.Kind, d.Summary
 	return t
 }
 
@@ -102,12 +114,15 @@ func Find(name string) *Definition {
 	return nil
 }
 
-// Label 返回工具单独出现时的名字；不认识的原样返回。
-func Label(name string) string {
-	if d := Find(name); d != nil {
-		return d.FullLabel()
+// Defaults 返回一组定义里新建智能体时默认勾上的工具。
+func Defaults(list []Definition) []string {
+	var out []string
+	for _, d := range list {
+		if d.Default {
+			out = append(out, d.Name)
+		}
 	}
-	return name
+	return out
 }
 
 // Guide 是一个接入的系统给模型的使用说明；没有写说明时 Text 为空。

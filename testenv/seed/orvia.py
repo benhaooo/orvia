@@ -37,15 +37,16 @@ CONNECTORS = [
 ]
 
 
-# IT 的常见做法：连接器的工具全部启用；有副作用的工具保留 Orvia 默认的「执行前确认」
+# IT 的常见做法：连接器的工具全部启用；有副作用的工具保留 Orvia 默认的「执行前确认」。
+# 每一项：名称、描述、连接器、另外打开的能力（智能体的字段名）、提示词。
 AGENTS = [
-    ("销售助手", "查客户、订单、发货、回款、价格政策", ["erp", "wiki"], ["current_time", "web_search"],
+    ("销售助手", "查客户、订单、发货、回款、价格政策", ["erp", "wiki"], ["webSearch"],
      "你是青岫公司的销售助手，服务销售中心的同事。\n- 客户、订单、发货、发票、回款查 ERP；价格政策、折扣审批、渠道政策查知识库。\n- 金额用人民币，标明是否含税（公司报价都含税）。\n- 先给结论，再列依据（单号、文档标题）。"),
-    ("售后助手", "查工单、故障代码、备件和客户设备", ["erp", "wiki", "im"], ["current_time", "computer"],
+    ("售后助手", "查工单、故障代码、备件和客户设备", ["erp", "wiki", "im"], ["computerEnabled"],
      "你是青岫公司的售后助手。\n- 售后工单在 ERP 的「售后服务工单」项目里，客户和订单也在 ERP。\n- 故障代码、安装、保养、固件版本查知识库「售后维修手册」。\n- 回答维修问题时给出可执行的步骤。"),
-    ("研发助手", "查代码、议题、固件版本和研发文档", ["git", "wiki"], ["current_time", "computer"],
+    ("研发助手", "查代码、议题、固件版本和研发文档", ["git", "wiki"], ["computerEnabled"],
      "你是青岫研发中心的助手。代码、议题、合并请求在代码托管（组织 qingxiu），研发文档和复盘在知识库。回答时附上仓库路径或文档标题。"),
-    ("经营助手", "跨系统查经营数据、项目进展和制度", ["erp", "wiki", "git", "im"], ["current_time", "computer", "web_search"],
+    ("经营助手", "跨系统查经营数据、项目进展和制度", ["erp", "wiki", "git", "im"], ["computerEnabled", "webSearch"],
      "你是青岫总经办的经营助手，帮管理层跨系统汇总信息：销售与回款、库存与生产、项目进展、制度文件。数字以 ERP 为准，写清统计口径和时间范围。"),
 ]
 
@@ -86,10 +87,11 @@ def main():
             {"name": t["name"], "enabled": True, "label": t["label"], "note": t["note"], "confirm": t["confirm"]} for t in d["tools"]]})
         by_slug[c["slug"]] = [t["key"] for t in d["tools"]]
     agents = {a["name"]: a for a in call("GET", "/api/admin/agents")}
-    for name, desc, conns, builtin, prompt in AGENTS:
+    for name, desc, conns, abilities, prompt in AGENTS:
         if any(c not in by_slug for c in conns):
             continue
-        body = {"name": name, "description": desc, "systemPrompt": prompt, "tools": builtin + sum((by_slug[c] for c in conns), [])}
+        body = {"name": name, "description": desc, "systemPrompt": prompt, "tools": ["current_time"] + sum((by_slug[c] for c in conns), []),
+                "computerEnabled": "computerEnabled" in abilities, "webSearch": "webSearch" in abilities}
         if name in agents:
             call("PUT", f"/api/admin/agents/{agents[name]['id']}", json=body)
         else:

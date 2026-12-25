@@ -3,46 +3,22 @@ import { useEffect, useState } from "react";
 import type { AvatarState } from "@/features/persona";
 
 import type { ReplyBlock } from "../blocks";
+import type { ToolKind } from "../types";
 
-const BY_TOOL: Record<string, AvatarState> = {
-  search_docs: "search",
-  list_my_chats: "search",
-  read_doc: "read",
-  read_chat: "read",
-  view: "read",
-  bash: "compute",
-  create_file: "compute",
-  str_replace: "compute",
-  send_message: "send",
-  present_files: "send",
-  save_to_feishu: "send",
-  create_scheduled_task: "sched",
-  list_scheduled_tasks: "sched",
-  manage_scheduled_task: "sched",
-};
-
-const BY_KIND: Record<string, AvatarState> = {
+const BY_KIND: Record<ToolKind, AvatarState> = {
   search: "search",
   read: "read",
   send: "send",
   write: "compute",
+  run: "compute",
+  schedule: "sched",
+  deliver: "send",
 };
-
-/** 依次按内置工具名、描述声明的 kind、连接器工具名中的动作词推断头像状态。 */
-function toolState(name: string, kind?: string): AvatarState {
-  if (BY_TOOL[name]) return BY_TOOL[name];
-  if (kind && BY_KIND[kind]) return BY_KIND[kind];
-  const [, tool] = name.split("__");
-  if (!tool) return "think";
-  if (/send|post|notify|reply|message/i.test(tool)) return "send";
-  if (/create|update|write|edit|delete|remove|add|set|upload/i.test(tool)) return "compute";
-  return "search";
-}
 
 function liveState(b: ReplyBlock): AvatarState {
   if (b.parts.some((p) => p.kind === "confirm" && p.status === "pending")) return "ask";
   const tool = b.steps.findLast((t) => t.kind === "tool" && !t.done);
-  if (tool?.kind === "tool") return toolState(tool.name, tool.toolKind);
+  if (tool?.kind === "tool") return (tool.toolKind && BY_KIND[tool.toolKind]) ?? "think";
   return b.writing ? "write" : "think";
 }
 

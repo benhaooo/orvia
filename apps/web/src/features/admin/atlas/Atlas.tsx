@@ -130,6 +130,7 @@ export function Atlas() {
         at: a.at,
         userId: a.userId,
         tool: a.tool,
+        label: a.label,
         ok: a.ok,
       };
       setLive((x) => ({ ...x, toolCalls: x.toolCalls + 1, calls: [...x.calls, call] }));
@@ -153,6 +154,7 @@ export function Atlas() {
         at: t.at,
         userId: runUser.get(t.runId) ?? null,
         tool: t.tool,
+        label: t.label,
         ok: t.ok,
       })),
       ...live.calls,

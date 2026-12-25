@@ -14,6 +14,7 @@ export interface Call {
   at: string;
   userId: string | null;
   tool: string;
+  label: string;
   ok: boolean;
 }
 
@@ -84,7 +85,7 @@ export function Detail({
       );
     }
     const recent = calls
-      .filter((c) => r.tools.includes(c.tool))
+      .filter((c) => r.tools.some((t) => t.name === c.tool))
       .slice(-8)
       .toReversed();
     return (
@@ -104,7 +105,7 @@ export function Detail({
           </div>
         )}
         <Section title="能力">
-          {r.toolStats.map((t) => (
+          {r.tools.map((t) => (
             <Row
               key={t.name}
               left={t.label}
@@ -118,7 +119,7 @@ export function Detail({
             {recent.map((c) => (
               <Row
                 key={c.key}
-                left={`${data.names[c.userId ?? ""] ?? "成员"} · ${data.toolLabels[c.tool] ?? c.tool}`}
+                left={`${data.names[c.userId ?? ""] ?? "成员"} · ${c.label}`}
                 right={fmtTime(c.at)}
                 bad={!c.ok}
               />
@@ -173,7 +174,7 @@ export function Detail({
   const flows = data.flows.filter((f) => f.userId === userId).toSorted((a, b) => b.runs - a.runs);
   const theirs = calls.filter((c) => c.userId === userId);
   const byTool = new Map<string, number>();
-  for (const c of theirs) byTool.set(c.tool, (byTool.get(c.tool) ?? 0) + 1);
+  for (const c of theirs) byTool.set(c.label, (byTool.get(c.label) ?? 0) + 1);
   return (
     <>
       <Head kicker="成员" title={node.label} mark={mark} />
@@ -197,8 +198,8 @@ export function Detail({
           {[...byTool]
             .toSorted((a, b) => b[1] - a[1])
             .slice(0, 6)
-            .map(([t, n]) => (
-              <Row key={t} left={data.toolLabels[t] ?? t} right={`${n} 次`} />
+            .map(([label, n]) => (
+              <Row key={label} left={label} right={`${n} 次`} />
             ))}
         </Section>
       )}

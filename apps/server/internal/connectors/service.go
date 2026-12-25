@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -186,17 +187,12 @@ type ToolView struct {
 }
 
 type Usage struct {
-	Agents []AgentUse `json:"agents"`
-	Calls  int32      `json:"calls"`
-	Errors int32      `json:"errors"`
-	People int32      `json:"people"`
-	Grants int        `json:"grants"`
-}
-
-type AgentUse struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Tools int    `json:"tools"`
+	// 勾选了这个连接器工具的智能体，和各勾了几个。
+	Agents []query.ConnectorAgentsRow `json:"agents"`
+	Calls  int32                      `json:"calls"`
+	Errors int32                      `json:"errors"`
+	People int32                      `json:"people"`
+	Grants int                        `json:"grants"`
 }
 
 type Detail struct {
@@ -225,32 +221,15 @@ func (s *Service) Detail(ctx context.Context, id string) (*Detail, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys := map[string]bool{}
 	for _, t := range rows {
 		d.Tools = append(d.Tools, ToolView{
 			Name: t.Name, Key: t.Key, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema,
 			ReadOnly: t.ReadOnly, Destructive: t.Destructive, Label: t.Label, Note: t.Note, Enabled: t.Enabled, Confirm: t.Confirm,
 			IsNew: t.IsNew, Removed: t.RemovedAt != nil,
 		})
-		keys[t.Key] = true
 	}
-	agents, err := s.q.Agents(ctx)
-	if err != nil {
+	if d.Usage.Agents, err = s.q.ConnectorAgents(ctx, c.ID); err != nil {
 		return nil, err
-	}
-	d.Usage.Agents = []AgentUse{}
-	for _, a := range agents {
-		var names []string
-		_ = json.Unmarshal(a.Tools, &names)
-		n := 0
-		for _, x := range names {
-			if keys[x] {
-				n++
-			}
-		}
-		if n > 0 {
-			d.Usage.Agents = append(d.Usage.Agents, AgentUse{ID: a.ID, Name: a.Name, Tools: n})
-		}
 	}
 	u, err := s.q.ConnectorUsage(ctx, query.ConnectorUsageParams{Days: 7, ConnectorID: c.ID})
 	if err != nil {
@@ -530,29 +509,13 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (*Detail, err
 	return s.Detail(ctx, id)
 }
 
+// Delete 删除连接器。它的工具、授权令牌和智能体的勾选由外键级联删除，审计日志留着。
 func (s *Service) Delete(ctx context.Context, id string) error {
-	c, err := s.get(ctx, id)
-	if err != nil {
-		return err
+	n, err := s.q.DeleteConnector(ctx, id)
+	if err == nil && n == 0 {
+		return apperr.ErrNotFound
 	}
-	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
-		q := query.New(tx)
-		rows, err := q.ConnectorTools(ctx, c.ID)
-		if err != nil {
-			return err
-		}
-		keys := make([]string, len(rows))
-		for i, t := range rows {
-			keys[i] = t.Key
-		}
-		if len(keys) > 0 {
-			if err := q.RemoveToolsFromAgents(ctx, keys); err != nil {
-				return err
-			}
-		}
-		_, err = q.DeleteConnector(ctx, c.ID)
-		return err
-	})
+	return err
 }
 
 type ToolUpdate struct {
@@ -819,7 +782,6 @@ func (s *Service) headerFunc(c *query.Connector, p Person, needsAuth *atomic.Boo
 
 type CatalogGroup struct {
 	ID       string        `json:"id"`
-	Slug     string        `json:"slug"`
 	Name     string        `json:"name"`
 	Template *string       `json:"template"`
 	IconURL  *string       `json:"iconUrl"`
@@ -834,73 +796,21 @@ type CatalogTool struct {
 	Label       string `json:"label"`
 	Description string `json:"description"`
 	Confirm     bool   `json:"confirm"`
-	ReadOnly    bool   `json:"readOnly"`
 }
 
+// Catalog 返回智能体可以勾选的连接器工具，按连接器分组。
 func (s *Service) Catalog(ctx context.Context) ([]CatalogGroup, error) {
-	rows, err := s.q.AllConnectorTools(ctx)
+	rows, err := s.q.OfferedConnectorTools(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := []CatalogGroup{}
-	index := map[string]int{}
 	for _, t := range rows {
-		if !t.Enabled || t.RemovedAt != nil {
-			continue
+		if n := len(out); n == 0 || out[n-1].ID != t.ConnectorID {
+			out = append(out, CatalogGroup{ID: t.ConnectorID, Name: t.ConnectorName, Template: t.Template, IconURL: t.IconUrl, Auth: t.Auth, Enabled: t.ConnectorEnabled, Status: t.Status})
 		}
-		i, ok := index[t.ConnectorID]
-		if !ok {
-			i = len(out)
-			index[t.ConnectorID] = i
-			out = append(out, CatalogGroup{ID: t.ConnectorID, Slug: t.Slug, Name: t.ConnectorName, Template: t.Template, IconURL: t.IconUrl, Auth: t.Auth, Enabled: t.ConnectorEnabled, Status: t.Status})
-		}
-		desc := t.Description
-		if desc == "" {
-			desc = t.Title
-		}
-		out[i].Tools = append(out[i].Tools, CatalogTool{Name: t.Key, Label: t.Label, Description: cutRunes(desc, 160), Confirm: t.Confirm, ReadOnly: t.ReadOnly})
-	}
-	return out, nil
-}
-
-// Labels 返回连接器工具的展示名称（格式为「连接器 · 工具」），包含已移除工具以兼容历史记录展示。
-func (s *Service) Labels(ctx context.Context) map[string]string {
-	out := map[string]string{}
-	rows, err := s.q.AllConnectorTools(ctx)
-	if err != nil {
-		slog.Warn("connector labels", "err", err)
-		return out
-	}
-	for _, t := range rows {
-		out[t.Key] = t.ConnectorName + " · " + t.Label
-	}
-	return out
-}
-
-// Descs 按模型可见的工具键名索引连接器工具的描述元数据（类别与摘要参数）。
-func (s *Service) Descs(ctx context.Context) map[string]tooldesc.Desc {
-	out := map[string]tooldesc.Desc{}
-	rows, err := s.q.AllConnectorTools(ctx)
-	if err != nil {
-		slog.Warn("connector tool descriptions", "err", err)
-		return out
-	}
-	for _, t := range rows {
-		out[t.Key] = tooldesc.Parse(t.Meta)
-	}
-	return out
-}
-
-func (s *Service) Known(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.q.AllConnectorTools(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]bool{}
-	for _, t := range rows {
-		if t.RemovedAt == nil {
-			out[t.Key] = true
-		}
+		g := &out[len(out)-1]
+		g.Tools = append(g.Tools, CatalogTool{Name: t.Key, Label: t.Label, Description: cutRunes(cmp.Or(t.Description, t.Title), 160), Confirm: t.Confirm})
 	}
 	return out, nil
 }

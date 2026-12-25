@@ -6,12 +6,16 @@ export interface Agent {
   name: string;
   description: string;
   systemPrompt: string;
+  /** 勾选的工具名，包括临时关闭的。 */
   tools: string[];
+  computerEnabled: boolean;
+  webSearch: boolean;
+  visuals: boolean;
   /** null 表示使用默认模型。 */
   modelId: string | null;
   /** 智能体在电脑中可使用的技能列表；null 表示可使用全部已启用技能。 */
   skills: string[] | null;
-  /** 智能体独立的沙箱规格与网络配置；null 表示沿用全局默认设置。 */
+  /** 电脑的规格和网络；null 表示沿用全局默认设置。 */
   computer: AgentComputer | null;
   maxTurns: number;
   persona: Persona;
@@ -35,6 +39,8 @@ export interface ToolDefinition {
   identity: string;
   /** 执行前请发起人确认。 */
   confirm: boolean;
+  /** 新建智能体时默认勾上。 */
+  default: boolean;
 }
 
 /** 飞书工具，带上管理员的设置。 */
@@ -47,7 +53,6 @@ export interface FeishuTool extends ToolDefinition {
 
 interface ConnectorToolGroup {
   id: string;
-  slug: string;
   name: string;
   template: string | null;
   iconUrl: string | null;
@@ -59,7 +64,6 @@ interface ConnectorToolGroup {
     label: string;
     description: string;
     confirm: boolean;
-    readOnly: boolean;
   }[];
 }
 
@@ -67,6 +71,8 @@ export interface ToolCatalog {
   general: ToolDefinition[];
   /** 包括关掉的；没有接入飞书时为 null。 */
   feishu: FeishuTool[] | null;
+  /** 飞书接入没有停用。 */
+  feishuEnabled: boolean;
   connectors: ConnectorToolGroup[];
 }
 
@@ -92,9 +98,10 @@ export interface Overview {
 export interface AuditRow {
   id: string;
   at: string;
-  tool: string;
-  toolLabel: string;
-  args: unknown;
+  /** 调用时的工具名称和参数摘要。 */
+  label: string;
+  summary: string;
+  args: Record<string, unknown> | null;
   output: string | null;
   isError: boolean;
   durationMs: number | null;

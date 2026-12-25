@@ -9,35 +9,31 @@ import { useAudit, useTools } from "../api";
 import { Page } from "../Page";
 import type { AuditRow } from "../types";
 
+const toolOption = (t: { name: string; label: string }, system = "") => ({
+  value: `tool=${t.name}`,
+  label: system + t.label,
+});
+
 export function Audit() {
-  // 取值为具体工具名；"feishu" 表示全部飞书工具，"c:<slug>" 表示一个连接器的全部工具。
-  const [filter, setFilter] = useState(() => {
-    const q = new URLSearchParams(location.search);
-    if (q.has("feishu")) return "feishu";
-    const c = q.get("connector");
-    return c ? `c:${c}` : "";
-  });
+  // 和接口的查询参数一样，例如 tool=read_doc、connector=<ID>；空字符串表示全部。别的页面用同样的参数链接过来。
+  const [filter, setFilter] = useState(() => location.search.slice(1));
   const [open, setOpen] = useState<string | null>(null);
   const { data: catalog } = useTools();
-  const audit = useAudit(
-    filter === "feishu"
-      ? { feishu: "1" }
-      : filter.startsWith("c:")
-        ? { connector: filter.slice(2) }
-        : { tool: filter },
-  );
+  const audit = useAudit(filter);
   const options = [
     { value: "all", label: "全部工具" },
-    ...(catalog?.general ?? []).map((t) => ({ value: t.name, label: t.label })),
+    ...(catalog?.general ?? []).map((t) => toolOption(t)),
+    toolOption({ name: "web_search", label: "联网搜索" }),
+    { value: "computer=1", label: "电脑" },
     ...(catalog?.feishu
       ? [
-          { value: "feishu", label: "飞书（全部）" },
-          ...catalog.feishu.map((t) => ({ value: t.name, label: `飞书 · ${t.label}` })),
+          { value: "feishu=1", label: "飞书（全部）" },
+          ...catalog.feishu.map((t) => toolOption(t, "飞书 · ")),
         ]
       : []),
     ...(catalog?.connectors ?? []).flatMap((g) => [
-      { value: `c:${g.slug}`, label: `${g.name}（全部）` },
-      ...g.tools.map((t) => ({ value: t.name, label: `${g.name} · ${t.label}` })),
+      { value: `connector=${g.id}`, label: `${g.name}（全部）` },
+      ...g.tools.map((t) => toolOption(t, `${g.name} · `)),
     ]),
   ];
   const rows = audit.data?.pages.flat();
@@ -95,7 +91,7 @@ export function Audit() {
                           {r.entry && KIND_LABEL[r.entry]}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 whitespace-nowrap">{r.toolLabel}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">{r.label}</td>
                       <td className="max-w-[320px] truncate px-4 py-2.5 text-muted">
                         {summary(r)}
                       </td>
@@ -154,23 +150,9 @@ export function Audit() {
   );
 }
 
-function summary(r: AuditRow): string {
-  const a = (r.args ?? {}) as Record<string, any>;
-  if (r.tool === "send_message")
-    return `发给${a.to === "group" ? "群" : ""}「${a.name}」：${a.text}`;
-  if (r.tool === "search_docs")
-    return (
-      [
-        a.query && `搜索「${a.query}」`,
-        a.mine && "我创建的",
-        a.sort && a.sort !== "relevance" && a.sort,
-      ]
-        .filter(Boolean)
-        .join(" · ") || "列出文档"
-    );
-  if (r.tool === "read_doc") return a.url ?? "";
-  return Object.keys(a).length ? JSON.stringify(a) : "";
-}
+/** 工具没有声明摘要时，显示全部参数。 */
+const summary = (r: AuditRow) =>
+  r.summary || (r.args && Object.keys(r.args).length > 0 ? JSON.stringify(r.args) : "");
 
 function Detail({ label, text }: { label: string; text: string }) {
   return (

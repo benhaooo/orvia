@@ -23,6 +23,7 @@ export function buildTimeline(data: AtlasData) {
         runId: t.runId,
         userId: userOf.get(t.runId) ?? null,
         tool: t.tool,
+        label: t.label,
         ok: t.ok,
       },
     });

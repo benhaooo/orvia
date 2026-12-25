@@ -10,16 +10,18 @@ import (
 )
 
 const saveToolSetting = `-- name: SaveToolSetting :exec
-insert into tool_settings (tool, enabled, note) values ($1, $2, $3)
-on conflict (tool) do update set enabled = excluded.enabled, note = excluded.note
+insert into tool_settings as t (tool, enabled, note)
+values ($1, coalesce($2::bool, true), coalesce($3::text, ''))
+on conflict (tool) do update set enabled = coalesce($2::bool, t.enabled), note = coalesce($3::text, t.note)
 `
 
 type SaveToolSettingParams struct {
-	Tool    string `json:"tool"`
-	Enabled bool   `json:"enabled"`
-	Note    string `json:"note"`
+	Tool    string  `json:"tool"`
+	Enabled *bool   `json:"enabled"`
+	Note    *string `json:"note"`
 }
 
+// 为 null 的字段不改。还没有这一行时，其余字段用默认值：开着、没有补充说明。
 func (q *Queries) SaveToolSetting(ctx context.Context, arg SaveToolSettingParams) error {
 	_, err := q.db.Exec(ctx, saveToolSetting, arg.Tool, arg.Enabled, arg.Note)
 	return err

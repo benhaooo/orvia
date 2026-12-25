@@ -12,7 +12,7 @@ import (
 )
 
 const computerAgents = `-- name: ComputerAgents :many
-select id, name, skills from agents where tools ? 'computer' order by created_at
+select id, name, skills from agents where computer_enabled order by created_at
 `
 
 type ComputerAgentsRow struct {
@@ -21,7 +21,7 @@ type ComputerAgentsRow struct {
 	Skills json.RawMessage `json:"skills"`
 }
 
-// 查询启用了 computer 工具的 Agent 及其可用技能列表（skills 为 null 表示可使用全部已启用技能）。
+// 查询打开了「电脑」的 Agent 及其可用技能列表（skills 为 null 表示可使用全部已启用技能）。
 func (q *Queries) ComputerAgents(ctx context.Context) ([]ComputerAgentsRow, error) {
 	rows, err := q.db.Query(ctx, computerAgents)
 	if err != nil {
@@ -85,7 +85,7 @@ func (q *Queries) EnabledSkillArchives(ctx context.Context) ([]EnabledSkillArchi
 }
 
 const lockComputerAgents = `-- name: LockComputerAgents :many
-select id, name, skills from agents where tools ? 'computer' order by created_at for no key update
+select id, name, skills from agents where computer_enabled order by created_at for no key update
 `
 
 type LockComputerAgentsRow struct {

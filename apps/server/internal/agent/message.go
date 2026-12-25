@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"orvia/internal/platform/tooldesc"
 )
 
 const (
@@ -31,14 +33,18 @@ const (
 	StopAborted = "aborted"
 )
 
+// ToolMeta 是一次工具调用展示给人看的信息，调用时定下来，工具以后改名也不变。它不发给模型。
 type ToolMeta struct {
-	Label   string `json:"label"`
-	Kind    string `json:"kind,omitempty"`
-	Summary string `json:"summary,omitempty"`
+	Label   string        `json:"label"`
+	Kind    tooldesc.Kind `json:"kind,omitempty"`
+	Summary string        `json:"summary,omitempty"`
+	// 只写进审计日志，见 Tool.ConnectorID。
+	ConnectorID *string `json:"-"`
 }
 
 type Block struct {
-	Meta *ToolMeta `json:"meta,omitempty"`
+	// toolCall、serverToolCall 必有，由 Run 填。
+	Meta ToolMeta `json:"meta,omitzero"`
 	// 块类型：text | thinking | toolCall | image | serverToolCall | serverToolResult
 	Type string `json:"type"`
 
@@ -92,10 +98,10 @@ type Cost struct {
 
 type Message struct {
 	DurationMs int64 `json:"durationMs,omitempty"`
-	// 工具参数供同一事务写入审计记录。
-	ToolArgs map[string]any `json:"-"`
-	Role     string         `json:"role"`
-	Content  Content        `json:"content"`
+	// toolResult 对应的调用，供同一事务写入审计日志。
+	Call    Block   `json:"-"`
+	Role    string  `json:"role"`
+	Content Content `json:"content"`
 
 	API          string `json:"api,omitempty"`
 	Provider     string `json:"provider,omitempty"`

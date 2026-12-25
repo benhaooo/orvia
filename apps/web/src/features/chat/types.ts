@@ -58,6 +58,9 @@ export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | 
 export type Via = "web" | "feishu" | "schedule";
 export type UserStatus = "waiting" | "cancelled";
 
+/** 工具的类别，对应后端 tooldesc.Kind。连接器可以声明这里没有的取值，按普通工具显示。 */
+export type ToolKind = "search" | "read" | "send" | "write" | "run" | "schedule" | "deliver";
+
 /**
  * 时间线上的一项，对应后端 timeline.Item。历史和推送里同一项的键相同。
  * 只有员工消息的 runId 可能为 null，表示没有 run 处理它。
@@ -77,12 +80,9 @@ export type Item = { key: string; runId: string | null } & (
   | { kind: "assistant"; text: string; done: boolean }
   | {
       kind: "tool";
-      name: string;
       label: string;
-      args?: Record<string, unknown>;
-      /** 来自服务端工具描述（tooldesc）的类型：search | read | send | write。 */
-      toolKind?: string;
-      /** 工具描述中指定的摘要参数值，用于活动栏展示。 */
+      toolKind?: ToolKind;
+      /** 这次调用的摘要，例如搜索词、文件名。 */
       summary?: string;
       done: boolean;
       /** 完成后才有。 */

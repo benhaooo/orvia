@@ -51,14 +51,11 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		return httpx.OK(w, d)
 	}))
 	mux.Handle("PUT /api/admin/integrations/feishu/tools/{name}", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-		var in struct {
-			Enabled bool   `json:"enabled"`
-			Note    string `json:"note"`
-		}
+		var in ToolInput
 		if err := httpx.Decode(r, &in); err != nil {
 			return err
 		}
-		d, err := h.Integrations.SaveTool(r.Context(), r.PathValue("name"), in.Enabled, in.Note)
+		d, err := h.Integrations.SaveTool(r.Context(), r.PathValue("name"), in)
 		if err != nil {
 			return err
 		}
