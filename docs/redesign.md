@@ -229,3 +229,26 @@
 - 第 6 步：`feishu_app` 已经是单行表，直接加 `instructions`。
 - 第 8 步：飞书授权卡片的冷却时间存在 `feishu.appState` 里，换应用时随它一起清空。
 - 第 9 步：能不能自动建成员，飞书在 `feishu.memberFor` 里判断，OIDC 在 `signin.memberFor` 里判断。
+
+### 第 3 步：时间线只算一遍（已完成）
+
+和本文的出入：
+
+- **锁会话行用 `for no key update`，不用 `for update`。** 插入消息和推送时，外键检查要锁会话行，`for update` 会挡住它们。推送又要先拿咨询锁，两边会互相等待。
+- **快照里不放还没开始的工具。** 模型一次要用几个工具时，数据库里已经有全部调用，但网页只收到了开始的那几个。放进去的话，后面的确认卡片会排错位置。以前刷新后，没开始的工具也显示成执行中。
+- **快照补的项放回推送时的位置**，不是一律接在末尾。例如整理上下文失败后，中途刷新仍排在原处。
+- **确认卡片仍排在发起它的工具后面。** 只读又需要确认的工具可以并发，这时卡片和工具的先后在刷新前后可能不同。界面把卡片和步骤分开显示，看不出差别。第 8 步合成一张卡片后，这种情况消失。
+- **正在制作的成品只有一份列表**，不按 run 分。同一会话同时只有一个 run，已取消的消息也不再推送 `run`。
+- **联网搜索的时长存进消息**（`serverToolResult.durationMs`）。以前没有存，刷新后总是显示 1 秒。
+- **还在准备时停止，run 记为 `aborted`。** 以前记为失败，员工看到「这次回复失败了」。
+- 事件（`events`）改称「推送」（`timeline.Push`），表名 `live_events` 不变。
+
+后面的步骤要注意：
+
+- 推送规则有 Go（`timeline.Apply`）和网页（`features/chat/timeline.ts`）两份实现，用同一份用例测试：`internal/timeline/testdata/apply.json`。改规则时先改用例。
+- `TestPushesAndSnapshotsAgree` 用假的模型、连接器和沙箱真实执行一个 run。改执行流程或条目后，把新情况加进它的脚本。
+- 第 4 步：员工消息的条目只由 `timeline.NewUser` 生成，状态变化只由 `timeline.EmitUser` 推送，都接收 `runs` 行，改为接收 `user_messages` 行即可。网页不用改：`runId` 已经是「处理它的 run」，等待和已取消时为 null。
+- 第 4 步：在事务里直接推送的内容（例如并入的消息）不经过 `WebSink` 的队列，之前要先调 `WebSink.Flush`，否则会排到前面的文字和工具之前。
+- 第 4 步：`unsupported` 的消息现在仍显示在历史里（`runId` 为 null），由 `record.messageOnly` 生成。
+- 第 7 步：`timeline.Tool` 去掉 `args`；`ToolMeta` 缺失时现在显示为空，不再查工具表，可以改为必填。
+- 第 8 步：卡片的位置由 `timeline.AnchorConfirm` 决定。推送时卡片总在末尾，历史里的位置要和它一致。

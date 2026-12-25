@@ -2,16 +2,12 @@ package conversations
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sort"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
-
 	"orvia/internal/access"
 	"orvia/internal/auth"
-	"orvia/internal/events"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -133,30 +129,4 @@ func (s *Service) Remove(ctx context.Context, u *auth.User, id string) error {
 		return err
 	}
 	return s.q.DeleteConversation(ctx, id)
-}
-
-var errResync = errors.New("snapshot required")
-
-func (s *Service) liveCursor(ctx context.Context, conversationID string) (int64, error) {
-	return s.q.LatestLiveEventID(ctx, conversationID)
-}
-
-func (s *Service) Events(ctx context.Context, conversationID string, after int64) ([]events.UIEvent, error) {
-	var list []events.UIEvent
-	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		q := query.New(tx)
-		if after > 0 {
-			retained, err := q.HasLiveCursor(ctx, query.HasLiveCursorParams{ConversationID: conversationID, ID: after})
-			if err != nil {
-				return err
-			}
-			if !retained {
-				return errResync
-			}
-		}
-		var err error
-		list, err = events.After(ctx, q, conversationID, after)
-		return err
-	})
-	return list, err
 }

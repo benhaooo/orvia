@@ -8,8 +8,41 @@ package query
 import (
 	"context"
 	"encoding/json"
-	"time"
 )
+
+const pushesOfRun = `-- name: PushesOfRun :many
+select type, data from live_events where conversation_id = $1 and run_id = $2 order by id
+`
+
+type PushesOfRunParams struct {
+	ConversationID string  `json:"conversationId"`
+	RunID          *string `json:"runId"`
+}
+
+type PushesOfRunRow struct {
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+func (q *Queries) PushesOfRun(ctx context.Context, arg PushesOfRunParams) ([]PushesOfRunRow, error) {
+	rows, err := q.db.Query(ctx, pushesOfRun, arg.ConversationID, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PushesOfRunRow{}
+	for rows.Next() {
+		var i PushesOfRunRow
+		if err := rows.Scan(&i.Type, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const timelineActions = `-- name: TimelineActions :many
 select id, run_id, tool_call_id, (payload->'shown')::jsonb as shown, status, detail from pending_actions
@@ -101,7 +134,7 @@ func (q *Queries) TimelineFiles(ctx context.Context, arg TimelineFilesParams) ([
 
 const timelineMerged = `-- name: TimelineMerged :many
 select id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error from runs where conversation_id = $1 and merged_into = any($2::uuid[])
-order by merged_after_seq nulls first, created_at, id
+order by merged_after_seq, created_at, id
 `
 
 type TimelineMergedParams struct {
@@ -182,37 +215,6 @@ func (q *Queries) TimelineMessages(ctx context.Context, arg TimelineMessagesPara
 			&i.Role,
 			&i.Data,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const timelineOpen = `-- name: TimelineOpen :many
-select id, status, started_at from runs where conversation_id = $1
-and status in ('queued','running') order by created_at, id
-`
-
-type TimelineOpenRow struct {
-	ID        string     `json:"id"`
-	Status    string     `json:"status"`
-	StartedAt *time.Time `json:"startedAt"`
-}
-
-func (q *Queries) TimelineOpen(ctx context.Context, conversationID string) ([]TimelineOpenRow, error) {
-	rows, err := q.db.Query(ctx, timelineOpen, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TimelineOpenRow{}
-	for rows.Next() {
-		var i TimelineOpenRow
-		if err := rows.Scan(&i.ID, &i.Status, &i.StartedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

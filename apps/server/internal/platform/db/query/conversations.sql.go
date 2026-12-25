@@ -8,7 +8,6 @@ package query
 import (
 	"context"
 	"encoding/json"
-	"time"
 )
 
 const activeConversation = `-- name: ActiveConversation :one
@@ -152,49 +151,6 @@ func (q *Queries) EnsureGroupConversation(ctx context.Context, arg EnsureGroupCo
 	return err
 }
 
-const eventsAfter = `-- name: EventsAfter :many
-select id, type, run_id, data, created_at from live_events where conversation_id = $1 and id > $2 order by id
-`
-
-type EventsAfterParams struct {
-	ConversationID string `json:"conversationId"`
-	ID             int64  `json:"id"`
-}
-
-type EventsAfterRow struct {
-	ID        int64           `json:"id"`
-	Type      string          `json:"type"`
-	RunID     *string         `json:"runId"`
-	Data      json.RawMessage `json:"data"`
-	CreatedAt time.Time       `json:"createdAt"`
-}
-
-func (q *Queries) EventsAfter(ctx context.Context, arg EventsAfterParams) ([]EventsAfterRow, error) {
-	rows, err := q.db.Query(ctx, eventsAfter, arg.ConversationID, arg.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []EventsAfterRow{}
-	for rows.Next() {
-		var i EventsAfterRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Type,
-			&i.RunID,
-			&i.Data,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const firstRunPrompt = `-- name: FirstRunPrompt :one
 select prompt from runs where conversation_id = $1 order by created_at, id limit 1
 `
@@ -273,27 +229,25 @@ func (q *Queries) HasRunInConversation(ctx context.Context, arg HasRunInConversa
 	return exists, err
 }
 
-const insertEvent = `-- name: InsertEvent :one
-insert into live_events (conversation_id, run_id, type, data) values ($1, $2, $3, $4) returning id
+const insertPush = `-- name: InsertPush :exec
+insert into live_events (conversation_id, run_id, type, data) values ($1, $2, $3, $4)
 `
 
-type InsertEventParams struct {
+type InsertPushParams struct {
 	ConversationID string          `json:"conversationId"`
 	RunID          *string         `json:"runId"`
 	Type           string          `json:"type"`
 	Data           json.RawMessage `json:"data"`
 }
 
-func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error) {
-	row := q.db.QueryRow(ctx, insertEvent,
+func (q *Queries) InsertPush(ctx context.Context, arg InsertPushParams) error {
+	_, err := q.db.Exec(ctx, insertPush,
 		arg.ConversationID,
 		arg.RunID,
 		arg.Type,
 		arg.Data,
 	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+	return err
 }
 
 const latestLiveEventID = `-- name: LatestLiveEventID :one
@@ -305,48 +259,6 @@ func (q *Queries) LatestLiveEventID(ctx context.Context, conversationID string) 
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const liveEventsForRuns = `-- name: LiveEventsForRuns :many
-select run_id, type, data, id from live_events where conversation_id = $1
-and run_id = any($2::uuid[]) and type in ('text','tool_start','outputs') order by id
-`
-
-type LiveEventsForRunsParams struct {
-	ConversationID string   `json:"conversationId"`
-	Ids            []string `json:"ids"`
-}
-
-type LiveEventsForRunsRow struct {
-	RunID *string         `json:"runId"`
-	Type  string          `json:"type"`
-	Data  json.RawMessage `json:"data"`
-	ID    int64           `json:"id"`
-}
-
-func (q *Queries) LiveEventsForRuns(ctx context.Context, arg LiveEventsForRunsParams) ([]LiveEventsForRunsRow, error) {
-	rows, err := q.db.Query(ctx, liveEventsForRuns, arg.ConversationID, arg.Ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []LiveEventsForRunsRow{}
-	for rows.Next() {
-		var i LiveEventsForRunsRow
-		if err := rows.Scan(
-			&i.RunID,
-			&i.Type,
-			&i.Data,
-			&i.ID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const lockLiveStream = `-- name: LockLiveStream :exec
@@ -424,6 +336,41 @@ func (q *Queries) OwnWebConversation(ctx context.Context, arg OwnWebConversation
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const pushesAfter = `-- name: PushesAfter :many
+select id, type, data from live_events where conversation_id = $1 and id > $2 order by id
+`
+
+type PushesAfterParams struct {
+	ConversationID string `json:"conversationId"`
+	ID             int64  `json:"id"`
+}
+
+type PushesAfterRow struct {
+	ID   int64           `json:"id"`
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+func (q *Queries) PushesAfter(ctx context.Context, arg PushesAfterParams) ([]PushesAfterRow, error) {
+	rows, err := q.db.Query(ctx, pushesAfter, arg.ConversationID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PushesAfterRow{}
+	for rows.Next() {
+		var i PushesAfterRow
+		if err := rows.Scan(&i.ID, &i.Type, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const replaceDraftTitle = `-- name: ReplaceDraftTitle :execrows

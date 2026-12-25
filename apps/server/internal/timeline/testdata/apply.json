@@ -1,0 +1,72 @@
+[
+  {
+    "name": "没有同键的项时放到末尾，有时原地替换",
+    "pushes": [
+      { "type": "put", "data": { "item": { "kind": "confirm", "key": "confirm-1", "runId": "r", "actionId": "1", "title": "发送", "body": "你好", "status": "pending" } } },
+      { "type": "put", "data": { "item": { "kind": "notice", "key": "notice-r", "runId": "r", "level": "info", "text": "已停止" } } },
+      { "type": "put", "data": { "item": { "kind": "confirm", "key": "confirm-1", "runId": "r", "actionId": "1", "title": "发送", "body": "你好", "status": "done", "detail": "已发送" } } }
+    ],
+    "items": [
+      { "kind": "confirm", "key": "confirm-1", "runId": "r", "actionId": "1", "title": "发送", "body": "你好", "status": "done", "detail": "已发送" },
+      { "kind": "notice", "key": "notice-r", "runId": "r", "level": "info", "text": "已停止" }
+    ]
+  },
+  {
+    "name": "带 move 时移到末尾",
+    "pushes": [
+      { "type": "put", "data": { "item": { "kind": "user", "key": "user-1", "runId": null, "status": "waiting", "at": "2026-12-26T01:02:03.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" } } },
+      { "type": "text", "data": { "key": "text-r-2-0", "runId": "r", "delta": "写好了" } },
+      { "type": "put", "data": { "move": true, "item": { "kind": "user", "key": "user-1", "runId": "r", "at": "2026-12-26T01:02:03.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" } } }
+    ],
+    "items": [
+      { "kind": "assistant", "key": "text-r-2-0", "runId": "r", "text": "写好了", "done": false },
+      { "kind": "user", "key": "user-1", "runId": "r", "at": "2026-12-26T01:02:03.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" }
+    ]
+  },
+  {
+    "name": "文字按键追加，键不同就是新的一段",
+    "pushes": [
+      { "type": "text", "data": { "key": "text-r-2-0", "runId": "r", "delta": "先" } },
+      { "type": "text", "data": { "key": "text-r-2-1", "runId": "r", "delta": "结果" } },
+      { "type": "text", "data": { "key": "text-r-2-0", "runId": "r", "delta": "查一下" } }
+    ],
+    "items": [
+      { "kind": "assistant", "key": "text-r-2-0", "runId": "r", "text": "先查一下", "done": false },
+      { "kind": "assistant", "key": "text-r-2-1", "runId": "r", "text": "结果", "done": false }
+    ]
+  },
+  {
+    "name": "已完成的文字不接受后到的追加",
+    "pushes": [
+      { "type": "text", "data": { "key": "text-r-2-0", "runId": "r", "delta": "写" } },
+      { "type": "put", "data": { "item": { "kind": "assistant", "key": "text-r-2-0", "runId": "r", "text": "写好了", "done": true } } },
+      { "type": "text", "data": { "key": "text-r-2-0", "runId": "r", "delta": "好了" } }
+    ],
+    "items": [{ "kind": "assistant", "key": "text-r-2-0", "runId": "r", "text": "写好了", "done": true }]
+  },
+  {
+    "name": "已完成的工具不接受未完成的替换，未完成的接受",
+    "pushes": [
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "bash", "label": "执行命令", "args": { "command": "ls" }, "done": true, "ok": false, "output": "没有这个文件", "ms": 12 } } },
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-b", "runId": "r", "name": "look", "label": "查看", "toolKind": "read", "summary": "报告", "done": false } } },
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "bash", "label": "执行命令", "args": { "command": "ls" }, "done": false } } },
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-b", "runId": "r", "name": "look", "label": "查看", "toolKind": "read", "summary": "报告", "done": true, "ok": true, "output": "", "ms": 0 } } }
+    ],
+    "items": [
+      { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "bash", "label": "执行命令", "args": { "command": "ls" }, "done": true, "ok": false, "output": "没有这个文件", "ms": 12 },
+      { "kind": "tool", "key": "tool-r-b", "runId": "r", "name": "look", "label": "查看", "toolKind": "read", "summary": "报告", "done": true, "ok": true, "output": "", "ms": 0 }
+    ]
+  },
+  {
+    "name": "其他推送不影响条目",
+    "pushes": [
+      { "type": "put", "data": { "item": { "kind": "files", "key": "files-r", "runId": "r", "files": [{ "id": "f", "name": "报告.txt", "mimeType": "text/plain", "size": 3, "version": 1, "preview": "text" }] } } },
+      { "type": "run", "data": { "id": "r", "userId": "u", "start": "2026-12-26T01:02:03.000Z", "end": "2026-12-26T01:02:09.000Z" } },
+      { "type": "outputs", "data": { "files": [] } },
+      { "type": "title", "data": { "title": "写报告" } }
+    ],
+    "items": [
+      { "kind": "files", "key": "files-r", "runId": "r", "files": [{ "id": "f", "name": "报告.txt", "mimeType": "text/plain", "size": 3, "version": 1, "preview": "text" }] }
+    ]
+  }
+]

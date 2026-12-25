@@ -182,7 +182,7 @@ button, input { font: inherit; color: inherit; }
 const DOMAINS = {
   org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书 / 单点登录账号，以及网页登录、登录方式和飞书授权。" },
   agent: { name: "智能体与飞书接入", color: "--d-agent", desc: "谁来回答、从哪里进来：智能体配置、模型服务和模型、飞书应用和长连接状态。" },
-  conv:  { name: "对话与 run", color: "--d-conv",  desc: "每次提问发生了什么：会话、run、消息历史、实时事件、确认和审计。" },
+  conv:  { name: "对话与 run", color: "--d-conv",  desc: "每次提问发生了什么：会话、run、消息历史、推送、确认和审计。" },
   task:  { name: "定时任务", color: "--d-task",  desc: "按计划自动运行，以创建人的身份执行，结果发到飞书。" },
   conn:  { name: "连接器", color: "--d-conn",  desc: "接入的 MCP 服务、它们的工具快照，以及员工本人的授权。" },
   box:   { name: "沙箱与文件", color: "--d-box",   desc: "智能体的电脑：每个会话一台沙箱、装在电脑上的技能，以及长期保存的附件、交付文件和它们的预览。" },
@@ -258,9 +258,9 @@ const TABLES = [
     ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "成员消息的发言人", "users"],
     ["data", "jsonb", "", "消息内容、工具展示快照和耗时"], ["created_at", "timestamptz", "", ""]] },
-  { id: "live_events", d: "conv", cn: "实时事件", desc: "在线推送使用 UNLOGGED 缓冲。worker 每小时删除 1 小时前的记录。缓冲丢失时，网页重新加载时间线。", cols: [
+  { id: "live_events", d: "conv", cn: "推送缓冲", desc: "发给网页的时间线变化，使用 UNLOGGED 表。worker 每小时删除 1 小时前的记录。缓冲丢失时，网页重新加载时间线。", cols: [
     ["id", "bigserial", "pk", "自增序号，网页从这里续读"], ["conversation_id", "uuid", "fk", "", "conversations"],
-    ["run_id", "uuid", "null", "哪次 run（没有外键）", "~runs"], ["type", "text", "", "text / tool_start / tool_end / confirm / run_end …"], ["data", "jsonb", "", ""], ["created_at", "timestamptz", "", ""]] },
+    ["run_id", "uuid", "null", "属于哪次 run（没有外键），生成快照时按它读取；消息等待或取消、改标题时为空", "~runs"], ["type", "text", "", "put / text / run / outputs / title"], ["data", "jsonb", "", "内容，结构见 internal/timeline/push.go"], ["created_at", "timestamptz", "", ""]] },
   { id: "pending_actions", d: "conv", cn: "待确认操作", desc: "有副作用的操作执行前等待发起人确认（发飞书消息、建定时任务、需确认的连接器工具），最多等 10 分钟。", cols: [
     ["id", "uuid", "pk", ""], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk", "谁来确认", "users"],
     ["kind", "text", "", "send_message / create_scheduled_task / connector_tool"], ["payload", "jsonb", "", "操作参数和卡片文案"], ["tool_call_id", "text", "null", "归属的工具调用 ID"], ["detail", "text", "null", "执行结果详情"],

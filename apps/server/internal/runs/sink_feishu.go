@@ -11,6 +11,7 @@ import (
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/feishu"
+	"orvia/internal/timeline"
 )
 
 // 飞书对单条消息卡片的更新频率有限制，按此间隔节流更新可确保稳妥控制在限流阈值内。
@@ -79,7 +80,7 @@ func (s *FeishuSink) Event(e agent.Event, describe Describe) {
 	case "tool_start":
 		s.state.Note = "正在使用：" + describe(e.Name).Label
 	case "compact_start":
-		s.state.Note = "对话较长，正在" + compactLabel
+		s.state.Note = "对话较长，正在" + timeline.CompactLabel
 	case "tool_end", "compact_end":
 		s.state.Note = ""
 	default:

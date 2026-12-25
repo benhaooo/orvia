@@ -97,7 +97,7 @@ func TestImagePruneMovesWatermarkAndKeepsMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: next}}); err != nil {
+	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: next.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	body := models.last()

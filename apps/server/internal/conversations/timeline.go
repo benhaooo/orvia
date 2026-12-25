@@ -2,30 +2,40 @@ package conversations
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
 
-	"orvia/internal/actions"
-	"orvia/internal/events"
 	"orvia/internal/files"
+	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/platform/httpx"
-	"orvia/internal/runs"
 	"orvia/internal/sandbox"
+	"orvia/internal/timeline"
 )
 
-func (s *Service) Timeline(ctx context.Context, convID string, limit int, before *string) (TimelineSnapshot, error) {
-	snap := TimelineSnapshot{Items: []TimelineItem{}, Open: []string{}, Runs: map[string]runTimes{}, LiveOutputsByRun: map[string][]sandbox.LiveOutput{}}
-	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
-	err := pgx.BeginTxFunc(ctx, s.pool, opts, func(tx pgx.Tx) error {
+// Snapshot 是某一刻的时间线。网页从 Cursor 之后接着接收推送。
+type Snapshot struct {
+	Items []timeline.Item `json:"items"`
+	// 已经开始的 run。
+	Runs       map[string]timeline.Run `json:"runs"`
+	Outputs    []sandbox.LiveOutput    `json:"outputs"`
+	Cursor     int64                   `json:"cursor"`
+	HasMore    bool                    `json:"hasMore"`
+	NextBefore *string                 `json:"nextBefore"`
+}
+
+// 同一次读取的各条查询看到的是同一刻的数据，条目和游标才对得上。
+var consistentRead = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+
+func (s *Service) Timeline(ctx context.Context, convID string, limit int, before *string) (Snapshot, error) {
+	snap := Snapshot{Items: []timeline.Item{}, Runs: map[string]timeline.Run{}, Outputs: []sandbox.LiveOutput{}}
+	err := pgx.BeginTxFunc(ctx, s.pool, consistentRead, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		cursor, err := q.LatestLiveEventID(ctx, convID)
-		if err != nil {
+		var err error
+		if snap.Cursor, err = q.LatestLiveEventID(ctx, convID); err != nil {
 			return err
 		}
-		snap.LiveCursor = cursor
 		roots, err := q.TimelineRoots(ctx, query.TimelineRootsParams{ConversationID: convID, Before: before, PageSize: int32(limit + 1)})
 		if err != nil {
 			return err
@@ -35,108 +45,123 @@ func (s *Service) Timeline(ctx context.Context, convID string, limit int, before
 			snap.HasMore = true
 			snap.NextBefore = &roots[limit-1].ID
 		}
-		p := query.TimelineMessagesParams{ConversationID: convID}
-		projections := make(map[string]*runProjection, len(roots))
-		for _, r := range roots {
-			p.Ids = append(p.Ids, r.ID)
-			projections[r.ID] = &runProjection{id: r.ID, tools: map[string]*toolItem{}}
-			snap.Runs[r.ID] = runTimes{httpx.TimePtr(r.StartedAt), httpx.TimePtr(r.FinishedAt)}
-		}
-		if err := loadFacts(ctx, q, p, projections); err != nil {
-			return err
-		}
-		open, err := q.TimelineOpen(ctx, convID)
+		records, err := load(ctx, q, convID, roots)
 		if err != nil {
 			return err
 		}
-		live := query.LiveEventsForRunsParams{ConversationID: convID}
-		for _, r := range open {
-			snap.Open = append(snap.Open, r.ID)
-			snap.Runs[r.ID] = runTimes{Start: httpx.TimePtr(r.StartedAt)}
-			if runs.Status(r.Status) == runs.StatusRunning {
-				live.Ids = append(live.Ids, r.ID)
-			}
+		running, err := q.RunningRun(ctx, convID)
+		if err != nil && !db.NoRows(err) {
+			return err
 		}
-		for _, r := range roots {
-			if err := projections[r.ID].messages(r); err != nil {
+		var pushes []timeline.Push
+		if err == nil {
+			snap.Runs[running.ID] = timeline.NewRun(running)
+			if pushes, err = livePushes(ctx, q, running); err != nil {
 				return err
 			}
-		}
-		rows, err := q.LiveEventsForRuns(ctx, live)
-		if err != nil {
-			return err
-		}
-		for _, e := range rows {
-			id := *e.RunID
-			if e.Type == "outputs" {
-				var data events.OutputsData
-				if err := json.Unmarshal(e.Data, &data); err != nil {
-					return err
-				}
-				if len(data.Files) > 0 {
-					snap.LiveOutputsByRun[id] = data.Files
-				} else {
-					delete(snap.LiveOutputsByRun, id)
-				}
-			} else if proj := projections[id]; proj != nil {
-				if err := proj.applyLive(e); err != nil {
-					return err
+			for _, p := range pushes {
+				if o, ok := p.(timeline.Outputs); ok {
+					snap.Outputs = o.Files
 				}
 			}
 		}
 		for _, r := range slices.Backward(roots) {
-			snap.Items = append(snap.Items, projections[r.ID].finish(r)...)
+			items, err := records[r.ID].items()
+			if err != nil {
+				return err
+			}
+			if r.ID == running.ID {
+				items = timeline.Fill(items, pushes)
+			}
+			snap.Items = append(snap.Items, items...)
+			if r.StartedAt != nil {
+				snap.Runs[r.ID] = timeline.NewRun(r)
+			}
 		}
 		return nil
 	})
 	return snap, err
 }
 
-func loadFacts(ctx context.Context, q *query.Queries, p query.TimelineMessagesParams, byRun map[string]*runProjection) error {
-	if len(p.Ids) == 0 {
-		return nil
+func livePushes(ctx context.Context, q *query.Queries, r query.Run) ([]timeline.Push, error) {
+	rows, err := q.PushesOfRun(ctx, query.PushesOfRunParams{ConversationID: r.ConversationID, RunID: &r.ID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]timeline.Push, len(rows))
+	for i, row := range rows {
+		if out[i], err = timeline.Parse(row.Type, row.Data); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func load(ctx context.Context, q *query.Queries, convID string, roots []query.Run) (map[string]*record, error) {
+	byRun := make(map[string]*record, len(roots))
+	p := query.TimelineMessagesParams{ConversationID: convID}
+	for _, r := range roots {
+		p.Ids = append(p.Ids, r.ID)
+		byRun[r.ID] = &record{run: r}
 	}
 	merged, err := q.TimelineMerged(ctx, query.TimelineMergedParams(p))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, r := range merged {
-		proj := byRun[*r.MergedInto]
-		proj.merged = append(proj.merged, r)
+		rec := byRun[*r.MergedInto]
+		rec.merged = append(rec.merged, r)
 	}
 	messages, err := q.TimelineMessages(ctx, p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, m := range messages {
-		proj := byRun[*m.RunID]
-		proj.rows = append(proj.rows, m)
+		rec := byRun[*m.RunID]
+		rec.messages = append(rec.messages, m)
 	}
 	cards, err := q.TimelineActions(ctx, p.Ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, row := range cards {
-		var shown actions.Shown
-		if len(row.Shown) > 0 {
-			if err := json.Unmarshal(row.Shown, &shown); err != nil {
-				return err
-			}
-		}
-		card := confirmItem{itemBase{"confirm", "action-" + row.ID}, actions.ConfirmState{ActionID: row.ID, Title: shown.Title, Body: shown.Body, Status: actions.Status(row.Status)}}
-		if row.Detail != nil {
-			card.Detail = *row.Detail
-		}
-		proj := byRun[*row.RunID]
-		proj.cards = append(proj.cards, anchoredCard{row.ToolCallID, card})
+	for _, c := range cards {
+		rec := byRun[*c.RunID]
+		rec.cards = append(rec.cards, c)
 	}
 	delivered, err := q.TimelineFiles(ctx, query.TimelineFilesParams(p))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, f := range delivered {
-		proj := byRun[*f.RunID]
-		proj.files = append(proj.files, files.File{ID: f.ID, Name: f.Name, MimeType: f.MimeType, Size: f.Size, Version: int(f.Version), Preview: files.PreviewOf(f.Name, f.Size)})
+		rec := byRun[*f.RunID]
+		rec.files = append(rec.files, files.File{ID: f.ID, Name: f.Name, MimeType: f.MimeType, Size: f.Size, Version: int(f.Version), Preview: files.PreviewOf(f.Name, f.Size)})
 	}
-	return nil
+	return byRun, nil
+}
+
+var errResync = errors.New("snapshot required")
+
+func (s *Service) liveCursor(ctx context.Context, conversationID string) (int64, error) {
+	return s.q.LatestLiveEventID(ctx, conversationID)
+}
+
+// pushesAfter 返回 after 之后的推送。after 已经不在缓冲里时返回 errResync。
+func (s *Service) pushesAfter(ctx context.Context, conversationID string, after int64) ([]query.PushesAfterRow, error) {
+	var list []query.PushesAfterRow
+	err := pgx.BeginTxFunc(ctx, s.pool, consistentRead, func(tx pgx.Tx) error {
+		q := query.New(tx)
+		if after > 0 {
+			retained, err := q.HasLiveCursor(ctx, query.HasLiveCursorParams{ConversationID: conversationID, ID: after})
+			if err != nil {
+				return err
+			}
+			if !retained {
+				return errResync
+			}
+		}
+		var err error
+		list, err = q.PushesAfter(ctx, query.PushesAfterParams{ConversationID: conversationID, ID: after})
+		return err
+	})
+	return list, err
 }

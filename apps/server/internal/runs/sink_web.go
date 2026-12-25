@@ -11,34 +11,42 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
-	"orvia/internal/events"
 	"orvia/internal/platform/db"
+	"orvia/internal/sandbox"
+	"orvia/internal/timeline"
 )
 
 const (
-	coalesce     = 60 * time.Millisecond
-	compactLabel = "整理上下文"
+	// 攒这么久的文字推送一次。
+	coalesce = 60 * time.Millisecond
+	// 等推送写进数据库的上限。
+	pushTimeout = 10 * time.Second
 )
 
+// WebSink 把执行过程推送给网页。推送经同一个队列依次写入，网页收到的顺序就是发生的顺序。
 type WebSink struct {
-	mu      sync.Mutex
-	pending string
-	seq     int
-	cancel  context.CancelFunc
-	timer   *time.Timer
-	jobs    chan webJob
-	done    chan struct{}
-	closed  bool
+	runID string
+
+	mu     sync.Mutex
+	text   timeline.Text
+	timer  *time.Timer
+	tools  map[string]*timeline.Tool
+	closed bool
+
+	jobs   chan webJob
+	done   chan struct{}
+	cancel context.CancelFunc
 }
 
 type webJob struct {
-	data events.Data
+	// 为 nil 时不写入，只用来等前面的推送写完。
+	push timeline.Push
 	ack  chan error
 }
 
 func NewWebSink(pool *db.Pool, convID, runID string) *WebSink {
 	writer, stop := context.WithCancel(context.Background())
-	s := &WebSink{cancel: stop, jobs: make(chan webJob, 1024), done: make(chan struct{})}
+	s := &WebSink{runID: runID, tools: map[string]*timeline.Tool{}, cancel: stop, jobs: make(chan webJob, 1024), done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
 		defer stop()
@@ -46,14 +54,14 @@ func NewWebSink(pool *db.Pool, convID, runID string) *WebSink {
 			if writer.Err() != nil {
 				return
 			}
-			ctx, cancel := context.WithTimeout(writer, 10*time.Second)
-			err := db.Tx(ctx, pool, func(tx pgx.Tx) error {
-				_, err := events.Emit(ctx, tx, convID, &runID, j.data)
-				return err
-			})
-			cancel()
+			var err error
+			if j.push != nil {
+				ctx, cancel := context.WithTimeout(writer, pushTimeout)
+				err = db.Tx(ctx, pool, func(tx pgx.Tx) error { return timeline.Emit(ctx, tx, convID, &runID, j.push) })
+				cancel()
+			}
 			if err != nil {
-				slog.Warn("write live event", "run", runID, "err", err)
+				slog.Warn("write push", "run", runID, "err", err)
 			}
 			if j.ack != nil {
 				j.ack <- err
@@ -63,13 +71,15 @@ func NewWebSink(pool *db.Pool, convID, runID string) *WebSink {
 	return s
 }
 
+// enqueue、flushText 和 put 要在持有 mu 时调用。
+
 func (s *WebSink) enqueue(j webJob) {
 	select {
 	case s.jobs <- j:
 	default:
-		slog.Warn("live event queue full")
+		slog.Warn("push queue is full")
 		if j.ack != nil {
-			j.ack <- errors.New("live event queue full")
+			j.ack <- errors.New("push queue is full")
 		}
 	}
 }
@@ -79,15 +89,20 @@ func (s *WebSink) flushText() {
 		s.timer.Stop()
 		s.timer = nil
 	}
-	if s.pending != "" {
-		s.enqueue(webJob{data: events.TextData{Seq: s.seq, Delta: s.pending}})
-		s.pending = ""
+	if s.text.Delta != "" {
+		s.enqueue(webJob{push: s.text})
+		s.text.Delta = ""
 	}
+}
+
+func (s *WebSink) put(it timeline.Item) {
+	s.flushText()
+	s.enqueue(webJob{push: timeline.Put{Item: it}})
 }
 
 func (s *WebSink) Start(context.Context) {}
 
-// 网页的结束事件由结束 run 的事务直接写入，这里无需另外交付。
+// 网页的结束推送由结束 run 的事务直接写入，这里无需另外交付。
 func (s *WebSink) Finish(context.Context, pgx.Tx, End) error { return nil }
 
 func (s *WebSink) Event(e agent.Event, describe Describe) {
@@ -96,45 +111,61 @@ func (s *WebSink) Event(e agent.Event, describe Describe) {
 	if s.closed {
 		return
 	}
-	if e.Type == "text" {
-		if s.seq != e.Seq {
+	switch e.Type {
+	case "text":
+		if key := timeline.TextKey(s.runID, e.Seq, e.Part); key != s.text.Key {
 			s.flushText()
-			s.seq = e.Seq
+			s.text = timeline.Text{Key: key, RunID: s.runID}
 		}
-		s.pending += e.Delta
+		s.text.Delta += e.Delta
 		if s.timer == nil {
 			s.timer = time.AfterFunc(coalesce, func() {
 				s.mu.Lock()
 				defer s.mu.Unlock()
-				if s.closed {
-					return
+				if !s.closed {
+					s.flushText()
 				}
-				s.flushText()
 			})
 		}
-		return
-	}
-	s.flushText()
-	switch e.Type {
 	case "tool_start":
-		info := describe(e.Name)
-		data := events.ToolStartData{Seq: e.Seq, ID: e.ToolCallID, Name: e.Name, Label: info.Label, Args: e.Args, Kind: info.Desc.Kind}
-		data.Summary = info.Desc.SummaryOf(e.Args)
-		s.enqueue(webJob{data: data})
+		t := timeline.NewTool(s.runID, e.ToolCallID, e.Name, e.Args, describe(e.Name).meta(e.Args))
+		s.tools[e.ToolCallID] = t
+		s.put(t)
 	case "compact_start":
-		s.enqueue(webJob{data: events.ToolStartData{Seq: e.Seq, ID: e.ToolCallID, Name: e.Name, Label: compactLabel, Args: map[string]any{}}})
+		t := timeline.NewCompaction(s.runID, e.ToolCallID)
+		s.tools[e.ToolCallID] = t
+		s.put(t)
 	case "tool_end", "compact_end":
-		output := []rune(e.Output)
-		s.enqueue(webJob{data: events.ToolEndData{ID: e.ToolCallID, Name: e.Name, OK: !e.IsError, Output: string(output[:min(len(output), 4000)]), MS: e.DurationMs}})
+		if t := s.tools[e.ToolCallID]; t != nil {
+			delete(s.tools, e.ToolCallID)
+			s.put(t.Finished(!e.IsError, e.Output, e.DurationMs))
+		}
 	}
 }
 
-func (s *WebSink) outputs(data events.OutputsData) {
+// Recorded 在一条模型消息存进数据库后调用：推送完整的文字，之前的增量有丢失时由它补全。
+func (s *WebSink) Recorded(m agent.Message) {
+	if m.Role != agent.RoleAssistant {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	for _, it := range timeline.NewReply(s.runID, m) {
+		if _, ok := it.(*timeline.Assistant); ok {
+			s.put(it)
+		}
+	}
+}
+
+func (s *WebSink) Outputs(list []sandbox.LiveOutput) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.closed {
 		s.flushText()
-		s.enqueue(webJob{data: data})
+		s.enqueue(webJob{push: timeline.Outputs{Files: list}})
 	}
 }
 
@@ -146,7 +177,7 @@ func (s *WebSink) Drain(ctx context.Context) error {
 		close(s.jobs)
 	}
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
 	select {
 	case <-s.done:
@@ -154,17 +185,22 @@ func (s *WebSink) Drain(ctx context.Context) error {
 	case <-ctx.Done():
 		s.cancel()
 		<-s.done
-		slog.Warn("drain live events", "err", ctx.Err())
+		slog.Warn("drain pushes", "err", ctx.Err())
 		return nil
 	}
 }
 
-func (s *WebSink) Show(ctx context.Context, c actions.ConfirmState) error { return s.confirm(ctx, c) }
+func (s *WebSink) Show(ctx context.Context, c actions.ConfirmState) error {
+	return s.write(ctx, timeline.Put{Item: timeline.NewConfirm(s.runID, c)})
+}
 
-func (s *WebSink) Update(ctx context.Context, c actions.ConfirmState) error { return s.confirm(ctx, c) }
+func (s *WebSink) Update(ctx context.Context, c actions.ConfirmState) error { return s.Show(ctx, c) }
 
-func (s *WebSink) confirm(ctx context.Context, c actions.ConfirmState) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+// Flush 等到目前为止的推送都写进数据库。
+func (s *WebSink) Flush(ctx context.Context) error { return s.write(ctx, nil) }
+
+func (s *WebSink) write(ctx context.Context, p timeline.Push) error {
+	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
 	s.mu.Lock()
 	if s.closed {
@@ -173,7 +209,7 @@ func (s *WebSink) confirm(ctx context.Context, c actions.ConfirmState) error {
 	}
 	s.flushText()
 	ack := make(chan error, 1)
-	s.enqueue(webJob{data: events.ConfirmData(c), ack: ack})
+	s.enqueue(webJob{push: p, ack: ack})
 	s.mu.Unlock()
 	select {
 	case err := <-ack:

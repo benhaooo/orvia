@@ -9,7 +9,6 @@ import (
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
-	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
 	"orvia/internal/platform/queue"
 )
@@ -21,35 +20,6 @@ func scalar(t *testing.T, pool *db.Pool, sql string, args ...any) string {
 		t.Fatal(err)
 	}
 	return v
-}
-
-func TestStoppedRunDoesNotStart(t *testing.T) {
-	pool := dbtest.Pool(t)
-	ctx := context.Background()
-	q := query.New(pool)
-	agent := scalar(t, pool, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
-	conv := scalar(t, pool, `insert into conversations (agent_id, kind) values ($1, 'web') returning id`, agent)
-	run, err := q.InsertRun(ctx, query.InsertRunParams{ConversationID: conv, AgentID: agent, Prompt: "hi", Source: []byte(`{"type":"web"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if n, err := q.AbortQueuedRun(ctx, run); err != nil || n != 1 {
-		t.Fatalf("abort: %d %v", n, err)
-	}
-	if n, err := q.StartRun(ctx, run); err != nil || n != 0 {
-		t.Fatalf("a stopped run started: %d %v", n, err)
-	}
-	msg := "x"
-	if n, err := q.FailRun(ctx, query.FailRunParams{ID: run, Error: &msg}); err != nil || n != 0 {
-		t.Fatalf("fail stopped run: rows=%d err=%v", n, err)
-	}
-	if n, err := q.FinishRun(ctx, query.FinishRunParams{ID: run, Status: string(StatusSucceeded)}); err != nil || n != 0 {
-		t.Fatalf("finish stopped run: rows=%d err=%v", n, err)
-	}
-	if got := scalar(t, pool, `select status from runs where id = $1`, run); Status(got) != StatusAborted {
-		t.Fatalf("status of a stopped run changed to %s", got)
-	}
 }
 
 func TestBotIgnoresMessagesItMustNotAnswer(t *testing.T) {

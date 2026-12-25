@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// 一批 [a, b, seq, c, d]：a、b 并发，seq 在 a、b 结束后单独执行，c、d 在 seq 结束后并发；结果按原顺序返回。
+// 一批 [a, b, seq, c, d]：a、b 并发，seq 在 a、b 结束后单独执行，c、d 在 seq 结束后并发；开始事件和结果都按原顺序。
 func TestExecuteSplitsBatchAtSequentialTools(t *testing.T) {
 	var (
 		mu      sync.Mutex
@@ -64,7 +64,15 @@ func TestExecuteSplitsBatchAtSequentialTools(t *testing.T) {
 		{Type: "toolCall", ID: "c", Name: "par", Arguments: map[string]any{"group": "after"}},
 		{Type: "toolCall", ID: "d", Name: "par", Arguments: map[string]any{"group": "after"}},
 	}
-	out := execute(t.Context(), calls, map[string]*Tool{"par": par, "seq": seq}, func(Event) {})
+	started := ""
+	out := execute(t.Context(), calls, map[string]*Tool{"par": par, "seq": seq}, func(e Event) {
+		if e.Type == "tool_start" {
+			started += e.ToolCallID
+		}
+	})
+	if started != "abscd" {
+		t.Fatalf("started in order %s", started)
+	}
 	want := []struct{ id, text string }{{"a", "before"}, {"b", "before"}, {"s", "seq"}, {"c", "after"}, {"d", "after"}}
 	for i, w := range want {
 		if out[i].ToolCallID != w.id || out[i].IsError || out[i].Text() != w.text {

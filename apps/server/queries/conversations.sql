@@ -52,11 +52,11 @@ update conversations set deleted_at = now() where id = $1;
 -- name: BusyConversations :many
 select distinct conversation_id from runs where conversation_id = any(@ids::uuid[]) and status in ('queued', 'running');
 
--- name: InsertEvent :one
-insert into live_events (conversation_id, run_id, type, data) values ($1, $2, $3, $4) returning id;
+-- name: InsertPush :exec
+insert into live_events (conversation_id, run_id, type, data) values ($1, $2, $3, $4);
 
--- name: EventsAfter :many
-select id, type, run_id, data, created_at from live_events where conversation_id = @conversation_id and id > @id order by id;
+-- name: PushesAfter :many
+select id, type, data from live_events where conversation_id = @conversation_id and id > @id order by id;
 
 -- name: Notify :exec
 select pg_notify(@channel::text, @payload::text);
@@ -70,10 +70,6 @@ select coalesce(max(id), 0)::bigint from live_events where conversation_id = @co
 
 -- name: HasLiveCursor :one
 select exists(select 1 from live_events where conversation_id = @conversation_id and id = @id);
-
--- name: LiveEventsForRuns :many
-select run_id, type, data, id from live_events where conversation_id = @conversation_id
-and run_id = any(@ids::uuid[]) and type in ('text','tool_start','outputs') order by id;
 
 -- name: DeleteExpiredLiveEvents :execrows
 delete from live_events where created_at < now() - interval '1 hour';

@@ -2,6 +2,7 @@ package conversations
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"orvia/internal/platform/queue"
 	"orvia/internal/runs"
 	"orvia/internal/tasks"
+	"orvia/internal/timeline"
 )
 
 func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
@@ -65,11 +67,11 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(snap.Items) != 1 || len(snap.Open) != 1 || snap.LiveCursor != 0 {
+		if len(snap.Items) != 1 || len(snap.Runs) != 0 || snap.Cursor != 0 {
 			t.Fatal(snap)
 		}
-		it := snap.Items[0].(userItem)
-		if it.Text != tc.text || it.Name != "小王" || it.Via != tc.via {
+		it := snap.Items[0].(*timeline.User)
+		if it.Text != tc.text || it.Name != "小王" || string(it.Via) != tc.via || it.Status != timeline.UserWaiting {
 			t.Fatal(it)
 		}
 		if tc.via == "web" && (len(it.Files) != 1 || it.Files[0].ID != file.ID || it.Files[0].Size != 3) {
@@ -91,7 +93,7 @@ func (acceptCard) Update(context.Context, actions.ConfirmState) error { return n
 
 func TestActionAnchorAndDetail(t *testing.T) {
 	f := fixture(t)
-	id := f.run("检查", runs.StatusRunning, `{"type":"web"}`)
+	id := f.run("检查", runs.StatusSucceeded, `{"type":"web"}`)
 	f.message(id, 1, agent.RoleAssistant, `{"content":[{"type":"toolCall","id":"a","name":"one"},{"type":"toolCall","id":"b","name":"two"}]}`)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -110,10 +112,10 @@ func TestActionAnchorAndDetail(t *testing.T) {
 		t.Fatal(snap)
 	}
 	for i, call := range []string{"a", "b"} {
-		tool := snap.Items[1+2*i].(*toolItem)
-		card := snap.Items[2+2*i].(confirmItem)
+		tool := snap.Items[1+2*i].(*timeline.Tool)
+		card := snap.Items[2+2*i].(*timeline.Confirm)
 		want := []string{"已完成", "已完成b"}[i]
-		if tool.ID != call || card.Status != actions.StatusDone || card.Detail != want {
+		if !strings.HasSuffix(tool.Key, "-"+call) || card.Status != actions.StatusDone || card.Detail != want {
 			t.Fatal(tool, card)
 		}
 	}

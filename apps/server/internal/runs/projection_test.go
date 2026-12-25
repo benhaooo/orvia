@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -21,24 +22,21 @@ func TestWorkerPersistsMergeAnchorsDespiteLiveWriteFailure(t *testing.T) {
 	w, r := queuedRun(t)
 	user := scalar(t, w.Pool, `insert into users(name) values('小王') returning id`)
 	execSQL(t, w.Pool, "update runs set user_id=$1 where id=$2", user, r.ID)
-	insert := func() (string, error) {
-		return w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: r.ConversationID, AgentID: r.AgentID, UserID: &user, Prompt: "补充", Source: []byte(`{"type":"web"}`)})
+	insert := func() string {
+		row, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: r.ConversationID, AgentID: r.AgentID, UserID: &user, Prompt: "补充", Source: []byte(`{"type":"web"}`)})
+		if err != nil {
+			t.Error(err)
+		}
+		return row.ID
 	}
-	early, err := insert()
-	if err != nil {
-		t.Fatal(err)
-	}
+	early := insert()
 	execSQL(t, w.Pool, `alter table live_events add constraint reject_text check (type <> 'text')`)
 	var calls atomic.Int32
 	middle := make(chan string, 1)
 	model := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/event-stream")
 		if calls.Add(1) == 1 {
-			id, err := insert()
-			if err != nil {
-				t.Error(err)
-			}
-			middle <- id
+			middle <- insert()
 			_, _ = fmt.Fprint(rw, "data: "+`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"current_time","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
 			return
 		}
@@ -63,6 +61,30 @@ func TestWorkerPersistsMergeAnchorsDespiteLiveWriteFailure(t *testing.T) {
 	}
 	if got := scalar(t, w.Pool, "select data->'content'->0->>'text' from messages where run_id=$1 and seq=5", r.ID); got != "完成" {
 		t.Fatal(got)
+	}
+}
+
+// 并入的消息在自己的事务里推送。推送还排着队时，要先等它们写完，否则消息会出现在前面的文字和工具之前。
+func TestFlushWaitsForEarlierPushes(t *testing.T) {
+	w, r := queuedRun(t)
+	ctx := t.Context()
+	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
+	describe := func(string) ToolInfo { return ToolInfo{} }
+	for i := range 5 {
+		web.Event(agent.Event{Type: "text", Seq: i, Delta: "写"}, describe)
+		web.Event(agent.Event{Type: "tool_start", ToolCallID: strconv.Itoa(i)}, describe)
+	}
+	if err := web.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, w.Pool, "select string_agg(type, ' ' order by id) from live_events where run_id=$1", r.ID); got != "text put text put text put text put text put" {
+		t.Fatal(got)
+	}
+	if err := web.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := web.Flush(ctx); err == nil {
+		t.Fatal("flushed a closed sink")
 	}
 }
 
@@ -157,20 +179,16 @@ func TestDeliveryOfSameFileInTwoRuns(t *testing.T) {
 		}
 	}
 	deliver(r, first)
-	id, err := w.q.InsertRun(t.Context(), query.InsertRunParams{AgentID: r.AgentID, ConversationID: r.ConversationID, Prompt: "再发一次", Source: []byte(`{"type":"web"}`)})
+	row, err := w.q.InsertRun(t.Context(), query.InsertRunParams{AgentID: r.AgentID, ConversationID: r.ConversationID, Prompt: "再发一次", Source: []byte(`{"type":"web"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := w.load(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	scope.RunID = id
+	scope.RunID = row.ID
 	second, _, err := service.SaveOutput(t.Context(), scope, "outputs/report.txt", []byte("report"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deliver(next, second)
+	deliver(newRun(row), second)
 	if got := scalar(t, w.Pool, "select count(distinct run_id)::text from files where delivered"); got != "2" {
 		t.Fatal(got)
 	}

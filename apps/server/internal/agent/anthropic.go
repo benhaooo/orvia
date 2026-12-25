@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 type anthropicModel struct{ modelInfo }
@@ -59,6 +60,8 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 		args  strings.Builder
 	}
 	open := map[int]*acc{}
+	// 服务端工具开始执行的时间，按调用 ID。
+	searching := map[string]time.Time{}
 	stop := ""
 	err = readSSE(res.Body, func(_ string, data []byte) error {
 		var ev struct {
@@ -112,6 +115,9 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 				if strings.HasSuffix(ev.ContentBlock.Type, "_tool_result") {
 					_ = json.Unmarshal(data, &raw)
 					b = serverResult(raw.ContentBlock, ev.ContentBlock.ToolUseID, msg.Content)
+					if t, ok := searching[b.ID]; ok {
+						b.DurationMs = time.Since(t).Milliseconds()
+					}
 					msg.Content = append(msg.Content, b)
 					onDelta(Delta{Server: &b})
 					return nil
@@ -144,6 +150,7 @@ func (m *anthropicModel) Stream(ctx context.Context, req Request, onDelta func(D
 					b.Arguments = parseArgs(a.args.String())
 				case BlockServerToolCall:
 					b.Arguments = parseArgs(a.args.String())
+					searching[b.ID] = time.Now()
 					call := *b
 					onDelta(Delta{Server: &call})
 				}
