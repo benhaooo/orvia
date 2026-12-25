@@ -15,6 +15,7 @@ import (
 	"orvia/internal/auth"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tokens"
 )
 
 // account 返回成员的账号行，写成 app/open/union。
@@ -280,7 +281,7 @@ func TestLoginThroughFeishu(t *testing.T) {
 	if err != nil || second.UserID != first.UserID {
 		t.Fatalf("the same person under the new app: %+v %v", second, err)
 	}
-	if token, err := ua.AccessToken(t.Context(), first.UserID); err != nil || token != "token-of-cli_new" {
+	if token, err := tokens.Access(t.Context(), f.pool, f.box, grant{ua, first.UserID}); err != nil || token != "token-of-cli_new" {
 		t.Fatalf("token=%s %v", token, err)
 	}
 	f.exec(`update users set status = 'disabled'`)
@@ -506,5 +507,105 @@ func TestFeishuJoiningRules(t *testing.T) {
 	loc, _ = url.Parse(rawLoc)
 	if status != http.StatusFound || loc.Path != "/login" || !strings.Contains(loc.Query().Get("error"), "已被停用") {
 		t.Fatalf("disabled member web login: %d %s", status, rawLoc)
+	}
+}
+
+// 只有授权工具才让等着的对话接着回答；登录和关联没有拿到工具的权限。停用的成员、别人的飞书账号都不行。
+func TestOnlyToolAuthorizationResumes(t *testing.T) {
+	f := newFixture(t)
+	me := f.user("我")
+	f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_me', 'on_me')`, me)
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test", noToolScopes)
+	sessions := auth.New(f.pool, "http://orvia.test")
+	var resumed []string
+	waiting := true
+	mux := http.NewServeMux()
+	(&OAuthHandlers{Auth: ua, Sessions: sessions, Feishu: f.s, Authorized: func(_ context.Context, userID, target string) bool {
+		resumed = append(resumed, userID+" "+target)
+		return waiting
+	}}).Register(mux)
+	openID := "ou_me"
+	fakeFeishu(t, func(r *http.Request) (int, any) {
+		if r.URL.Path == "/oauth/v3/token" {
+			return http.StatusOK, map[string]any{"access_token": "at", "expires_in": 7200}
+		}
+		return http.StatusOK, map[string]any{"data": map[string]string{"open_id": openID, "union_id": "on_" + openID, "name": "我"}}
+	})
+	signedIn := httptest.NewRecorder()
+	if err := sessions.Create(t.Context(), signedIn, me); err != nil {
+		t.Fatal(err)
+	}
+	callback := func(link string) *httptest.ResponseRecorder {
+		t.Helper()
+		u, err := url.Parse(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := u.Query().Get("state") + u.Query().Get("s")
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/feishu/oauth/callback?code=c&state="+url.QueryEscape(state), http.NoBody)
+		req.AddCookie(signedIn.Result().Cookies()[0])
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+
+	for _, link := range []string{ua.LoginURL(t.Context(), "/"), ua.LinkURL(t.Context(), me)} {
+		if w := callback(link); w.Code != http.StatusFound || len(resumed) != 0 {
+			t.Fatalf("%d, resumed %v", w.Code, resumed)
+		}
+	}
+	openID = "ou_other"
+	if w := callback(ua.Link(me)); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "不是发给你的") || len(resumed) != 0 {
+		t.Fatalf("someone else: %d, resumed %v", w.Code, resumed)
+	}
+	openID = "ou_me"
+	if w := callback(ua.Link(me)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "会接着回答刚才的问题") || len(resumed) != 1 || resumed[0] != me+" feishu" {
+		t.Fatalf("%d, resumed %v, %s", w.Code, resumed, w.Body)
+	}
+	waiting = false
+	if w := callback(ua.Link(me)); !strings.Contains(w.Body.String(), "可以回到对话里继续了") {
+		t.Fatal(w.Body)
+	}
+	resumed = nil
+	f.exec(`delete from feishu_tokens`)
+	f.exec(`update users set status = 'disabled'`)
+	if w := callback(ua.Link(me)); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "已被停用") || len(resumed) != 0 || f.scalar(`select count(*)::text from feishu_tokens`) != "0" {
+		t.Fatalf("disabled member: %d, resumed %v", w.Code, resumed)
+	}
+}
+
+func TestAsUser(t *testing.T) {
+	f := newFixture(t)
+	me := f.user("我")
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test", noToolScopes)
+	call := func(code int) error {
+		return ua.AsUser(t.Context(), me, func(token string) error {
+			if token != "at" {
+				t.Errorf("token %q", token)
+			}
+			if code == 0 {
+				return nil
+			}
+			return &Error{Code: code}
+		})
+	}
+	if err := call(0); !errors.Is(err, tokens.ErrUnauthorized) || errors.Is(err, ErrScopeMissing) {
+		t.Fatalf("never authorized: %v", err)
+	}
+	if err := (grant{ua, me}).Save(t.Context(), query.New(f.pool), tokens.Seal(f.box, &tokens.Issued{AccessToken: "at"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(0); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(230002); Code(err) != 230002 {
+		t.Fatalf("an ordinary error: %v", err)
+	}
+	// 缺少权限时令牌还有用，不删。
+	if err := call(CodeScopeMissing); !errors.Is(err, ErrScopeMissing) || !errors.Is(err, tokens.ErrUnauthorized) || f.scalar(`select count(*)::text from feishu_tokens`) != "1" {
+		t.Fatalf("scope missing: %v", err)
+	}
+	if err := call(99991668); !errors.Is(err, tokens.ErrUnauthorized) || errors.Is(err, ErrScopeMissing) || f.scalar(`select count(*)::text from feishu_tokens`) != "0" {
+		t.Fatalf("token rejected: %v", err)
 	}
 }

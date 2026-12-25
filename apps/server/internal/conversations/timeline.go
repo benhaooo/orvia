@@ -138,12 +138,12 @@ func load(ctx context.Context, q *query.Queries, convID string, page []query.Run
 		rec := byRun[*m.RunID]
 		rec.messages = append(rec.messages, m)
 	}
-	cards, err := q.TimelineActions(ctx, p.Ids)
+	cards, err := q.TimelineConfirmations(ctx, p.Ids)
 	if err != nil {
 		return nil, err
 	}
 	for _, c := range cards {
-		rec := byRun[*c.RunID]
+		rec := byRun[c.RunID]
 		rec.cards = append(rec.cards, c)
 	}
 	delivered, err := q.TimelineFiles(ctx, query.TimelineFilesParams(p))

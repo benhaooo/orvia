@@ -19,7 +19,7 @@ func TestFeishuInCatalog(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := New(pool, connectors.New(pool, nil, nil, ""), nil)
+	s := New(pool, connectors.New(pool, nil, ""), nil)
 	if c, err := s.Tools(ctx); err != nil || c.Feishu != nil || len(c.General) == 0 {
 		t.Fatalf("Feishu tools offered before it is connected: %+v %v", c, err)
 	}

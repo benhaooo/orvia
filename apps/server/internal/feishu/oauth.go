@@ -1,6 +1,7 @@
 package feishu
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,8 @@ type OAuthHandlers struct {
 	Auth     *UserAuth
 	Sessions *auth.Sessions
 	Feishu   *Service
+	// 员工授权工具使用他的飞书身份之后调用，见 runs.Enqueuer.Authorized。
+	Authorized func(ctx context.Context, userID, target string) (resumed bool)
 }
 
 func (h *OAuthHandlers) Register(mux *http.ServeMux) {
@@ -51,7 +54,7 @@ func (h *OAuthHandlers) start(w http.ResponseWriter, r *http.Request) {
 		u = h.Auth.AuthorizeURL(r.Context(), state)
 	}
 	if u == "" {
-		h.page(w, http.StatusBadRequest, "info", "链接已失效", "授权链接过期了。回到飞书再问一次，机器人会重新发一个。")
+		h.page(w, http.StatusBadRequest, "info", "链接已失效", "授权链接过期了。回到对话里再问一次，会收到新的链接。")
 		return
 	}
 	http.Redirect(w, r, u, http.StatusFound)
@@ -114,11 +117,7 @@ func (h *OAuthHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, res.Next, http.StatusFound)
 		return
 	}
-	text := "可以回到飞书继续对话了。"
-	if res.Name != "" {
-		text = res.Name + "，" + text
-	}
-	h.page(w, http.StatusOK, "success", "授权成功", text)
+	h.page(w, http.StatusOK, "success", "授权成功", AuthorizedText("飞书", h.Authorized(r.Context(), res.UserID, AuthTarget)))
 }
 
 func (h *OAuthHandlers) page(w http.ResponseWriter, status int, kind, title, text string) {

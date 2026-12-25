@@ -1,34 +1,16 @@
 package tools
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
-	"orvia/internal/actions"
 	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db/dbtest"
-	"orvia/internal/platform/notify"
 	"orvia/internal/tasks"
 )
-
-// agree 像员工一样，看到确认卡片就同意，并记下最后一张卡片的内容。
-type agree struct {
-	actions *actions.Service
-	userID  string
-	body    string
-}
-
-func (a *agree) Show(ctx context.Context, s actions.ConfirmState) error {
-	a.body = s.Body
-	_, err := a.actions.DecideFromWeb(ctx, a.userID, s.ActionID, string(actions.StatusConfirmed))
-	return err
-}
-
-func (a *agree) Update(context.Context, actions.ConfirmState) error { return nil }
 
 func TestCreateScheduledTaskDelivery(t *testing.T) {
 	pool := dbtest.Pool(t)
@@ -43,19 +25,23 @@ func TestCreateScheduledTaskDelivery(t *testing.T) {
 	}
 	box := crypto.New("test")
 	fs := feishu.NewService(pool, box)
-	hub := notify.New(pool)
-	go hub.Run(ctx)
-	acts := actions.New(pool, hub)
-	d := &Deps{Pool: pool, Feishu: fs, Auth: feishu.NewUserAuth(pool, box, fs, "https://orvia.test", nil), Actions: acts, Tasks: tasks.New(pool)}
+	d := &Deps{Pool: pool, Feishu: fs, Auth: feishu.NewUserAuth(pool, box, fs, "https://orvia.test", nil), Tasks: tasks.New(pool)}
 	agentID := scalar(`insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
 	userID := scalar(`insert into users (name) values ('甲') returning id`)
-	conv := scalar(`insert into conversations (agent_id, kind, user_id) values ($1, 'web', $2) returning id`, agentID, userID)
-	runID := scalar(`insert into runs (conversation_id, agent_id, user_id, status) values ($1, $2, $3, 'running') returning id`, conv, agentID, userID)
-	card := &agree{actions: acts, userID: userID}
-	c := &Context{RunID: runID, AgentID: agentID, ConversationID: conv, Kind: chat.KindWeb, UserID: userID, UserName: "甲", Confirm: card}
+	c := &Context{AgentID: agentID, Kind: chat.KindWeb, UserID: userID, UserName: "甲"}
+	// card 是最近一次给员工看的内容。
+	var card string
 	create := func(deliverTo string) error {
 		args, _ := json.Marshal(map[string]string{"name": "日报", "instruction": "写日报", "cron": "0 9 * * *", "deliver_to": deliverTo})
-		_, err := createScheduledTask(c, d).Execute(ctx, args)
+		p, err := createScheduledTask(c, d).Prepare(ctx, args)
+		if err != nil {
+			return err
+		}
+		card = p.Body
+		_, shown, err := p.Run(ctx)
+		if err == nil && !strings.HasPrefix(shown, "已创建，下次运行：") {
+			t.Errorf("shown on the card: %q", shown)
+		}
 		return err
 	}
 	count := func() string { return scalar(`select count(*)::text from scheduled_tasks`) }
@@ -81,8 +67,8 @@ func TestCreateScheduledTaskDelivery(t *testing.T) {
 	if err := create("web"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(card.body, "**结果**：只留在网页\n") {
-		t.Fatalf("card: %s", card.body)
+	if !strings.Contains(card, "**结果**：只留在网页\n") {
+		t.Fatalf("card: %s", card)
 	}
 	if got := scalar(`select deliver_to from scheduled_tasks`); got != "web" {
 		t.Fatal(got)
@@ -95,8 +81,8 @@ func TestCreateScheduledTaskDelivery(t *testing.T) {
 	if err := create("me"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(card.body, "**结果**：发到飞书私聊\n") || scalar(`select string_agg(deliver_to, ' ' order by created_at) from scheduled_tasks`) != "web feishu_dm" {
-		t.Fatalf("card: %s", card.body)
+	if !strings.Contains(card, "**结果**：发到飞书私聊\n") || scalar(`select string_agg(deliver_to, ' ' order by created_at) from scheduled_tasks`) != "web feishu_dm" {
+		t.Fatalf("card: %s", card)
 	}
 
 	// 列表说明结果去了哪里，以及上次有没有送达。

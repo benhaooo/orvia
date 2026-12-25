@@ -34,7 +34,7 @@ interface ChatState {
   open: (id: string | null, refresh?: boolean) => void;
   send: (text: string, agentId?: string, files?: File[]) => Promise<void>;
   stop: () => Promise<void>;
-  decide: (actionId: string, decision: "confirmed" | "cancelled") => Promise<void>;
+  decide: (confirmationId: string, decision: "confirmed" | "cancelled") => Promise<void>;
 }
 
 let source: EventSource | null = null;
@@ -204,8 +204,8 @@ export const useChat = create<ChatState>((set, get) => ({
     await api(`/api/conversations/${get().activeId}/stop`, { body: {} });
   },
 
-  async decide(actionId, decision) {
-    await api(`/api/actions/${actionId}`, { body: { decision } });
+  async decide(confirmationId, decision) {
+    await api(`/api/confirmations/${confirmationId}`, { body: { decision } });
   },
 }));
 

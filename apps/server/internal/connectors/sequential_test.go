@@ -5,7 +5,6 @@ import (
 
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/tooldesc"
-	"orvia/internal/tools"
 )
 
 // 串行只看是否只读：关掉确认的写工具仍串行，打开确认的只读工具可以并发。
@@ -20,7 +19,7 @@ func TestToolSequentialFollowsReadOnly(t *testing.T) {
 		{readOnly: true, confirm: false, want: false},
 	} {
 		r := query.RunConnectorToolsRow{Name: "t", Key: "crm__t", Label: "t", ReadOnly: c.readOnly, Confirm: c.confirm}
-		if got := (&Service{}).tool(l, r, &tools.Context{}, nil).Sequential; got != c.want {
+		if got := (&Service{}).tool(l, r, "").Sequential; got != c.want {
 			t.Errorf("readOnly=%v confirm=%v: Sequential = %v, want %v", c.readOnly, c.confirm, got, c.want)
 		}
 	}
@@ -41,7 +40,7 @@ func TestToolKind(t *testing.T) {
 		{"list_messages", true, `{}`, tooldesc.KindSearch},
 	} {
 		l := &liveConnector{c: query.Connector{ID: "id", Name: "ERP"}}
-		got := (&Service{}).tool(l, query.RunConnectorToolsRow{Name: c.name, Label: "工具", ReadOnly: c.readOnly, Meta: []byte(c.meta)}, &tools.Context{}, nil)
+		got := (&Service{}).tool(l, query.RunConnectorToolsRow{Name: c.name, Label: "工具", ReadOnly: c.readOnly, Meta: []byte(c.meta)}, "")
 		if got.Kind != c.want || got.Label != "ERP · 工具" || *got.ConnectorID != "id" {
 			t.Errorf("%s: %+v", c.name, got)
 		}

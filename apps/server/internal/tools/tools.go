@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/chat"
 	"orvia/internal/feishu"
@@ -17,9 +16,7 @@ import (
 )
 
 type Context struct {
-	RunID          string
-	AgentID        string
-	ConversationID string
+	AgentID string
 	// 会话的入口。
 	Kind     chat.Kind
 	UserID   string
@@ -27,7 +24,6 @@ type Context struct {
 	// 提问成员在当前飞书应用下的 open_id；空表示他没有关联飞书。
 	FeishuOpenID string
 	FeishuChatID string
-	Confirm      actions.Presenter
 	// 智能体在「电脑」里做好的成品；没有「电脑」时为 nil。
 	Outputs Outputs
 }
@@ -41,11 +37,10 @@ type Outputs interface {
 }
 
 type Deps struct {
-	Pool    *db.Pool
-	Feishu  *feishu.Service
-	Auth    *feishu.UserAuth
-	Actions *actions.Service
-	Tasks   *tasks.Service
+	Pool   *db.Pool
+	Feishu *feishu.Service
+	Auth   *feishu.UserAuth
+	Tasks  *tasks.Service
 }
 
 type Definition struct {
@@ -55,7 +50,7 @@ type Definition struct {
 	Description string `json:"description"`
 	// 以谁的身份执行；空表示和身份无关。
 	Identity string `json:"identity"`
-	// 执行前请发起人确认。由代码决定，管理员不能关。
+	// 执行前请发起人确认，build 返回的工具用 Prepare。由代码决定，管理员不能关。
 	Confirm bool `json:"confirm"`
 	// 新建智能体时默认勾上；飞书工具在首次接入飞书时，也给回复飞书消息的智能体勾上。
 	Default bool `json:"default"`
@@ -146,11 +141,13 @@ func parse(args json.RawMessage, v any) error {
 	return nil
 }
 
-func run[T any](fn func(ctx context.Context, p T) (agent.Result, error)) func(context.Context, json.RawMessage) (agent.Result, error) {
-	return func(ctx context.Context, args json.RawMessage) (agent.Result, error) {
+// run 把参数解析成 T 再交给 fn，用于 agent.Tool 的 Execute 和 Prepare。
+func run[T, R any](fn func(ctx context.Context, p T) (R, error)) func(context.Context, json.RawMessage) (R, error) {
+	return func(ctx context.Context, args json.RawMessage) (R, error) {
 		var p T
 		if err := parse(args, &p); err != nil {
-			return agent.Result{}, err
+			var zero R
+			return zero, err
 		}
 		return fn(ctx, p)
 	}

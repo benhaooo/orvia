@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"slices"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/chat"
+	"orvia/internal/confirmations"
 	"orvia/internal/files"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
@@ -176,23 +176,16 @@ func Finish(items []Item, runID, callID string, ok bool, output string, ms int64
 
 type Confirm struct {
 	Base
-	actions.ConfirmState
+	confirmations.Card
 }
 
-func NewConfirm(runID string, c actions.ConfirmState) *Confirm {
-	return &Confirm{Base{KindConfirm, "confirm-" + c.ActionID, &runID}, c}
+func NewConfirm(runID string, c confirmations.Card) *Confirm {
+	return &Confirm{Base{KindConfirm, "confirm-" + c.ID, &runID}, c}
 }
 
-// AnchorConfirm 把一张确认卡片放到发起它的工具后面。同一个工具的几张卡片按先后调用。
+// AnchorConfirm 把一张确认卡片放到工具调用 callID 后面。展示卡片时，它是最后一个已经开始的调用，所以和推送的位置一致。
 func AnchorConfirm(items []Item, callID string, c *Confirm) []Item {
-	i := index(items, toolKey(*c.RunID, callID)) + 1
-	if i == 0 {
-		return append(items, c)
-	}
-	for i < len(items) && items[i].base().Kind == KindConfirm {
-		i++
-	}
-	return slices.Insert(items, i, Item(c))
+	return slices.Insert(items, index(items, toolKey(*c.RunID, callID))+1, Item(c))
 }
 
 type Files struct {

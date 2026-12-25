@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -17,8 +18,8 @@ import (
 	"github.com/riverqueue/river"
 
 	"orvia/internal/access"
-	"orvia/internal/actions"
 	"orvia/internal/auth"
+	"orvia/internal/confirmations"
 	"orvia/internal/connectors"
 	"orvia/internal/feishu"
 	"orvia/internal/files"
@@ -61,7 +62,7 @@ func newCompany(t *testing.T, model *fakeModel, onOrder func()) *company {
 	f.exec("insert into models(service_id,name,model,is_default,context_window,max_output) values($1,'m','m',true,10000,1000)", svc)
 	demo := f.id("insert into connectors(slug,name,url,transport) values('demo','示例',$1,'streamable') returning id", fakeTools(t, onOrder))
 	f.exec(`insert into connector_tools(connector_id,name,key,label,enabled,read_only,confirm,meta) values
- ($1,'look','demo__look','查看',true,true,false,'{"kind":"read","summary":"system"}'),($1,'order','demo__order','下单',true,false,true,'{}')`, demo)
+ ($1,'look','demo__look','查看',true,true,false,'{"kind":"read","summary":"system"}'),($1,'order','demo__order','下单',true,false,true,'{}'),($1,'refund','demo__refund','退款',true,false,true,'{}')`, demo)
 	f.exec("insert into agent_tools(agent_id,tool,connector_id) select $1, key, connector_id from connector_tools", f.agent)
 
 	box := crypto.New("test")
@@ -81,8 +82,8 @@ func newCompany(t *testing.T, model *fakeModel, onOrder func()) *company {
 	url := fakeSandbox(t)
 	f.exec("update sandbox_settings set enabled=true, api_url=$1, proxy_url=$1, domain='sbx.test'", url)
 	w := &runs.Worker{
-		Pool: f.pool, Models: models.New(f.pool, box), Notify: hub, Feishu: fs, Actions: actions.New(f.pool, hub),
-		Tasks: tasks.New(f.pool), Connectors: connectors.New(f.pool, box, fs, ""), Sandbox: computer, Jobs: jobs.Client,
+		Pool: f.pool, Models: models.New(f.pool, box), Notify: hub, Feishu: fs, Confirmations: confirmations.New(f.pool, hub),
+		Tasks: tasks.New(f.pool), Connectors: connectors.New(f.pool, box, "https://orvia.test"), Sandbox: computer, Jobs: jobs.Client,
 	}
 	w.Listen()
 	return &company{
@@ -122,16 +123,18 @@ func (c *company) until(what string, ok func(timeline.Item) bool) Snapshot {
 	return Snapshot{}
 }
 
-// confirm 像员工一样，看到确认卡片后同意。
-func (c *company) confirm() {
-	c.until("a pending confirmation", func(it timeline.Item) bool {
-		card, ok := it.(*timeline.Confirm)
-		if ok && card.Status == actions.StatusPending {
-			_, err := c.worker.Actions.DecideFromWeb(context.WithoutCancel(c.t.Context()), c.me.ID, card.ActionID, string(actions.StatusConfirmed))
-			return err == nil
-		}
-		return false
-	})
+// confirm 像员工一样，看到确认卡片就同意，一共同意 n 张。
+func (c *company) confirm(n int) {
+	for range n {
+		c.until("a pending confirmation", func(it timeline.Item) bool {
+			card, ok := it.(*timeline.Confirm)
+			if !ok || card.Status != confirmations.StatusPending {
+				return false
+			}
+			decided, err := c.worker.Confirmations.DecideFromWeb(context.WithoutCancel(c.t.Context()), c.me.ID, card.ID, confirmations.StatusConfirmed)
+			return decided && err == nil
+		})
+	}
 }
 
 // work 处理会话里等待的消息，同时不停地读快照。
@@ -198,6 +201,8 @@ func shown(items []timeline.Item, states map[string]timeline.Run, outputs []sand
 	return b.String()
 }
 
+var link = regexp.MustCompile(`\(https?://[^)]*\)`)
+
 // outline 把条目写成一行，方便在测试里对照。
 func outline(items []timeline.Item) []string {
 	out := make([]string, len(items))
@@ -206,7 +211,7 @@ func outline(items []timeline.Item) []string {
 		case *timeline.User:
 			out[i] = "员工：" + x.Text + string(x.Status)
 		case *timeline.Assistant:
-			out[i] = "回复：" + x.Text
+			out[i] = "回复：" + link.ReplaceAllString(x.Text, "(链接)")
 		case *timeline.Tool:
 			out[i] = "工具：" + x.Label + x.Summary
 			if !x.Done {
@@ -216,6 +221,9 @@ func outline(items []timeline.Item) []string {
 			}
 		case *timeline.Confirm:
 			out[i] = "确认：" + string(x.Status)
+			for _, it := range x.Items {
+				out[i] += " " + it.Title + string(it.Status) + it.Detail
+			}
 		case *timeline.Files:
 			out[i] = "成品："
 			for _, f := range x.Files {
@@ -249,12 +257,15 @@ func TestPushesAndSnapshotsAgree(t *testing.T) {
 			textBlock("再看"),
 			thinkingBlock("嗯"),
 			textBlock("两个", "系统。"),
-			// 后开始的先结束，中间一次要确认。
-			look("a", "财务", 60), look("b", "销售", 5), callBlock("tool_use", "c", "demo__order", map[string]any{}), look("d", "", 5),
+			// 后开始的先结束。要确认的两次合成一张卡片，其他的不等它。
+			look("a", "财务", 60), look("b", "销售", 5), callBlock("tool_use", "c", "demo__order", map[string]any{}),
+			callBlock("tool_use", "c2", "demo__refund", map[string]any{}), look("d", "", 5),
 		}},
 		{input: 8000, blocks: []block{
 			textBlock("开始写。"),
 			callBlock("tool_use", "e", "create_file", map[string]any{"path": "outputs/报告.txt", "file_text": "正文"}),
+			// 夹在要单独执行的调用中间，单独问一次。
+			callBlock("tool_use", "e2", "demo__refund", map[string]any{}),
 			callBlock("tool_use", "f", "create_file", map[string]any{"path": "outputs/附录.txt", "file_text": "附录"}),
 			callBlock("tool_use", "g", "present_files", map[string]any{"paths": []string{"outputs/报告.txt", "outputs/附录.txt"}}),
 		}},
@@ -275,15 +286,16 @@ func TestPushesAndSnapshotsAgree(t *testing.T) {
 	c.send("做一份报告")
 	c.send("用中文写")
 	c.read()
-	go c.confirm()
+	go c.confirm(2)
 	c.work()
 
 	c.agree(
 		"员工：做一份报告", "员工：用中文写",
 		"回复：我先上网查一下。", "工具：联网搜索报告", "回复：再看两个系统。",
-		"工具：示例 · 查看财务", "工具：示例 · 查看销售", "工具：示例 · 下单", "确认：done", "工具：示例 · 查看✗",
+		"工具：示例 · 查看财务", "工具：示例 · 查看销售", "工具：示例 · 下单", "工具：示例 · 退款✗", "工具：示例 · 查看✗",
+		"确认：failed 示例 · 下单done 示例 · 退款failed超过期限",
 		"员工：加上结论",
-		"回复：开始写。", "工具：写文件outputs/报告.txt", "工具：写文件outputs/附录.txt", "工具：交付文件报告.txt、附录.txt", "工具：整理上下文",
+		"回复：开始写。", "工具：写文件outputs/报告.txt", "工具：示例 · 退款✗", "确认：failed 示例 · 退款failed超过期限", "工具：写文件outputs/附录.txt", "工具：交付文件报告.txt、附录.txt", "工具：整理上下文",
 		"工具：示例 · 查看复核",
 		"回复：写好了，一共两个文件，请查收。", "成品：报告.txt附录.txt",
 	)
@@ -424,7 +436,7 @@ func TestFeishuToolsInARun(t *testing.T) {
 	}}
 	c := newCompany(t, model, nil)
 	c.exec("update agents set web_search=false where id=$1", c.agent)
-	c.exec("delete from agent_tools where tool='demo__order'")
+	c.exec("delete from agent_tools where tool in ('demo__order','demo__refund')")
 	c.exec("insert into agent_tools(agent_id,tool) select $1, unnest(array['save_to_feishu','search_docs','current_time'])", c.agent)
 	c.exec("update connectors set instructions='订单号以 S 开头'")
 	box := crypto.New("test")

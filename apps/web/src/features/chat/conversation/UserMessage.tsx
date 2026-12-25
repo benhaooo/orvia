@@ -52,6 +52,9 @@ export function UserMessage({
   mine: boolean;
   waiting?: boolean;
 }) {
+  // 不是员工自己说的话，只留一行小字说明为什么又开始回复。
+  if (item.via === "authorization")
+    return <div className="fade-up text-center text-[12px] text-faint">已授权，继续回答</div>;
   if (!mine) {
     return (
       // 聊天区窄时头像和名字同一行，消息用满整行。

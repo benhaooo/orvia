@@ -99,7 +99,7 @@ func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	f.message(lead, 6, "user", `{"content":[{"type":"text","text":"internal merged input"}]}`)
 	f.message(lead, 7, "compaction", `{"toolCallId":"compact-1","durationMs":80,"content":[{"type":"text","text":"hidden summary"}]}`)
 	f.message(lead, 8, "assistant", `{"content":[{"type":"text","text":"完成"}]}`)
-	f.exec(`insert into pending_actions(run_id,user_id,kind,payload,status,tool_call_id,detail) values($1,$2,'send','{"shown":{"title":"发送","body":"内容"}}','done','call','已发送')`, lead, f.user)
+	f.exec(`insert into confirmations(run_id,after_call_id,items,status) values($1,'call','[{"callId":"call","title":"发送","body":"内容","status":"done","detail":"已发送"}]','done')`, lead)
 	f.exec(`insert into files(conversation_id,run_id,source,path,version,name,mime_type,size,sha256,delivered,content) values($1,$2,'output','outputs/m.pdf',1,'m.pdf','application/pdf',1,'x',true,'x')`, f.conv, lead)
 	stopped := f.run("停止", chat.RunAborted)
 	f.exec("update runs set finished_at=now() where id=$1", stopped)
@@ -114,7 +114,7 @@ func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	}
 	want := []string{
 		"员工：最早就取消了cancelled", "员工：你好", "回复：你好！",
-		"员工：", "员工：一起处理", "回复：检查", "工具：旧名字文档", "确认：done", "员工：中途补充", "工具：整理上下文", "回复：完成", "成品：m.pdf",
+		"员工：", "员工：一起处理", "回复：检查", "工具：旧名字文档", "确认：done 发送done已发送", "员工：中途补充", "工具：整理上下文", "回复：完成", "成品：m.pdf",
 		"员工：停止", "提示：已停止", "员工：没开始就取消了cancelled", "员工：失败", "提示：模型忙，请再试一次。", "员工：排队waiting",
 	}
 	if got := outline(all.Items); !slices.Equal(got, want) {
@@ -137,7 +137,7 @@ func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	if x := all.Items[6].(*timeline.Tool); x.MS != 42 || len([]rune(x.Output)) != 4000 || x.ToolKind != "search" {
 		t.Fatal(x)
 	}
-	if x := all.Items[7].(*timeline.Confirm); x.Title != "发送" || x.Detail != "已发送" {
+	if x := all.Items[7].(*timeline.Confirm); len(x.Items) != 1 || x.Items[0].Title != "发送" || x.Items[0].Detail != "已发送" {
 		t.Fatal(x)
 	}
 	for size := 1; size <= 4; size++ {

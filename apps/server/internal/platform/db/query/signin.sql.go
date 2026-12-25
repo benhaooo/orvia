@@ -330,20 +330,6 @@ func (q *Queries) MoveOIDCAccount(ctx context.Context, arg MoveOIDCAccountParams
 	return err
 }
 
-const movePendingActions = `-- name: MovePendingActions :exec
-update pending_actions set user_id = $1 where user_id = $2
-`
-
-type MovePendingActionsParams struct {
-	ToID   string `json:"toId"`
-	FromID string `json:"fromId"`
-}
-
-func (q *Queries) MovePendingActions(ctx context.Context, arg MovePendingActionsParams) error {
-	_, err := q.db.Exec(ctx, movePendingActions, arg.ToID, arg.FromID)
-	return err
-}
-
 const moveRuns = `-- name: MoveRuns :exec
 update runs set user_id = $1 where user_id = $2
 `

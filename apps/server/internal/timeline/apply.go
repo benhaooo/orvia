@@ -62,8 +62,7 @@ func Fill(stored []Item, pushes []Push) []Item {
 	at := 0
 	for _, it := range live {
 		if i := index(stored, it.base().Key); i >= 0 {
-			// 只前进不后退：并发的工具里有一个要确认时，数据库里的卡片排在它后面，比推送的位置靠前。
-			at = max(at, i+1)
+			at = i + 1
 			continue
 		}
 		stored = slices.Insert(stored, at, it)

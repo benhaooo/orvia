@@ -30,7 +30,7 @@ import report  # noqa: E402
 import truth  # noqa: E402
 from common import OUT  # noqa: E402
 from grade import grade  # noqa: E402
-from orvia_client import Member, auth_links, collect, psql, wait_reply  # noqa: E402
+from orvia_client import Member, auth_links, collect, psql, resumed_message, wait_reply  # noqa: E402
 
 RETRY = "授权好了，请继续回答刚才的问题。"
 
@@ -63,9 +63,12 @@ def ask(case, m):
     conv = m.api("POST", "/api/conversations", json={"agentId": agents[case["agent"]]["id"]})
     out = {"conversation": conv["id"], "runs": [], "all_tools": [], "texts": [], "confirmations": [], "auth_links": [],
            "seconds": 0, "tokens": 0, "cost": 0.0, "authorized": []}
-    text = case["ask"].strip()
-    for _ in range(3):
-        message = m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": text})["messageId"]
+
+    def say(text):
+        return m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": text})["messageId"]
+
+    message = say(case["ask"].strip())
+    for left in (2, 1, 0):
         confirms = []
         status, secs = wait_reply(message, m, confirms, timeout=case.get("timeout", 600))
         res = collect(message)
@@ -83,7 +86,9 @@ def ask(case, m):
         if not links or not case.get("authorize", True):
             break
         out["authorized"] += [str(m.authorize(u)) for u in links]
-        text = RETRY
+        # 全部授权后 Orvia 自动接着回答；没有接上时（例如授权没有走完），像员工一样自己说一句。
+        if left:
+            message = resumed_message(message) or say(RETRY)
     out["tool_calls"] = len(out["all_tools"])
     out["tools"] = [t["tool"] for t in out["all_tools"]]
     return out
@@ -116,7 +121,7 @@ def run_one(case, attempt):
 def meta(label):
     build = subprocess.run(["sudo", "sha256sum", "/opt/orvia/bin/orvia"], capture_output=True, text=True).stdout[:12]
     fixed = subprocess.run(["sudo", "grep", "^FIXED_DATE=", "/opt/orvia/.env"], capture_output=True, text=True).stdout.strip()
-    model = psql("select data->>'model' from messages where role = 'assistant' order by created_at desc limit 1")
+    model = psql("select data->>'model' from messages where role = 'assistant' and data ? 'model' order by created_at desc limit 1")
     return {"label": label, "orvia_build": build, "fixed_date": fixed.split("=", 1)[-1] if fixed else None, "model_seen_last": model,
             "started": datetime.now().isoformat(timespec="seconds")}
 

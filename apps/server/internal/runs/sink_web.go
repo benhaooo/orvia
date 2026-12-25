@@ -9,8 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/confirmations"
 	"orvia/internal/platform/db"
 	"orvia/internal/sandbox"
 	"orvia/internal/timeline"
@@ -181,11 +181,9 @@ func (s *WebSink) Drain() {
 	}
 }
 
-func (s *WebSink) Show(ctx context.Context, c actions.ConfirmState) error {
+func (s *WebSink) ShowCard(ctx context.Context, c confirmations.Card) error {
 	return s.write(ctx, timeline.Put{Item: timeline.NewConfirm(s.runID, c)})
 }
-
-func (s *WebSink) Update(ctx context.Context, c actions.ConfirmState) error { return s.Show(ctx, c) }
 
 // Flush 等到目前为止的推送都写进数据库。
 func (s *WebSink) Flush(ctx context.Context) error { return s.write(ctx, nil) }

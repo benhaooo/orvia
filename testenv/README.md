@@ -56,7 +56,7 @@ Orvia 的对外地址必须是 https：Outline 按 OAuth 2.1 拒绝 http 回调�
 
 ## 场景测试
 
-`seed/scenarios.py` 以员工身份经统一登录进入 Orvia，向智能体提问，记录回答和每次工具调用到 `out/scenarios/`。员工第一次用到「本人授权」的连接器时，脚本替员工完成授权后重问。
+`seed/scenarios.py` 以员工身份经统一登录进入 Orvia，向智能体提问，记录回答和每次工具调用到 `out/scenarios/`。员工第一次用到「本人授权」的连接器时，脚本替员工完成授权，Orvia 随后自动接着回答。
 
 ## 评测集
 

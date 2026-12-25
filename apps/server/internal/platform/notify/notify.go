@@ -22,11 +22,11 @@ const (
 	Activity = "orvia_activity"
 	// FeishuApp：飞书应用配置变更，各进程重新读取 feishu_app 表；载荷固定为 Resync。
 	FeishuApp = "orvia_feishu_app"
-	// Action：待确认操作已被确认或取消；载荷为 action ID，等待中的 worker 收到后重读 pending_actions 表。
-	Action = "orvia_action"
+	// Confirmation：员工对确认卡片做了决定；载荷为 confirmations 的 ID，等待中的 worker 收到后重读这一行。
+	Confirmation = "orvia_confirmation"
 )
 
-var all = []string{Conv, Abort, Activity, FeishuApp, Action}
+var all = []string{Conv, Abort, Activity, FeishuApp, Confirmation}
 
 // Resync 在监听连接断线重连后派发给所有订阅方：断线期间的通知会丢失，订阅方应据此主动回源同步最新状态。
 const Resync = ""
