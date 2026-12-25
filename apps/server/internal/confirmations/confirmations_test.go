@@ -48,11 +48,11 @@ func (f *fixture) scalar(sql string, args ...any) string {
 
 // ShowCard 记下员工看到的内容。
 func (f *fixture) ShowCard(_ context.Context, c Card) error {
-	line := string(c.Status)
+	line := []string{string(c.Status)}
 	for _, it := range c.Items {
-		line += " " + it.Title + string(it.Status) + it.Detail
+		line = append(line, it.Title+string(it.Status)+it.Detail)
 	}
-	f.shown, f.lastShown = append(f.shown, line), c
+	f.shown, f.lastShown = append(f.shown, strings.Join(line, " ")), c
 	if c.Status == StatusPending {
 		f.onShow(c)
 	}

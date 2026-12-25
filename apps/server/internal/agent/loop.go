@@ -30,7 +30,7 @@ type Tool struct {
 	// 步数用完后的最后一次回复里仍会执行（例如交付文件）；其余工具调用在那次回复里被丢弃。
 	Wrapup bool
 
-	// Execute 和 Prepare 只填一个。缺少员工本人的授权时，两者都返回 *Unauthorized。
+	// Execute 和 Prepare 只填一个。缺少员工本人的授权时，两者都返回 *UnauthorizedError。
 	Execute func(ctx context.Context, args json.RawMessage) (Result, error)
 	// Prepare 用于执行前要员工确认的工具：检查参数、找到收件人，返回要确认什么、同意后做什么。这时还不能有副作用。
 	Prepare func(ctx context.Context, args json.RawMessage) (*Proposal, error)
@@ -44,8 +44,8 @@ type Proposal struct {
 	Run func(ctx context.Context) (r Result, shown string, err error)
 }
 
-// Unauthorized 表示工具缺少员工本人的授权，没有执行。这次回复到此为止，不再交给模型，见 RunOptions.OnUnauthorized。
-type Unauthorized struct {
+// UnauthorizedError 表示工具缺少员工本人的授权，没有执行。这次回复到此为止，不再交给模型，见 RunOptions.OnUnauthorized。
+type UnauthorizedError struct {
 	// 要授权的系统，取值由工具决定，例如连接器的 ID。
 	Target string
 	// 给员工看的系统名。
@@ -54,7 +54,7 @@ type Unauthorized struct {
 	Hint string
 }
 
-func (e *Unauthorized) Error() string {
+func (e *UnauthorizedError) Error() string {
 	return "没有执行：员工还没有授权使用「" + e.System + "」。"
 }
 
@@ -141,8 +141,8 @@ type RunOptions struct {
 	// 有工具要员工确认（填了 Prepare）时必填。
 	Confirm ConfirmFunc
 	// 一批调用里有几个系统缺少员工本人的授权时，在这一批都结束后调用，返回写给员工的最后一段文字，回复随之结束。
-	// 同一个系统只出现一次。工具可能返回 *Unauthorized 时必填。
-	OnUnauthorized func(missing []*Unauthorized) string
+	// 同一个系统只出现一次。工具可能返回 *UnauthorizedError 时必填。
+	OnUnauthorized func(missing []*UnauthorizedError) string
 	// 按事件发生顺序串行调用，不会并发触发。
 	OnEvent   func(Event)
 	OnMessage func(Message) error
@@ -169,7 +169,7 @@ type RunResult struct {
 	Error    string
 	Aborted  bool
 	// 不为空表示因为缺少这些授权而结束。
-	Unauthorized []*Unauthorized
+	Unauthorized []*UnauthorizedError
 }
 
 // 新建智能体单次回复默认允许的最大模型调用轮数，足以支撑在沙箱电脑上生成并校验文件。

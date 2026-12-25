@@ -35,17 +35,17 @@ type batch struct {
 
 	started []time.Time
 	results []Message
-	missing []*Unauthorized
+	missing []*UnauthorizedError
 }
 
 // execute 执行一条模型消息里的全部调用，按原来的顺序返回结果，和缺少哪些系统的授权。
 //
 // 不需要确认的串行调用单独执行，把这一批隔成几段，各段依次进行，保住模型给出的先后（例如先写脚本再运行）。
 // 一段之内，其他调用马上并发执行；需要确认的合在一起问一次，同意后再按顺序逐个执行。
-func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit func(Event), confirm ConfirmFunc) ([]Message, []*Unauthorized) {
+func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit func(Event), confirm ConfirmFunc) ([]Message, []*UnauthorizedError) {
 	b := &batch{
 		calls: calls, tools: tools, emit: emit, confirm: confirm,
-		started: make([]time.Time, len(calls)), results: make([]Message, len(calls)), missing: make([]*Unauthorized, len(calls)),
+		started: make([]time.Time, len(calls)), results: make([]Message, len(calls)), missing: make([]*UnauthorizedError, len(calls)),
 	}
 	from := 0
 	for i, c := range calls {
@@ -59,9 +59,9 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 	}
 	b.segment(ctx, from, len(calls))
 
-	var missing []*Unauthorized
+	var missing []*UnauthorizedError
 	for _, m := range b.missing {
-		if m != nil && !slices.ContainsFunc(missing, func(x *Unauthorized) bool { return x.Target == m.Target }) {
+		if m != nil && !slices.ContainsFunc(missing, func(x *UnauthorizedError) bool { return x.Target == m.Target }) {
 			missing = append(missing, m)
 		}
 	}
@@ -155,7 +155,7 @@ func (b *batch) finish(i int, r Result, err error) {
 		Call: c, DurationMs: time.Since(b.started[i]).Milliseconds(),
 	}
 	if err != nil {
-		b.missing[i], _ = errors.AsType[*Unauthorized](err)
+		b.missing[i], _ = errors.AsType[*UnauthorizedError](err)
 		r, msg.IsError = Result{Text: err.Error()}, true
 		if msg.Details == nil {
 			msg.Details = map[string]any{}

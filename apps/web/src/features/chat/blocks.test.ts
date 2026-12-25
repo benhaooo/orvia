@@ -40,10 +40,9 @@ const card = (key: string): Item => ({
   kind: "confirm",
   key,
   runId: "r1",
-  actionId: key,
-  title: "发消息",
-  body: "",
+  id: key,
   status: "pending",
+  items: [{ callId: "a", title: "发消息", body: "" }],
 });
 const notice = (value: string, level: "info" | "error" = "error"): Item => ({
   kind: "notice",

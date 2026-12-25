@@ -61,7 +61,7 @@ func asUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 		return err
 	})
 	if errors.Is(err, tokens.ErrUnauthorized) {
-		missing := &agent.Unauthorized{Target: feishu.AuthTarget, System: feishuName}
+		missing := &agent.UnauthorizedError{Target: feishu.AuthTarget, System: feishuName}
 		if errors.Is(err, feishu.ErrScopeMissing) {
 			missing.Hint = "如果授权之后还是不行，请管理员到飞书开放平台开通这项权限。"
 		}

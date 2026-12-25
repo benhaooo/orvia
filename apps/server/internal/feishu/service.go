@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -403,10 +404,11 @@ func (s *Service) SendAuthCard(ctx context.Context, openID string, links []AuthL
 	if err != nil {
 		return err
 	}
-	key := openID
+	names := []string{openID}
 	for _, l := range links {
-		key += " " + l.Target
+		names = append(names, l.Target)
 	}
+	key := strings.Join(names, " ")
 	st.mu.Lock()
 	recent := time.Since(st.authCardSent[key]) < authCardCooldown
 	st.mu.Unlock()

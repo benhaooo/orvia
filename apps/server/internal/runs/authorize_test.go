@@ -16,10 +16,10 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-var wiki, git = &agent.Unauthorized{Target: "wiki", System: "知识库"}, &agent.Unauthorized{Target: "git", System: "代码库"}
+var wiki, git = &agent.UnauthorizedError{Target: "wiki", System: "知识库"}, &agent.UnauthorizedError{Target: "git", System: "代码库"}
 
 // stopForAuthorization 让 run 因为缺少授权而结束。
-func stopForAuthorization(t *testing.T, w *Worker, r *run, missing ...*agent.Unauthorized) {
+func stopForAuthorization(t *testing.T, w *Worker, r *run, missing ...*agent.UnauthorizedError) {
 	t.Helper()
 	targets := make([]string, len(missing))
 	for i, m := range missing {
@@ -76,6 +76,7 @@ func TestAuthorizedContinuesTheInterruptedReply(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			w, r := started(t)
 			stopForAuthorization(t, w, r, wiki)
 			e := stopFixture(t, w)
@@ -190,12 +191,12 @@ func TestWhereTheAuthorizationLinkGoes(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})
 	const wikiLink = "[去授权](https://orvia.test/api/connectors/oauth/start?s="
-	feishuMissing := &agent.Unauthorized{Target: feishu.AuthTarget, System: "飞书", Hint: "请管理员开通。"}
+	feishuMissing := &agent.UnauthorizedError{Target: feishu.AuthTarget, System: "飞书", Hint: "请管理员开通。"}
 	for _, c := range []struct {
 		name    string
 		kind    chat.Kind
 		openID  string
-		missing []*agent.Unauthorized
+		missing []*agent.UnauthorizedError
 		// 飞书不让机器人私聊他。
 		blocked bool
 		// 紧接着上一种情况。
@@ -205,16 +206,16 @@ func TestWhereTheAuthorizationLinkGoes(t *testing.T) {
 		links     int
 		cards     int
 	}{
-		{name: "web", kind: chat.KindWeb, openID: "ou_web", missing: []*agent.Unauthorized{wiki}, starts: "需要先授权「知识库」：" + wikiLink, ends: ")。授权后我会接着回答。", links: 1},
-		{name: "Feishu DM", kind: chat.KindFeishuP2P, openID: "ou_dm", missing: []*agent.Unauthorized{feishuMissing}, starts: "需要先授权「飞书」：[去授权](https://orvia.test/api/feishu/oauth/start?s=", ends: "授权后我会接着回答。请管理员开通。", links: 1},
-		{name: "several", kind: chat.KindWeb, missing: []*agent.Unauthorized{wiki, git}, starts: "需要先授权下面几个系统：\n\n- 「知识库」：" + wikiLink, ends: ")\n\n授权后我会接着回答。", links: 2},
-		{name: "group", kind: chat.KindFeishuGroup, openID: "ou_group", missing: []*agent.Unauthorized{wiki, git}, starts: "需要先授权「知识库」「代码库」，授权卡片已经私聊发给你了。授权后我会接着回答。", cards: 1},
-		{name: "group again", justAfter: true, kind: chat.KindFeishuGroup, openID: "ou_group", missing: []*agent.Unauthorized{wiki, git}, starts: "需要先授权「知识库」「代码库」，授权卡片已经私聊发给你了。授权后我会接着回答。"},
-		{name: "group, another system", justAfter: true, kind: chat.KindFeishuGroup, openID: "ou_group", missing: []*agent.Unauthorized{git}, starts: "需要先授权「代码库」，授权卡片已经私聊发给你了。", cards: 1},
-		{name: "group, unreachable", kind: chat.KindFeishuGroup, openID: "ou_far", missing: []*agent.Unauthorized{wiki}, blocked: true, starts: "需要先授权「知识库」，但授权卡片没能私聊发给你。", cards: 1},
-		{name: "scheduled", kind: chat.KindScheduled, openID: "ou_owner", missing: []*agent.Unauthorized{wiki}, starts: "需要先授权「知识库」：" + wikiLink, ends: "授权后可以在「定时任务」里再运行一次。", links: 1, cards: 1},
+		{name: "web", kind: chat.KindWeb, openID: "ou_web", missing: []*agent.UnauthorizedError{wiki}, starts: "需要先授权「知识库」：" + wikiLink, ends: ")。授权后我会接着回答。", links: 1},
+		{name: "Feishu DM", kind: chat.KindFeishuP2P, openID: "ou_dm", missing: []*agent.UnauthorizedError{feishuMissing}, starts: "需要先授权「飞书」：[去授权](https://orvia.test/api/feishu/oauth/start?s=", ends: "授权后我会接着回答。请管理员开通。", links: 1},
+		{name: "several", kind: chat.KindWeb, missing: []*agent.UnauthorizedError{wiki, git}, starts: "需要先授权下面几个系统：\n\n- 「知识库」：" + wikiLink, ends: ")\n\n授权后我会接着回答。", links: 2},
+		{name: "group", kind: chat.KindFeishuGroup, openID: "ou_group", missing: []*agent.UnauthorizedError{wiki, git}, starts: "需要先授权「知识库」「代码库」，授权卡片已经私聊发给你了。授权后我会接着回答。", cards: 1},
+		{name: "group again", justAfter: true, kind: chat.KindFeishuGroup, openID: "ou_group", missing: []*agent.UnauthorizedError{wiki, git}, starts: "需要先授权「知识库」「代码库」，授权卡片已经私聊发给你了。授权后我会接着回答。"},
+		{name: "group, another system", justAfter: true, kind: chat.KindFeishuGroup, openID: "ou_group", missing: []*agent.UnauthorizedError{git}, starts: "需要先授权「代码库」，授权卡片已经私聊发给你了。", cards: 1},
+		{name: "group, unreachable", kind: chat.KindFeishuGroup, openID: "ou_far", missing: []*agent.UnauthorizedError{wiki}, blocked: true, starts: "需要先授权「知识库」，但授权卡片没能私聊发给你。", cards: 1},
+		{name: "scheduled", kind: chat.KindScheduled, openID: "ou_owner", missing: []*agent.UnauthorizedError{wiki}, starts: "需要先授权「知识库」：" + wikiLink, ends: "授权后可以在「定时任务」里再运行一次。", links: 1, cards: 1},
 		// 回归：以前没有关联飞书的创建人也被告知「已经私聊提醒」。
-		{name: "scheduled, not linked", kind: chat.KindScheduled, missing: []*agent.Unauthorized{wiki}, starts: "需要先授权「知识库」：" + wikiLink, ends: "授权后可以在「定时任务」里再运行一次。", links: 1},
+		{name: "scheduled, not linked", kind: chat.KindScheduled, missing: []*agent.UnauthorizedError{wiki}, starts: "需要先授权「知识库」：" + wikiLink, ends: "授权后可以在「定时任务」里再运行一次。", links: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cards, reachable = nil, !c.blocked
@@ -248,7 +249,7 @@ func TestWhereTheAuthorizationLinkGoes(t *testing.T) {
 	}
 }
 
-func targetsOf(missing []*agent.Unauthorized) []string {
+func targetsOf(missing []*agent.UnauthorizedError) []string {
 	out := make([]string, len(missing))
 	for i, m := range missing {
 		out[i] = m.Target

@@ -34,7 +34,8 @@ func (g *fakeGrant) Refresh(_ context.Context, refreshToken string) (*Issued, er
 }
 
 func (g *fakeGrant) Save(_ context.Context, _ *query.Queries, r Row) error { g.row = &r; return nil }
-func (g *fakeGrant) Delete(context.Context, *query.Queries) error          { g.row = nil; return nil }
+
+func (g *fakeGrant) Delete(context.Context, *query.Queries) error { g.row = nil; return nil }
 
 func TestAccess(t *testing.T) {
 	pool := dbtest.Pool(t)

@@ -144,7 +144,9 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 		Confirm: func(ctx context.Context, c agent.Confirmation) (func(int, bool, string), string, error) {
 			return w.confirm(ctx, r, c, sink)
 		},
-		OnUnauthorized: func(missing []*agent.Unauthorized) string { return w.askAuthorization(bg, r, tc.FeishuOpenID, missing) },
+		OnUnauthorized: func(missing []*agent.UnauthorizedError) string {
+			return w.askAuthorization(bg, r, tc.FeishuOpenID, missing)
+		},
 		OnEvent: func(e agent.Event) {
 			sink.Event(e)
 			if e.Type == "tool_end" {

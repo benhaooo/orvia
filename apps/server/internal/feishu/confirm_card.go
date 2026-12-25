@@ -71,6 +71,8 @@ func confirmCard(c confirmations.Card, limit int) obj {
 			note("只有发起请求的人能确认；10 分钟内不处理会自动取消"))
 	case confirmations.StatusConfirmed, confirmations.StatusCancelled, confirmations.StatusExpired:
 		elements = append(elements, note(st[0]))
+	case confirmations.StatusDone, confirmations.StatusFailed:
+		// 每一项后面已经写了结果。
 	}
 	return card(elements, title+" · "+status, st[1])
 }

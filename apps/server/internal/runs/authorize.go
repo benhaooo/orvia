@@ -18,7 +18,7 @@ import (
 )
 
 // askAuthorization 在缺少员工本人的授权时，把授权链接交给他，返回这次回复的最后一段文字。openID 为空表示他没有关联飞书。
-func (w *Worker) askAuthorization(ctx context.Context, r *run, openID string, missing []*agent.Unauthorized) string {
+func (w *Worker) askAuthorization(ctx context.Context, r *run, openID string, missing []*agent.UnauthorizedError) string {
 	targets, links := make([]string, len(missing)), make([]feishu.AuthLink, len(missing))
 	hint := ""
 	for i, m := range missing {
@@ -74,7 +74,7 @@ func (w *Worker) askAuthorization(ctx context.Context, r *run, openID string, mi
 }
 
 // systems 列出要授权的系统，例如：「知识库」「飞书」。
-func systems(missing []*agent.Unauthorized) string {
+func systems(missing []*agent.UnauthorizedError) string {
 	var b strings.Builder
 	for _, m := range missing {
 		fmt.Fprintf(&b, "「%s」", m.System)

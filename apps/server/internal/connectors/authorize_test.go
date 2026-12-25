@@ -46,7 +46,7 @@ func TestToolsReportMissingAuthorization(t *testing.T) {
 	}
 	args := []byte(`{"text":"你好"}`)
 	missing := func(err error) bool {
-		m, ok := errors.AsType[*agent.Unauthorized](err)
+		m, ok := errors.AsType[*agent.UnauthorizedError](err)
 		return ok && m.Target == id && m.System == "知识库"
 	}
 

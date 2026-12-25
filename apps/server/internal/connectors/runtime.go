@@ -182,7 +182,9 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, userID st
 	return t
 }
 
-func unauthorized(c *query.Connector) error { return &agent.Unauthorized{Target: c.ID, System: c.Name} }
+func unauthorized(c *query.Connector) error {
+	return &agent.UnauthorizedError{Target: c.ID, System: c.Name}
+}
 
 var (
 	sends  = regexp.MustCompile(`(?i)send|post|notify|reply|message`)

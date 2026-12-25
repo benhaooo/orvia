@@ -158,10 +158,10 @@ func batchTools(l *ledger) map[string]*Tool {
 			}}, nil
 		}},
 		"locked": {Name: "locked", Execute: func(context.Context, json.RawMessage) (Result, error) {
-			return Result{}, fmt.Errorf("读取：%w", &Unauthorized{Target: "wiki", System: "知识库"})
+			return Result{}, fmt.Errorf("读取：%w", &UnauthorizedError{Target: "wiki", System: "知识库"})
 		}},
 		"locked_send": {Name: "locked_send", Prepare: func(context.Context, json.RawMessage) (*Proposal, error) {
-			return nil, &Unauthorized{Target: "feishu", System: "飞书"}
+			return nil, &UnauthorizedError{Target: "feishu", System: "飞书"}
 		}},
 	}
 }
@@ -175,11 +175,11 @@ func TestOneConfirmationForASegment(t *testing.T) {
 		return Text("ok", nil)
 	}
 	confirm := func(_ context.Context, c Confirmation) (func(int, bool, string), string, error) {
-		what := "问"
+		what := []string{"问"}
 		for _, call := range c.Calls {
-			what += call.ID + call.Title + call.Body
+			what = append(what, call.ID, call.Title, call.Body)
 		}
-		l.add(what + "<" + c.AfterCallID)
+		l.add(strings.Join(what, "") + "<" + c.AfterCallID)
 		if c.AfterCallID == "r2" {
 			// 只读的调用不等确认：员工还没答复，它们就已经在执行。
 			<-reads
@@ -257,7 +257,7 @@ func TestMissingAuthorizationEndsTheRun(t *testing.T) {
 	o.Confirm = func(context.Context, Confirmation) (func(int, bool, string), string, error) {
 		return func(int, bool, string) {}, "", nil
 	}
-	o.OnUnauthorized = func(missing []*Unauthorized) string {
+	o.OnUnauthorized = func(missing []*UnauthorizedError) string {
 		asked++
 		if len(missing) != 2 || missing[0].Target != "wiki" || missing[1].System != "飞书" {
 			t.Errorf("missing %+v", missing)
@@ -286,12 +286,12 @@ func TestStoppedRunDoesNotAskForAuthorization(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	locked := &Tool{Name: "locked", Execute: func(context.Context, json.RawMessage) (Result, error) {
 		stop()
-		return Result{}, &Unauthorized{Target: "wiki", System: "知识库"}
+		return Result{}, &UnauthorizedError{Target: "wiki", System: "知识库"}
 	}}
 	m := &scripted{turn: func(int, Request) Message {
 		return Message{Role: RoleAssistant, StopReason: StopToolUse, Content: Content{block("1", "locked")}}
 	}}
-	res := Run(ctx, RunOptions{Model: m, Tools: []*Tool{locked}, OnUnauthorized: func([]*Unauthorized) string {
+	res := Run(ctx, RunOptions{Model: m, Tools: []*Tool{locked}, OnUnauthorized: func([]*UnauthorizedError) string {
 		t.Error("asked")
 		return ""
 	}})
