@@ -18,7 +18,7 @@ import (
 )
 
 // askAuthorization 在缺少员工本人的授权时，把授权链接交给他，返回这次回复的最后一段文字。openID 为空表示他没有关联飞书。
-func (w *Worker) askAuthorization(ctx context.Context, r *run, openID string, missing []*agent.UnauthorizedError) string {
+func (w *Worker) askAuthorization(ctx context.Context, r *run, openID string, missing []*agent.UnauthorizedError) (string, error) {
 	targets, links := make([]string, len(missing)), make([]feishu.AuthLink, len(missing))
 	hint := ""
 	for i, m := range missing {
@@ -32,9 +32,13 @@ func (w *Worker) askAuthorization(ctx context.Context, r *run, openID string, mi
 			hint = m.Hint
 		}
 	}
-	// 先记下再给链接，否则他授权得快时，这边还不知道在等什么。
-	if n, err := w.q.BlockRun(ctx, query.BlockRunParams{ID: r.ID, Targets: targets}); err != nil || n != 1 {
-		slog.Error("record what the run waits for", "run", r.ID, "rows", n, "err", err)
+	// 先记下再给链接，否则他授权得快时，这边还不知道在等什么。没有记下就不能往下走：结束时会以为都授权了，立刻接着回答，又停在这里。
+	n, err := w.q.BlockRun(ctx, query.BlockRunParams{ID: r.ID, Targets: targets})
+	if err == nil && n != 1 {
+		err = fmt.Errorf("affected %d rows", n)
+	}
+	if err != nil {
+		return "", fmt.Errorf("record what run %s waits for: %w", r.ID, err)
 	}
 	sendCard := func() bool {
 		err := w.Feishu.SendAuthCard(ctx, openID, links)
@@ -70,7 +74,7 @@ func (w *Worker) askAuthorization(ctx context.Context, r *run, openID string, mi
 	default:
 		text = withLinks + "授权后我会接着回答。"
 	}
-	return text + hint
+	return text + hint, nil
 }
 
 // systems 列出要授权的系统，例如：「知识库」「飞书」。
@@ -94,6 +98,7 @@ func (e *Enqueuer) Authorized(ctx context.Context, userID, target string) bool {
 	}
 	resumed := false
 	for _, r := range blocked {
+		ok := false
 		err := db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 			q := query.New(tx)
 			if _, err := q.LockConversation(ctx, r.ConversationID); err != nil {
@@ -103,13 +108,15 @@ func (e *Enqueuer) Authorized(ctx context.Context, userID, target string) bool {
 			if n, err := q.UnblockRun(ctx, query.UnblockRunParams{ID: r.ID, Target: target}); err != nil || n == 0 {
 				return err
 			}
-			ok, err := resume(ctx, tx, r.ID, e.queue.EnqueueMessages)
-			resumed = resumed || ok
+			var err error
+			ok, err = resume(ctx, tx, r.ID, e.queue.EnqueueMessages)
 			return err
 		})
 		if err != nil {
 			slog.Error("continue after authorization", "run", r.ID, "err", err)
+			continue
 		}
+		resumed = resumed || ok
 	}
 	return resumed
 }

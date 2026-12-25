@@ -46,7 +46,8 @@ type RunOptions struct {
 	Confirm ConfirmFunc
 	// 一批调用里有几个系统缺少员工本人的授权时，在这一批都结束后调用，返回写给员工的最后一段文字，回复随之结束。
 	// 同一个系统只出现一次。工具可能返回 *UnauthorizedError 时必填。
-	OnUnauthorized func(missing []*UnauthorizedError) string
+	// 返回错误时本次运行失败。
+	OnUnauthorized func(missing []*UnauthorizedError) (string, error)
 	// 按事件发生顺序串行调用，不会并发触发。
 	OnEvent   func(Event)
 	OnMessage func(Message) error
@@ -224,7 +225,10 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		}
 		if len(missing) > 0 && ctx.Err() == nil {
 			// 由系统写最后一段文字。它也存成模型的回复，因为之后的请求里，工具结果后面要先有回复，再接员工的消息。
-			text := o.OnUnauthorized(missing)
+			text, err := o.OnUnauthorized(missing)
+			if err != nil {
+				return failed(err)
+			}
 			am := Message{Role: RoleAssistant, Content: Content{{Type: "text", Text: text}}, StopReason: StopDone, Timestamp: now()}
 			emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: text, Text: text})
 			if err := record(&am); err != nil {

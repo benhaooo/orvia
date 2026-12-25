@@ -47,6 +47,11 @@ func Permanent(err error) bool {
 // 表示员工令牌无效或已过期的飞书错误码。
 var tokenRejected = map[int]bool{99991663: true, 99991668: true, 99991677: true, 20005: true, 20026: true, 20037: true}
 
+// 刷新时表示刷新令牌不能用的飞书错误码：不属于这个应用、无效、已过期、已撤销、已用过。
+// 其他错误码不能说明令牌无效，例如内部错误（20050）、暂不可用（20072）、应用停用或密钥不对。
+// 见 https://open.feishu.cn/document/authentication-management/access-token/refresh-user-access-token
+var refreshRefused = map[int]bool{20024: true, 20026: true, 20037: true, 20064: true, 20073: true}
+
 // 令牌本身有效，但缺少本次调用所需的 scope（例如员工授权后管理员才开启新工具，或飞书开放平台尚未开通该权限）。
 // 此时不清除已有令牌，其他工具仍可继续使用它。
 const CodeScopeMissing = 99991679

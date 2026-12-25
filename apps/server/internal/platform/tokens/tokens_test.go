@@ -73,11 +73,40 @@ func TestAccess(t *testing.T) {
 			if got != c.want || !errors.Is(err, c.err) || (g.row != nil) != c.kept {
 				t.Fatalf("got %q, %v; kept %v", got, err, g.row != nil)
 			}
-			if c.want == "新的" {
-				// 没有给新的刷新令牌时，接着用旧的。
-				if old, err := box.Decrypt(*g.row.Refresh); err != nil || old != "旧的刷新令牌" {
-					t.Fatalf("refresh token %q, %v", old, err)
-				}
+		})
+	}
+}
+
+// 回归：刷新的响应里没有的内容，以前用空值盖掉原来的。
+func TestRefreshKeepsWhatIsNotReturned(t *testing.T) {
+	pool := dbtest.Pool(t)
+	box := crypto.New("test")
+	in := func(d time.Duration) *time.Time { at := time.Now().Add(d); return &at }
+	for _, c := range []struct {
+		name                  string
+		issued                Issued
+		refresh, scope        string
+		expires, refreshUntil *time.Time
+	}{
+		{name: "only an access token", issued: Issued{AccessToken: "新的"}, refresh: "旧的刷新令牌", scope: "read write", refreshUntil: in(24 * time.Hour)},
+		{name: "everything", issued: Issued{AccessToken: "新的", ExpiresIn: 3600, RefreshToken: "新的刷新令牌", RefreshTokenExpiresIn: 7200, Scope: "read"}, refresh: "新的刷新令牌", scope: "read", expires: in(time.Hour), refreshUntil: in(2 * time.Hour)},
+		{name: "no refresh expiry", issued: Issued{AccessToken: "新的", ExpiresIn: 3600, RefreshToken: "新的刷新令牌"}, refresh: "新的刷新令牌", scope: "read write", expires: in(time.Hour), refreshUntil: in(24 * time.Hour)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			row := Seal(box, &Issued{AccessToken: "旧的", ExpiresIn: 60, RefreshToken: "旧的刷新令牌", RefreshTokenExpiresIn: 24 * 3600, Scope: "read write"})
+			g := &fakeGrant{row: &row, refresh: func() (*Issued, error) { return &c.issued, nil }}
+			if token, err := Access(t.Context(), pool, box, g); err != nil || token != "新的" {
+				t.Fatal(token, err)
+			}
+			refresh, err := box.Decrypt(*g.row.Refresh)
+			if err != nil || refresh != c.refresh || g.row.Scope != c.scope {
+				t.Errorf("refresh token %q, scope %q, %v", refresh, g.row.Scope, err)
+			}
+			near := func(got, want *time.Time) bool {
+				return (got == nil) == (want == nil) && (got == nil || got.Sub(*want).Abs() < time.Minute)
+			}
+			if !near(g.row.ExpiresAt, c.expires) || !near(g.row.RefreshExpiresAt, c.refreshUntil) {
+				t.Errorf("expires %v, refresh expires %v", g.row.ExpiresAt, g.row.RefreshExpiresAt)
 			}
 		})
 	}
