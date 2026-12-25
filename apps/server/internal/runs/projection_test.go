@@ -1,7 +1,6 @@
 package runs
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,6 @@ import (
 	"orvia/internal/agent"
 	"orvia/internal/chat"
 	"orvia/internal/files"
-	"orvia/internal/platform/tooldesc"
 )
 
 func TestAcceptedMessagesRememberTheirPlace(t *testing.T) {
@@ -64,10 +62,9 @@ func TestFlushWaitsForEarlierPushes(t *testing.T) {
 	w, r := started(t)
 	ctx := t.Context()
 	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
-	describe := func(string) ToolInfo { return ToolInfo{} }
 	for i := range 5 {
-		web.Event(agent.Event{Type: "text", Seq: i, Delta: "写"}, describe)
-		web.Event(agent.Event{Type: "tool_start", ToolCallID: strconv.Itoa(i)}, describe)
+		web.Event(agent.Event{Type: "text", Seq: i, Delta: "写"})
+		web.Event(agent.Event{Type: "tool_start", ToolCallID: strconv.Itoa(i)})
 	}
 	if err := web.Flush(ctx); err != nil {
 		t.Fatal(err)
@@ -81,57 +78,42 @@ func TestFlushWaitsForEarlierPushes(t *testing.T) {
 	}
 }
 
-func TestToolSnapshotAndAuditTransaction(t *testing.T) {
+// 工具结果和它的审计一起写入，要么都有，要么都没有。审计存的是调用时的名称和摘要。
+func TestToolResultAndAuditTransaction(t *testing.T) {
 	w, r := started(t)
-	name := "当时的名称"
-	describe := func(string) ToolInfo { return ToolInfo{Label: name, Desc: tooldesc.Desc{Kind: "read", Summary: "q"}} }
-	m := agent.Message{Seq: 1, Role: agent.RoleAssistant, Content: agent.Content{{Type: "toolCall", Name: "c__tool", ID: "call", Arguments: map[string]any{"q": "问题"}}}}
-	if err := w.recordMessage(t.Context(), r, m, describe); err != nil {
-		t.Fatal(err)
+	connector := scalar(t, w.Pool, "insert into connectors(slug,name,url) values('c','示例','') returning id")
+	call := agent.Block{
+		Type: "toolCall", Name: "c__tool", ID: "call", Arguments: map[string]any{"q": "问题"},
+		Meta: agent.ToolMeta{Label: "示例 · 查询", Summary: "问题", ConnectorID: &connector},
 	}
-	name = "新名称"
-	var stored agent.Message
-	if err := json.Unmarshal([]byte(scalar(t, w.Pool, "select data::text from messages where run_id=$1", r.ID)), &stored); err != nil {
-		t.Fatal(err)
-	}
-	meta := stored.Content[0].Meta
-	if meta == nil || meta.Label != "当时的名称" || meta.Summary != "问题" || meta.Kind != "read" {
-		t.Fatal(meta)
-	}
-	result := agent.Message{Seq: 2, Role: agent.RoleToolResult, ToolCallID: "call", ToolName: "c__tool", ToolArgs: m.Content[0].Arguments, DurationMs: 22, Content: agent.Content{{Type: "text", Text: "完成"}}}
+	result := agent.Message{Seq: 1, Role: agent.RoleToolResult, ToolCallID: "call", ToolName: "c__tool", Call: call, DurationMs: 22, Content: agent.Content{{Type: "text", Text: "完成"}}}
 	execSQL(t, w.Pool, "alter table audit_logs add constraint reject_tool check (tool <> 'c__tool')")
-	if err := w.recordMessage(t.Context(), r, result, describe); err == nil {
+	if err := w.recordMessage(t.Context(), r, result); err == nil {
 		t.Fatal("expected audit failure")
 	}
-	if n := scalar(t, w.Pool, "select count(*)::text from messages where run_id=$1", r.ID); n != "1" {
+	if n := scalar(t, w.Pool, "select count(*)::text from messages where run_id=$1", r.ID); n != "0" {
 		t.Fatal("partial tool result")
 	}
 	execSQL(t, w.Pool, "alter table audit_logs drop constraint reject_tool")
-	if err := w.recordMessage(t.Context(), r, result, describe); err != nil {
+	if err := w.recordMessage(t.Context(), r, result); err != nil {
 		t.Fatal(err)
 	}
-	if got := scalar(t, w.Pool, "select args->>'q' from audit_logs where run_id=$1 and duration_ms=22", r.ID); got != "问题" {
+	if got := scalar(t, w.Pool, "select concat_ws(' ', tool, label, summary, args->>'q', connector_id = $2) from audit_logs where run_id=$1 and duration_ms=22", r.ID, connector); got != "c__tool 示例 · 查询 问题 问题 t" {
 		t.Fatal(got)
 	}
 }
 
 func TestServerSearchIsAudited(t *testing.T) {
 	w, r := started(t)
-	describe := func(string) ToolInfo {
-		return ToolInfo{Label: "联网搜索", Desc: tooldesc.Desc{Kind: "read", Summary: "query"}}
-	}
 	m := agent.Message{Seq: 1, Role: agent.RoleAssistant, Content: agent.Content{
-		{Type: agent.BlockServerToolCall, Name: "web_search", ID: "srv", Arguments: map[string]any{"query": "北京天气"}},
+		{Type: agent.BlockServerToolCall, Name: "web_search", ID: "srv", Arguments: map[string]any{"query": "北京天气"}, Meta: agent.ToolMeta{Label: "联网搜索", Summary: "北京天气"}},
 		{Type: agent.BlockServerToolResult, Name: "web_search", ID: "srv", Text: "1. 北京天气 https://w.example", Raw: []byte(`{"type":"web_search_tool_result"}`)},
 		{Type: "text", Text: "晴"},
 	}}
-	if err := w.recordMessage(t.Context(), r, m, describe); err != nil {
+	if err := w.recordMessage(t.Context(), r, m); err != nil {
 		t.Fatal(err)
 	}
-	if got := scalar(t, w.Pool, "select args->>'query' || ' | ' || output from audit_logs where run_id=$1 and tool='web_search'", r.ID); got != "北京天气 | 1. 北京天气 https://w.example" {
-		t.Fatal(got)
-	}
-	if got := scalar(t, w.Pool, "select data->'content'->0->'meta'->>'summary' from messages where run_id=$1", r.ID); got != "北京天气" {
+	if got := scalar(t, w.Pool, "select concat_ws(' | ', label, summary, args->>'query', output, connector_id) from audit_logs where run_id=$1 and tool='web_search'", r.ID); got != "联网搜索 | 北京天气 | 北京天气 | 1. 北京天气 https://w.example" {
 		t.Fatal(got)
 	}
 }

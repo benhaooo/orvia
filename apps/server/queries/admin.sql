@@ -38,9 +38,11 @@ select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
 ) d;
 
 -- name: ToolStats :many
-select tool, count(*)::int as calls, count(*) filter (where is_error)::int as errors
+-- 工具改过名时，label 是最近一次调用时的名称。
+select tool, ((array_agg(label order by created_at desc))[1])::text as label,
+       count(*)::int as calls, count(*) filter (where is_error)::int as errors
 from audit_logs where created_at > now() - make_interval(days => @days::int)
-group by tool order by 2 desc;
+group by tool order by 3 desc;
 
 -- name: OverviewByEntry :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
@@ -52,7 +54,7 @@ select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
 
 -- name: AuditLog :one
 select coalesce(json_agg(d order by d.at desc), '[]')::json from (
-  select l.id, l.created_at as at, l.tool, l.args, left(l.output, 600) as output, l.is_error as "isError",
+  select l.id, l.created_at as at, l.label, l.summary, l.args, left(l.output, 600) as output, l.is_error as "isError",
          l.duration_ms as "durationMs", u.name as "userName", a.name as "agentName", c.kind as entry
   from audit_logs l
   left join users u on u.id = l.user_id
@@ -61,7 +63,7 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   left join conversations c on c.id = r.conversation_id
   where (sqlc.narg('before')::timestamptz is null or l.created_at < sqlc.narg('before')::timestamptz)
     and (sqlc.narg('tools')::text[] is null or l.tool = any(sqlc.narg('tools')::text[]))
-    and (sqlc.narg('prefix')::text is null or left(l.tool, length(sqlc.narg('prefix')::text)) = sqlc.narg('prefix')::text)
+    and (sqlc.narg('connector_id')::uuid is null or l.connector_id = sqlc.narg('connector_id')::uuid)
   order by l.created_at desc
   limit @row_limit::int
 ) d;

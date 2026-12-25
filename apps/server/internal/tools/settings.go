@@ -65,17 +65,18 @@ func InstructionsOf(app query.FeishuApp) string {
 	return *app.Instructions
 }
 
-// BuildFeishu 构建智能体勾选的、管理员开着的飞书工具，按定义的顺序排列，并返回使用说明。没有接入飞书时没有工具。
+// BuildFeishu 构建智能体勾选的、管理员开着的飞书工具，按定义的顺序排列，并返回使用说明。没有接入飞书，或停用了接入时，没有工具和说明。
 //
 // 结果不随提问的人变化：群聊里换人发言，工具列表和说明不变，请求开头的缓存才能接着用。没有关联飞书的人用到时，工具返回请他去关联的说明。
 func BuildFeishu(ctx context.Context, names []string, c *Context, d *Deps) ([]*agent.Tool, Guide, error) {
 	q := query.New(d.Pool)
 	app, err := q.FeishuApp(ctx)
-	if db.NoRows(err) {
-		return nil, Guide{}, nil
-	}
-	if err != nil {
+	if err != nil && !db.NoRows(err) {
 		return nil, Guide{}, err
+	}
+	// 没有接入时 app 是零值，也算停用。
+	if !app.Enabled {
+		return nil, Guide{}, nil
 	}
 	list, err := FeishuTools(ctx, q)
 	if err != nil {

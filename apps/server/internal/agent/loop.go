@@ -10,11 +10,21 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"orvia/internal/platform/tooldesc"
 )
 
 type Tool struct {
-	Name        string
-	Label       string
+	Name string
+	// 下面四项展示给人看，不发给模型：时间线、飞书卡片和审计日志都用它们，别处不按工具名另写。
+	Label string
+	// 决定图标和智能体形象的动作；空表示普通工具。
+	Kind tooldesc.Kind
+	// 从参数得出一句摘要，例如搜索词、文件名；nil 表示没有摘要。
+	Summary func(args map[string]any) string
+	// 工具所属的连接器；不是连接器工具时为 nil。
+	ConnectorID *string
+
 	Description string
 	Parameters  map[string]any
 	// 若设为 true，该调用在同一批里单独执行：等排在它前面的调用都结束才开始，排在它后面的调用等它结束才开始
@@ -23,6 +33,38 @@ type Tool struct {
 	// 步数用完后的最后一次回复里仍会执行（例如交付文件）；其余工具调用在那次回复里被丢弃。
 	Wrapup  bool
 	Execute func(ctx context.Context, args json.RawMessage) (Result, error)
+}
+
+// WebSearch 只有名称和展示信息，不能执行：搜索在模型服务里进行，见 RunOptions.WebSearch。
+var WebSearch = &Tool{Name: "web_search", Label: "联网搜索", Kind: tooldesc.KindRead, Summary: tooldesc.Arg("query")}
+
+// 摘要最多这么多字。
+const maxSummary = 80
+
+// meta 是工具一次调用的展示信息。
+func (t *Tool) meta(args map[string]any) ToolMeta {
+	m := ToolMeta{Label: t.Label, Kind: t.Kind, ConnectorID: t.ConnectorID}
+	if t.Summary != nil {
+		m.Summary = tooldesc.Cut(t.Summary(args), maxSummary)
+	}
+	return m
+}
+
+// describe 给一条模型消息里的每个调用填上展示信息。模型写错工具名时，名称就是它写的那个。
+func describe(content Content, tools map[string]*Tool) {
+	for i := range content {
+		b := &content[i]
+		t := tools[b.Name]
+		switch {
+		case b.Type == BlockServerToolCall:
+			t = WebSearch
+		case b.Type != "toolCall":
+			continue
+		case t == nil:
+			t = &Tool{Label: b.Name}
+		}
+		b.Meta = t.meta(b.Arguments)
+	}
 }
 
 type Result struct {
@@ -50,9 +92,9 @@ type Event struct {
 	Part       int
 	ToolCallID string
 	Name       string
-	Args       map[string]any
+	// tool_start 和 tool_end 有；联网搜索的 tool_end 没有摘要，因为结果里不带参数。
+	Meta       ToolMeta
 	Output     string
-	Details    any
 	IsError    bool
 	DurationMs int64
 }
@@ -147,7 +189,6 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		tools[t.Name] = t
 		specs = append(specs, ToolSpec{Name: t.Name, Description: t.Description, Parameters: t.Parameters})
 	}
-
 	prompt := UserMessage(o.Prompt)
 	if err := record(&prompt); err != nil {
 		return failed(err)
@@ -192,21 +233,23 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		}
 		msgs := append(append([]Message{}, convo...), extra...)
 		text, part := "", 0
-		return o.Model.Stream(ctx, Request{System: o.System, Messages: msgs, Tools: specs, WebSearch: o.WebSearch}, func(d Delta) {
+		am := o.Model.Stream(ctx, Request{System: o.System, Messages: msgs, Tools: specs, WebSearch: o.WebSearch}, func(d Delta) {
 			// 服务端工具（联网搜索）在流式回复中途开始和结束，按普通工具的开始、结束事件推给界面。
 			switch b := d.Server; {
 			case b != nil && b.Type == BlockServerToolCall:
 				part++
-				emit(Event{Type: "tool_start", ToolCallID: b.ID, Name: b.Name, Args: b.Arguments})
+				emit(Event{Type: "tool_start", ToolCallID: b.ID, Name: b.Name, Meta: WebSearch.meta(b.Arguments)})
 			case b != nil:
-				emit(Event{Type: "tool_end", ToolCallID: b.ID, Name: b.Name, Output: b.Text, IsError: b.IsError, DurationMs: b.DurationMs})
+				emit(Event{Type: "tool_end", ToolCallID: b.ID, Name: b.Name, Meta: WebSearch.meta(nil), Output: b.Text, IsError: b.IsError, DurationMs: b.DurationMs})
 			case d.Thinking:
 				emit(Event{Type: "thinking", Delta: d.Text})
 			default:
 				text += d.Text
 				emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Part: part, Delta: d.Text, Text: text})
 			}
-		}), nil
+		})
+		describe(am.Content, tools)
+		return am, nil
 	}
 
 	var last Message
@@ -242,7 +285,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 				return failed(err)
 			}
 			// 快照从工具结果恢复完成状态。先提交消息，再让在线客户端收到结束事件。
-			emit(Event{Type: "tool_end", ToolCallID: r.ToolCallID, Name: r.ToolName, Args: r.ToolArgs, Output: r.Content[0].Text, Details: r.Details, IsError: r.IsError, DurationMs: r.DurationMs})
+			emit(Event{Type: "tool_end", ToolCallID: r.ToolCallID, Name: r.ToolName, Meta: r.Call.Meta, Output: r.Content[0].Text, IsError: r.IsError, DurationMs: r.DurationMs})
 			convo = append(convo, r)
 		}
 		if o.Inbox != nil && turn < maxTurns-1 && ctx.Err() == nil {
@@ -287,7 +330,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 				if err := record(&r); err != nil {
 					return failed(err)
 				}
-				emit(Event{Type: "tool_end", ToolCallID: r.ToolCallID, Name: r.ToolName, Args: r.ToolArgs, Output: r.Content[0].Text, Details: r.Details, IsError: r.IsError, DurationMs: r.DurationMs})
+				emit(Event{Type: "tool_end", ToolCallID: r.ToolCallID, Name: r.ToolName, Meta: r.Call.Meta, Output: r.Content[0].Text, IsError: r.IsError, DurationMs: r.DurationMs})
 			}
 		}
 	}
@@ -345,7 +388,7 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 				msg.Content = append(msg.Content, Block{Type: "image", Data: im.Data, MimeType: im.MimeType})
 			}
 		}
-		msg.ToolArgs, msg.DurationMs = c.Arguments, time.Since(start).Milliseconds()
+		msg.Call, msg.DurationMs = c, time.Since(start).Milliseconds()
 		out[i] = msg
 	}
 	var wg sync.WaitGroup
@@ -355,7 +398,7 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 			wg.Wait()
 		}
 		// 开始事件在这里依次发出，不放进并发的 run，界面上的顺序才和调用顺序一致。
-		emit(Event{Type: "tool_start", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments})
+		emit(Event{Type: "tool_start", ToolCallID: c.ID, Name: c.Name, Meta: c.Meta})
 		if sequential {
 			run(i)
 		} else {

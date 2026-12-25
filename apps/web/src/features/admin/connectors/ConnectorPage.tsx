@@ -761,7 +761,7 @@ function IdentityKey({ d, onRegenerate }: { d: ConnectorDetail; onRegenerate: ()
 
 function UsageTab({ d }: { d: ConnectorDetail }) {
   const u = d.usage;
-  const audit = `/admin/audit?connector=${d.slug}`;
+  const audit = `/admin/audit?connector=${d.id}`;
   return (
     <div className="space-y-5">
       <Card className="grid grid-cols-2 gap-4 px-5 py-4 sm:grid-cols-4">

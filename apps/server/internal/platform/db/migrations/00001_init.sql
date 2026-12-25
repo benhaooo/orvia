@@ -74,12 +74,15 @@ create table agents (
     name text not null,
     description text not null default '',
     system_prompt text not null,
-    tools jsonb not null default '[]',
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     -- 允许使用的技能名列表；null 表示可使用所有已启用技能。
     skills jsonb,
-    -- 电脑配置：{spec, network, allowDomains}；字段为空或 null 时沿用沙箱默认配置。
+    -- 三项能力。它们不是工具；勾选的工具在 agent_tools。
+    computer_enabled boolean not null default false,
+    web_search boolean not null default false,
+    visuals boolean not null default false,
+    -- 电脑的规格和网络：{spec, network, allowDomains}；字段为空或 null 时沿用沙箱默认配置。
     computer jsonb,
     max_turns integer not null default 60,
     -- 形象：引用角色库（internal/persona/characters）中的像素角色及配色，如 {"character": "cat", "variant": "orange"}。
@@ -212,20 +215,6 @@ create table messages (
 );
 create unique index messages_seq on messages (conversation_id, seq);
 create index messages_run_seq on messages (run_id, seq);
-
-create table audit_logs (
-    id uuid primary key default gen_random_uuid(),
-    run_id uuid references runs(id),
-    user_id uuid references users(id),
-    agent_id uuid references agents(id),
-    tool text not null,
-    args jsonb,
-    output text,
-    is_error boolean not null default false,
-    duration_ms integer,
-    created_at timestamptz not null default now()
-);
-create index audit_logs_time on audit_logs (created_at);
 
 -- 成员关联的飞书账号，一人一行。
 create table feishu_accounts (
@@ -391,6 +380,36 @@ create table connector_tokens (
     primary key (connector_id, user_id)
 );
 create index connector_tokens_user on connector_tokens (user_id);
+
+-- 智能体勾选的工具。管理员关掉的、连接器服务端下线的也留着，恢复后照常可用。
+create table agent_tools (
+    agent_id uuid not null references agents(id) on delete cascade,
+    -- 模型看到的工具名：internal/tools 里定义的名称，或 connector_tools.key。
+    tool text not null,
+    -- 通用工具和飞书工具为 null。
+    connector_id uuid references connectors(id) on delete cascade,
+    primary key (agent_id, tool)
+);
+
+create table audit_logs (
+    id uuid primary key default gen_random_uuid(),
+    run_id uuid references runs(id),
+    user_id uuid references users(id),
+    agent_id uuid references agents(id),
+    tool text not null,
+    -- 调用时的工具名称和参数摘要；工具以后改名或删除，已有的记录不变。
+    label text not null,
+    summary text not null,
+    -- 工具所属的连接器。通用工具、飞书工具和电脑的工具为 null，连接器删除后也为 null。
+    connector_id uuid references connectors(id) on delete set null,
+    args jsonb,
+    output text,
+    is_error boolean not null default false,
+    duration_ms integer,
+    created_at timestamptz not null default now()
+);
+create index audit_logs_time on audit_logs (created_at);
+create index audit_logs_connector on audit_logs (connector_id, created_at);
 
 create table sandbox_settings (
     -- 单行设置。

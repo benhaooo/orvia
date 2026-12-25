@@ -4,9 +4,12 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/agent"
 	"orvia/internal/connectors"
@@ -31,19 +34,14 @@ func New(pool *db.Pool, cs *connectors.Service, ms *models.Service) *Service {
 	return &Service{pool: pool, q: query.New(pool), connectors: cs, models: ms}
 }
 
-// label 将工具标识映射为面向用户的展示名称（通用工具直接取名称，飞书和连接器的工具带上系统名，如「飞书 · 搜索文档」）。
-func (s *Service) label(ctx context.Context) func(string) string {
-	labels := s.connectors.Labels(ctx)
-	return func(name string) string {
-		return cmp.Or(labels[name], sandbox.Labels[name], tools.Label(name))
-	}
-}
-
+// ToolCatalog 是智能体可以勾选的全部工具。
 type ToolCatalog struct {
 	General []tools.Definition `json:"general"`
 	// 全部飞书工具，包括关掉的；没有接入飞书时为 null。
-	Feishu     []tools.FeishuTool        `json:"feishu"`
-	Connectors []connectors.CatalogGroup `json:"connectors"`
+	Feishu []tools.FeishuTool `json:"feishu"`
+	// 飞书接入没有停用。停用时飞书工具都用不了，但勾选留着。
+	FeishuEnabled bool                      `json:"feishuEnabled"`
+	Connectors    []connectors.CatalogGroup `json:"connectors"`
 }
 
 func (s *Service) Tools(ctx context.Context) (*ToolCatalog, error) {
@@ -52,31 +50,16 @@ func (s *Service) Tools(ctx context.Context) (*ToolCatalog, error) {
 		return nil, err
 	}
 	c := &ToolCatalog{General: tools.General, Connectors: groups}
-	if _, err := s.q.FeishuApp(ctx); db.NoRows(err) {
+	app, err := s.q.FeishuApp(ctx)
+	if db.NoRows(err) {
 		return c, nil
-	} else if err != nil {
-		return nil, err
 	}
-	c.Feishu, err = tools.FeishuTools(ctx, s.q)
-	return c, err
-}
-
-type ToolStat struct {
-	query.ToolStatsRow
-	Label string `json:"label"`
-}
-
-func (s *Service) ToolStats(ctx context.Context, days int) ([]ToolStat, error) {
-	rows, err := s.q.ToolStats(ctx, int32(days))
 	if err != nil {
 		return nil, err
 	}
-	label := s.label(ctx)
-	out := make([]ToolStat, len(rows))
-	for i, r := range rows {
-		out[i] = ToolStat{r, label(r.Tool)}
-	}
-	return out, nil
+	c.FeishuEnabled = app.Enabled
+	c.Feishu, err = tools.FeishuTools(ctx, s.q)
+	return c, err
 }
 
 type Overview struct {
@@ -86,12 +69,12 @@ type Overview struct {
 		ToolCalls  int32 `json:"toolCalls"`
 		ToolErrors int32 `json:"toolErrors"`
 	} `json:"totals"`
-	Daily       json.RawMessage `json:"daily"`
-	ByAgent     json.RawMessage `json:"byAgent"`
-	ByUser      json.RawMessage `json:"byUser"`
-	ByTool      []ToolStat      `json:"byTool"`
-	ByEntry     json.RawMessage `json:"byEntry"`
-	ByConnector json.RawMessage `json:"byConnector"`
+	Daily       json.RawMessage      `json:"daily"`
+	ByAgent     json.RawMessage      `json:"byAgent"`
+	ByUser      json.RawMessage      `json:"byUser"`
+	ByTool      []query.ToolStatsRow `json:"byTool"`
+	ByEntry     json.RawMessage      `json:"byEntry"`
+	ByConnector json.RawMessage      `json:"byConnector"`
 }
 
 func (s *Service) Overview(ctx context.Context, days int) (*Overview, error) {
@@ -114,7 +97,7 @@ func (s *Service) Overview(ctx context.Context, days int) (*Overview, error) {
 	if o.ByUser, err = s.q.OverviewByUser(ctx, int32(days)); err != nil {
 		return nil, err
 	}
-	if o.ByTool, err = s.ToolStats(ctx, days); err != nil {
+	if o.ByTool, err = s.q.ToolStats(ctx, int32(days)); err != nil {
 		return nil, err
 	}
 	if o.ByEntry, err = s.q.OverviewByEntry(ctx, int32(days)); err != nil {
@@ -126,21 +109,39 @@ func (s *Service) Overview(ctx context.Context, days int) (*Overview, error) {
 	return o, nil
 }
 
-func (s *Service) Agents(ctx context.Context) ([]query.Agent, error) {
-	return s.q.Agents(ctx)
+// Agent 是智能体的配置，带上勾选的工具。
+type Agent struct {
+	query.Agent
+	Tools []string `json:"tools"`
+}
+
+func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
+	rows, err := s.q.Agents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Agent, len(rows))
+	for i, r := range rows {
+		out[i] = Agent{r.Agent, r.Tools}
+	}
+	return out, nil
 }
 
 // AgentInput 同时用于创建与部分更新；更新时未传入的字段保持原值不变。
 type AgentInput struct {
-	Name         *string   `json:"name"`
-	Description  *string   `json:"description"`
-	SystemPrompt *string   `json:"systemPrompt"`
-	Tools        *[]string `json:"tools"`
+	Name         *string `json:"name"`
+	Description  *string `json:"description"`
+	SystemPrompt *string `json:"systemPrompt"`
+	// 勾选的工具名：通用工具、飞书工具和连接器工具。临时关闭的也可以带上，会原样保留。
+	Tools           *[]string `json:"tools"`
+	ComputerEnabled *bool     `json:"computerEnabled"`
+	WebSearch       *bool     `json:"webSearch"`
+	Visuals         *bool     `json:"visuals"`
 	// 模型 id；null 表示使用默认模型，不传表示不修改。
 	ModelID json.RawMessage `json:"modelId"`
 	// 允许使用的技能列表；null 表示开放所有已启用的技能。
 	Skills json.RawMessage `json:"skills"`
-	// 智能体专属的沙箱规格与网络配置；null 表示沿用系统默认配置。
+	// 电脑的规格和网络；null 表示沿用系统默认配置。
 	Computer json.RawMessage `json:"computer"`
 	MaxTurns *int32          `json:"maxTurns"`
 	// 智能体外观形象；新建时若未指定，则自动分配首个未被其他智能体占用的形象。
@@ -149,7 +150,6 @@ type AgentInput struct {
 
 type agentValues struct {
 	name, description, systemPrompt *string
-	tools                           json.RawMessage
 	setModel                        bool
 	modelID                         *string
 	setSkills                       bool
@@ -160,7 +160,7 @@ type agentValues struct {
 	persona                         json.RawMessage
 }
 
-func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) (*agentValues, error) {
+func validateAgent(b AgentInput, creating bool) (*agentValues, error) {
 	v := &agentValues{}
 	if b.Name != nil || creating {
 		name := ""
@@ -189,20 +189,6 @@ func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) 
 			return nil, apperr.Invalidf("提示词太长了")
 		}
 		v.systemPrompt = &p
-	}
-	if b.Tools != nil {
-		seen := map[string]bool{}
-		list := []string{}
-		for _, t := range *b.Tools {
-			if tools.Find(t) == nil && !connectorTools[t] {
-				return nil, apperr.Invalidf("未知的工具")
-			}
-			if !seen[t] {
-				seen[t] = true
-				list = append(list, t)
-			}
-		}
-		v.tools, _ = json.Marshal(list)
 	}
 	if b.MaxTurns != nil {
 		if *b.MaxTurns < 5 || *b.MaxTurns > 200 {
@@ -255,39 +241,73 @@ func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) 
 	return v, nil
 }
 
-func (s *Service) CreateAgent(ctx context.Context, in AgentInput) (*query.Agent, error) {
-	known, err := s.connectors.Known(ctx)
-	if err != nil {
-		return nil, err
-	}
-	v, err := validateAgent(in, true, known)
+func (s *Service) CreateAgent(ctx context.Context, in AgentInput) (*Agent, error) {
+	v, err := validateAgent(in, true)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.checkModel(ctx, v); err != nil {
 		return nil, err
 	}
-	desc := ""
-	if v.description != nil {
-		desc = *v.description
-	}
-	if v.tools == nil {
-		v.tools = json.RawMessage("[]")
-	}
-	maxTurns := int32(agent.DefaultMaxTurns)
-	if v.maxTurns != nil {
-		maxTurns = *v.maxTurns
-	}
 	if v.persona == nil {
 		if v.persona, err = s.nextPersona(ctx); err != nil {
 			return nil, err
 		}
 	}
-	a, err := s.q.CreateAgent(ctx, query.CreateAgentParams{
-		Name: *v.name, Description: desc, SystemPrompt: *v.systemPrompt,
-		Tools: v.tools, ModelID: v.modelID, Skills: v.skills, Computer: v.computer, MaxTurns: maxTurns, Persona: v.persona,
+	p := query.CreateAgentParams{
+		Name: *v.name, Description: value(v.description), SystemPrompt: *v.systemPrompt, ModelID: v.modelID, Skills: v.skills,
+		ComputerEnabled: value(in.ComputerEnabled), WebSearch: value(in.WebSearch), Visuals: value(in.Visuals), Computer: v.computer,
+		MaxTurns: cmp.Or(value(v.maxTurns), agent.DefaultMaxTurns), Persona: v.persona,
+	}
+	return s.saveAgent(ctx, in.Tools, func(q *query.Queries) (query.Agent, error) { return q.CreateAgent(ctx, p) })
+}
+
+func value[T any](p *T) (v T) {
+	if p != nil {
+		v = *p
+	}
+	return v
+}
+
+// saveAgent 在一个事务里写入智能体和它勾选的工具；names 为 nil 时不改工具。
+func (s *Service) saveAgent(ctx context.Context, names *[]string, write func(*query.Queries) (query.Agent, error)) (*Agent, error) {
+	var out Agent
+	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := query.New(tx)
+		a, err := write(q)
+		if err != nil {
+			return err
+		}
+		if names != nil {
+			if err := setTools(ctx, q, a.ID, *names); err != nil {
+				return err
+			}
+		}
+		chosen, err := q.AgentTools(ctx, a.ID)
+		out = Agent{a, chosen}
+		return err
 	})
-	return &a, err
+	return &out, err
+}
+
+func setTools(ctx context.Context, q *query.Queries, agentID string, names []string) error {
+	p := query.AddAgentToolsParams{AgentID: agentID, Own: []string{}, External: []string{}}
+	names = slices.Compact(slices.Sorted(slices.Values(names)))
+	for _, name := range names {
+		if tools.Find(name) != nil {
+			p.Own = append(p.Own, name)
+		} else {
+			p.External = append(p.External, name)
+		}
+	}
+	if err := q.ClearAgentTools(ctx, agentID); err != nil {
+		return err
+	}
+	n, err := q.AddAgentTools(ctx, p)
+	if err == nil && int(n) != len(names) {
+		return apperr.Invalidf("选中的工具里有的已经删除，请刷新页面后重新选择")
+	}
+	return err
 }
 
 func (s *Service) checkModel(ctx context.Context, v *agentValues) error {
@@ -304,71 +324,58 @@ func (s *Service) nextPersona(ctx context.Context) (json.RawMessage, error) {
 	}
 	used := []persona.Persona{}
 	for _, a := range agents {
-		if p, ok := persona.Parse(a.Persona); ok {
+		if p, ok := persona.Parse(a.Agent.Persona); ok {
 			used = append(used, p)
 		}
 	}
 	return json.Marshal(persona.Next(used))
 }
 
-func (s *Service) UpdateAgent(ctx context.Context, id string, in AgentInput) (*query.Agent, error) {
-	known, err := s.connectors.Known(ctx)
-	if err != nil {
-		return nil, err
-	}
-	v, err := validateAgent(in, false, known)
+func (s *Service) UpdateAgent(ctx context.Context, id string, in AgentInput) (*Agent, error) {
+	v, err := validateAgent(in, false)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.checkModel(ctx, v); err != nil {
 		return nil, err
 	}
-	a, err := s.q.UpdateAgent(ctx, query.UpdateAgentParams{
-		ID: id, Name: v.name, Description: v.description,
-		SystemPrompt: v.systemPrompt, Tools: v.tools, MaxTurns: v.maxTurns, Persona: v.persona, SetModel: v.setModel, ModelID: v.modelID, SetSkills: v.setSkills, Skills: v.skills,
-		SetComputer: v.setComputer, Computer: v.computer,
-	})
+	p := query.UpdateAgentParams{
+		ID: id, Name: v.name, Description: v.description, SystemPrompt: v.systemPrompt, MaxTurns: v.maxTurns, Persona: v.persona,
+		SetModel: v.setModel, ModelID: v.modelID, SetSkills: v.setSkills, Skills: v.skills,
+		ComputerEnabled: in.ComputerEnabled, WebSearch: in.WebSearch, Visuals: in.Visuals, SetComputer: v.setComputer, Computer: v.computer,
+	}
+	a, err := s.saveAgent(ctx, in.Tools, func(q *query.Queries) (query.Agent, error) { return q.UpdateAgent(ctx, p) })
 	if db.NoRows(err) {
 		return nil, apperr.ErrNotFound
 	}
-	return &a, err
+	return a, err
 }
 
 type AuditFilter struct {
 	Before *time.Time
-	// 三种筛选最多用一种：一个工具、全部飞书工具、一个连接器（slug）的全部工具。
-	Tool      string
-	Feishu    bool
-	Connector string
-	Limit     int
+	// 四种筛选最多用一种：一个工具、全部飞书工具、「电脑」的全部工具、一个连接器的全部工具。
+	Tool        string
+	Feishu      bool
+	Computer    bool
+	ConnectorID string
+	Limit       int
 }
 
-func (s *Service) Audit(ctx context.Context, f AuditFilter) ([]map[string]any, error) {
+func (s *Service) Audit(ctx context.Context, f AuditFilter) (json.RawMessage, error) {
 	p := query.AuditLogParams{Before: f.Before, RowLimit: int32(f.Limit)}
-	if f.Tool != "" {
+	switch {
+	case f.Tool != "":
 		p.Tools = []string{f.Tool}
-	}
-	if f.Feishu {
+	case f.Feishu:
 		for _, t := range tools.Feishu {
 			p.Tools = append(p.Tools, t.Name)
 		}
+	case f.Computer:
+		for _, t := range sandbox.Tools() {
+			p.Tools = append(p.Tools, t.Name)
+		}
+	case f.ConnectorID != "":
+		p.ConnectorID = &f.ConnectorID
 	}
-	if f.Connector != "" {
-		prefix := f.Connector + "__"
-		p.Prefix = &prefix
-	}
-	raw, err := s.q.AuditLog(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	rows := []map[string]any{}
-	if err := json.Unmarshal(raw, &rows); err != nil {
-		return nil, err
-	}
-	label := s.label(ctx)
-	for _, r := range rows {
-		name, _ := r["tool"].(string)
-		r["toolLabel"] = label(name)
-	}
-	return rows, nil
+	return s.q.AuditLog(ctx, p)
 }

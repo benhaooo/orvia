@@ -151,7 +151,7 @@ button, input { font: inherit; color: inherit; }
   <header class="bar">
     <div>
       <h1>Orvia 数据表关系图</h1>
-      <p>31 张业务表、6 个领域。点一张表看字段和关系；拖空白平移，Ctrl+滚轮或右下角缩放，拖表头挪位置。</p>
+      <p>32 张业务表、6 个领域。点一张表看字段和关系；拖空白平移，Ctrl+滚轮或右下角缩放，拖表头挪位置。</p>
     </div>
     <div class="controls">
       <input id="q" type="search" placeholder="搜表名或字段，如 user_id" aria-label="搜索表名或字段">
@@ -218,14 +218,18 @@ const TABLES = [
   { id: "sign_in_failures", d: "org", cn: "登录失败记录", desc: "密码登录、首次创建管理员失败的记录，用来限制尝试次数；各接入层共用，超过一天的会删掉。", cols: [
     ["id", "bigserial", "pk", ""], ["key", "text", "", "email:地址 / ip:地址 / user:id / setup…"], ["created_at", "timestamptz", "", ""]] },
 
-  { id: "agents", d: "agent", cn: "智能体", desc: "一份智能体配置：提示词、用哪个模型、启用哪些工具。工具名存在 tools 数组里，连接器工具的名字是「标识__工具名」。", cols: [
+  { id: "agents", d: "agent", cn: "智能体", desc: "一份智能体配置：提示词、用哪个模型、打开哪些能力。勾选的工具在 agent_tools。", cols: [
     ["id", "uuid", "pk", ""], ["name", "text", "", ""], ["description", "text", "", "员工选智能体时看到"],
-    ["system_prompt", "text", "", "提示词"], ["model_id", "uuid", "fk null", "用哪个模型；为空用默认模型", "models"], ["tools", "jsonb", "", "勾选的工具名数组：通用工具、飞书工具和连接器工具；computer 表示开启电脑", "~connector_tools.key"],
+    ["system_prompt", "text", "", "提示词"], ["model_id", "uuid", "fk null", "用哪个模型；为空用默认模型", "models"],
+    ["computer_enabled", "boolean", "", "打开了「电脑」"], ["web_search", "boolean", "", "打开了「联网搜索」"], ["visuals", "boolean", "", "打开了「可视化表达」"],
     ["skills", "jsonb", "null", "电脑上能用的技能名；为空表示所有已启用的技能", "~skills.name"],
     ["computer", "jsonb", "null", "电脑的规格和网络（spec、network、allowDomains）；为空或缺的项用沙箱设置里的默认值"],
     ["max_turns", "integer", "", "每次回复最多调用几次模型（5–200，新建默认 60）"],
     ["persona", "jsonb", "", "形象：像素角色和配色（character、variant），角色库在 internal/persona/characters；新建时给一个还没人用的"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
+  { id: "agent_tools", d: "agent", cn: "智能体的工具", desc: "智能体勾选的工具，一个工具一行。管理员关掉的、连接器服务端下线的也留着，恢复后照常可用。删除连接器时一并删除。", cols: [
+    ["agent_id", "uuid", "pk fk", "", "agents"], ["tool", "text", "pk", "工具名：internal/tools 里的定义，或连接器工具的「标识__工具名」", "~connector_tools.key"],
+    ["connector_id", "uuid", "fk null", "所属的连接器；通用工具和飞书工具为空", "connectors"]] },
   { id: "model_services", d: "agent", cn: "模型服务", desc: "一个模型接口地址加一份密钥，由管理员在「模型」页维护。密钥只发给这个地址；改地址必须重新填密钥。", cols: [
     ["id", "uuid", "pk", ""], ["name", "text", "uq", "唯一"],
     ["provider", "text", "", "预设标识：deepseek / openai / anthropic / google / qwen / doubao / custom"], ["api", "text", "", "接口协议：openai / anthropic / google"],
@@ -275,9 +279,10 @@ const TABLES = [
     ["kind", "text", "", "send_message / create_scheduled_task / connector_tool"], ["payload", "jsonb", "", "操作参数和卡片文案"], ["tool_call_id", "text", "null", "归属的工具调用 ID"], ["detail", "text", "null", "执行结果详情"],
     ["status", "text", "", "pending / confirmed / cancelled / expired / done / failed"], ["card_message_id", "text", "null", "飞书确认卡片的消息 ID"],
     ["created_at", "timestamptz", "", ""], ["decided_at", "timestamptz", "null", ""]] },
-  { id: "audit_logs", d: "conv", cn: "审计日志", desc: "每次工具调用一条：谁发起、哪个智能体、调了什么、参数、结果、耗时。管理后台的审计日志、概览和全景都从这里统计。", cols: [
+  { id: "audit_logs", d: "conv", cn: "审计日志", desc: "每次工具调用一条：谁发起、哪个智能体、调了什么、参数、结果、耗时。名称和摘要在调用时存下，工具以后改名或删除也不变。管理后台的审计日志、概览和全景都从这里统计。", cols: [
     ["id", "uuid", "pk", ""], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk null", "发起人", "users"], ["agent_id", "uuid", "fk null", "", "agents"],
-    ["tool", "text", "", "工具名；连接器工具是「标识__工具名」", "~connector_tools.key"], ["args", "jsonb", "null", "参数"], ["output", "text", "null", "结果（最多 2 万字）"],
+    ["tool", "text", "", "工具名；连接器工具是「标识__工具名」", "~connector_tools.key"], ["label", "text", "", "工具的名称"], ["summary", "text", "", "参数的摘要；没有时为空字符串"],
+    ["connector_id", "uuid", "fk null", "所属的连接器；不是连接器工具，或连接器已删除时为空", "connectors"], ["args", "jsonb", "null", "参数"], ["output", "text", "null", "结果（最多 2 万字）"],
     ["is_error", "boolean", "", ""], ["duration_ms", "integer", "null", "耗时"], ["created_at", "timestamptz", "", ""]] },
 
   { id: "scheduled_tasks", d: "task", cn: "定时任务", desc: "员工在对话里创建的定时任务。调度器按 next_run_at 触发，替创建人在任务的会话里写一条员工消息，由 worker 处理。结果总会留在任务的会话里，也可以发到飞书私聊或群聊。最近一次运行的时间和状态不单独存，取任务会话里最近的 run。", cols: [
@@ -333,7 +338,7 @@ const TABLES = [
 
 const LAYOUT = [
   ["deployment", "users", "feishu_accounts", "feishu_tokens", "oidc_accounts", "oidc_provider", "web_sessions", "sign_in_failures"],
-  ["agents", "models", "model_services", "feishu_app", "tool_settings", "feishu_connection"],
+  ["agents", "agent_tools", "models", "model_services", "feishu_app", "tool_settings", "feishu_connection"],
   ["conversations", "user_messages", "messages", "live_events"],
   ["runs", "pending_actions", "audit_logs"],
   ["scheduled_tasks"],

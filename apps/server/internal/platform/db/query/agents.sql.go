@@ -10,8 +10,48 @@ import (
 	"encoding/json"
 )
 
+const addAgentTools = `-- name: AddAgentTools :execrows
+insert into agent_tools (agent_id, tool, connector_id)
+select $1::uuid, unnest($2::text[]), null::uuid
+union all
+select $1::uuid, key, connector_id from connector_tools where key = any($3::text[])
+`
+
+type AddAgentToolsParams struct {
+	AgentID  string   `json:"agentId"`
+	Own      []string `json:"own"`
+	External []string `json:"external"`
+}
+
+// own 是通用工具和飞书工具，external 是连接器工具。没有这个连接器工具时跳过，所以调用方要核对行数。
+func (q *Queries) AddAgentTools(ctx context.Context, arg AddAgentToolsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addAgentTools, arg.AgentID, arg.Own, arg.External)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const addAgentToolsUnlessAny = `-- name: AddAgentToolsUnlessAny :exec
+insert into agent_tools (agent_id, tool)
+select $1::uuid, unnest($2::text[])
+where not exists (select 1 from agent_tools where agent_id = $1::uuid and tool = any($3::text[]))
+`
+
+type AddAgentToolsUnlessAnyParams struct {
+	AgentID string   `json:"agentId"`
+	Tools   []string `json:"tools"`
+	AnyOf   []string `json:"anyOf"`
+}
+
+// 智能体一个 @any_of 里的工具都没有时，给它加上 @tools。
+func (q *Queries) AddAgentToolsUnlessAny(ctx context.Context, arg AddAgentToolsUnlessAnyParams) error {
+	_, err := q.db.Exec(ctx, addAgentToolsUnlessAny, arg.AgentID, arg.Tools, arg.AnyOf)
+	return err
+}
+
 const agentByID = `-- name: AgentByID :one
-select id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id from agents where id = $1
+select id, name, description, system_prompt, created_at, updated_at, skills, computer_enabled, web_search, visuals, computer, max_turns, persona, model_id from agents where id = $1
 `
 
 func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
@@ -22,10 +62,12 @@ func (q *Queries) AgentByID(ctx context.Context, id string) (Agent, error) {
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,
-		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Skills,
+		&i.ComputerEnabled,
+		&i.WebSearch,
+		&i.Visuals,
 		&i.Computer,
 		&i.MaxTurns,
 		&i.Persona,
@@ -86,32 +128,65 @@ func (q *Queries) AgentSummaries(ctx context.Context) ([]AgentSummariesRow, erro
 	return items, nil
 }
 
-const agents = `-- name: Agents :many
-select id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id from agents order by created_at
+const agentTools = `-- name: AgentTools :many
+select tool from agent_tools where agent_id = $1 order by tool
 `
 
-func (q *Queries) Agents(ctx context.Context) ([]Agent, error) {
+func (q *Queries) AgentTools(ctx context.Context, agentID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, agentTools, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var tool string
+		if err := rows.Scan(&tool); err != nil {
+			return nil, err
+		}
+		items = append(items, tool)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const agents = `-- name: Agents :many
+select a.id, a.name, a.description, a.system_prompt, a.created_at, a.updated_at, a.skills, a.computer_enabled, a.web_search, a.visuals, a.computer, a.max_turns, a.persona, a.model_id, array(select t.tool from agent_tools t where t.agent_id = a.id order by t.tool)::text[] as tools
+from agents a order by a.created_at
+`
+
+type AgentsRow struct {
+	Agent Agent    `json:"agent"`
+	Tools []string `json:"tools"`
+}
+
+func (q *Queries) Agents(ctx context.Context) ([]AgentsRow, error) {
 	rows, err := q.db.Query(ctx, agents)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Agent{}
+	items := []AgentsRow{}
 	for rows.Next() {
-		var i Agent
+		var i AgentsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Description,
-			&i.SystemPrompt,
+			&i.Agent.ID,
+			&i.Agent.Name,
+			&i.Agent.Description,
+			&i.Agent.SystemPrompt,
+			&i.Agent.CreatedAt,
+			&i.Agent.UpdatedAt,
+			&i.Agent.Skills,
+			&i.Agent.ComputerEnabled,
+			&i.Agent.WebSearch,
+			&i.Agent.Visuals,
+			&i.Agent.Computer,
+			&i.Agent.MaxTurns,
+			&i.Agent.Persona,
+			&i.Agent.ModelID,
 			&i.Tools,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Skills,
-			&i.Computer,
-			&i.MaxTurns,
-			&i.Persona,
-			&i.ModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -123,21 +198,33 @@ func (q *Queries) Agents(ctx context.Context) ([]Agent, error) {
 	return items, nil
 }
 
+const clearAgentTools = `-- name: ClearAgentTools :exec
+delete from agent_tools where agent_id = $1
+`
+
+func (q *Queries) ClearAgentTools(ctx context.Context, agentID string) error {
+	_, err := q.db.Exec(ctx, clearAgentTools, agentID)
+	return err
+}
+
 const createAgent = `-- name: CreateAgent :one
-insert into agents (name, description, system_prompt, tools, model_id, skills, computer, max_turns, persona)
-values ($1, $2, $3, $4, $9, $5, $6, $7, $8) returning id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id
+insert into agents (name, description, system_prompt, model_id, skills, computer_enabled, web_search, visuals, computer, max_turns, persona)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+returning id, name, description, system_prompt, created_at, updated_at, skills, computer_enabled, web_search, visuals, computer, max_turns, persona, model_id
 `
 
 type CreateAgentParams struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description"`
-	SystemPrompt string          `json:"systemPrompt"`
-	Tools        json.RawMessage `json:"tools"`
-	Skills       json.RawMessage `json:"skills"`
-	Computer     json.RawMessage `json:"computer"`
-	MaxTurns     int32           `json:"maxTurns"`
-	Persona      json.RawMessage `json:"persona"`
-	ModelID      *string         `json:"modelId"`
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+	SystemPrompt    string          `json:"systemPrompt"`
+	ModelID         *string         `json:"modelId"`
+	Skills          json.RawMessage `json:"skills"`
+	ComputerEnabled bool            `json:"computerEnabled"`
+	WebSearch       bool            `json:"webSearch"`
+	Visuals         bool            `json:"visuals"`
+	Computer        json.RawMessage `json:"computer"`
+	MaxTurns        int32           `json:"maxTurns"`
+	Persona         json.RawMessage `json:"persona"`
 }
 
 func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent, error) {
@@ -145,12 +232,14 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		arg.Name,
 		arg.Description,
 		arg.SystemPrompt,
-		arg.Tools,
+		arg.ModelID,
 		arg.Skills,
+		arg.ComputerEnabled,
+		arg.WebSearch,
+		arg.Visuals,
 		arg.Computer,
 		arg.MaxTurns,
 		arg.Persona,
-		arg.ModelID,
 	)
 	var i Agent
 	err := row.Scan(
@@ -158,33 +247,18 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,
-		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Skills,
+		&i.ComputerEnabled,
+		&i.WebSearch,
+		&i.Visuals,
 		&i.Computer,
 		&i.MaxTurns,
 		&i.Persona,
 		&i.ModelID,
 	)
 	return i, err
-}
-
-const giveToolsUnlessAny = `-- name: GiveToolsUnlessAny :exec
-update agents set tools = tools || to_jsonb($1::text[]), updated_at = now()
-where id = $2 and not (tools ?| $3::text[])
-`
-
-type GiveToolsUnlessAnyParams struct {
-	Names []string `json:"names"`
-	ID    string   `json:"id"`
-	AnyOf []string `json:"anyOf"`
-}
-
-// 智能体一个 @any_of 里的工具都没有时，给它加上 @names。
-func (q *Queries) GiveToolsUnlessAny(ctx context.Context, arg GiveToolsUnlessAnyParams) error {
-	_, err := q.db.Exec(ctx, giveToolsUnlessAny, arg.Names, arg.ID, arg.AnyOf)
-	return err
 }
 
 const hasAgents = `-- name: HasAgents :one
@@ -203,31 +277,35 @@ update agents set
   name = coalesce($1, name),
   description = coalesce($2, description),
   system_prompt = coalesce($3, system_prompt),
-  tools = coalesce($4::jsonb, tools),
-  max_turns = coalesce($5::int, max_turns),
-  persona = coalesce($6::jsonb, persona),
-  model_id = case when $7::bool then $8::uuid else model_id end,
-  skills = case when $9::bool then $10::jsonb else skills end,
-  computer = case when $11::bool then $12::jsonb else computer end,
+  computer_enabled = coalesce($4::bool, computer_enabled),
+  web_search = coalesce($5::bool, web_search),
+  visuals = coalesce($6::bool, visuals),
+  max_turns = coalesce($7::int, max_turns),
+  persona = coalesce($8::jsonb, persona),
+  model_id = case when $9::bool then $10::uuid else model_id end,
+  skills = case when $11::bool then $12::jsonb else skills end,
+  computer = case when $13::bool then $14::jsonb else computer end,
   updated_at = now()
-where id = $13
-returning id, name, description, system_prompt, tools, created_at, updated_at, skills, computer, max_turns, persona, model_id
+where id = $15
+returning id, name, description, system_prompt, created_at, updated_at, skills, computer_enabled, web_search, visuals, computer, max_turns, persona, model_id
 `
 
 type UpdateAgentParams struct {
-	Name         *string         `json:"name"`
-	Description  *string         `json:"description"`
-	SystemPrompt *string         `json:"systemPrompt"`
-	Tools        json.RawMessage `json:"tools"`
-	MaxTurns     *int32          `json:"maxTurns"`
-	Persona      json.RawMessage `json:"persona"`
-	SetModel     bool            `json:"setModel"`
-	ModelID      *string         `json:"modelId"`
-	SetSkills    bool            `json:"setSkills"`
-	Skills       json.RawMessage `json:"skills"`
-	SetComputer  bool            `json:"setComputer"`
-	Computer     json.RawMessage `json:"computer"`
-	ID           string          `json:"id"`
+	Name            *string         `json:"name"`
+	Description     *string         `json:"description"`
+	SystemPrompt    *string         `json:"systemPrompt"`
+	ComputerEnabled *bool           `json:"computerEnabled"`
+	WebSearch       *bool           `json:"webSearch"`
+	Visuals         *bool           `json:"visuals"`
+	MaxTurns        *int32          `json:"maxTurns"`
+	Persona         json.RawMessage `json:"persona"`
+	SetModel        bool            `json:"setModel"`
+	ModelID         *string         `json:"modelId"`
+	SetSkills       bool            `json:"setSkills"`
+	Skills          json.RawMessage `json:"skills"`
+	SetComputer     bool            `json:"setComputer"`
+	Computer        json.RawMessage `json:"computer"`
+	ID              string          `json:"id"`
 }
 
 // 为 null 的字段保留原值；仅当 set_model / set_skills / set_computer 为 true 时，才替换 model_id、skills、computer（允许置为 null）。
@@ -236,7 +314,9 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		arg.Name,
 		arg.Description,
 		arg.SystemPrompt,
-		arg.Tools,
+		arg.ComputerEnabled,
+		arg.WebSearch,
+		arg.Visuals,
 		arg.MaxTurns,
 		arg.Persona,
 		arg.SetModel,
@@ -253,10 +333,12 @@ func (q *Queries) UpdateAgent(ctx context.Context, arg UpdateAgentParams) (Agent
 		&i.Name,
 		&i.Description,
 		&i.SystemPrompt,
-		&i.Tools,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Skills,
+		&i.ComputerEnabled,
+		&i.WebSearch,
+		&i.Visuals,
 		&i.Computer,
 		&i.MaxTurns,
 		&i.Persona,

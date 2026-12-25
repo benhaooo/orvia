@@ -40,8 +40,7 @@ export const adminKeys = {
   tools: ["admin", "tools"] as const,
   agents: ["admin", "agents"] as const,
   models: ["admin", "models"] as const,
-  audit: (filter: AuditFilter) =>
-    ["admin", "audit", filter.tool ?? "", filter.feishu ?? "", filter.connector ?? ""] as const,
+  audit: (filter: string) => ["admin", "audit", filter] as const,
   members: ["admin", "members"] as const,
   signIn: ["admin", "sign-in"] as const,
   tasks: ["admin", "tasks"] as const,
@@ -58,14 +57,6 @@ export const adminKeys = {
   skillFile: (name: string, path: string) => ["admin", "skills", "file", name, path] as const,
   sandboxTemplates: ["admin", "sandbox-templates"] as const,
 };
-
-/** 最多用一种。 */
-interface AuditFilter {
-  tool?: string;
-  /** 全部飞书工具。 */
-  feishu?: "1";
-  connector?: string;
-}
 
 export const useOverview = (days: number) =>
   useQuery({
@@ -87,6 +78,9 @@ type AgentChange = Partial<
     | "description"
     | "systemPrompt"
     | "tools"
+    | "computerEnabled"
+    | "webSearch"
+    | "visuals"
     | "modelId"
     | "skills"
     | "computer"
@@ -125,18 +119,15 @@ export function useSaveAgent() {
 
 const AUDIT_PAGE = 50;
 
-export const useAudit = (filter: AuditFilter) =>
+/** filter 是空字符串，或一个查询参数：tool=<工具名>、feishu=1、computer=1、connector=<连接器 ID>。 */
+export const useAudit = (filter: string) =>
   useInfiniteQuery({
     queryKey: adminKeys.audit(filter),
     initialPageParam: "",
     queryFn: ({ pageParam }) => {
-      const q = new URLSearchParams({
-        limit: String(AUDIT_PAGE),
-        ...(filter.tool ? { tool: filter.tool } : {}),
-        ...(filter.feishu ? { feishu: filter.feishu } : {}),
-        ...(filter.connector ? { connector: filter.connector } : {}),
-        ...(pageParam ? { before: pageParam } : {}),
-      });
+      const q = new URLSearchParams(filter);
+      q.set("limit", String(AUDIT_PAGE));
+      if (pageParam) q.set("before", pageParam);
       return api<AuditRow[]>(`/api/admin/audit?${q}`);
     },
     getNextPageParam: (last) => (last.length === AUDIT_PAGE ? last.at(-1)!.at : undefined),
@@ -290,8 +281,9 @@ export const useSaveFeishu = () =>
     api<FeishuDetail>("/api/admin/integrations/feishu", { method: "PUT", body }),
   );
 
+/** 只传要改的字段。 */
 export const useSaveFeishuTool = () =>
-  useFeishuChange(({ name, ...body }: { name: string; enabled: boolean; note: string }) =>
+  useFeishuChange(({ name, ...body }: { name: string; enabled?: boolean; note?: string }) =>
     api<FeishuDetail>(`/api/admin/integrations/feishu/tools/${name}`, { method: "PUT", body }),
   );
 

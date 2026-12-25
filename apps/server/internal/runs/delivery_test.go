@@ -536,9 +536,9 @@ func TestPlaceholderRetriesWithTheSameUUID(t *testing.T) {
 	s := NewFeishuSink(f, "run1", "om_ask")
 	s.Start(t.Context())
 	s.Drain()
-	s.Event(agent.Event{Type: "text", Text: "写到一半"}, nil)
+	s.Event(agent.Event{Type: "text", Text: "写到一半"})
 	s.flush(t.Context())
-	s.Event(agent.Event{Type: "text", Text: "写完了"}, nil)
+	s.Event(agent.Event{Type: "text", Text: "写完了"})
 	s.flush(t.Context())
 	if got := f.delivered(); got != "reply run1:card|patch om_1" || s.cardID != "om_1" {
 		t.Fatalf("delivered=%s card=%s", got, s.cardID)
@@ -554,7 +554,7 @@ func TestPlaceholderRetriesWithTheSameUUID(t *testing.T) {
 	s.Start(t.Context())
 	s.Drain()
 	for range placeholderTries + 2 {
-		s.Event(agent.Event{Type: "text", Text: "x"}, nil)
+		s.Event(agent.Event{Type: "text", Text: "x"})
 		s.flush(t.Context())
 	}
 	if len(f.requests) != placeholderTries {

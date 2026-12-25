@@ -13,12 +13,9 @@ import (
 	"unicode/utf8"
 
 	"orvia/internal/agent"
+	"orvia/internal/platform/tooldesc"
 	"orvia/internal/skills"
 )
-
-var Labels = map[string]string{
-	"bash": "执行命令", "view": "查看文件", "create_file": "写文件", "str_replace": "修改文件", "present_files": "交付文件",
-}
 
 const (
 	maxOutput      = 20_000
@@ -55,11 +52,33 @@ func parse[T any](args json.RawMessage) (T, error) {
 	return v, nil
 }
 
+func commandSummary(args map[string]any) string {
+	first, _, _ := strings.Cut(tooldesc.Text(args["command"]), "\n")
+	return first
+}
+
+func pathSummary(args map[string]any) string {
+	return strings.TrimPrefix(tooldesc.Text(args["path"]), workspace+"/")
+}
+
+// filesSummary 只显示文件名。
+func filesSummary(args map[string]any) string {
+	paths, _ := args["paths"].([]any)
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = path.Base(tooldesc.Text(p))
+	}
+	return strings.Join(names, "、")
+}
+
+// Tools 是「电脑」的全部工具，给全景和审计日志读名称用，不能执行。
+func Tools() []*agent.Tool { return (&Run{}).tools() }
+
 // 会修改沙箱状态的工具必须串行执行：仅凭命令文本无法判断其读写范围，并发执行可能产生竞态；只读的 view 允许并发。
 func (r *Run) tools() []*agent.Tool {
 	list := []*agent.Tool{
 		{
-			Name: "bash", Label: Labels["bash"],
+			Name: "bash", Label: "执行命令", Kind: tooldesc.KindRun, Summary: commandSummary,
 			Description: "在沙箱里执行 bash 命令，工作目录 /workspace。用来运行 Python 脚本、转换文件、安装依赖等。" +
 				"命令默认最多运行 120 秒（timeout 最多 600）。输出过长时只保留开头和结尾。",
 			Parameters: agent.ObjectSchema(agent.Schema{
@@ -70,7 +89,7 @@ func (r *Run) tools() []*agent.Tool {
 			Execute:    r.bash,
 		},
 		{
-			Name: "view", Label: Labels["view"],
+			Name: "view", Label: "查看文件", Kind: tooldesc.KindRead, Summary: pathSummary,
 			Description: "查看沙箱里的文件或目录。目录列出两层内容；文本文件带行号显示，可以用 view_range 只看一部分；" +
 				"图片（png、jpg、gif、webp）会直接给你看。Office 文件和 PDF 不能直接看，先用 bash 转成文本或图片。",
 			Parameters: agent.ObjectSchema(agent.Schema{
@@ -80,7 +99,7 @@ func (r *Run) tools() []*agent.Tool {
 			Execute: r.view,
 		},
 		{
-			Name: "create_file", Label: Labels["create_file"],
+			Name: "create_file", Label: "写文件", Kind: tooldesc.KindWrite, Summary: pathSummary,
 			Description: "在沙箱里新建或覆盖一个文本文件（比如脚本），目录不存在会自动创建。",
 			Parameters: agent.ObjectSchema(agent.Schema{
 				"path":      agent.StringProp("文件路径，相对路径从 /workspace 算起"),
@@ -90,7 +109,7 @@ func (r *Run) tools() []*agent.Tool {
 			Execute:    r.createFile,
 		},
 		{
-			Name: "str_replace", Label: Labels["str_replace"],
+			Name: "str_replace", Label: "修改文件", Kind: tooldesc.KindWrite, Summary: pathSummary,
 			Description: "把沙箱里一个文本文件中的一段文字替换成另一段。old_str 必须在文件里只出现一次，要带上足够的上下文。",
 			Parameters: agent.ObjectSchema(agent.Schema{
 				"path":    agent.StringProp("文件路径"),
@@ -101,7 +120,7 @@ func (r *Run) tools() []*agent.Tool {
 			Execute:    r.strReplace,
 		},
 		{
-			Name: "present_files", Label: Labels["present_files"],
+			Name: "present_files", Label: "交付文件", Kind: tooldesc.KindDeliver, Summary: filesSummary,
 			Description: "把 /workspace/outputs/ 里做好的文件交给员工：回复结束后，飞书里会发出这些文件，网页上会显示在回复下面。" +
 				"员工只会收到用它交付的文件。交员工真正需要的成品（比如最终的 PPT），一次最多 10 个。",
 			Parameters: agent.ObjectSchema(agent.Schema{

@@ -98,7 +98,9 @@
 
 | 术语 | 含义 | 代码 | 不用 |
 | --- | --- | --- | --- |
-| 工具 | 模型可调用的函数 | `agent.Tool` | — |
+| 工具 | 模型可调用的函数，自带给人看的名称、类别和摘要 | `agent.Tool` | — |
+| 类别 | 工具做的是哪一类事：搜索、读取、发送、写入、执行命令、定时任务、交付文件；决定图标和形象的动作 | `tooldesc.Kind` | 类型（指工具时） |
+| 摘要 | 一次工具调用的参数写成的一句话，例如搜索词、文件名 | `agent.ToolMeta` | — |
 | 工具定义 | 一个通用工具或飞书工具的名称、说明、执行规则和构建方法 | `tools.Definition` | — |
 | 通用工具 | Orvia 自带、不依赖其他系统的工具 | `tools.General` | 内置工具 |
 | 飞书工具 | Orvia 自带、用员工关联的飞书账号或机器人访问飞书的工具 | `tools.Feishu`、`tool_settings` | 工具包 |
@@ -106,8 +108,8 @@
 | 确认 | 有副作用工具执行前请发起人同意 | `pending_actions` | 审批 |
 | 技能 | 带 `SKILL.md` 的文件夹（Agent Skills 格式） | `skills` | — |
 | 名片 | 技能的中文介绍 | `skills.profile` | 画像 |
-| 电脑 | 智能体使用沙箱的能力（产品文字） | `tools.Computer` | — |
-| 可视化表达 | 回复里帮助理解的图形、图表和控件 | `tools.Visuals`、`features/visuals` | 交互界面、卡片、小程序 |
+| 电脑 | 智能体使用沙箱的能力（产品文字） | `agents.computer_enabled` | — |
+| 可视化表达 | 回复里帮助理解的图形、图表和控件 | `agents.visuals`、`features/visuals` | 交互界面、卡片、小程序 |
 | 沙箱 | 电脑背后的隔离环境（技术文字） | `sandboxes` | 容器、虚拟机 |
 | 规格 | 管理员为沙箱模板起名后的选项 | `sandbox` 设置中的 specs | 套餐 |
 | 附件 | 员工发来的文件 | `user_messages.attachments`、`files.source = 'input'`、`inputs/` | 输入文件 |

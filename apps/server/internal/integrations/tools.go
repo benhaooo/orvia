@@ -49,28 +49,33 @@ func (h *Service) toolGroups(ctx context.Context) ([]toolGroup, error) {
 	return out, nil
 }
 
-// giveReadingTools 给回复飞书消息的智能体勾上只读的飞书工具；它已经有飞书工具时不动，那是管理员自己选的。
-func giveReadingTools(ctx context.Context, q *query.Queries, agentID string) error {
-	p := query.GiveToolsUnlessAnyParams{ID: agentID}
+// giveDefaultTools 给回复飞书消息的智能体勾上默认的飞书工具；它已经有飞书工具时不动，那是管理员自己选的。
+func giveDefaultTools(ctx context.Context, q *query.Queries, agentID string) error {
+	p := query.AddAgentToolsUnlessAnyParams{AgentID: agentID, Tools: tools.Defaults(tools.Feishu)}
 	for _, t := range tools.Feishu {
 		p.AnyOf = append(p.AnyOf, t.Name)
-		if t.ReadOnly {
-			p.Names = append(p.Names, t.Name)
-		}
 	}
-	return q.GiveToolsUnlessAny(ctx, p)
+	return q.AddAgentToolsUnlessAny(ctx, p)
 }
 
-// SaveTool 保存管理员对一个飞书工具的设置。
-func (h *Service) SaveTool(ctx context.Context, name string, enabled bool, note string) (*Detail, error) {
+// ToolInput 是管理员对一个飞书工具的设置；没有传的字段不改。
+type ToolInput struct {
+	Enabled *bool   `json:"enabled"`
+	Note    *string `json:"note"`
+}
+
+func (h *Service) SaveTool(ctx context.Context, name string, in ToolInput) (*Detail, error) {
 	if !slices.ContainsFunc(tools.Feishu, func(d tools.Definition) bool { return d.Name == name }) {
 		return nil, apperr.ErrNotFound
 	}
-	note = strings.TrimSpace(note)
-	if utf8.RuneCountInString(note) > 1000 {
-		return nil, apperr.Invalidf("补充说明最多 1000 字")
+	if in.Note != nil {
+		note := strings.TrimSpace(*in.Note)
+		if utf8.RuneCountInString(note) > 1000 {
+			return nil, apperr.Invalidf("补充说明最多 1000 字")
+		}
+		in.Note = &note
 	}
-	if err := h.q.SaveToolSetting(ctx, query.SaveToolSettingParams{Tool: name, Enabled: enabled, Note: note}); err != nil {
+	if err := h.q.SaveToolSetting(ctx, query.SaveToolSettingParams{Tool: name, Enabled: in.Enabled, Note: in.Note}); err != nil {
 		return nil, err
 	}
 	return h.Feishu(ctx)

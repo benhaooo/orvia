@@ -53,7 +53,7 @@ func newCompany(t *testing.T, model *fakeModel, onOrder func()) *company {
 	t.Helper()
 	f := fixture(t)
 	f.exec("update conversations set kind='web' where id=$1", f.conv)
-	f.exec(`update agents set tools='["web_search","computer","demo__look","demo__order"]' where id=$1`, f.agent)
+	f.exec("update agents set web_search=true, computer_enabled=true where id=$1", f.agent)
 
 	llm := httptest.NewServer(model)
 	t.Cleanup(llm.Close)
@@ -62,6 +62,7 @@ func newCompany(t *testing.T, model *fakeModel, onOrder func()) *company {
 	demo := f.id("insert into connectors(slug,name,url,transport) values('demo','示例',$1,'streamable') returning id", fakeTools(t, onOrder))
 	f.exec(`insert into connector_tools(connector_id,name,key,label,enabled,read_only,confirm,meta) values
  ($1,'look','demo__look','查看',true,true,false,'{"kind":"read","summary":"system"}'),($1,'order','demo__order','下单',true,false,true,'{}')`, demo)
+	f.exec("insert into agent_tools(agent_id,tool,connector_id) select $1, key, connector_id from connector_tools", f.agent)
 
 	box := crypto.New("test")
 	fs := feishu.NewService(f.pool, box)
@@ -282,10 +283,16 @@ func TestPushesAndSnapshotsAgree(t *testing.T) {
 		"回复：我先上网查一下。", "工具：联网搜索报告", "回复：再看两个系统。",
 		"工具：示例 · 查看财务", "工具：示例 · 查看销售", "工具：示例 · 下单", "确认：done", "工具：示例 · 查看✗",
 		"员工：加上结论",
-		"回复：开始写。", "工具：写文件", "工具：写文件", "工具：交付文件", "工具：整理上下文",
+		"回复：开始写。", "工具：写文件outputs/报告.txt", "工具：写文件outputs/附录.txt", "工具：交付文件报告.txt、附录.txt", "工具：整理上下文",
 		"工具：示例 · 查看复核",
 		"回复：写好了，一共两个文件，请查收。", "成品：报告.txt附录.txt",
 	)
+
+	var audited string
+	if err := c.pool.QueryRow(t.Context(), `select string_agg(l.summary, ' ' order by l.summary collate "C") from audit_logs l
+ join connectors c on c.id = l.connector_id where l.label = '示例 · 查看'`).Scan(&audited); err != nil || audited != " 复核 财务 销售" {
+		t.Errorf("audited %q %v", audited, err)
+	}
 }
 
 // 群聊里，回复途中有人取消了等待的消息，有人还在等；飞书的附件在回复时才下载。
@@ -416,7 +423,9 @@ func TestFeishuToolsInARun(t *testing.T) {
 		{blocks: []block{textBlock("存", "好了")}},
 	}}
 	c := newCompany(t, model, nil)
-	c.exec(`update agents set tools='["save_to_feishu","demo__look","computer","search_docs","current_time"]' where id=$1`, c.agent)
+	c.exec("update agents set web_search=false where id=$1", c.agent)
+	c.exec("delete from agent_tools where tool='demo__order'")
+	c.exec("insert into agent_tools(agent_id,tool) select $1, unnest(array['save_to_feishu','search_docs','current_time'])", c.agent)
 	c.exec("update connectors set instructions='订单号以 S 开头'")
 	box := crypto.New("test")
 	c.worker.Auth = feishu.NewUserAuth(c.pool, box, c.worker.Feishu, "", nil)
@@ -425,7 +434,7 @@ func TestFeishuToolsInARun(t *testing.T) {
 	c.send("写份报告，存到我的云空间")
 	c.work()
 
-	c.agree("员工：写份报告，存到我的云空间", "工具：写文件", "工具：飞书 · 存到云空间outputs/报告.txt", "工具：飞书 · 存到云空间草稿.txt✗", "回复：存好了")
+	c.agree("员工：写份报告，存到我的云空间", "工具：写文件outputs/报告.txt", "工具：飞书 · 存到云空间outputs/报告.txt", "工具：飞书 · 存到云空间草稿.txt✗", "回复：存好了")
 	if got := strings.Join(model.tools, " "); got != "current_time search_docs save_to_feishu demo__look bash view create_file str_replace present_files" {
 		t.Errorf("tools = %s", got)
 	}

@@ -31,7 +31,7 @@ func TestStatsCountRunsByEntry(t *testing.T) {
 			for range 2 {
 				one(`insert into user_messages (conversation_id, user_id, user_name, text, via, status, run_id, after_seq) values ($1, $2, '甲', '问', 'web', 'accepted', $3, 0) returning id`, conv, user, run)
 			}
-			one(`insert into audit_logs (run_id, user_id, agent_id, tool) values ($1, $2, $3, 't') returning id`, run, user, agent)
+			one(`insert into audit_logs (run_id, user_id, agent_id, tool, label, summary) values ($1, $2, $3, 't', '', '') returning id`, run, user, agent)
 		}
 		one(`insert into user_messages (conversation_id, user_id, user_name, text, via, status) values ($1, $2, '甲', '等着', 'web', 'pending') returning id`, conv, user)
 		one(`insert into user_messages (conversation_id, user_id, user_name, text, via, status) values ($1, $2, '甲', '', 'feishu', 'unsupported') returning id`, conv, user)

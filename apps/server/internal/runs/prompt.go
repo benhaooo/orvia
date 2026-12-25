@@ -1,6 +1,7 @@
 package runs
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"time"
@@ -21,8 +22,15 @@ const DefaultSystemPrompt = `你是企业内部的办公助手，帮员工查资
 - 发消息之类会影响别人的操作，只在用户明确要求时做；系统会先让用户确认，确认前不要说已经发了。
 - 不确定的事情直接说不知道。`
 
-// 默认智能体的通用工具列表；首次接入飞书时，回复飞书消息的智能体会加上只读的飞书工具。
-var DefaultTools = []string{"current_time", "create_scheduled_task", "list_scheduled_tasks", "manage_scheduled_task"}
+// 智能体打开「联网搜索」时拼到系统提示词末尾。
+const webSearchPrompt = "\n\n## 联网搜索\n\n公开信息（新闻、价格、政策、行业数据、产品资料等）优先联网搜索；公司内部的资料、流程、文档用接入系统的工具查。" +
+	"分不清时先查内部，再联网补充。回答里附上出处。\n"
+
+// 智能体打开「可视化表达」、又是网页对话时，拼到系统提示词末尾：教模型在回复里写 ```ui 代码块，网页把它画成流程图、图表、步骤等，也可以带能操作的控件。
+// 它不是工具：源码是回复文字的一部分，编译和运行都在员工的浏览器里（apps/web/src/features/visuals）。前端测试会编译其中的示例，语法改了两边要一致。
+//
+//go:embed visuals.md
+var visualsPrompt string
 
 var shanghai = func() *time.Location {
 	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {

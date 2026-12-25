@@ -51,7 +51,7 @@ export function Specs({ settings }: { settings: SandboxSettings }) {
   const users = (template: string) =>
     (agents ?? []).filter(
       (a) =>
-        a.tools.includes("computer") &&
+        a.computerEnabled &&
         (a.computer?.spec && specs.some((s) => s.template === a.computer?.spec)
           ? a.computer.spec
           : settings.template) === template,

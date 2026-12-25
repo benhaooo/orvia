@@ -43,7 +43,7 @@ function Tool({ t, agents }: { t: FeishuToolUse; agents: Agent[] }) {
 
   function toggle(enabled: boolean) {
     saveTool.mutate(
-      { name: t.name, enabled, note: t.note },
+      { name: t.name, enabled },
       {
         onSuccess: () => toast(enabled ? `已打开「${t.label}」` : `已关闭「${t.label}」`),
         onError: failed,
@@ -139,7 +139,7 @@ function Note({ t }: { t: FeishuToolUse }) {
           loading={save.isPending}
           onClick={() =>
             save.mutate(
-              { name: t.name, enabled: t.enabled, note: draft },
+              { name: t.name, note: draft },
               {
                 onSuccess: () => {
                   setDraft(null);

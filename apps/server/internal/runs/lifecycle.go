@@ -89,42 +89,42 @@ func (w *Worker) activity(ctx context.Context, r *run, data map[string]any) {
 	}
 }
 
-func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, describe Describe) error {
+func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message) error {
 	var userID *string
 	if m.Role == agent.RoleUser {
 		userID = &r.UserID
 	}
 	var audits []query.InsertAuditParams
-	audit := func(tool string, argsOf map[string]any, output string, isError bool, ms *int32) error {
-		args, err := json.Marshal(argsOf)
+	audit := func(call agent.Block, output string, isError bool, ms *int32) error {
+		args, err := json.Marshal(call.Arguments)
 		if err != nil {
 			return err
 		}
 		out := []rune(output)
 		text := string(out[:min(len(out), 20_000)])
-		audits = append(audits, query.InsertAuditParams{RunID: &r.ID, UserID: &r.UserID, AgentID: &r.AgentID, Tool: tool, Args: args, Output: &text, IsError: isError, DurationMs: ms})
+		audits = append(audits, query.InsertAuditParams{
+			RunID: &r.ID, UserID: &r.UserID, AgentID: &r.AgentID, Tool: call.Name, Label: call.Meta.Label, Summary: call.Meta.Summary,
+			ConnectorID: call.Meta.ConnectorID, Args: args, Output: &text, IsError: isError, DurationMs: ms,
+		})
 		return nil
 	}
 	switch m.Role {
 	case agent.RoleAssistant:
-		calls := map[string]map[string]any{}
-		for i := range m.Content {
-			b := &m.Content[i]
+		// 服务端搜索没有单独的工具结果消息，在这里记审计。
+		calls := map[string]agent.Block{}
+		for _, b := range m.Content {
 			switch b.Type {
-			case "toolCall", agent.BlockServerToolCall:
-				meta := describe(b.Name).meta(b.Arguments)
-				b.Meta = &meta
-				calls[b.ID] = b.Arguments
+			case agent.BlockServerToolCall:
+				calls[b.ID] = b
 			case agent.BlockServerToolResult:
-				// 服务端搜索没有单独的工具结果消息，在这里记审计。
-				if err := audit(b.Name, calls[b.ID], b.Text, b.IsError, nil); err != nil {
+				if err := audit(calls[b.ID], b.Text, b.IsError, nil); err != nil {
 					return err
 				}
 			}
 		}
 	case agent.RoleToolResult:
 		ms := int32(m.DurationMs)
-		if err := audit(m.ToolName, m.ToolArgs, m.Content[0].Text, m.IsError, &ms); err != nil {
+		if err := audit(m.Call, m.Content[0].Text, m.IsError, &ms); err != nil {
 			return err
 		}
 	}

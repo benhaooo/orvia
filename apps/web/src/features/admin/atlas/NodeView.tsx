@@ -5,6 +5,7 @@ import {
   Clock,
   Database,
   Doc,
+  Folder,
   Globe,
   Mail,
   Message,
@@ -18,6 +19,7 @@ import type { LNode } from "./layout";
 
 export const ICONS: Record<string, (p: { className?: string }) => ReactNode> = {
   doc: Doc,
+  folder: Folder,
   message: Message,
   users: Users,
   monitor: Monitor,

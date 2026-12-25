@@ -45,8 +45,8 @@ where id = @id;
 insert into messages (conversation_id, run_id, seq, role, user_id, data) values ($1, $2, $3, $4, $5, $6);
 
 -- name: InsertAudit :exec
-insert into audit_logs (run_id, user_id, agent_id, tool, args, output, is_error, duration_ms)
-values ($1, $2, $3, $4, $5, $6, $7, $8);
+insert into audit_logs (run_id, user_id, agent_id, tool, label, summary, connector_id, args, output, is_error, duration_ms)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: CreatePendingAction :one
 insert into pending_actions (run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5) returning id;

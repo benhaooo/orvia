@@ -4,8 +4,7 @@ select sqlc.embed(c),
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.enabled) as enabled_tools,
   (select count(*)::int from connector_tools t where t.connector_id = c.id and t.removed_at is null and t.is_new) as new_tools,
   (select count(*)::int from connector_tokens k where k.connector_id = c.id) as grants,
-  (select count(*)::int from audit_logs l where l.created_at > now() - interval '7 days'
-     and l.tool in (select t.key from connector_tools t where t.connector_id = c.id)) as calls7d
+  (select count(*)::int from audit_logs l where l.connector_id = c.id and l.created_at > now() - interval '7 days') as calls7d
 from connectors c order by c.created_at;
 
 -- name: ConnectorByID :one
@@ -42,8 +41,8 @@ where id = @id and (status <> @status or status_detail is distinct from sqlc.nar
 -- name: SetConnectorToolsChanged :exec
 update connectors set tools_changed = @changed where id = @id;
 
--- name: DeleteConnector :one
-delete from connectors where id = $1 returning slug;
+-- name: DeleteConnector :execrows
+delete from connectors where id = $1;
 
 -- name: ConnectorsToCheck :many
 select * from connectors
@@ -73,11 +72,13 @@ where connector_id = @connector_id and name = @name;
 -- name: SeenConnectorTools :exec
 update connector_tools set is_new = false where connector_id = $1;
 
--- name: AllConnectorTools :many
-select t.connector_id, t.name, t.key, t.label, t.description, t.title, t.enabled, t.confirm, t.read_only, t.removed_at, t.meta,
-  c.name as connector_name, c.slug, c.auth, c.enabled as connector_enabled, c.status, c.template, c.icon_url
+-- name: OfferedConnectorTools :many
+-- 智能体可以勾选的连接器工具：管理员开着，服务端也没有下线。
+select t.connector_id, t.key, t.label, t.description, t.title, t.confirm,
+  c.name as connector_name, c.auth, c.enabled as connector_enabled, c.status, c.template, c.icon_url
 from connector_tools t join connectors c on c.id = t.connector_id
-order by c.created_at, t.created_at, t.name;
+where t.enabled and t.removed_at is null
+order by c.created_at, c.id, t.created_at, t.name;
 
 -- name: RunConnectorTools :many
 select t.name, t.key, t.label, t.description, t.note, t.input_schema, t.read_only, t.confirm, t.meta, sqlc.embed(c)
@@ -85,24 +86,23 @@ from connector_tools t join connectors c on c.id = t.connector_id
 where c.enabled and t.enabled and t.removed_at is null and t.key = any(@keys::text[])
 order by c.created_at, c.id, t.created_at, t.name;
 
--- name: RemoveToolsFromAgents :exec
-update agents set tools = coalesce((select jsonb_agg(x) from jsonb_array_elements_text(tools) x where not (x = any(@keys::text[]))), '[]'::jsonb),
-  updated_at = now()
-where tools ?| @keys::text[];
+-- name: ConnectorAgents :many
+select a.id, a.name, count(*)::int as tools
+from agent_tools t join agents a on a.id = t.agent_id
+where t.connector_id = @connector_id::uuid
+group by a.id order by a.created_at;
 
 -- name: ConnectorUsage :one
 select count(*)::int as calls, count(*) filter (where l.is_error)::int as errors, count(distinct l.user_id)::int as people
 from audit_logs l
-where l.created_at > now() - make_interval(days => @days::int)
-  and l.tool in (select t.key from connector_tools t where t.connector_id = @connector_id);
+where l.connector_id = @connector_id::uuid and l.created_at > now() - make_interval(days => @days::int);
 
 -- name: OverviewConnectors :one
 select coalesce(json_agg(d order by d.calls desc), '[]')::json from (
   select c.id, c.name, count(l.id)::int as calls, count(l.id) filter (where l.is_error)::int as errors,
          count(distinct l.user_id)::int as people
   from connectors c
-  left join audit_logs l on l.created_at > now() - make_interval(days => @days::int)
-    and l.tool in (select t.key from connector_tools t where t.connector_id = c.id)
+  left join audit_logs l on l.connector_id = c.id and l.created_at > now() - make_interval(days => @days::int)
   group by c.id, c.name
 ) d;
 

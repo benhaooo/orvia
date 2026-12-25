@@ -48,7 +48,8 @@ func execSQL(t *testing.T, pool *db.Pool, sql string, args ...any) {
 func queued(t *testing.T) (*Worker, query.UserMessage) {
 	t.Helper()
 	pool := dbtest.Pool(t)
-	ag := scalar(t, pool, `insert into agents(name,system_prompt,persona,tools) values ('a','p','{}','["current_time"]') returning id`)
+	ag := scalar(t, pool, `insert into agents(name,system_prompt,persona) values ('a','p','{}') returning id`)
+	execSQL(t, pool, `insert into agent_tools(agent_id,tool) values ($1,'current_time')`, ag)
 	user := scalar(t, pool, `insert into users(name) values ('甲') returning id`)
 	conv := scalar(t, pool, `insert into conversations(agent_id,kind,user_id) values ($1,'web',$2) returning id`, ag, user)
 	box := crypto.New("test")

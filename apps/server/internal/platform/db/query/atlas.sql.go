@@ -119,7 +119,7 @@ func (q *Queries) AtlasReplayRuns(ctx context.Context, days int32) (json.RawMess
 
 const atlasReplayTools = `-- name: AtlasReplayTools :one
 select coalesce(json_agg(d order by d.at), '[]')::json from (
-  select l.run_id as "runId", l.tool, not l.is_error as ok, l.created_at as at, l.duration_ms as ms
+  select l.run_id as "runId", l.tool, l.label, not l.is_error as ok, l.created_at as at, l.duration_ms as ms
   from audit_logs l
   where l.run_id in (select r.id from runs r where r.started_at > now() - make_interval(days => $1::int)
                      order by r.started_at desc limit 400)

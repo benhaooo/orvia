@@ -16,6 +16,7 @@ import (
 	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/clock"
+	"orvia/internal/platform/tooldesc"
 )
 
 var shanghai = func() *time.Location {
@@ -137,6 +138,24 @@ func (f *flexInt) UnmarshalJSON(b []byte) error {
 	n, err := strconv.ParseInt(s, 10, 64)
 	*f = flexInt(n)
 	return err
+}
+
+// searchSummary 例如：「报销」 · 我创建的 · 最近编辑。
+func searchSummary(args map[string]any) string {
+	var parts []string
+	if q := tooldesc.Text(args["query"]); q != "" {
+		parts = append(parts, "「"+q+"」")
+	}
+	if args["mine"] == true {
+		parts = append(parts, "我创建的")
+	}
+	switch args["sort"] {
+	case "recently_edited":
+		parts = append(parts, "最近编辑")
+	case "recently_opened":
+		parts = append(parts, "最近打开")
+	}
+	return strings.Join(parts, " · ")
 }
 
 func searchDocs(c *Context, d *Deps) *agent.Tool {
@@ -305,6 +324,14 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 			})
 		}),
 	}
+}
+
+func sendMessageSummary(args map[string]any) string {
+	to := "「" + tooldesc.Text(args["name"]) + "」"
+	if args["to"] == "group" {
+		return "群" + to
+	}
+	return to
 }
 
 func sendMessage(c *Context, d *Deps) *agent.Tool {
