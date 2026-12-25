@@ -170,9 +170,13 @@ func TestOneConfirmationForASegment(t *testing.T) {
 	l := &ledger{}
 	reads := make(chan struct{})
 	tools := batchTools(l)
-	tools["read"].Execute = func(_ context.Context, args json.RawMessage) (Result, error) {
-		reads <- struct{}{}
-		return Text("ok", nil)
+	read := tools["read"].Execute
+	tools["read"].Execute = func(ctx context.Context, args json.RawMessage) (Result, error) {
+		if strings.Contains(string(args), "r1") {
+			reads <- struct{}{}
+			return Text("ok", nil)
+		}
+		return read(ctx, args)
 	}
 	confirm := func(_ context.Context, c Confirmation) (func(int, bool, string), string, error) {
 		what := []string{"问"}
@@ -181,20 +185,19 @@ func TestOneConfirmationForASegment(t *testing.T) {
 		}
 		l.add(strings.Join(what, "") + "<" + c.AfterCallID)
 		if c.AfterCallID == "r2" {
-			// 只读的调用不等确认：员工还没答复，它们就已经在执行。
-			<-reads
+			// 排在前面的只读调用不等确认：员工还没答复，它就已经在执行。
 			<-reads
 		}
 		return func(i int, ok bool, shown string) { l.add(fmt.Sprintf("报告%d%v%s", i, ok, shown)) }, "", nil
 	}
-	// 两段：写之前的一起问，准备出错的不进卡片；写之后只剩一个，单独问。
+	// 两段：写之前的一起问，准备出错的不进卡片；写之后只剩一个，单独问。r2 排在发送后面，等它们都发完才读。
 	calls := []Block{
 		block("r1", "read"), block("a", "send"), block("x", "send"), block("f", "send"), block("p", "send"), block("b", "send"), block("r2", "read"),
 		block("w", "write"), block("c", "send"),
 	}
 	results, missing := execute(t.Context(), calls, tools, func(e Event) { l.add("开始" + e.ToolCallID) }, confirm)
 	const want = "开始r1 开始a 开始x 开始f 开始p 开始b 开始r2 问a发送af发送fp发送pb发送b<r2 " +
-		"发a 报告0true已发给a 发f 报告1false群已解散 发p 报告2false 发b 报告3true已发给b 开始w w 开始c 问c发送c<c 发c 报告0true已发给c"
+		"发a 报告0true已发给a 发f 报告1false群已解散 发p 报告2false 发b 报告3true已发给b r2 开始w w 开始c 问c发送c<c 发c 报告0true已发给c"
 	if got := l.take(); got != want {
 		t.Errorf("happened:\n%s\nwant:\n%s", got, want)
 	}
