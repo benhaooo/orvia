@@ -1,5 +1,7 @@
 package integrations
 
+import "orvia/internal/feishu"
+
 type Platform struct {
 	ID          string
 	Name        string
@@ -13,36 +15,17 @@ var Platforms = []Platform{
 	{"wecom", "企业微信", "在企业微信里使用同一个智能体。", false},
 }
 
-type Scope struct {
-	Scope    string `json:"scope"`
-	Label    string `json:"label"`
-	Required bool   `json:"required,omitempty"`
-}
-
-var AppScopes = []Scope{
-	{"im:message.p2p_msg:readonly", "读取用户发给机器人的单聊消息", true},
-	{"im:message.group_at_msg:readonly", "接收群聊中 @ 机器人的消息", true},
-	{"im:message:send_as_bot", "以应用的身份发消息", true},
-	{"im:message:update", "更新应用发送的消息（流式回复、确认卡片）", true},
-	{"im:chat:readonly", "获取机器人所在的群", true},
-	{"im:message.reactions:write_only", "给消息加表情回复（回复进行中又收到的消息，会加一个表情表示会一并处理，可选）", false},
-	{"im:resource", "上传、下载消息里的文件和图片（智能体收发文件时用，可选）", false},
-	{"im:message:readonly", "读取被回复的消息（群里回复文件并 @ 机器人时取文件，可选）", false},
-	{"contact:user.base:readonly", "获取用户姓名（可选）", false},
-}
-
-// SkillGroups 将 feishu.Pack 中的飞书工具按能力维度分组，供接入配置页展示。
-type SkillGroup struct {
-	ID          string
-	Name        string
-	Description string
-	Tools       []string
-}
-
-var Skills = []SkillGroup{
-	{"docs", "云文档与知识库", "按员工本人的权限搜索和阅读文档，看不到他本来看不到的内容。", []string{"search_docs", "read_doc"}},
-	{"chats", "群聊与消息", "读取员工所在群的聊天记录、帮员工给群或同事发消息（发之前要本人确认）。", []string{"list_my_chats", "read_chat", "send_message"}},
-	{"drive", "存到云空间", "把智能体做好的文件存到员工自己的飞书云空间（需要开启「电脑」）。", []string{"save_to_feishu"}},
+// AppScopes 是应用身份权限；员工授权的用户身份权限由开着的飞书工具决定，见 tools.FeishuScopes。
+var AppScopes = []feishu.Scope{
+	{Scope: "im:message.p2p_msg:readonly", Label: "读取用户发给机器人的单聊消息"},
+	{Scope: "im:message.group_at_msg:readonly", Label: "接收群聊中 @ 机器人的消息"},
+	{Scope: "im:message:send_as_bot", Label: "以应用的身份发消息"},
+	{Scope: "im:message:update", Label: "更新应用发送的消息（流式回复、确认卡片）"},
+	{Scope: "im:chat:readonly", Label: "获取机器人所在的群"},
+	{Scope: "im:message.reactions:write_only", Label: "给消息加表情回复（回复进行中又收到的消息，会加一个表情表示会一并处理，可选）"},
+	{Scope: "im:resource", Label: "上传、下载消息里的文件和图片（智能体收发文件时用，可选）"},
+	{Scope: "im:message:readonly", Label: "读取被回复的消息（群里回复文件并 @ 机器人时取文件，可选）"},
+	{Scope: "contact:user.base:readonly", Label: "获取用户姓名（可选）"},
 }
 
 type Event struct {

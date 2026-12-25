@@ -1,3 +1,5 @@
+import type { FeishuTool } from "../types";
+
 export type PlatformStatus =
   | "connected"
   | "attention"
@@ -45,28 +47,12 @@ export interface Check {
 interface Scope {
   scope: string;
   label: string;
-  required?: boolean;
 }
 
-interface SkillTool {
-  name: string;
-  label: string;
-  description: string;
-  identity: string;
-  sideEffect: boolean;
-  userScopes: string[];
-  /** 该工具在飞书连接器工具包中是否已启用。 */
-  on: boolean;
-  agents: { id: string; name: string; enabled: boolean }[];
+/** 飞书工具，带上近 30 天的调用次数。 */
+export interface FeishuToolUse extends FeishuTool {
   calls: number;
   errors: number;
-}
-
-export interface SkillGroup {
-  id: string;
-  name: string;
-  description: string;
-  tools: SkillTool[];
 }
 
 export type Edition = "feishu" | "lark";
@@ -83,7 +69,6 @@ export interface FeishuDetail {
   bot: Bot | null;
   checks: Check[];
   stats: FeishuStats | null;
-  skills: SkillGroup[];
   setup: {
     redirectUrl: string;
     appScopes: Scope[];
@@ -91,6 +76,9 @@ export interface FeishuDetail {
     events: { kind: string; name: string; key: string }[];
   };
   agents: { id: string; name: string }[];
-  /** 对应的飞书工具包连接器；未接入飞书前 id 为 null。 */
-  pack: { id: string | null; enabled: boolean };
+  /** 没有接入飞书时为空。 */
+  toolGroups: { name: string; description: string; tools: FeishuToolUse[] }[];
+  /** 给模型的飞书工具使用说明，和它的默认内容。 */
+  instructions: string;
+  defaultInstructions: string;
 }

@@ -84,7 +84,6 @@ func taskTarget(ctx context.Context, c *Context, d *Deps, deliverTo, groupName s
 
 func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
-		Name: "create_scheduled_task",
 		Description: "Create a task that runs on a schedule as the current user (with their permissions), e.g. a daily summary of a group chat. " +
 			"Results are kept on the web and can also be sent to Feishu. The user confirms before it is created.",
 		Parameters: agent.ObjectSchema(agent.Schema{
@@ -149,7 +148,6 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 
 func listScheduledTasks(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
-		Name:        "list_scheduled_tasks",
 		Description: "List the current user's scheduled tasks.",
 		Parameters:  agent.ObjectSchema(agent.Schema{}),
 		Execute: run(func(ctx context.Context, _ struct{}) (agent.Result, error) {
@@ -196,7 +194,6 @@ func lastRun(r *tasks.LastRun) string {
 
 func manageScheduledTask(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
-		Name:        "manage_scheduled_task",
 		Description: "Pause, resume, delete, or run now one of the current user's scheduled tasks. Only when the user asks.",
 		Parameters: agent.ObjectSchema(agent.Schema{
 			"name":   agent.StringProp("Task name (or part of it)"),

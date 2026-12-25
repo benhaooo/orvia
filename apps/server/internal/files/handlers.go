@@ -1,12 +1,12 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"time"
 
@@ -24,6 +24,8 @@ type Handlers struct {
 	Access   *access.Access
 	Feishu   *feishu.Service
 	Auth     *feishu.UserAuth
+	// 返回管理员是否开着「存到云空间」。
+	SaveToFeishu func(context.Context) (bool, error)
 }
 
 func (h *Handlers) Register(mux *http.ServeMux) {
@@ -165,11 +167,11 @@ func (h *Handlers) saveToFeishu(w http.ResponseWriter, r *http.Request, u *auth.
 	if _, err := h.Feishu.Current(); err != nil {
 		return httpx.BadRequest("还没有接入飞书")
 	}
-	on, err := h.Files.q.EnabledPackTools(ctx, feishu.PackKind)
+	on, err := h.SaveToFeishu(ctx)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(on, "save_to_feishu") {
+	if !on {
 		return httpx.BadRequest("管理员没有开启「存到云空间」")
 	}
 	needsAuth := func(why string) error {

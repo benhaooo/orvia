@@ -28,31 +28,6 @@ func (q *Queries) DeleteFeishuToken(ctx context.Context, userID string) error {
 	return err
 }
 
-const enabledPackTools = `-- name: EnabledPackTools :many
-select t.name from connector_tools t join connectors c on c.id = t.connector_id
-where c.kind = $1 and c.enabled and t.enabled and t.removed_at is null
-`
-
-func (q *Queries) EnabledPackTools(ctx context.Context, kind string) ([]string, error) {
-	rows, err := q.db.Query(ctx, enabledPackTools, kind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		items = append(items, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const feishuConnection = `-- name: FeishuConnection :one
 select state, error, updated_at, last_event_at from feishu_connection where app_id = $1
 `
@@ -203,22 +178,6 @@ update feishu_connection set last_event_at = now() where app_id = $1
 func (q *Queries) MarkFeishuEvent(ctx context.Context, appID string) error {
 	_, err := q.db.Exec(ctx, markFeishuEvent, appID)
 	return err
-}
-
-const packConnector = `-- name: PackConnector :one
-select id, enabled from connectors where kind = $1
-`
-
-type PackConnectorRow struct {
-	ID      string `json:"id"`
-	Enabled bool   `json:"enabled"`
-}
-
-func (q *Queries) PackConnector(ctx context.Context, kind string) (PackConnectorRow, error) {
-	row := q.db.QueryRow(ctx, packConnector, kind)
-	var i PackConnectorRow
-	err := row.Scan(&i.ID, &i.Enabled)
-	return i, err
 }
 
 const saveFeishuAccount = `-- name: SaveFeishuAccount :exec

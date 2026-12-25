@@ -65,11 +65,17 @@ type fakeModel struct {
 	mu      sync.Mutex
 	turns   []turn
 	summary int
+	// 最近一次请求里的系统提示词和工具。
+	system string
+	tools  []string
 }
 
 func (f *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		System string `json:"system"`
+		Tools  []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	var t turn
@@ -82,6 +88,10 @@ func (f *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		f.mu.Lock()
 		t, f.turns = f.turns[0], f.turns[1:]
+		f.system, f.tools = req.System, nil
+		for _, x := range req.Tools {
+			f.tools = append(f.tools, x.Name)
+		}
 		f.mu.Unlock()
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

@@ -32,7 +32,6 @@ type RunInfo struct {
 	RunID          string
 	UserID         string
 	Vision         bool
-	SaveToDrive    func(ctx context.Context, name string, data []byte) (string, error)
 	OnOutputs      func([]LiveOutput)
 }
 
@@ -274,6 +273,32 @@ func (r *Run) Finish(ctx context.Context) []files.File {
 		}
 	}
 	return presented
+}
+
+// ReadOutput 读取一个成品，同时存进文件库。
+func (r *Run) ReadOutput(ctx context.Context, raw string) (name string, data []byte, err error) {
+	sbx, err := r.open(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	f, err := r.output(ctx, sbx, raw, false)
+	return f.Name, f.Data, err
+}
+
+// output 把模型给的路径 raw 上的成品存进文件库；不在 outputs/ 里或不存在时，返回给模型看的说明。
+func (r *Run) output(ctx context.Context, sbx *Sandbox, raw string, delivered bool) (files.File, error) {
+	full := resolve(raw)
+	if !strings.HasPrefix(full, outputsDir+"/") {
+		return files.File{}, fmt.Errorf("%s 不在 %s/ 里：先把文件放进 outputs/", full, outputsDir)
+	}
+	f, err := r.keep(ctx, sbx, full, delivered)
+	if NotFound(err) {
+		return files.File{}, fmt.Errorf("%s 不存在", full)
+	}
+	if err != nil {
+		return files.File{}, friendly(err)
+	}
+	return f, nil
 }
 
 func (r *Run) keep(ctx context.Context, sbx *Sandbox, full string, delivered bool) (files.File, error) {

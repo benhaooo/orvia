@@ -56,10 +56,3 @@ update feishu_connection set last_event_at = now() where app_id = $1;
 
 -- name: FeishuConnection :one
 select state, error, updated_at, last_event_at from feishu_connection where app_id = $1;
-
--- name: EnabledPackTools :many
-select t.name from connector_tools t join connectors c on c.id = t.connector_id
-where c.kind = @kind and c.enabled and t.enabled and t.removed_at is null;
-
--- name: PackConnector :one
-select id, enabled from connectors where kind = @kind;

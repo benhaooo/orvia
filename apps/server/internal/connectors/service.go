@@ -74,9 +74,7 @@ func (s *Service) seal(cr credential) *string {
 }
 
 type View struct {
-	ID string `json:"id"`
-	// Kind 为 "mcp" 或内置工具包名称（如 "feishu"）；内置工具包无地址和凭据，不支持测试与删除。
-	Kind           string         `json:"kind"`
+	ID             string         `json:"id"`
 	Slug           string         `json:"slug"`
 	Name           string         `json:"name"`
 	Description    string         `json:"description"`
@@ -131,18 +129,10 @@ func hint(v string) string {
 
 func (s *Service) view(c query.Connector, withKey bool) View {
 	v := View{
-		ID: c.ID, Kind: c.Kind, Slug: c.Slug, Name: c.Name, Description: c.Description, Template: c.Template, URL: c.Url, Transport: c.Transport,
+		ID: c.ID, Slug: c.Slug, Name: c.Name, Description: c.Description, Template: c.Template, URL: c.Url, Transport: c.Transport,
 		Auth: c.Auth, Instructions: c.Instructions, TimeoutSeconds: c.TimeoutSeconds, Enabled: c.Enabled,
 		Status: c.Status, StatusDetail: c.StatusDetail, CheckedAt: c.CheckedAt, ToolsChanged: c.ToolsChanged, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 		IconURL: c.IconUrl,
-	}
-	if IsPack(&c) {
-		v.Status, v.StatusDetail = "ok", nil
-		if !s.packReady() {
-			detail := "还没有接入飞书，到「接入」里接好飞书应用后这些工具才能用"
-			v.Status, v.StatusDetail = "error", &detail
-		}
-		return v
 	}
 	cr := s.credential(&c)
 	switch c.Auth {
@@ -318,7 +308,7 @@ func validIconURL(raw string) (*string, error) {
 }
 
 func validSlug(slug string) bool {
-	return slugRe.MatchString(slug) && !strings.Contains(slug, "__") && !strings.HasSuffix(slug, "_") && !reserved[slug]
+	return slugRe.MatchString(slug) && !strings.Contains(slug, "__") && !strings.HasSuffix(slug, "_")
 }
 
 // validURL 限制公网地址必须使用 https，仅内网/私有部署地址允许明文 http。
@@ -522,17 +512,8 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (*Detail, err
 		_ = json.Unmarshal(c.Oauth, &r.oauth)
 	}
 	wasOAuth := c.Auth == AuthUserOAuth
-	if IsPack(c) {
-		// 内置工具包的地址、凭据与名称由系统托管，管理员仅可配置启停、使用说明和图标。
-		in = Input{Enabled: in.Enabled, Instructions: in.Instructions, IconURL: in.IconURL}
-		// 复用 apply 的通用校验逻辑：内置工具包本身无 MCP 地址与认证配置，校验时临时填充占位值，校验后再还原。
-		r.url, r.auth = "https://orvia.invalid", AuthNone
-	}
 	if err := s.apply(r, in); err != nil {
 		return nil, err
-	}
-	if IsPack(c) {
-		r.url, r.auth = c.Url, c.Auth
 	}
 	if _, err := s.q.UpdateConnector(ctx, query.UpdateConnectorParams{
 		ID: c.ID, Name: r.name, Description: r.description,
@@ -553,9 +534,6 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	c, err := s.get(ctx, id)
 	if err != nil {
 		return err
-	}
-	if IsPack(c) {
-		return apperr.Invalidf("「%s」跟着「接入」走，不能单独删除；不想用可以停用", c.Name)
 	}
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
@@ -648,22 +626,7 @@ func (s *Service) Test(ctx context.Context, id string, me Person) (*TestResult, 
 	if err != nil {
 		return nil, err
 	}
-	if IsPack(c) {
-		if !s.packReady() {
-			return &TestResult{Error: "还没有接入飞书"}, nil
-		}
-		if err := s.syncFeishuPack(ctx); err != nil {
-			return nil, err
-		}
-		return &TestResult{OK: true, Server: "Orvia", Tools: len(feishu.Pack)}, nil
-	}
 	return s.check(ctx, c, me, true)
-}
-
-// packReady 判断是否已接入内置工具包所依赖的外部平台。
-func (s *Service) packReady() bool {
-	_, err := s.feishu.Current()
-	return err == nil
 }
 
 func (s *Service) check(ctx context.Context, c *query.Connector, p Person, byPerson bool) (*TestResult, error) {
@@ -856,7 +819,6 @@ func (s *Service) headerFunc(c *query.Connector, p Person, needsAuth *atomic.Boo
 
 type CatalogGroup struct {
 	ID       string        `json:"id"`
-	Kind     string        `json:"kind"`
 	Slug     string        `json:"slug"`
 	Name     string        `json:"name"`
 	Template *string       `json:"template"`
@@ -890,7 +852,7 @@ func (s *Service) Catalog(ctx context.Context) ([]CatalogGroup, error) {
 		if !ok {
 			i = len(out)
 			index[t.ConnectorID] = i
-			out = append(out, CatalogGroup{ID: t.ConnectorID, Kind: t.Kind, Slug: t.Slug, Name: t.ConnectorName, Template: t.Template, IconURL: t.IconUrl, Auth: t.Auth, Enabled: t.ConnectorEnabled, Status: t.Status})
+			out = append(out, CatalogGroup{ID: t.ConnectorID, Slug: t.Slug, Name: t.ConnectorName, Template: t.Template, IconURL: t.IconUrl, Auth: t.Auth, Enabled: t.ConnectorEnabled, Status: t.Status})
 		}
 		desc := t.Description
 		if desc == "" {
@@ -915,7 +877,7 @@ func (s *Service) Labels(ctx context.Context) map[string]string {
 	return out
 }
 
-// Descs 按模型可见的工具键名索引连接器与内置工具包的工具描述元数据（类别与摘要参数）。
+// Descs 按模型可见的工具键名索引连接器工具的描述元数据（类别与摘要参数）。
 func (s *Service) Descs(ctx context.Context) map[string]tooldesc.Desc {
 	out := map[string]tooldesc.Desc{}
 	rows, err := s.q.AllConnectorTools(ctx)

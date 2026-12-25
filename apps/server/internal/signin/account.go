@@ -2,7 +2,6 @@ package signin
 
 import (
 	"context"
-	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -23,7 +22,7 @@ type Profile struct {
 		Available bool `json:"available"`
 		// 成员关联了当前飞书应用下的账号。
 		Linked bool `json:"linked"`
-		// 管理员已开启将文件保存至飞书云盘的能力。
+		// 管理员开着「存到云空间」。
 		SaveToDrive bool `json:"saveToDrive"`
 	} `json:"feishu"`
 }
@@ -36,11 +35,9 @@ func (s *Service) Profile(ctx context.Context, u *auth.User) (*Profile, error) {
 	a := &Profile{Email: u.Email, HasPassword: u.HasPassword, SSO: db.NilIfEmpty(linked.Sso)}
 	a.Feishu.Linked, a.Feishu.Available = linked.Feishu, s.Feishu()
 	if a.Feishu.Available {
-		on, err := s.q.EnabledPackTools(ctx, "feishu")
-		if err != nil {
+		if a.Feishu.SaveToDrive, err = s.SaveToFeishu(ctx); err != nil {
 			return nil, err
 		}
-		a.Feishu.SaveToDrive = slices.Contains(on, "save_to_feishu")
 	}
 	return a, nil
 }

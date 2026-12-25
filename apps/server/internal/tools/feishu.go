@@ -29,7 +29,6 @@ var weekdays = []string{"日", "一", "二", "三", "四", "五", "六"}
 
 func currentTime(_ *Context, _ *Deps) *agent.Tool {
 	return &agent.Tool{
-		Name:        "current_time",
 		Description: "Get the current date and time. Use it for questions about today, this week, deadlines, etc.",
 		Parameters:  agent.ObjectSchema(agent.Schema{"timeZone": agent.StringProp("IANA time zone, default Asia/Shanghai")}),
 		Execute: run(func(_ context.Context, p struct {
@@ -51,8 +50,8 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 	}
 }
 
-// AsUser 使用员工本人令牌执行 fn；若无可用令牌或已失效，则私聊发送授权卡片并返回明确错误提示，避免模型自行编造结果。
-func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
+// asUser 使用员工本人令牌执行 fn；若无可用令牌或已失效，则私聊发送授权卡片并返回明确错误提示，避免模型自行编造结果。
+func asUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
 	var zero T
 	if c.FeishuOpenID == "" || c.UserID == "" {
 		return zero, noFeishu(c, d)
@@ -143,7 +142,6 @@ func (f *flexInt) UnmarshalJSON(b []byte) error {
 func searchDocs(c *Context, d *Deps) *agent.Tool {
 	sortTypes := map[string]string{"relevance": "DEFAULT_TYPE", "recently_edited": "EDIT_TIME", "recently_opened": "OPEN_TIME"}
 	return &agent.Tool{
-		Name: "search_docs",
 		Description: "Search Feishu docs and wiki pages the current user can access, using the user's own permissions. Returns titles, links and snippets; use read_doc to read one. " +
 			"Can also list documents without a keyword, e.g. the user's own (mine) or recently edited/opened ones.",
 		Parameters: agent.ObjectSchema(agent.Schema{
@@ -190,7 +188,7 @@ func searchDocs(c *Context, d *Deps) *agent.Tool {
 					Total    int    `json:"total"`
 				} `json:"data"`
 			}
-			_, err = AsUser(ctx, c, d, func(token string) (struct{}, error) {
+			_, err = asUser(ctx, c, d, func(token string) (struct{}, error) {
 				return struct{}{}, cl.Do(ctx, feishu.Call{
 					Method: http.MethodPost, Path: "/open-apis/search/v2/doc_wiki/search", UserToken: token,
 					Body: map[string]any{"query": p.Query, "page_size": limit, "doc_filter": filter, "wiki_filter": filter},
@@ -240,7 +238,6 @@ var docURL = regexp.MustCompile(`/(docx|wiki|docs|sheets|base|file|mindnotes|sli
 
 func readDoc(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
-		Name:        "read_doc",
 		Description: "Read the text of a Feishu document (docx) or wiki page, with the current user's permissions.",
 		Parameters:  agent.ObjectSchema(agent.Schema{"url": agent.StringProp("Link to the Feishu doc or wiki page (as returned by search_docs or pasted by the user)")}, "url"),
 		Execute: run(func(ctx context.Context, p struct {
@@ -256,7 +253,7 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 			if err != nil {
 				return agent.Result{}, err
 			}
-			return AsUser(ctx, c, d, func(ut string) (agent.Result, error) {
+			return asUser(ctx, c, d, func(ut string) (agent.Result, error) {
 				if kind == "wiki" {
 					var node struct {
 						Data struct {
@@ -312,7 +309,6 @@ func readDoc(c *Context, d *Deps) *agent.Tool {
 
 func sendMessage(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
-		Name: "send_message",
 		Description: "Send a Feishu message, as the bot, to a group the bot is in or to a person. The user is shown the exact message and must confirm before it is sent. " +
 			"Only use it when the user asked for a message to be sent.",
 		Parameters: agent.ObjectSchema(agent.Schema{
@@ -374,7 +370,7 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					OpenID string `json:"open_id"`
 					Name   string `json:"name"`
 				}
-				people, err := AsUser(ctx, c, d, func(ut string) ([]person, error) {
+				people, err := asUser(ctx, c, d, func(ut string) ([]person, error) {
 					var res struct {
 						Data struct {
 							Users []person `json:"users"`

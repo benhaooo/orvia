@@ -25,6 +25,8 @@ type Service struct {
 	publicURL string
 	// 返回是否可用飞书登录（即存在已启用的飞书应用）。
 	Feishu func() bool
+	// 返回管理员是否开着「存到云空间」；飞书可用时才会调用。
+	SaveToFeishu func(context.Context) (bool, error)
 
 	mu        sync.Mutex
 	discovery map[string]cachedProvider
@@ -32,8 +34,10 @@ type Service struct {
 
 func New(pool *db.Pool, box *crypto.Box, sessions *auth.Sessions, publicURL string) *Service {
 	return &Service{
-		pool: pool, q: query.New(pool), box: box, sessions: sessions, publicURL: publicURL, Feishu: func() bool { return false },
-		discovery: map[string]cachedProvider{},
+		pool: pool, q: query.New(pool), box: box, sessions: sessions, publicURL: publicURL,
+		Feishu:       func() bool { return false },
+		SaveToFeishu: func(context.Context) (bool, error) { return false, nil },
+		discovery:    map[string]cachedProvider{},
 	}
 }
 

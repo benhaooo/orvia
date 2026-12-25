@@ -170,6 +170,23 @@ func (q *Queries) CreateAgent(ctx context.Context, arg CreateAgentParams) (Agent
 	return i, err
 }
 
+const giveToolsUnlessAny = `-- name: GiveToolsUnlessAny :exec
+update agents set tools = tools || to_jsonb($1::text[]), updated_at = now()
+where id = $2 and not (tools ?| $3::text[])
+`
+
+type GiveToolsUnlessAnyParams struct {
+	Names []string `json:"names"`
+	ID    string   `json:"id"`
+	AnyOf []string `json:"anyOf"`
+}
+
+// 智能体一个 @any_of 里的工具都没有时，给它加上 @names。
+func (q *Queries) GiveToolsUnlessAny(ctx context.Context, arg GiveToolsUnlessAnyParams) error {
+	_, err := q.db.Exec(ctx, giveToolsUnlessAny, arg.Names, arg.ID, arg.AnyOf)
+	return err
+}
+
 const hasAgents = `-- name: HasAgents :one
 select exists (select 1 from agents)::bool
 `

@@ -291,6 +291,27 @@
 - 第 7 步：可视化表达仍只用在网页对话，`web` 的定时任务也没有打开。
 - 第 8 步：定时任务的 run 因为缺授权而失败时，经 `Worker.deliver` 走现有的失败通知；`web` 的任务没有交付任务，授权卡片要另外发。
 
+### 第 6 步：飞书工具不再伪装成连接器（已完成）
+
+和本文的出入：
+
+- **给模型的顺序**：通用工具、飞书工具、连接器、电脑，前两类按定义的先后。以前飞书和连接器一起按创建时间排，飞书内部按名称排，通用工具按智能体保存的先后。`save_to_feishu` 以前排在电脑的工具后面，现在和其他飞书工具在一起。升级后每个会话的提示词缓存失效一次。
+- **「能不能用于定时任务」写成 `Attended`**（需要有人在对话）。是不是定时任务看 `tools.Context.Kind`，`connectors.ForRun` 不再另收参数。
+- **没有接入飞书时，接入页不显示「工具」页签**，因为使用说明存在 `feishu_app` 里。要开通的权限仍在「接入指南」里列出。
+- **开关立即生效**，补充说明和使用说明各有自己的保存按钮。每个飞书工具单独保存：`PUT /api/admin/integrations/feishu/tools/{name}`；使用说明用 `PUT …/feishu/instructions`，和默认内容相同时存 null。
+- **`feishu`、`files`、`signin` 不能依赖 `tools`**（会循环），「存到云空间开着没有」和授权范围由 `main` 传函数进去，背后都是 `tools.FeishuTools`。
+- **标识 `feishu` 不再保留**，可以用在普通连接器上，因为飞书工具没有前缀，不会撞名。
+- **概览的「连接器使用」不再有飞书**，飞书工具的次数在「工具」一栏和接入页里看。
+- **审计按飞书筛选**用 `GET /api/admin/audit?feishu=1`，包括已经关掉的工具。
+
+后面的步骤要注意：
+
+- 第 7 步：`Definition` 里已经有中文名、说明和 `tooldesc.Desc`，构建时由 `Definition.tool` 填进 `agent.Tool`，把类别和摘要也在这里填即可。通用工具除联网搜索外还没有填 `Desc`。
+- 第 7 步：`computer`、`web_search`、`visuals` 现在是没有 `build` 的定义，只当开关用。改成 `agents` 的字段后，从 `tools.General` 里删掉，`build` 就总是有值。
+- 第 7 步：`agents.tools` 改成关联表时，要改 `GiveToolsUnlessAny`（首次接入飞书）和 `RemoveToolsFromAgents`（删除连接器）。
+- 第 7 步：全景的资源清单（`atlas/catalog.go`）仍然手写飞书工具名，这一步只补上了 `save_to_feishu`。可以改用 `Definition.Group`。
+- 第 8 步：`Definition.Confirm` 只用来告诉管理员，真正询问的代码仍在各个工具里。改成先准备、再由执行循环询问时，以它为准即可。
+
 ### 第 9 步：谁能加入只有一条规则（已完成）
 
 本节列出的都已完成。和本文的出入：

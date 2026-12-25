@@ -416,7 +416,7 @@ function Group({
 }) {
   const names = g.tools.map((t) => t.name);
   const on = names.filter((n) => tools.includes(n)).length;
-  const [open, setOpen] = useState(!g.connector || on > 0);
+  const [open, setOpen] = useState(!g.mark || on > 0);
   const all = on === names.length;
   return (
     <Card className="overflow-hidden p-0">

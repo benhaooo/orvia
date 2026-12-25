@@ -18,7 +18,6 @@ import (
 
 var Labels = map[string]string{
 	"bash": "执行命令", "view": "查看文件", "create_file": "写文件", "str_replace": "修改文件", "present_files": "交付文件",
-	"save_to_feishu": "存到云空间",
 }
 
 const (
@@ -113,18 +112,6 @@ func (r *Run) tools() []*agent.Tool {
 			Execute:    r.presentFiles,
 		},
 	}
-	if r.info.SaveToDrive != nil {
-		list = append(list, &agent.Tool{
-			Name: "save_to_feishu", Label: Labels["save_to_feishu"],
-			Description: "把 /workspace/outputs/ 里的文件存到员工自己的飞书云空间（「我的空间」根目录），用员工本人的身份。" +
-				"只在员工要求存到云空间时用；单个文件最大 20 MB。",
-			Parameters: agent.ObjectSchema(agent.Schema{
-				"paths": agent.Schema{"type": "array", "items": agent.Schema{"type": "string"}, "description": "outputs/ 里的文件路径"},
-			}, "paths"),
-			Sequential: true,
-			Execute:    r.saveToFeishu,
-		})
-	}
 	for _, t := range list {
 		if t.Name == "view" {
 			continue
@@ -137,42 +124,6 @@ func (r *Run) tools() []*agent.Tool {
 		}
 	}
 	return list
-}
-
-func (r *Run) saveToFeishu(ctx context.Context, args json.RawMessage) (agent.Result, error) {
-	p, err := parse[struct {
-		Paths []string `json:"paths"`
-	}](args)
-	if err != nil {
-		return agent.Result{}, err
-	}
-	if len(p.Paths) == 0 || len(p.Paths) > maxDelivered {
-		return agent.Result{}, fmt.Errorf("paths 要有 1 到 %d 个文件", maxDelivered)
-	}
-	sbx, err := r.open(ctx)
-	if err != nil {
-		return agent.Result{}, err
-	}
-	var lines []string
-	for _, raw := range p.Paths {
-		full := resolve(raw)
-		if !strings.HasPrefix(full, outputsDir+"/") {
-			return agent.Result{}, fmt.Errorf("%s 不在 %s/ 里：先把文件放进 outputs/", full, outputsDir)
-		}
-		f, err := r.keep(ctx, sbx, full, false)
-		if NotFound(err) {
-			return agent.Result{}, fmt.Errorf("%s 不存在", full)
-		}
-		if err != nil {
-			return agent.Result{}, friendly(err)
-		}
-		link, err := r.info.SaveToDrive(ctx, f.Name, f.Data)
-		if err != nil {
-			return agent.Result{}, err
-		}
-		lines = append(lines, fmt.Sprintf("%s：%s", f.Name, link))
-	}
-	return agent.Result{Text: "已存到员工的飞书云空间：\n" + strings.Join(lines, "\n")}, nil
 }
 
 func (r *Run) bash(ctx context.Context, args json.RawMessage) (agent.Result, error) {
@@ -409,16 +360,9 @@ func (r *Run) presentFiles(ctx context.Context, args json.RawMessage) (agent.Res
 	}
 	var names []string
 	for _, raw := range p.Paths {
-		full := resolve(raw)
-		if !strings.HasPrefix(full, outputsDir+"/") {
-			return agent.Result{}, fmt.Errorf("%s 不在 %s/ 里：先把成品放进 outputs/ 再交付", full, outputsDir)
-		}
-		f, err := r.keep(ctx, sbx, full, true)
-		if NotFound(err) {
-			return agent.Result{}, fmt.Errorf("%s 不存在", full)
-		}
+		f, err := r.output(ctx, sbx, raw, true)
 		if err != nil {
-			return agent.Result{}, friendly(err)
+			return agent.Result{}, err
 		}
 		r.mu.Lock()
 		dup := false

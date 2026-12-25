@@ -19,7 +19,7 @@ func TestToolSequentialFollowsReadOnly(t *testing.T) {
 		{readOnly: true, confirm: false, want: false},
 	} {
 		r := query.RunConnectorToolsRow{Name: "t", Key: "crm__t", Label: "t", ReadOnly: c.readOnly, Confirm: c.confirm}
-		if got := (&Service{}).tool(l, r, &tools.Context{}, nil, false).Sequential; got != c.want {
+		if got := (&Service{}).tool(l, r, &tools.Context{}, nil).Sequential; got != c.want {
 			t.Errorf("readOnly=%v confirm=%v: Sequential = %v, want %v", c.readOnly, c.confirm, got, c.want)
 		}
 	}

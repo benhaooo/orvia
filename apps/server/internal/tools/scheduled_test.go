@@ -46,7 +46,7 @@ func TestCreateScheduledTaskDelivery(t *testing.T) {
 	hub := notify.New(pool)
 	go hub.Run(ctx)
 	acts := actions.New(pool, hub)
-	d := &Deps{Pool: pool, Feishu: fs, Auth: feishu.NewUserAuth(pool, box, fs, "https://orvia.test"), Actions: acts, Tasks: tasks.New(pool)}
+	d := &Deps{Pool: pool, Feishu: fs, Auth: feishu.NewUserAuth(pool, box, fs, "https://orvia.test", nil), Actions: acts, Tasks: tasks.New(pool)}
 	agentID := scalar(`insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
 	userID := scalar(`insert into users (name) values ('甲') returning id`)
 	conv := scalar(`insert into conversations (agent_id, kind, user_id) values ($1, 'web', $2) returning id`, agentID, userID)

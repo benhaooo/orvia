@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,13 +16,9 @@ import (
 	"orvia/internal/platform/clock"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/platform/tooldesc"
 	"orvia/internal/sandbox"
 	"orvia/internal/tools"
 )
-
-// 定时任务无人值守，无法等待确认；结果由交付任务统一发送。
-var unattendedExcluded = map[string]bool{"send_message": true, "create_scheduled_task": true, "manage_scheduled_task": true}
 
 const receivedEmoji = "OK"
 
@@ -72,15 +69,10 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	}
 	w.activity(bg, r, map[string]any{"type": "run", "userName": userName, "entry": kind})
 
-	if task != nil {
-		var kept []string
-		for _, n := range toolNames {
-			if !unattendedExcluded[n] {
-				kept = append(kept, n)
-			}
-		}
-		toolNames = kept
-	}
+	box := w.Sandbox.ForRun(ctx, sandbox.RunInfo{
+		ConversationID: r.ConversationID, RunID: r.ID, UserID: r.UserID, Vision: cfg.Vision,
+		OnOutputs: web.Outputs,
+	}, slices.Contains(toolNames, tools.Computer), ag.Skills, sandbox.ParseComputer(ag.Computer))
 	tc := &tools.Context{
 		RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
 		UserID: r.UserID, UserName: userName, FeishuOpenID: w.openID(ctx, r.UserID), Confirm: sink,
@@ -88,39 +80,26 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	if r.conv.ExternalID != nil {
 		tc.FeishuChatID = *r.conv.ExternalID
 	}
+	if box.Active() {
+		tc.Outputs = box
+	}
 	deps := &tools.Deps{Pool: w.Pool, Feishu: w.Feishu, Auth: w.Auth, Actions: w.Actions, Tasks: w.Tasks}
-	toolset := tools.Build(toolNames, tc, deps)
-	conn := w.Connectors.ForRun(ctx, tc, toolNames, task != nil, deps)
+	feishuTools, feishuGuide, err := tools.BuildFeishu(ctx, toolNames, tc, deps)
+	if err != nil {
+		return agent.RunResult{}, nil, err
+	}
+	conn := w.Connectors.ForRun(ctx, tc, toolNames, deps)
 	defer conn.Close()
-	toolset = append(toolset, conn.Tools...)
-	info := sandbox.RunInfo{
-		ConversationID: r.ConversationID, RunID: r.ID, UserID: r.UserID, Vision: cfg.Vision,
-		OnOutputs: web.Outputs,
-	}
-	// save_to_feishu 由 sandbox 包实现，但开关属于飞书工具包。是否挂上不看提问的人有没有关联飞书，群聊里换人发言工具列表才不变；
-	// 没关联的人用到时，AsUser 返回请他去关联的说明。
-	if conn.Granted["save_to_feishu"] {
-		info.SaveToDrive = func(ctx context.Context, name string, data []byte) (string, error) {
-			return tools.AsUser(ctx, tc, deps, func(token string) (string, error) {
-				return w.Feishu.SaveToDrive(ctx, token, name, data)
-			})
-		}
-	}
-	box := w.Sandbox.ForRun(ctx, info, slices.Contains(toolNames, tools.Computer), ag.Skills, sandbox.ParseComputer(ag.Computer))
-	toolset = append(toolset, box.Tools...)
+	external := slices.Concat(feishuTools, conn.Tools)
+	toolset := slices.Concat(tools.Build(toolNames, tc, deps), external, box.Tools)
+	guides := append([]tools.Guide{feishuGuide}, conn.Guides...)
 	labels := w.Connectors.Labels(ctx)
 	descs := w.Connectors.Descs(ctx)
 	describe := func(name string) ToolInfo {
-		info := ToolInfo{Label: tools.Label(name), Desc: descs[name]}
-		if name == tools.WebSearch {
-			info.Desc = tooldesc.Desc{Kind: tooldesc.KindRead, Summary: "query"}
+		if d := tools.Find(name); d != nil {
+			return ToolInfo{Label: d.FullLabel(), Desc: d.Desc}
 		}
-		if l, ok := labels[name]; ok {
-			info.Label = l
-		} else if l, ok := sandbox.Labels[name]; ok {
-			info.Label = l
-		}
-		return info
+		return ToolInfo{Label: cmp.Or(labels[name], sandbox.Labels[name], name), Desc: descs[name]}
 	}
 
 	say := func(m query.UserMessage) string {
@@ -139,7 +118,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	prompt := strings.Join(parts, "\n\n")
 
 	webSearch := slices.Contains(toolNames, tools.WebSearch)
-	system := ag.SystemPrompt + conn.Prompt + box.Prompt
+	system := ag.SystemPrompt + externalPrompt(external, guides) + box.Prompt
 	if webSearch {
 		system += tools.WebSearchPrompt
 	}
