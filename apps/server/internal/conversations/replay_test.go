@@ -3,6 +3,7 @@ package conversations
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -152,7 +153,8 @@ func (c *company) work() {
 	err := c.worker.Work(c.t.Context(), &river.Job[queue.MessagesArgs]{Args: queue.MessagesArgs{ConversationID: c.conv}})
 	close(done)
 	readers.Wait()
-	if err != nil {
+	// 还有别人的消息在等时，任务会要求马上再来一次。
+	if err != nil && !errors.Is(err, river.JobSnooze(0)) {
 		c.t.Fatal(err)
 	}
 }

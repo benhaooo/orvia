@@ -211,7 +211,8 @@ func (w *Worker) prepare(ctx context.Context, r *run) (err error) {
 		r.card = NewFeishuSink(w.Feishu, r.ID, *id)
 	}
 	if chat.Kind(r.conv.Kind) == chat.KindScheduled {
-		r.task, err = w.Tasks.OfConversation(ctx, r.ConversationID)
+		// 不随停止取消：这时停止要按「已停止」收尾，不能变成查询失败。
+		r.task, err = w.Tasks.OfConversation(context.WithoutCancel(ctx), r.ConversationID)
 	}
 	return err
 }
