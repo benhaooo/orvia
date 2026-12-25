@@ -53,12 +53,11 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 // AsUser 使用员工本人令牌执行 fn；若无可用令牌或已失效，则私聊发送授权卡片并返回明确错误提示，避免模型自行编造结果。
 func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
 	var zero T
-	if c.Feishu == nil || c.UserID == "" {
+	if c.FeishuOpenID == "" || c.UserID == "" {
 		return zero, noFeishu(c, d)
 	}
-	f := c.Feishu
 	ask := func(why string) (T, error) {
-		sent, err := d.Auth.SendCard(ctx, c.UserID, f.AppID, f.OpenID)
+		sent, err := d.Auth.SendCard(ctx, c.UserID, c.FeishuOpenID)
 		if err != nil {
 			return zero, fmt.Errorf("%s。给他发授权卡片失败：%w。请告诉用户需要先授权机器人使用他的飞书身份。不要编造结果。", why, err)
 		}
@@ -74,7 +73,7 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 		}
 		return zero, fmt.Errorf("%s。%s。请告诉用户：点卡片里的「去授权」完成授权后，再问一次就可以了。不要编造结果。", why, where)
 	}
-	token, err := d.Auth.AccessToken(ctx, c.UserID, f.AppID)
+	token, err := d.Auth.AccessToken(ctx, c.UserID)
 	if errors.Is(err, feishu.ErrNeedsAuthorization) {
 		return ask("用户还没有授权机器人使用他的飞书身份")
 	}
@@ -86,7 +85,7 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 		if code == feishu.CodeScopeMissing {
 			return ask("用户的授权里缺少这项权限，需要补授权一次（如果补授权后还是不行，是管理员还没在飞书开放平台开通这项用户身份权限）")
 		}
-		_ = d.Auth.Forget(ctx, c.UserID, f.AppID, false)
+		_ = d.Auth.Forget(ctx, c.UserID, false)
 		return ask("用户的授权已失效，需要重新授权")
 	}
 	return out, err
@@ -105,10 +104,10 @@ func noFeishu(c *Context, d *Deps) error {
 }
 
 func client(c *Context, d *Deps) (*feishu.Client, error) {
-	if c.Feishu == nil {
+	if c.FeishuOpenID == "" {
 		return nil, noFeishu(c, d)
 	}
-	return d.Feishu.Client(c.Feishu.AppID)
+	return d.Feishu.Client()
 }
 
 const maxDocChars = 30_000
@@ -167,7 +166,7 @@ func searchDocs(c *Context, d *Deps) *agent.Tool {
 			}
 			filter := map[string]any{}
 			if p.Mine {
-				filter["creator_ids"] = []string{c.Feishu.OpenID}
+				filter["creator_ids"] = []string{c.FeishuOpenID}
 			}
 			if st := sortTypes[p.Sort]; p.Sort != "" && p.Sort != "relevance" && st != "" {
 				filter["sort_type"] = st
@@ -325,11 +324,10 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 			Text string `json:"text"`
 		},
 		) (agent.Result, error) {
-			if c.Feishu == nil || c.UserID == "" {
+			if c.UserID == "" {
 				return agent.Result{}, noFeishu(c, d)
 			}
-			f := c.Feishu
-			cl, err := d.Feishu.Client(f.AppID)
+			cl, err := client(c, d)
 			if err != nil {
 				return agent.Result{}, err
 			}
@@ -426,7 +424,7 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 			default:
 				return agent.Text("确认状态已变更，请重新发起操作。", map[string]any{"decision": decision})
 			}
-			messageID, err := d.Feishu.SendText(context.WithoutCancel(ctx), f.AppID, toType, toID, text)
+			messageID, err := d.Feishu.SendText(context.WithoutCancel(ctx), toType, toID, text)
 			if err != nil {
 				why := err.Error()
 				if feishu.Code(err) == 230002 {

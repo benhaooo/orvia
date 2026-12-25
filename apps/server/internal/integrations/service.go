@@ -1,14 +1,16 @@
 package integrations
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/feishu"
 	"orvia/internal/platform/apperr"
@@ -26,66 +28,35 @@ type Service struct {
 	box       *crypto.Box
 	notify    notify.Notifier
 	publicURL string
-
-	mu     sync.Mutex
-	probes map[string]probe
 }
 
 func New(pool *db.Pool, f *feishu.Service, box *crypto.Box, n notify.Notifier, publicURL string) *Service {
-	return &Service{pool: pool, q: query.New(pool), feishu: f, box: box, notify: n, publicURL: publicURL, probes: map[string]probe{}}
+	return &Service{pool: pool, q: query.New(pool), feishu: f, box: box, notify: n, publicURL: publicURL}
 }
 
-type probe struct {
-	at  time.Time
-	bot *feishu.Bot
-	err string
-}
-
-const probeTTL = time.Minute
-
-type channel struct {
-	query.Channel
-	Settings feishu.ChannelSettings
-}
-
-func (h *Service) channel(ctx context.Context) (*channel, error) {
-	row, err := h.q.FeishuChannel(ctx)
+// app 返回库里的飞书应用；还没接入时返回 nil。
+func (h *Service) app(ctx context.Context) (*query.FeishuApp, error) {
+	row, err := h.q.FeishuApp(ctx)
 	if db.NoRows(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	c := &channel{Channel: row}
-	_ = json.Unmarshal(row.Settings, &c.Settings)
-	return c, nil
-}
-
-// edition 返回已接入应用的版本；还没接入时默认国内版。
-func (c *channel) edition() string {
-	if c == nil {
-		return feishu.EditionFeishu
-	}
-	return c.Settings.Edition
+	return &row, nil
 }
 
 func (h *Service) List(ctx context.Context) (map[string]any, error) {
-	ch, err := h.channel(ctx)
+	detail, err := h.Feishu(ctx)
 	if err != nil {
 		return nil, err
-	}
-	var detail *Detail
-	if ch != nil {
-		if detail, err = h.Feishu(ctx); err != nil {
-			return nil, err
-		}
 	}
 	platforms := make([]map[string]any, len(Platforms))
 	for i, p := range Platforms {
 		m := map[string]any{"id": p.ID, "name": p.Name, "description": p.Description, "available": p.Available, "status": "unavailable", "bot": nil, "stats": nil}
 		if p.ID == "feishu" {
 			m["status"] = "not_configured"
-			if detail != nil {
+			if detail.Configured {
 				m["status"], m["bot"], m["stats"] = overall(detail.Checks), detail.Bot, detail.Stats
 			}
 		}
@@ -121,7 +92,7 @@ type agentRow struct {
 }
 
 func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
-	ch, err := h.channel(ctx)
+	app, err := h.app(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -157,29 +128,22 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 		userScopes[i] = Scope{Scope: sc, Label: feishu.ScopeLabels[sc], Required: true}
 	}
 	setup := map[string]any{"redirectUrl": h.publicURL + "/api/feishu/oauth/callback", "appScopes": AppScopes, "userScopes": userScopes, "events": Events}
-	if ch == nil {
+	if app == nil {
 		return &Detail{Configured: false, Checks: []check{}, Skills: skills(agents, enabled, nil), Setup: setup, Agents: agentList, Pack: pack}, nil
 	}
 
-	hasSecret := ch.Secret != nil
-	var bot *feishu.Bot
-	probeErr := "还没有填写 App Secret"
-	if hasSecret {
-		bot, probeErr = h.cachedProbe(ctx, ch.AppID)
-	}
-	conn, lastEvent, err := feishu.ReadStatus(ctx, h.q, ch.AppID)
+	bot, probeErr := h.feishu.Bot(ctx)
+	conn, lastEvent, err := feishu.ReadStatus(ctx, h.q, app.AppID)
 	if err != nil {
 		return nil, err
 	}
-	st, err := h.q.FeishuStats(ctx, ch.AppID)
+	st, err := h.q.FeishuStats(ctx)
 	if err != nil {
 		return nil, err
 	}
 	stats := map[string]any{"authorized": st.Authorized, "linked": st.Linked, "runs7d": st.Runs7d, "people7d": st.People7d, "groups": nil}
-	if ch.Enabled && bot != nil {
-		if _, err := h.feishu.Client(ch.AppID); err == nil {
-			stats["groups"] = len(h.feishu.BotChats(ctx, ch.AppID))
-		}
+	if app.Enabled && bot != nil {
+		stats["groups"] = len(h.feishu.BotChats(ctx))
 	}
 	usages, err := h.q.ToolStats(ctx, 30)
 	if err != nil {
@@ -195,9 +159,9 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 	if bot != nil {
 		checks = append(checks, check{"credentials", "应用凭证", "ok", "已连接机器人「" + bot.Name + "」"})
 	} else {
-		checks = append(checks, check{"credentials", "应用凭证", "error", probeErr})
+		checks = append(checks, check{"credentials", "应用凭证", "error", explain(probeErr)})
 	}
-	if !ch.Enabled {
+	if !app.Enabled {
 		checks = append(checks, check{"connection", "长连接", "off", "接入已停用"})
 	} else {
 		checks = append(checks, connectionCheck(conn))
@@ -216,8 +180,8 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 	return &Detail{
 		Configured: true,
 		Config: map[string]any{
-			"appId": ch.AppID, "hasSecret": hasSecret, "edition": ch.edition(), "agentId": ch.AgentID,
-			"enabled": ch.Enabled, "updatedAt": httpx.Time{Time: ch.UpdatedAt},
+			"appId": app.AppID, "edition": app.Edition, "agentId": app.AgentID,
+			"enabled": app.Enabled, "updatedAt": httpx.Time{Time: app.UpdatedAt},
 		},
 		Bot: bot, Checks: checks, Stats: stats, Skills: sk, Setup: setup, Agents: agentList, Pack: pack,
 	}, nil
@@ -310,28 +274,6 @@ func explain(err error) string {
 	return m
 }
 
-func (h *Service) cachedProbe(ctx context.Context, appID string) (*feishu.Bot, string) {
-	h.mu.Lock()
-	hit, ok := h.probes[appID]
-	h.mu.Unlock()
-	if ok && time.Since(hit.at) < probeTTL {
-		return hit.bot, hit.err
-	}
-	var p probe
-	app, err := h.feishu.App(appID)
-	if err == nil {
-		p.bot, err = feishu.Probe(ctx, app.AppID, app.AppSecret, app.Edition)
-	}
-	if err != nil {
-		p.err = explain(err)
-	}
-	p.at = time.Now()
-	h.mu.Lock()
-	h.probes[appID] = p
-	h.mu.Unlock()
-	return p.bot, p.err
-}
-
 type ConfigInput struct {
 	AppID     string `json:"appId"`
 	AppSecret string `json:"appSecret"`
@@ -346,33 +288,48 @@ type TestResult struct {
 	Error string      `json:"error,omitempty"`
 }
 
-// Test 仅校验飞书应用凭证而不落库；同一 AppID 未传 AppSecret 时回退使用已保存的密钥。
+// fill 用已接入的应用补全表单里没填的部分。密钥属于原来的应用，换了 App ID 就不沿用。
+func (h *Service) fill(ctx context.Context, in ConfigInput) (next query.SaveFeishuAppParams, cur *query.FeishuApp, err error) {
+	if cur, err = h.app(ctx); err != nil {
+		return next, nil, err
+	}
+	next = query.SaveFeishuAppParams{AppID: strings.TrimSpace(in.AppID), Edition: in.Edition, AgentID: in.AgentID, Enabled: in.Enabled}
+	if secret := strings.TrimSpace(in.AppSecret); secret != "" {
+		next.Secret = h.box.Encrypt(secret)
+	}
+	if cur != nil {
+		next.AppID = cmp.Or(next.AppID, cur.AppID)
+		next.Edition = cmp.Or(next.Edition, cur.Edition)
+		next.AgentID = cmp.Or(next.AgentID, cur.AgentID)
+		if next.AppID == cur.AppID {
+			next.Secret = cmp.Or(next.Secret, cur.Secret)
+		}
+	}
+	next.Edition = cmp.Or(next.Edition, feishu.EditionFeishu)
+	return next, cur, nil
+}
+
+// Test 仅校验飞书应用凭证而不落库。
 func (h *Service) Test(ctx context.Context, in ConfigInput) (*TestResult, error) {
-	ch, err := h.channel(ctx)
+	app, _, err := h.fill(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	appID := strings.TrimSpace(in.AppID)
-	if appID == "" && ch != nil {
-		appID = ch.AppID
-	}
-	if appID == "" {
+	return h.test(ctx, app)
+}
+
+func (h *Service) test(ctx context.Context, app query.SaveFeishuAppParams) (*TestResult, error) {
+	if app.AppID == "" {
 		return nil, apperr.Invalidf("请填写 App ID")
 	}
-	secret := strings.TrimSpace(in.AppSecret)
-	if secret == "" && ch != nil && ch.AppID == appID {
-		if app, err := h.feishu.App(appID); err == nil {
-			secret = app.AppSecret
-		}
-	}
-	if secret == "" {
+	if app.Secret == "" {
 		return nil, apperr.Invalidf("请填写 App Secret")
 	}
-	edition := in.Edition
-	if edition == "" {
-		edition = ch.edition()
+	secret, err := h.box.Decrypt(app.Secret)
+	if err != nil {
+		return nil, err
 	}
-	bot, err := feishu.Probe(ctx, appID, secret, edition)
+	bot, err := feishu.Probe(ctx, app.AppID, secret, app.Edition)
 	if err != nil {
 		return &TestResult{OK: false, Error: explain(err)}, nil
 	}
@@ -383,40 +340,26 @@ var appIDPattern = regexp.MustCompile(`(?i)^cli_[a-z0-9]+$`)
 
 // Save 创建或更新飞书应用配置；保存前先校验凭证有效性，保存后广播通知各进程重载。
 func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
-	ch, err := h.channel(ctx)
+	next, cur, err := h.fill(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	appID := strings.TrimSpace(in.AppID)
-	if appID == "" && ch != nil {
-		appID = ch.AppID
-	}
-	if !appIDPattern.MatchString(appID) {
+	if !appIDPattern.MatchString(next.AppID) {
 		return nil, apperr.Invalidf("App ID 的格式不对，应该以 cli_ 开头")
 	}
-	agentID := in.AgentID
-	if agentID == "" && ch != nil {
-		agentID = ch.AgentID
-	}
-	if agentID == "" {
+	if next.AgentID == "" {
 		return nil, apperr.Invalidf("请选择由哪个智能体回复飞书消息")
 	}
-	if !httpx.IsUUID(agentID) {
+	if !httpx.IsUUID(next.AgentID) {
 		return nil, apperr.Invalidf("智能体不存在")
 	}
-	if _, err := h.q.AgentRef(ctx, agentID); db.NoRows(err) {
+	if _, err := h.q.AgentRef(ctx, next.AgentID); db.NoRows(err) {
 		return nil, apperr.Invalidf("智能体不存在")
 	} else if err != nil {
 		return nil, err
 	}
-
-	edition := in.Edition
-	if edition == "" {
-		edition = ch.edition()
-	}
-	secret := strings.TrimSpace(in.AppSecret)
-	if ch == nil || appID != ch.AppID || secret != "" || edition != ch.edition() {
-		t, err := h.Test(ctx, ConfigInput{AppID: appID, AppSecret: secret, Edition: edition})
+	if cur == nil || next.AppID != cur.AppID || next.Secret != cur.Secret || next.Edition != cur.Edition {
+		t, err := h.test(ctx, next)
 		if err != nil {
 			return nil, err
 		}
@@ -424,39 +367,20 @@ func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
 			return nil, apperr.Invalidf("凭证没有通过检查：%s", t.Error)
 		}
 	}
-	settings := feishu.ChannelSettings{Edition: edition}
-
-	var sealed *string
-	if secret != "" {
-		s := h.box.Encrypt(secret)
-		sealed = &s
-	}
-	rawSettings, _ := json.Marshal(settings)
-	if ch != nil {
-		err = h.q.UpdateFeishuChannel(ctx, query.UpdateFeishuChannelParams{
-			ID: ch.ID, AppID: appID, Settings: rawSettings, AgentID: agentID,
-			Secret: sealed, Enabled: in.Enabled,
-		})
-	} else {
-		enabled := true
-		if in.Enabled != nil {
-			enabled = *in.Enabled
+	err = db.Tx(ctx, h.pool, func(tx pgx.Tx) error {
+		q := query.New(tx)
+		if err := q.SaveFeishuApp(ctx, next); err != nil {
+			return err
 		}
-		err = h.q.CreateChannel(ctx, query.CreateChannelParams{
-			Type: "feishu", Name: "飞书机器人", AppID: appID,
-			Secret: sealed, Settings: rawSettings, AgentID: agentID, Enabled: enabled,
-		})
-	}
-	if db.UniqueViolation(err) {
-		return nil, apperr.Invalidf("这个飞书应用已经被接入了")
-	}
+		if cur != nil && next.AppID != cur.AppID {
+			// 成员的令牌是旧应用发的，新应用用不了。
+			if err := q.DeleteAllFeishuTokens(ctx); err != nil {
+				return err
+			}
+		}
+		return h.notify.Publish(ctx, tx, notify.FeishuApp, notify.Resync)
+	})
 	if err != nil {
-		return nil, err
-	}
-	h.mu.Lock()
-	delete(h.probes, appID)
-	h.mu.Unlock()
-	if err := h.notify.Publish(ctx, h.pool, notify.Channels, "feishu"); err != nil {
 		return nil, err
 	}
 	if err := h.feishu.Reload(ctx); err != nil {

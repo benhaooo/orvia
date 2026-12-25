@@ -84,27 +84,40 @@ create table agents (
     model_id uuid references models(id) on delete restrict
 );
 
-create table channels (
-    id uuid primary key default gen_random_uuid(),
-    type text not null,
-    name text not null,
+-- 企业接入的飞书应用，只有这一行；没有行表示还没接入。
+create table feishu_app (
+    id boolean primary key default true check (id),
     app_id text not null,
+    -- crypto.Box 加密的 App Secret。
+    secret text not null,
+    -- feishu（国内版）| lark（国际版）
+    edition text not null,
+    -- 回复飞书消息的智能体。
     agent_id uuid not null references agents(id),
     enabled boolean not null default true,
-    created_at timestamptz not null default now(),
-    secret text,
-    settings jsonb not null default '{}',
     updated_at timestamptz not null default now()
 );
--- 每种接入（目前只有 feishu）最多一个应用。
-create unique index channels_type on channels (type);
+
+-- 飞书长连接的健康状态，只有这一行，任意进程都能读取。
+create table feishu_connection (
+    id boolean primary key default true check (id),
+    -- 状态属于哪个应用；和 feishu_app.app_id 不同时，视为还没有连接。
+    app_id text not null,
+    -- idle | connecting | connected | reconnecting | failed
+    state text not null,
+    error text,
+    -- 接入层持有连接期间每 30 秒刷新一次；超过 90 秒未更新即视为无连接。
+    updated_at timestamptz not null default now(),
+    -- 当前应用最近一次收到事件的时间；换应用时清空。
+    last_event_at timestamptz
+);
 
 create table conversations (
     id uuid primary key default gen_random_uuid(),
     agent_id uuid not null references agents(id),
-    channel_id uuid references channels(id),
     -- web | feishu_p2p | feishu_group | scheduled
     kind text not null,
+    -- 飞书会话的 chat_id；其他会话为 null。
     external_id text,
     title text,
     created_at timestamptz not null default now(),
@@ -114,7 +127,7 @@ create table conversations (
     -- 图片水位线：seq 小于它的消息，图片在发给模型前替换为占位文本；messages.data 中的原图不改。只前移（见 internal/agent 的 trimImages）。
     image_pruned_before_seq integer not null default 0
 );
-create unique index conversations_external on conversations (channel_id, external_id);
+create unique index conversations_external on conversations (external_id);
 create index conversations_user on conversations (user_id, updated_at);
 
 create table runs (
@@ -173,17 +186,36 @@ create table audit_logs (
 );
 create index audit_logs_time on audit_logs (created_at);
 
-create table external_identities (
-    id uuid primary key default gen_random_uuid(),
-    user_id uuid not null references users(id),
-    -- feishu | oidc。oidc 时 app_id 为 identity_providers.id，external_id 为 sub。
-    provider text not null,
+-- 成员关联的飞书账号，一人一行。
+create table feishu_accounts (
+    user_id uuid primary key references users(id),
+    -- open_id 只在这个应用里有效。应用换掉后，这一行等本人再发消息、登录或关联时，按 union_id 找到并更新。
     app_id text not null,
-    external_id text not null,
-    union_id text,
-    created_at timestamptz not null default now()
+    open_id text not null,
+    -- 换应用也不变。飞书没有提供时为 null。
+    union_id text
 );
-create unique index external_identities_key on external_identities (provider, app_id, external_id);
+create unique index feishu_accounts_open_id on feishu_accounts (app_id, open_id);
+create unique index feishu_accounts_union_id on feishu_accounts (union_id);
+
+-- 成员授权 Orvia 使用飞书身份的令牌，只对当前应用有效；换应用时清空。
+create table feishu_tokens (
+    user_id uuid primary key references users(id),
+    access_token text not null,
+    refresh_token text,
+    expires_at timestamptz not null,
+    refresh_expires_at timestamptz,
+    scope text not null default '',
+    updated_at timestamptz not null default now()
+);
+
+-- 成员关联的单点登录账号，一人一行。登录时连同 issuer 一起匹配，所以换身份源后旧行自然失效。
+create table oidc_accounts (
+    user_id uuid primary key references users(id),
+    issuer text not null,
+    subject text not null
+);
+create unique index oidc_accounts_subject on oidc_accounts (issuer, subject);
 
 create table pending_actions (
     id uuid primary key default gen_random_uuid(),
@@ -199,21 +231,6 @@ create table pending_actions (
     detail text
 );
 create index pending_actions_run_created on pending_actions (run_id, created_at);
-
-create table user_tokens (
-    id uuid primary key default gen_random_uuid(),
-    user_id uuid not null references users(id),
-    provider text not null,
-    app_id text not null,
-    access_token text not null,
-    refresh_token text,
-    expires_at timestamptz not null,
-    refresh_expires_at timestamptz,
-    scope text not null default '',
-    created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now()
-);
-create unique index user_tokens_key on user_tokens (user_id, provider, app_id);
 
 create table web_sessions (
     id uuid primary key default gen_random_uuid(),
@@ -256,19 +273,6 @@ create table scheduled_tasks (
 );
 create index scheduled_tasks_user on scheduled_tasks (user_id);
 create index scheduled_tasks_due on scheduled_tasks (next_run_at) where enabled and deleted_at is null;
-
--- 飞书长连接的健康状态，任意进程都能读取。
-create table integration_status (
-    platform text not null,
-    app_id text not null,
-    -- idle | connecting | connected | reconnecting | failed
-    state text not null,
-    error text,
-    -- 接入层持有连接期间每 30 秒刷新一次；超过 90 秒未更新即视为无连接。
-    updated_at timestamptz not null default now(),
-    last_event_at timestamptz,
-    primary key (platform, app_id)
-);
 
 create table connectors (
     id uuid primary key default gen_random_uuid(),
@@ -449,10 +453,10 @@ create table skills (
     unique (name)
 );
 
--- 管理台目前只编辑一个 OIDC 身份源，表结构与路由按多个设计。
-create table identity_providers (
-    id uuid primary key default gen_random_uuid(),
-    type text not null default 'oidc',
+-- 企业的 OIDC 身份源，只有这一行；没有行表示没有配置。
+create table oidc_provider (
+    id boolean primary key default true check (id),
+    -- 登录按钮上的文字。
     name text not null,
     issuer text not null,
     client_id text not null,
@@ -464,7 +468,6 @@ create table identity_providers (
     auto_create boolean not null default true,
     -- 允许的邮箱域名（小写，空数组表示不限制），仅在自动创建成员时校验。
     allowed_domains text[] not null default '{}',
-    created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
 

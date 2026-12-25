@@ -53,9 +53,8 @@ AGENTS = [
 def main():
     call("POST", "/api/auth/login", json={"email": os.environ["ORVIA_ADMIN_EMAIL"], "password": os.environ["ORVIA_ADMIN_PASSWORD"]})
     cfg = call("GET", "/api/admin/sign-in")
-    providers = cfg.get("providers") or []
-    if not any(p.get("issuer", "").endswith("/realms/qingxiu") for p in providers):
-        call("POST", "/api/admin/sign-in/providers", json={
+    if not cfg["oidc"]:
+        call("PUT", "/api/admin/sign-in/oidc", json={
             "name": "青岫统一登录", "issuer": f"https://{H}:7443/realms/qingxiu", "clientId": "orvia", "clientSecret": E["ORVIA_OIDC_SECRET"],
             "scopes": "openid profile email", "enabled": True, "autoCreate": True, "allowedDomains": ["qingxiu.example"]})
         print("oidc provider added")

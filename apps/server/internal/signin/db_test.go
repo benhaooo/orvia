@@ -2,8 +2,13 @@ package signin
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
+	"orvia/internal/auth"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
@@ -82,7 +87,7 @@ func TestOIDCMemberLinking(t *testing.T) {
 	s, pool := testService(t)
 	ctx := context.Background()
 	q := query.New(pool)
-	p, err := q.CreateIdentityProvider(ctx, query.CreateIdentityProviderParams{
+	p, err := q.SaveOIDCProvider(ctx, query.SaveOIDCProviderParams{
 		Name: "使用公司账号登录", Issuer: "https://id.example.com",
 		ClientID: "c", Scopes: "openid", Enabled: true, AutoCreate: false, AllowedDomains: []string{},
 	})
@@ -103,7 +108,7 @@ func TestOIDCMemberLinking(t *testing.T) {
 	if err != nil || acc.UserID != existing {
 		t.Fatalf("verified email should link: %+v %v", acc, err)
 	}
-	// 一旦完成绑定，后续均以身份源的 subject 为准，不再受邮箱变更影响。
+	// 一旦完成关联，后续均以身份源的 subject 为准，不再受邮箱变更影响。
 	acc, err = s.memberFor(ctx, p, &Claims{Subject: "s-1", Email: "changed@example.com", EmailVerified: true})
 	if err != nil || acc.UserID != existing {
 		t.Fatalf("subject should find the member: %+v %v", acc, err)
@@ -128,57 +133,181 @@ func TestOIDCMemberLinking(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update users set status = 'disabled' where id = $1`, existing); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.memberFor(ctx, p, &Claims{Subject: "s-1"}); err == nil {
-		t.Fatal("disabled member signed in")
+	for name, c := range map[string]*Claims{
+		"subject": {Subject: "s-1"},
+		"email":   {Subject: "s-9", Email: email, EmailVerified: true},
+	} {
+		if _, err := s.memberFor(ctx, p, c); err == nil {
+			t.Fatalf("disabled member signed in by %s", name)
+		}
 	}
 }
 
-func TestMergeBotMadeMember(t *testing.T) {
-	_, pool := testService(t)
-	ctx := context.Background()
-	q := query.New(pool)
-	must := func(err error) {
+// 登录走完整流程：从登录页拿到地址，经身份源回来。
+func TestNewIssuerDropsOldSubjects(t *testing.T) {
+	s, pool := testService(t)
+	ctx := t.Context()
+	s.sessions = auth.New(pool, s.publicURL)
+	if _, err := query.New(pool).CreateAccount(ctx, query.CreateAccountParams{Name: "管理员", Role: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	(&Handlers{SignIn: s, Sessions: s.sessions}).Register(mux)
+	// get 返回跳转地址和写下的第一个 Cookie。
+	get := func(path string, cookies ...*http.Cookie) (*url.URL, *http.Cookie) {
 		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, path, http.NoBody)
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		to, err := url.Parse(w.Header().Get("Location"))
+		if err != nil || w.Code != http.StatusFound {
+			t.Fatalf("%s: %d %s %v", path, w.Code, w.Body, err)
+		}
+		set, err := http.ParseSetCookie(w.Header().Get("Set-Cookie"))
 		if err != nil {
 			t.Fatal(err)
 		}
+		return to, set
 	}
-	email, hash := "merge-to@example.com", crypto.HashPassword("password-x")
-	to, err := q.CreateAccount(ctx, query.CreateAccountParams{Name: "网页成员", Role: "member", Email: &email, PasswordHash: &hash})
-	must(err)
-	var from, agent, conv string
-	must(pool.QueryRow(ctx, `insert into users (name, role) values ('飞书来的', 'member') returning id`).Scan(&from))
-	must(pool.QueryRow(ctx, `insert into agents (name, system_prompt, persona) values ('a', '', '{}') returning id`).Scan(&agent))
-	must(pool.QueryRow(ctx, `insert into conversations (agent_id, kind, user_id) values ($1, 'feishu_p2p', $2) returning id`, agent, from).Scan(&conv))
-	_, err = pool.Exec(ctx, `insert into external_identities (user_id, provider, app_id, external_id) values ($1, 'feishu', 'cli_merge', 'ou_merge')`, from)
-	must(err)
-	for _, u := range []string{from, to} {
-		_, err = pool.Exec(ctx, `insert into user_tokens (user_id, provider, app_id, access_token, expires_at) values ($1, 'feishu', 'cli_merge', $2, now())`, u, "token-of-"+u)
-		must(err)
+	// login 用 idp 里 sub 为 u-42 的账号登录，返回登录后的跳转地址。
+	login := func(idp *fakeIdP, extra map[string]any) string {
+		t.Helper()
+		m, err := s.Methods(ctx)
+		if err != nil || len(m.Providers) != 1 || m.Providers[0].Type != "oidc" {
+			t.Fatalf("methods: %+v %v", m, err)
+		}
+		to, flow := get(m.Providers[0].URL)
+		if !strings.HasPrefix(to.String(), idp.URL) {
+			t.Fatalf("sent to %s", to)
+		}
+		idp.challenge = to.Query().Get("code_challenge")
+		idp.idToken = func(iss string) string {
+			claims := idp.claims(iss, extra)
+			claims["nonce"] = to.Query().Get("nonce")
+			return idp.sign(claims)
+		}
+		back, _ := get("/api/auth/oidc/callback?code=the-code&state="+to.Query().Get("state"), flow)
+		return back.String()
+	}
+	configure := func(idp *fakeIdP, autoCreate bool) error {
+		secret := "s"
+		_, err := s.SaveProvider(ctx, ProviderInput{Name: "公司账号", Issuer: idp.URL, ClientID: "client-1", ClientSecret: &secret, Enabled: true, AutoCreate: autoCreate})
+		return err
+	}
+	accounts := func() (out string) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `select string_agg(u.name || '=' || a.issuer, ',') from oidc_accounts a join users u on u.id = a.user_id`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
 
-	if bot, err := q.IsBotMadeMember(ctx, from); err != nil || !bot {
-		t.Fatalf("a member with only a Feishu identity is bot-made: %v %v", bot, err)
+	before, after := newIdP(t), newIdP(t)
+	if err := configure(before, true); err != nil {
+		t.Fatal(err)
 	}
-	if bot, _ := q.IsBotMadeMember(ctx, to); bot {
-		t.Fatal("a member with a password is not bot-made")
+	email := map[string]any{"name": "李雷", "email": "li@example.com", "email_verified": true}
+	if to := login(before, email); to != "/" {
+		t.Fatalf("first login: %s", to)
+	}
+	if to := login(before, nil); to != "/" {
+		t.Fatalf("second login: %s", to)
 	}
 
-	tx, err := pool.Begin(ctx)
-	must(err)
-	must(MergeMember(ctx, query.New(tx), from, to))
-	must(tx.Commit(ctx))
+	// 换身份源后，新身份源里 sub 相同的可能是另一个人。
+	if err := configure(after, false); err != nil {
+		t.Fatal(err)
+	}
+	if to := login(after, nil); !strings.HasPrefix(to, "/login?error=") {
+		t.Fatalf("a subject of the old issuer signed in: %s", to)
+	}
+	if got := accounts(); got != "李雷="+before.URL {
+		t.Fatalf("accounts: %s", got)
+	}
+	// 邮箱经过验证时仍能认出老成员，他的账号行改成新身份源的。
+	if to := login(after, email); to != "/" {
+		t.Fatalf("login by verified email: %s", to)
+	}
+	if got := accounts(); got != "李雷="+after.URL {
+		t.Fatalf("accounts: %s", got)
+	}
+}
 
-	var owner, identityOwner, token string
-	must(pool.QueryRow(ctx, `select user_id from conversations where id = $1`, conv).Scan(&owner))
-	must(pool.QueryRow(ctx, `select user_id from external_identities where external_id = 'ou_merge'`).Scan(&identityOwner))
-	must(pool.QueryRow(ctx, `select access_token from user_tokens where app_id = 'cli_merge'`).Scan(&token))
-	if owner != to || identityOwner != to || token != "token-of-"+to {
-		t.Fatalf("after merge: conversation %s, identity %s, token %s", owner, identityOwner, token)
+func TestSaveProvider(t *testing.T) {
+	s, pool := testService(t)
+	ctx := t.Context()
+	secret, empty := "first", ""
+	in := ProviderInput{Name: "公司账号", Issuer: "https://a.example.com", ClientID: "c", ClientSecret: &secret}
+	if _, err := s.SaveProvider(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	in.Name, in.ClientSecret = "新名字", &empty
+	if v, err := s.SaveProvider(ctx, in); err != nil || v.Name != "新名字" || !v.HasSecret {
+		t.Fatalf("saving without a secret should keep it: %+v %v", v, err)
+	}
+	// 密钥不能发给别的地址。
+	in.Issuer = "https://b.example.com"
+	if _, err := s.SaveProvider(ctx, in); err == nil {
+		t.Fatal("the secret moved to another issuer")
+	}
+	in.ClientSecret = &secret
+	if _, err := s.SaveProvider(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.Settings(ctx)
+	if err != nil || st.OIDC == nil || st.OIDC.Issuer != in.Issuer {
+		t.Fatalf("settings: %+v %v", st, err)
+	}
+
+	if _, err := pool.Exec(ctx, `with u as (insert into users (name) values ('甲') returning id) insert into oidc_accounts select id, $1, 's' from u`, in.Issuer); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteProvider(ctx); err != nil {
+		t.Fatal(err)
 	}
 	var left int
-	must(pool.QueryRow(ctx, `select count(*) from users where id = $1`, from).Scan(&left))
-	if left != 0 {
-		t.Fatal("the merged member is still there")
+	if err := pool.QueryRow(ctx, `select count(*) from oidc_accounts`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d accounts left, %v", left, err)
+	}
+	if st, err := s.Settings(ctx); err != nil || st.OIDC != nil {
+		t.Fatalf("settings: %+v %v", st, err)
+	}
+	if err := s.DeleteProvider(ctx); err == nil {
+		t.Fatal("deleted twice")
+	}
+}
+
+func TestProfileShowsWhatIsInUseNow(t *testing.T) {
+	s, pool := testService(t)
+	ctx := t.Context()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var id string
+	if err := pool.QueryRow(ctx, `insert into users (name) values ('甲') returning id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	exec(`with a as (insert into agents (name, system_prompt, persona) values ('a', '', '{}') returning id)
+ insert into feishu_app (app_id, secret, edition, agent_id) select 'cli_old', 's', 'feishu', id from a`)
+	exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou', 'on')`, id)
+	exec(`insert into oidc_provider (name, issuer, client_id) values ('公司账号', 'https://a.example.com', 'c')`)
+	exec(`insert into oidc_accounts values ($1, 'https://a.example.com', 's')`, id)
+	me := &auth.User{ID: id}
+	if p, err := s.Profile(ctx, me); err != nil || !p.Feishu.Linked || p.SSO == nil || *p.SSO != "公司账号" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	exec(`update oidc_provider set issuer = 'https://b.example.com'`)
+	if err := s.UnlinkFeishu(ctx, me); err == nil {
+		t.Fatal("unlinked the only way to sign in")
+	}
+	exec(`update feishu_app set app_id = 'cli_new'`)
+	if p, err := s.Profile(ctx, me); err != nil || p.Feishu.Linked || p.SSO != nil {
+		t.Fatalf("a replaced app or issuer still counts: %+v %v", p, err)
 	}
 }

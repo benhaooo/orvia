@@ -36,7 +36,7 @@ func (s *Service) SyncPacks(ctx context.Context) {
 func (s *Service) syncFeishuPack(ctx context.Context) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		channel, err := q.PackChannel(ctx, feishu.PackKind)
+		app, err := q.FeishuApp(ctx)
 		if db.NoRows(err) {
 			return nil
 		}
@@ -83,7 +83,7 @@ func (s *Service) syncFeishuPack(ctx context.Context) error {
 			return nil
 		}
 		// 首次接入飞书时，若回复飞书消息的智能体尚未配置任何飞书工具，则自动为其启用只读类飞书工具。
-		agent, err := q.AgentByID(ctx, channel.AgentID)
+		agent, err := q.AgentByID(ctx, app.AgentID)
 		if err != nil {
 			return err
 		}

@@ -51,7 +51,7 @@ var UserTokenUnusable = map[int]bool{99991663: true, 99991668: true, 99991677: t
 // 此时不清除已有令牌，其他工具仍可继续使用它。
 const CodeScopeMissing = 99991679
 
-// 飞书应用的版本，存在 channels.settings 的 edition。
+// 飞书应用的版本，存在 feishu_app.edition。
 const (
 	EditionFeishu = "feishu"
 	EditionLark   = "lark"

@@ -41,8 +41,8 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 		t.Fatal(got)
 	}
 
-	f.exec("insert into channels(agent_id,type,name,app_id) values($1,'feishu','机器人','cli_test')", f.agent)
-	f.exec("insert into external_identities(user_id,provider,app_id,external_id) values($1,'feishu','cli_test','ou_test')", f.user)
+	f.exec("insert into feishu_app(agent_id,app_id,secret,edition) values($1,'cli_test','s','feishu')", f.agent)
+	f.exec("insert into feishu_accounts(user_id,app_id,open_id) values($1,'cli_test','ou_test')", f.user)
 	inbound := feishu.Inbound{AppID: "cli_test", ChatID: "chat", ChatType: "p2p", MessageID: "message", OpenID: "ou_test", Text: "飞书消息"}
 	if err := e.EnqueueFeishu(ctx, inbound); err != nil {
 		t.Fatal(err)

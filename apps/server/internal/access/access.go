@@ -41,18 +41,18 @@ func (a *Access) Can(ctx context.Context, u *auth.User, c *Conversation) (bool, 
 	if c.Kind != "feishu_group" {
 		return c.UserID != nil && *c.UserID == u.ID, nil
 	}
-	if c.ChannelID == nil || c.ExternalID == nil {
+	if c.ExternalID == nil {
 		return false, nil
 	}
-	m, err := a.q.GroupMember(ctx, query.GroupMemberParams{UserID: u.ID, ChannelID: *c.ChannelID})
+	openID, err := a.q.FeishuOpenID(ctx, u.ID)
 	if db.NoRows(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if members, ok := a.feishu.ChatMembers(ctx, m.AppID, *c.ExternalID); ok {
-		return members[m.ExternalID], nil
+	if members, ok := a.feishu.ChatMembers(ctx, *c.ExternalID); ok {
+		return members[openID], nil
 	}
 	// 缺少群成员读取权限时无法拉取成员列表，回退为“曾在该群内与机器人互动过”。
 	return a.q.HasRunInConversation(ctx, query.HasRunInConversationParams{ConversationID: c.ID, UserID: &u.ID})
@@ -60,16 +60,15 @@ func (a *Access) Can(ctx context.Context, u *auth.User, c *Conversation) (bool, 
 
 // Groups 返回当前用户可见的飞书群对话：涵盖机器人所在的全部群聊，无论群内是否已有对话记录。
 func (a *Access) Groups(ctx context.Context, u *auth.User) ([]Conversation, error) {
-	channels, err := a.q.EnabledFeishuChannels(ctx)
-	if err != nil {
+	app, err := a.q.FeishuApp(ctx)
+	if err != nil && !db.NoRows(err) {
 		return nil, err
 	}
-	for _, ch := range channels {
-		for _, chat := range a.feishu.BotChats(ctx, ch.AppID) {
+	if app.Enabled {
+		for _, chat := range a.feishu.BotChats(ctx) {
 			chatID := chat.ChatID
 			if err := a.q.EnsureGroupConversation(ctx, query.EnsureGroupConversationParams{
-				AgentID:   ch.AgentID,
-				ChannelID: &ch.ID, ExternalID: &chatID, Title: db.NilIfEmpty(chat.Name),
+				AgentID: app.AgentID, ExternalID: &chatID, Title: db.NilIfEmpty(chat.Name),
 			}); err != nil {
 				return nil, err
 			}

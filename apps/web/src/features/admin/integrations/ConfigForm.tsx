@@ -74,13 +74,13 @@ export function ConfigForm({ detail }: { detail: FeishuDetail }) {
         </Field>
         <Field
           label="App Secret"
-          hint={c?.hasSecret ? "已保存（加密存储）。留空表示不修改" : "加密后保存在数据库里"}
+          hint={c ? "已保存（加密存储）。留空表示不修改" : "加密后保存在数据库里"}
         >
           <Input
             type="password"
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
-            placeholder={c?.hasSecret ? "••••••••••••" : "粘贴 App Secret"}
+            placeholder={c ? "••••••••••••" : "粘贴 App Secret"}
             className="font-mono"
             autoComplete="off"
           />

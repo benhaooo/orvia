@@ -5,9 +5,13 @@ import (
 	"errors"
 	"testing"
 
+	"orvia/internal/feishu"
+	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/notify"
+	"orvia/internal/platform/queue"
 )
 
 func scalar(t *testing.T, pool *db.Pool, sql string, args ...any) string {
@@ -48,26 +52,42 @@ func TestStoppedRunDoesNotStart(t *testing.T) {
 	}
 }
 
-func TestDisabledMemberCannotMessageTheBot(t *testing.T) {
+func TestBotIgnoresMessagesItMustNotAnswer(t *testing.T) {
 	pool := dbtest.Pool(t)
-	ctx := context.Background()
-	user := scalar(t, pool, `insert into users (name, role, status) values ('甲', 'member', 'disabled') returning id`)
-	openID := scalar(t, pool, `select 'ou_' || gen_random_uuid()`)
-	scalar(t, pool, `insert into external_identities (user_id, provider, app_id, external_id) values ($1, 'feishu', 'cli_test', $2) returning id`,
-		user, openID)
-
-	e := &Enqueuer{pool: pool, q: query.New(pool)}
-	if _, err := e.feishuUser(ctx, "cli_test", openID, ""); !errors.Is(err, errDisabled) {
-		t.Fatalf("disabled member: %v", err)
-	}
-	if active, err := e.q.UserActive(ctx, user); err != nil || active {
-		t.Fatalf("UserActive: %v %v", active, err)
-	}
-
-	if _, err := pool.Exec(ctx, `update users set status = 'active' where id = $1`, user); err != nil {
+	ctx := t.Context()
+	agent := scalar(t, pool, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
+	execSQL(t, pool, `insert into feishu_app (app_id, secret, edition, agent_id) values ('cli_test', 's', 'feishu', $1)`, agent)
+	user := scalar(t, pool, `insert into users (name, status) values ('甲', 'disabled') returning id`)
+	execSQL(t, pool, `insert into feishu_accounts values ($1, 'cli_old', 'ou_old', 'on_1')`, user)
+	jobs, err := queue.New(pool, queue.Options{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err := e.feishuUser(ctx, "cli_test", openID, ""); err != nil || id != user {
-		t.Fatalf("active member: %s %v", id, err)
+	// 没有加载应用配置，所以机器人回复说明时返回 ErrNotConfigured，测试不连飞书。
+	e := NewEnqueuer(pool, jobs, notify.New(pool), feishu.NewService(pool, crypto.New("test")), nil)
+	counts := func() string {
+		return scalar(t, pool, `select (select count(*) from users) || ' ' || (select count(*) from conversations) || ' ' || (select count(*) from runs)`)
+	}
+	msg := feishu.Inbound{AppID: "cli_test", ChatID: "oc", ChatType: "p2p", MessageID: "om_1", OpenID: "ou_new", UnionID: "on_1", Text: "你好"}
+
+	if err := e.EnqueueFeishu(ctx, msg); !errors.Is(err, feishu.ErrNotConfigured) || counts() != "1 0 0" {
+		t.Fatalf("disabled member: %v, %s", err, counts())
+	}
+	replaced := msg
+	replaced.AppID, replaced.UnionID = "cli_old", "on_stranger"
+	if err := e.EnqueueFeishu(ctx, replaced); err != nil || counts() != "1 0 0" {
+		t.Fatalf("message from a replaced app: %v, %s", err, counts())
+	}
+	execSQL(t, pool, `update users set status = 'active'`)
+	execSQL(t, pool, `update feishu_app set enabled = false`)
+	if err := e.EnqueueFeishu(ctx, msg); err != nil || counts() != "1 0 0" {
+		t.Fatalf("message while switched off: %v, %s", err, counts())
+	}
+	execSQL(t, pool, `update feishu_app set enabled = true`)
+	if err := e.EnqueueFeishu(ctx, msg); err != nil || counts() != "1 1 1" {
+		t.Fatalf("active member: %v, %s", err, counts())
+	}
+	if got := scalar(t, pool, `select user_id::text from runs`); got != user {
+		t.Fatalf("run belongs to %s, want %s", got, user)
 	}
 }

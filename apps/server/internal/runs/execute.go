@@ -63,7 +63,7 @@ func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
 		_ = json.Unmarshal(row.Source, &m.Source)
 		if m.Source.Type == SourceFeishu && m.Source.MessageID != "" {
 			rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			if err := w.Feishu.React(rctx, m.Source.AppID, m.Source.MessageID, receivedEmoji); err != nil {
+			if err := w.Feishu.React(rctx, m.Source.MessageID, receivedEmoji); err != nil {
 				slog.Debug("react", "run", m.ID, "err", err)
 			}
 			cancel()
@@ -111,7 +111,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	if err != nil {
 		return agent.RunResult{}, nil, err
 	}
-	userName, identity := w.requester(ctx, r)
+	userName, openID := w.requester(ctx, r)
 	w.activity(bg, r, map[string]any{"type": "run", "userName": userName, "entry": EntryOf(r.Source.Type, kind)})
 
 	if task != nil {
@@ -125,7 +125,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	}
 	tc := &tools.Context{
 		RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
-		UserName: userName, Feishu: identity, Confirm: sink,
+		UserName: userName, FeishuOpenID: openID, Confirm: sink,
 	}
 	if r.UserID != nil {
 		tc.UserID = *r.UserID
@@ -147,7 +147,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	if conn.Granted["save_to_feishu"] {
 		info.SaveToDrive = func(ctx context.Context, name string, data []byte) (string, error) {
 			return tools.AsUser(ctx, tc, deps, func(token string) (string, error) {
-				return w.Feishu.SaveToDrive(ctx, tc.Feishu.AppID, token, name, data)
+				return w.Feishu.SaveToDrive(ctx, token, name, data)
 			})
 		}
 	}
@@ -257,7 +257,7 @@ func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) stri
 		}
 	}
 	for _, a := range r.Source.Attachments {
-		name, data, err := w.Feishu.Download(ctx, r.Source.AppID, r.Source.MessageID, feishu.Attachment(a))
+		name, data, err := w.Feishu.Download(ctx, r.Source.MessageID, feishu.Attachment(a))
 		if err == nil {
 			var p string
 			if p, err = box.AddInput(ctx, name, data); err == nil {
@@ -271,27 +271,19 @@ func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) stri
 	return "\n\n附件：" + b.String()
 }
 
-func (w *Worker) requester(ctx context.Context, r *run) (string, *tools.Identity) {
+// requester 返回提问成员的名字，和他在当前飞书应用下的 open_id；企业没有接入飞书或他没有关联时，open_id 为空。
+func (w *Worker) requester(ctx context.Context, r *run) (name, openID string) {
 	if r.UserID == nil {
-		return "未知成员", nil
+		return "未知成员", ""
 	}
 	name, err := w.q.UserName(ctx, *r.UserID)
 	if err != nil {
 		name = "未知成员"
 	}
-	appID := r.Source.AppID
-	if r.Source.Type != SourceFeishu {
-		app, err := w.Feishu.Current()
-		if err != nil {
-			return name, nil
-		}
-		appID = app.AppID
+	if _, err := w.Feishu.Current(); err == nil {
+		openID, _ = w.q.FeishuOpenID(ctx, *r.UserID)
 	}
-	openID, err := w.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: *r.UserID, AppID: appID})
-	if err != nil {
-		return name, nil
-	}
-	return name, &tools.Identity{AppID: appID, OpenID: openID}
+	return name, openID
 }
 
 func (w *Worker) sinkFor(r *run, task *taskInfo, web *WebSink) Sink {
@@ -305,7 +297,7 @@ func (w *Worker) sinkFor(r *run, task *taskInfo, web *WebSink) Sink {
 func (w *Worker) platformSink(r *run, task *taskInfo) Sink {
 	switch {
 	case r.Source.Type == SourceFeishu:
-		return NewFeishuSink(w.Feishu, w.Jobs, r.ID, r.Source.AppID, r.Source.MessageID)
+		return NewFeishuSink(w.Feishu, w.Jobs, r.ID, r.Source.MessageID)
 	case r.Source.Type == SourceScheduled && task != nil:
 		return &ScheduledSink{
 			Jobs: w.Jobs, RunID: r.ID, TaskID: task.task.ID, Name: task.task.Name, Target: task.task.Target,
@@ -323,9 +315,7 @@ func (w *Worker) taskInfo(ctx context.Context, taskID string) *taskInfo {
 	}
 	info := &taskInfo{task: t}
 	info.ownerName, _ = w.q.UserName(ctx, t.UserID)
-	if openID, err := w.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: t.UserID, AppID: t.Target.AppID}); err == nil {
-		info.ownerOpenID = openID
-	}
+	info.ownerOpenID, _ = w.q.FeishuOpenID(ctx, t.UserID)
 	if t.Target.Type == "feishu_chat" {
 		info.target = "飞书群「" + t.Target.Label + "」"
 	} else {

@@ -638,14 +638,7 @@ func (s *Service) PersonOf(ctx context.Context, userID, name string) Person {
 			p.Email = *x.Email
 		}
 		p.SSOIssuer, p.SSOSubject = x.SsoIssuer, x.SsoSubject
-	}
-	if app, err := s.feishu.Current(); err == nil {
-		if id, err := s.q.IdentityForConnector(ctx, query.IdentityForConnectorParams{UserID: userID, AppID: app.AppID}); err == nil {
-			p.FeishuAppID, p.FeishuOpenID = app.AppID, id.ExternalID
-			if id.UnionID != nil {
-				p.FeishuUnion = *id.UnionID
-			}
-		}
+		p.FeishuAppID, p.FeishuOpenID, p.FeishuUnion = x.FeishuAppID, x.FeishuOpenID, x.FeishuUnionID
 	}
 	return p
 }

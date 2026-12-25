@@ -48,66 +48,59 @@ delete from sign_in_failures where key = $1;
 -- name: PruneSignInFailures :exec
 delete from sign_in_failures where created_at < now() - interval '1 day';
 
--- name: IdentityProviders :many
-select * from identity_providers order by created_at;
+-- name: OIDCProvider :one
+select * from oidc_provider;
 
--- name: IdentityProvider :one
-select * from identity_providers where id = $1;
-
--- name: CreateIdentityProvider :one
-insert into identity_providers (type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
-values ('oidc', @name, @issuer, @client_id, sqlc.narg('client_secret'), @scopes, @enabled, @auto_create, @allowed_domains::text[])
-returning *;
-
--- name: UpdateIdentityProvider :one
+-- name: SaveOIDCProvider :one
 -- client_secret 为 null 时保留库中原有密钥：管理后台前端不会回显或回传该密钥。
-update identity_providers set name = @name, issuer = @issuer, client_id = @client_id,
-  client_secret = coalesce(sqlc.narg('client_secret'), client_secret), scopes = @scopes, enabled = @enabled,
-  auto_create = @auto_create, allowed_domains = @allowed_domains::text[], updated_at = now()
-where id = @id
+insert into oidc_provider (name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
+values (@name, @issuer, @client_id, sqlc.narg('client_secret'), @scopes, @enabled, @auto_create, @allowed_domains::text[])
+on conflict (id) do update set name = excluded.name, issuer = excluded.issuer, client_id = excluded.client_id,
+  client_secret = coalesce(excluded.client_secret, oidc_provider.client_secret), scopes = excluded.scopes, enabled = excluded.enabled,
+  auto_create = excluded.auto_create, allowed_domains = excluded.allowed_domains, updated_at = now()
 returning *;
 
--- name: DeleteIdentityProvider :execrows
-delete from identity_providers where id = $1;
+-- name: DeleteOIDCProvider :execrows
+delete from oidc_provider;
 
--- name: DeleteProviderIdentities :exec
-delete from external_identities where provider = 'oidc' and app_id = @provider_id::text;
+-- name: DeleteOIDCAccounts :exec
+delete from oidc_accounts;
 
--- name: IdentityByExternal :one
-select e.user_id, u.status from external_identities e join users u on u.id = e.user_id
-where e.provider = $1 and e.app_id = $2 and e.external_id = $3;
+-- name: OIDCMember :one
+select a.user_id, u.status from oidc_accounts a join users u on u.id = a.user_id where a.issuer = $1 and a.subject = $2;
 
--- name: LinkIdentity :exec
-insert into external_identities (user_id, provider, app_id, external_id) values ($1, $2, $3, $4);
+-- name: SaveOIDCAccount :exec
+insert into oidc_accounts (user_id, issuer, subject) values ($1, $2, $3)
+on conflict (user_id) do update set issuer = excluded.issuer, subject = excluded.subject;
 
 -- name: RefreshProfile :exec
 -- 若认证提供方未返回头像，则保留用户原有头像不变。
 update users set name = @name, avatar_url = coalesce(sqlc.narg('avatar_url'), avatar_url) where id = @id;
 
 -- name: IsBotMadeMember :one
--- 判断是否是由飞书机器人自动创建的成员（用户在登录 Web 端前先私聊机器人触发）：仅有飞书身份、无其他登录方式且未经管理员配置。从 Web 端绑定该飞书账号时会将其合并并删除。
+-- 判断是否是由飞书机器人自动创建的成员（用户在登录 Web 端前先私聊机器人触发）：仅有飞书账号、无其他登录方式且未经管理员配置。从 Web 端关联该飞书账号时会将其合并并删除。
 select (u.role = 'member' and u.password_hash is null and u.email is null
-  and not exists (select 1 from external_identities e where e.user_id = u.id and e.provider <> 'feishu'))::bool
+  and not exists (select 1 from oidc_accounts a where a.user_id = u.id))::bool
 from users u where u.id = $1;
 
--- 将一个成员名下的所有资产迁移至另一个成员（MergeMember 在同一事务中按此顺序执行）。与目标成员冲突的令牌记录（每个 provider/app 或 connector 仅保留一份）保留目标成员原有的。
+-- 将一个成员名下的所有资产迁移至另一个成员（MergeMember 在同一事务中按此顺序执行）。
 
--- name: MergeUserTokens :exec
-delete from user_tokens t where t.user_id = @from_id
-  and exists (select 1 from user_tokens k where k.user_id = @to_id and k.provider = t.provider and k.app_id = t.app_id);
+-- name: MoveFeishuAccount :exec
+update feishu_accounts set user_id = @to_id where user_id = @from_id;
 
--- name: MoveUserTokens :exec
-update user_tokens set user_id = @to_id where user_id = @from_id;
+-- name: MoveFeishuToken :exec
+update feishu_tokens set user_id = @to_id where user_id = @from_id;
+
+-- name: MoveOIDCAccount :exec
+update oidc_accounts set user_id = @to_id where user_id = @from_id;
 
 -- name: MergeConnectorTokens :exec
+-- 两个成员都授权过的连接器，保留目标成员的令牌。
 delete from connector_tokens t where t.user_id = @from_id
   and exists (select 1 from connector_tokens k where k.user_id = @to_id and k.connector_id = t.connector_id);
 
 -- name: MoveConnectorTokens :exec
 update connector_tokens set user_id = @to_id where user_id = @from_id;
-
--- name: MoveIdentities :exec
-update external_identities set user_id = @to_id where user_id = @from_id;
 
 -- name: MoveConversations :exec
 update conversations set user_id = @to_id where user_id = @from_id;
@@ -142,18 +135,13 @@ delete from web_sessions where user_id = $1;
 -- name: DeleteMergedUser :exec
 delete from users where id = $1;
 
--- name: UserFeishuLinked :one
-select exists (select 1 from external_identities where user_id = $1 and provider = 'feishu')::bool;
+-- name: LinkedAccounts :one
+-- 成员现在能用的外部账号：当前飞书应用下的，和当前身份源下的。sso 是登录按钮上的文字，没有关联单点登录时为空。
+select exists (select 1 from feishu_accounts a join feishu_app f on f.app_id = a.app_id where a.user_id = @user_id)::bool as feishu,
+  coalesce((select p.name from oidc_accounts a join oidc_provider p on p.issuer = a.issuer where a.user_id = @user_id), '')::text as sso;
 
--- name: UserSSOProviders :many
-select p.name from external_identities e join identity_providers p on p.id::text = e.app_id
-where e.user_id = $1 and e.provider = 'oidc' order by e.created_at;
-
--- name: DeleteFeishuTokens :exec
-delete from user_tokens where user_id = $1 and provider = 'feishu';
-
--- name: DeleteFeishuIdentities :exec
-delete from external_identities where user_id = $1 and provider = 'feishu';
+-- name: DeleteFeishuAccount :exec
+delete from feishu_accounts where user_id = $1;
 
 -- name: SetAvatarIfEmpty :exec
 update users set avatar_url = $2 where id = $1 and avatar_url is null;

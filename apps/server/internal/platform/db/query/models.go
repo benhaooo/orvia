@@ -37,19 +37,6 @@ type AuditLog struct {
 	CreatedAt  time.Time       `json:"createdAt"`
 }
 
-type Channel struct {
-	ID        string          `json:"id"`
-	Type      string          `json:"type"`
-	Name      string          `json:"name"`
-	AppID     string          `json:"appId"`
-	AgentID   string          `json:"agentId"`
-	Enabled   bool            `json:"enabled"`
-	CreatedAt time.Time       `json:"createdAt"`
-	Secret    *string         `json:"secret"`
-	Settings  json.RawMessage `json:"settings"`
-	UpdatedAt time.Time       `json:"updatedAt"`
-}
-
 type Connector struct {
 	ID             string          `json:"id"`
 	Slug           string          `json:"slug"`
@@ -109,7 +96,6 @@ type ConnectorTool struct {
 type Conversation struct {
 	ID                   string     `json:"id"`
 	AgentID              string     `json:"agentId"`
-	ChannelID            *string    `json:"channelId"`
 	Kind                 string     `json:"kind"`
 	ExternalID           *string    `json:"externalId"`
 	Title                *string    `json:"title"`
@@ -129,14 +115,40 @@ type Deployment struct {
 	SecretKeyCheck      *string   `json:"secretKeyCheck"`
 }
 
-type ExternalIdentity struct {
-	ID         string    `json:"id"`
-	UserID     string    `json:"userId"`
-	Provider   string    `json:"provider"`
-	AppID      string    `json:"appId"`
-	ExternalID string    `json:"externalId"`
-	UnionID    *string   `json:"unionId"`
-	CreatedAt  time.Time `json:"createdAt"`
+type FeishuAccount struct {
+	UserID  string  `json:"userId"`
+	AppID   string  `json:"appId"`
+	OpenID  string  `json:"openId"`
+	UnionID *string `json:"unionId"`
+}
+
+type FeishuApp struct {
+	ID        bool      `json:"id"`
+	AppID     string    `json:"appId"`
+	Secret    string    `json:"secret"`
+	Edition   string    `json:"edition"`
+	AgentID   string    `json:"agentId"`
+	Enabled   bool      `json:"enabled"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type FeishuConnection struct {
+	ID          bool       `json:"id"`
+	AppID       string     `json:"appId"`
+	State       string     `json:"state"`
+	Error       *string    `json:"error"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+	LastEventAt *time.Time `json:"lastEventAt"`
+}
+
+type FeishuToken struct {
+	UserID           string     `json:"userId"`
+	AccessToken      string     `json:"accessToken"`
+	RefreshToken     *string    `json:"refreshToken"`
+	ExpiresAt        time.Time  `json:"expiresAt"`
+	RefreshExpiresAt *time.Time `json:"refreshExpiresAt"`
+	Scope            string     `json:"scope"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
 }
 
 type File struct {
@@ -162,30 +174,6 @@ type FilePreview struct {
 	FileID      string `json:"fileId"`
 	ContentType string `json:"contentType"`
 	Body        []byte `json:"body"`
-}
-
-type IdentityProvider struct {
-	ID             string    `json:"id"`
-	Type           string    `json:"type"`
-	Name           string    `json:"name"`
-	Issuer         string    `json:"issuer"`
-	ClientID       string    `json:"clientId"`
-	ClientSecret   *string   `json:"clientSecret"`
-	Scopes         string    `json:"scopes"`
-	Enabled        bool      `json:"enabled"`
-	AutoCreate     bool      `json:"autoCreate"`
-	AllowedDomains []string  `json:"allowedDomains"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
-}
-
-type IntegrationStatus struct {
-	Platform    string     `json:"platform"`
-	AppID       string     `json:"appId"`
-	State       string     `json:"state"`
-	Error       *string    `json:"error"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
-	LastEventAt *time.Time `json:"lastEventAt"`
 }
 
 // 在线推送缓冲不写 WAL。重启后缓冲丢失时，从业务表恢复时间线。worker 每小时清理 1 小时前的记录。
@@ -235,6 +223,25 @@ type ModelService struct {
 	Enabled    bool      `json:"enabled"`
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+type OidcAccount struct {
+	UserID  string `json:"userId"`
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
+type OidcProvider struct {
+	ID             bool      `json:"id"`
+	Name           string    `json:"name"`
+	Issuer         string    `json:"issuer"`
+	ClientID       string    `json:"clientId"`
+	ClientSecret   *string   `json:"clientSecret"`
+	Scopes         string    `json:"scopes"`
+	Enabled        bool      `json:"enabled"`
+	AutoCreate     bool      `json:"autoCreate"`
+	AllowedDomains []string  `json:"allowedDomains"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type PendingAction struct {
@@ -357,20 +364,6 @@ type User struct {
 	Role         string    `json:"role"`
 	Email        *string   `json:"email"`
 	PasswordHash *string   `json:"passwordHash"`
-}
-
-type UserToken struct {
-	ID               string     `json:"id"`
-	UserID           string     `json:"userId"`
-	Provider         string     `json:"provider"`
-	AppID            string     `json:"appId"`
-	AccessToken      string     `json:"accessToken"`
-	RefreshToken     *string    `json:"refreshToken"`
-	ExpiresAt        time.Time  `json:"expiresAt"`
-	RefreshExpiresAt *time.Time `json:"refreshExpiresAt"`
-	Scope            string     `json:"scope"`
-	CreatedAt        time.Time  `json:"createdAt"`
-	UpdatedAt        time.Time  `json:"updatedAt"`
 }
 
 type WebSession struct {

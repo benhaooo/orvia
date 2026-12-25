@@ -75,7 +75,6 @@ export interface FeishuDetail {
   configured: boolean;
   config: {
     appId: string;
-    hasSecret: boolean;
     edition: Edition;
     agentId: string;
     enabled: boolean;

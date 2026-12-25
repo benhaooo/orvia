@@ -58,8 +58,8 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 | --- | --- |
 | River 队列 | `default`：`run`、`scheduled_tick`（每分钟）、`connectors_check` 和 `live_events_cleanup`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`、`conversation_title`；`preview`（每 worker 串行）：`file_preview`；`delivery`（`DELIVERY_CONCURRENCY`）：`feishu_reply`、`task_result` |
 | 定时调度 | `scheduled_tasks.next_run_at`，由 `scheduled_tick` 触发 |
-| LISTEN / NOTIFY | `orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_channels`（渠道变更）、`orvia_action`（确认结果） |
-| 长连接状态 | `integration_status` 表（30 秒心跳，超 90 秒视为断开） |
+| LISTEN / NOTIFY | `orvia_conv`（网页事件）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_feishu_app`（飞书应用配置变更）、`orvia_action`（确认结果） |
+| 长连接状态 | `feishu_connection` 表（30 秒心跳，超 90 秒视为断开） |
 
 ## 模型与上下文
 
@@ -98,7 +98,7 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 - **连接器不设可用范围**：连接器只配给智能体，能用该智能体的成员都可见同一工具列表（保证群聊换人时前缀缓存不断）；数据权限由连接器身份方式决定（员工本人授权或身份透传）。
 - **动态飞书权限**：员工授权申请的 scope 由已启用的飞书工具算出（`feishu.ScopesFor`）。登录和个人页关联飞书只申请最小权限（`offline_access`、`auth:user.id:read`），避免开放平台漏开某个工具权限导致无法登录；工具调用遇缺权错误（`99991679`）时保留现有令牌并引导补授权。登录/关联若已有更高权限令牌，不降级覆盖。
 - **工具描述约定**（`internal/platform/tooldesc`）：MCP 服务在工具 `_meta.orvia` 中声明类型、活动摘要参数和确认卡片字段（存在 `connector_tools.meta`），用于前端图标、摘要和形象动作；工具返回值中的 `_meta.orvia` 已不再读取。此约定面向客户适配服务，只做向后兼容修改。
-- **身份透传**：向自建 MCP 适配服务传递成员 ID、姓名、邮箱、首个 OIDC 身份（`sso_iss`、`sso_sub`）及飞书 `open_id` / `union_id`，不往 Orvia 主干加客户专属代码。
+- **身份透传**：向自建 MCP 适配服务传递成员 ID、姓名、邮箱、单点登录账号（`sso_iss`、`sso_sub`）及飞书 `open_id` / `union_id`，不往 Orvia 主干加客户专属代码。
 
 ## 可视化表达
 
@@ -178,9 +178,10 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 - **初始管理员**：库中无管理员时登录页仅显示初始化表单；安装口令由 `SECRET_KEY` 派生（各接入层一致、不入库），有管理员后自动失效。OIDC 和飞书自动创建的账号均为普通成员。
 - **直接跳转防循环**：仅启用一种单点登录且开启「直接跳转」时自动跳转；携带 `?signedout`、`?error` 或 `/login?local=1` 时不跳转。
 - **密码与限流**：密码用 argon2id 哈希，邮箱小写企内唯一；系统始终保证至少存在一名启用且设了密码的管理员（改角色、停用、删密码均校验），作为单点登录故障时的逃生口。失败次数存 `sign_in_failures` 全接入层共享（同邮箱 15 分钟 10 次、同 IP 100 次）。IP 取 TCP 对端地址；对端在 `TRUSTED_PROXIES` 里时，取 `X-Forwarded-For` 的最后一项，因为只有这一项由代理写入，前面的内容可以伪造。
-- **飞书关联与合并成员**：一人一成员，能否用飞书工具取决于是否关联飞书，与登录方式无关。未关联飞书的成员在 `/me` 发起关联（`state` 绑定发起人防 CSRF/劫持）；若该飞书账号此前仅由机器人自动建过成员（无密码、无邮箱、非管理员），则由 `signin.MergeMember` 合并数据（冲突令牌保留当前成员的），否则拒绝关联。
+- **飞书关联与合并成员**：一人一成员，能否用飞书工具取决于是否关联飞书，与登录方式无关。未关联飞书的成员在 `/me` 发起关联（`state` 绑定发起人防 CSRF/劫持）；若该飞书账号此前仅由机器人自动建过成员（无密码、无邮箱、非管理员），则由 `signin.MergeMember` 合并数据，否则拒绝关联；那个成员已停用时也拒绝。合并后飞书账号和飞书令牌以并入的为准，同一个连接器的令牌保留当前成员的。
+- **更换飞书应用**：代码只认当前应用（`feishu_app`），不到处传应用 ID。应用 ID 只在四个入口核对：收到事件、卡片回调、OAuth 的 `state`、交付任务的参数；对不上就不处理，因为消息、卡片和 `open_id` 都属于旧应用。换应用时，同一事务清空 `feishu_tokens`，客户端和缓存整份换新。成员不用重新建：`open_id` 变了但 `union_id` 不变，本人再发消息、登录或关联时，按 `union_id` 找到原来的成员并更新账号行（`feishu.findMember`）。更新之前，这个成员按未关联飞书处理。
 - **密钥校验**：首次启动时，`deployment.secret_key_check` 记下由 `SECRET_KEY` 算出的校验值。之后启动时不一致就拒绝启动，否则换错密钥要到凭据解密失败时才会发现。
-- **OIDC 匹配顺序**：回调地址固定为 `/api/auth/oidc/callback`，`state` / `nonce` / PKCE 存加密 cookie（10 分钟有效）。匹配顺序：该身份源 `sub` → 经身份源验证的邮箱（`email_verified`）→ 开启自动加入且域名匹配时新建。未验证邮箱绝不自动关联，防止身份源改邮箱劫持账号。
+- **OIDC 匹配顺序**：回调地址固定为 `/api/auth/oidc/callback`，`state` / `nonce` / PKCE 存加密 cookie（10 分钟有效）。匹配顺序：当前身份源的 `issuer` 加 `sub` → 经身份源验证的邮箱（`email_verified`）→ 开启自动加入且域名匹配时新建。未验证邮箱绝不自动关联，防止身份源改邮箱劫持账号。一人只有一个单点登录账号，按邮箱认出时覆盖旧的，所以换身份源后老成员仍能登录。
 - **员工授权**：首次调用需本人身份的工具时，引导员工完成 OAuth 授权，令牌加密存库并自动刷新；令牌失效时作废重授，连接器授权可在网页「我的授权」撤销。
 
 ## 智能体形象

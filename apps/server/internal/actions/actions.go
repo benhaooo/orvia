@@ -140,7 +140,7 @@ func (a *Action) state(status Status, detail string) ConfirmState {
 }
 
 // DecideFromFeishu 处理飞书卡片按钮回调（飞书要求在 3 秒内返回响应）。
-func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID string, decision Status) DecisionResult {
+func (s *Service) DecideFromFeishu(ctx context.Context, actionID, operatorOpenID string, decision Status) DecisionResult {
 	row, err := s.q.PendingAction(ctx, actionID)
 	if err != nil {
 		return DecisionResult{ToastType: "error", ToastContent: "找不到这个操作"}
@@ -149,7 +149,7 @@ func (s *Service) DecideFromFeishu(ctx context.Context, appID, actionID, operato
 		Shown Shown `json:"shown"`
 	}
 	_ = json.Unmarshal(row.Payload, &payload)
-	openID, err := s.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: row.UserID, AppID: appID})
+	openID, err := s.q.FeishuOpenID(ctx, row.UserID)
 	if err != nil || openID != operatorOpenID {
 		return DecisionResult{ToastType: "warning", ToastContent: "只有发起请求的人可以确认"}
 	}

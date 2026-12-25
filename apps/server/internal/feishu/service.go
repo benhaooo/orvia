@@ -2,12 +2,11 @@ package feishu
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,39 +19,46 @@ import (
 type App struct {
 	AppID     string
 	AppSecret string
-	Edition   string
-	ChannelID string
-	Enabled   bool
+	// feishu（国内版）或 lark（国际版）。
+	Edition string
+	Enabled bool
 }
 
-// 对应 channels.settings 中的飞书应用配置；员工授权 scope 不存此处，而是由已启用的飞书工具动态决定（见 ScopesFor）。
-type ChannelSettings struct {
-	// 必填：feishu（国内版）或 lark（国际版）。
-	Edition string `json:"edition"`
-}
-
-const memberCacheTTL = 5 * time.Minute
+const (
+	memberCacheTTL = 5 * time.Minute
+	probeTTL       = time.Minute
+)
 
 type Chat struct {
 	ChatID string
 	Name   string
 }
 
-// 维护本部署唯一的飞书应用（channels 中 type = 'feishu' 最多一行）及其 API 客户端缓存；管理员修改后通过 notify.Channels 通知各进程重载。
+// 维护企业唯一的飞书应用（feishu_app 表）及其 API 客户端。所有方法都用当前应用；管理员修改后通过 notify.FeishuApp 通知各进程重载。
+//
+// 应用可能被换掉，所以从外面带回应用 ID 的四个入口要用 AppID 核对：收到事件、卡片回调、OAuth 的 state、交付任务的参数。
 type Service struct {
 	q   *query.Queries
 	box *crypto.Box
 
+	reloading sync.Mutex
 	mu        sync.RWMutex
-	app       *App
-	client    *Client
-	botID     string
+	state     *appState
 	listeners []func()
+}
 
-	cacheMu       sync.Mutex
-	contactDenied map[string]time.Time
+// appState 是应用配置，连同只对它有效的客户端和查询结果。每次重载都换成新的一份，旧应用晚到的结果只会写进旧的那份。
+type appState struct {
+	app    App
+	client *Client
+
+	mu            sync.Mutex
+	botID         string
+	probe         cached[probe]
+	chats         cached[[]Chat]
 	members       map[string]cached[map[string]bool]
-	chats         map[string]cached[[]Chat]
+	contactDenied time.Time
+	cardSentAt    map[string]time.Time
 }
 
 type cached[T any] struct {
@@ -60,19 +66,21 @@ type cached[T any] struct {
 	until time.Time
 }
 
+type probe struct {
+	bot *Bot
+	err error
+}
+
 func NewService(pool *db.Pool, box *crypto.Box) *Service {
-	return &Service{
-		q: query.New(pool), box: box,
-		contactDenied: map[string]time.Time{}, members: map[string]cached[map[string]bool]{}, chats: map[string]cached[[]Chat]{},
-	}
+	return &Service{q: query.New(pool), box: box}
 }
 
 // 订阅配置变更并加载飞书应用；worker 可能先于已完成数据库迁移的 gateway 启动，因此初始加载失败时会持续重试直至成功。
 func (s *Service) Start(ctx context.Context, hub *notify.Hub) {
-	hub.Subscribe(notify.Channels, func(string) {
+	hub.Subscribe(notify.FeishuApp, func(string) {
 		go func() {
 			if err := s.Reload(context.Background()); err != nil {
-				slog.Error("reload Feishu apps", "err", err)
+				slog.Error("reload the Feishu app", "err", err)
 			}
 		}()
 	})
@@ -82,7 +90,7 @@ func (s *Service) Start(ctx context.Context, hub *notify.Hub) {
 			return
 		}
 		if attempt == 1 {
-			slog.Warn("could not load Feishu apps yet, retrying", "err", err)
+			slog.Warn("could not load the Feishu app yet, retrying", "err", err)
 		}
 		select {
 		case <-time.After(min(time.Duration(attempt)*2*time.Second, 30*time.Second)):
@@ -92,20 +100,36 @@ func (s *Service) Start(ctx context.Context, hub *notify.Hub) {
 }
 
 func (s *Service) Reload(ctx context.Context) error {
-	next, err := s.load(ctx)
-	if err != nil {
+	if err := s.reload(ctx); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	if old := s.app; old == nil || next == nil || next.AppID != old.AppID || next.AppSecret != old.AppSecret || next.Edition != old.Edition {
-		s.client, s.botID = nil, ""
-	}
-	s.app = next
-	listeners := append([]func(){}, s.listeners...)
-	s.mu.Unlock()
+	s.mu.RLock()
+	listeners := slices.Clone(s.listeners)
+	s.mu.RUnlock()
 	for _, fn := range listeners {
 		fn()
 	}
+	return nil
+}
+
+// reload 逐个执行：否则先读到旧配置的一次可能后写入，盖掉新配置。
+func (s *Service) reload(ctx context.Context) error {
+	s.reloading.Lock()
+	defer s.reloading.Unlock()
+	app, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	var next *appState
+	if app != nil {
+		next = &appState{
+			app: *app, client: NewClient(app.AppID, app.AppSecret, app.Edition),
+			members: map[string]cached[map[string]bool]{}, cardSentAt: map[string]time.Time{},
+		}
+	}
+	s.mu.Lock()
+	s.state = next
+	s.mu.Unlock()
 	return nil
 }
 
@@ -117,65 +141,69 @@ func (s *Service) OnChange(fn func()) {
 
 // load 读取库中的飞书应用；未接入或密钥不可用时返回 nil。
 func (s *Service) load(ctx context.Context) (*App, error) {
-	r, err := s.q.FeishuChannel(ctx)
+	r, err := s.q.FeishuApp(ctx)
 	if db.NoRows(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if r.Secret == nil {
-		return nil, nil
-	}
-	secret, err := s.box.Decrypt(*r.Secret)
+	secret, err := s.box.Decrypt(r.Secret)
 	if err != nil {
 		slog.Error("cannot decrypt the Feishu app secret (was SECRET_KEY changed?)", "app", r.AppID)
 		return nil, nil //nolint:nilerr // 解不开时按未接入处理，不让重载失败，否则接入层启动会一直重试
 	}
-	var settings ChannelSettings
-	_ = json.Unmarshal(r.Settings, &settings)
-	return &App{ChannelID: r.ID, AppID: r.AppID, AppSecret: secret, Edition: settings.Edition, Enabled: r.Enabled}, nil
+	return &App{AppID: r.AppID, AppSecret: secret, Edition: r.Edition, Enabled: r.Enabled}, nil
 }
 
-var ErrNotConfigured = errors.New("企业没有接入飞书")
+var (
+	ErrNotConfigured = errors.New("企业没有接入飞书")
+	// ErrAppChanged 表示带回来的应用 ID 属于已换掉的应用。
+	ErrAppChanged = errors.New("飞书应用已更换")
+)
+
+func (s *Service) current() (*appState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.state == nil {
+		return nil, ErrNotConfigured
+	}
+	return s.state, nil
+}
 
 // Current 返回已启用的飞书应用；未接入或已停用时返回 ErrNotConfigured。
 func (s *Service) Current() (*App, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.app == nil || !s.app.Enabled {
+	a, err := s.App()
+	if err == nil && !a.Enabled {
 		return nil, ErrNotConfigured
 	}
-	return s.app, nil
+	return a, err
 }
 
-// App 返回 app_id 与已接入应用一致的配置（不论是否启用），用于核对回调、事件与授权 state 中携带的应用。
-func (s *Service) App(appID string) (*App, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.app != nil && s.app.AppID == appID {
-		return s.app, nil
+// App 返回已接入的飞书应用，不论是否启用。停用只是不再收消息、不再登录，处理到一半的回复仍要发完。
+func (s *Service) App() (*App, error) {
+	st, err := s.current()
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("feishu app %s is not configured", appID)
+	return &st.app, nil
 }
 
-func (s *Service) Hosts(appID string) Hosts {
-	if a, err := s.App(appID); err == nil {
-		return HostsFor(a.Edition)
+// AppID 返回当前应用的 ID，没有接入时为空。
+func (s *Service) AppID() string {
+	a, err := s.App()
+	if err != nil {
+		return ""
 	}
-	return HostsFor(EditionFeishu)
+	return a.AppID
 }
 
-func (s *Service) Client(appID string) (*Client, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.app == nil || s.app.AppID != appID {
-		return nil, fmt.Errorf("feishu app %s is not configured: %w", appID, ErrNotConfigured)
+func (s *Service) Client() (*Client, error) {
+	st, err := s.current()
+	if err != nil {
+		return nil, err
 	}
-	if s.client == nil {
-		s.client = NewClient(s.app.AppID, s.app.AppSecret, s.app.Edition)
-	}
-	return s.client, nil
+	return st.client, nil
 }
 
 type Bot struct {
@@ -209,121 +237,62 @@ func botInfo(ctx context.Context, c *Client) (*Bot, error) {
 	return b, nil
 }
 
-func (s *Service) BotOpenID(ctx context.Context, appID string) (string, error) {
-	s.mu.RLock()
-	id := ""
-	if s.app != nil && s.app.AppID == appID {
-		id = s.botID
+// Bot 用当前应用的凭据查询机器人，结果（包括失败）缓存 1 分钟，供管理后台检查凭据是否有效。
+func (s *Service) Bot(ctx context.Context) (*Bot, error) {
+	st, err := s.current()
+	if err != nil {
+		return nil, err
 	}
-	s.mu.RUnlock()
+	st.mu.Lock()
+	hit := st.probe
+	st.mu.Unlock()
+	if time.Now().Before(hit.until) {
+		return hit.value.bot, hit.value.err
+	}
+	bot, err := botInfo(ctx, st.client)
+	st.mu.Lock()
+	st.probe = cached[probe]{probe{bot, err}, time.Now().Add(probeTTL)}
+	st.mu.Unlock()
+	return bot, err
+}
+
+func (s *Service) BotOpenID(ctx context.Context) (string, error) {
+	st, err := s.current()
+	if err != nil {
+		return "", err
+	}
+	st.mu.Lock()
+	id := st.botID
+	st.mu.Unlock()
 	if id != "" {
 		return id, nil
 	}
-	c, err := s.Client(appID)
+	b, err := botInfo(ctx, st.client)
 	if err != nil {
 		return "", err
 	}
-	b, err := botInfo(ctx, c)
-	if err != nil {
-		return "", err
-	}
-	slog.Info("bot info", "bot", b.Name, "app", appID, "openId", b.OpenID)
-	s.mu.Lock()
-	if s.app != nil && s.app.AppID == appID {
-		s.botID = b.OpenID
-	}
-	s.mu.Unlock()
+	slog.Info("bot info", "bot", b.Name, "app", st.app.AppID, "openId", b.OpenID)
+	st.mu.Lock()
+	st.botID = b.OpenID
+	st.mu.Unlock()
 	return b.OpenID, nil
 }
 
-type messageIDResponse struct {
-	Data struct {
-		MessageID string `json:"message_id"`
-	} `json:"data"`
-}
-
-// withUUID 给发送、回复请求带上去重键：飞书对相同 uuid 的请求 1 小时内至多成功发送一条消息（最长 50 字符），
-// 但没有说明重复请求返回什么，所以调用方不能依赖重复请求返回的 message_id。uuid 为空表示不去重。
-func withUUID(body map[string]string, uuid string) map[string]string {
-	if uuid != "" {
-		body["uuid"] = uuid
-	}
-	return body
-}
-
-func (s *Service) ReplyCard(ctx context.Context, appID, messageID, card, uuid string) (string, error) {
-	return s.reply(ctx, appID, messageID, "interactive", card, uuid)
-}
-
-func (s *Service) reply(ctx context.Context, appID, messageID, msgType, content, uuid string) (string, error) {
-	c, err := s.Client(appID)
+func (s *Service) BotChats(ctx context.Context) []Chat {
+	st, err := s.current()
 	if err != nil {
-		return "", err
+		return nil
 	}
-	var out messageIDResponse
-	err = c.Do(ctx, Call{
-		Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reply",
-		Body: withUUID(map[string]string{"msg_type": msgType, "content": content}, uuid),
-	}, &out)
-	return out.Data.MessageID, err
-}
-
-func (s *Service) Send(ctx context.Context, appID, toType, toID, msgType, content, uuid string) (string, error) {
-	c, err := s.Client(appID)
-	if err != nil {
-		return "", err
-	}
-	var out messageIDResponse
-	err = c.Do(ctx, Call{
-		Method: http.MethodPost, Path: "/open-apis/im/v1/messages", Query: url.Values{"receive_id_type": {toType}},
-		Body: withUUID(map[string]string{"receive_id": toID, "msg_type": msgType, "content": content}, uuid),
-	}, &out)
-	return out.Data.MessageID, err
-}
-
-func (s *Service) SendText(ctx context.Context, appID, toType, toID, text string) (string, error) {
-	content, _ := json.Marshal(map[string]string{"text": text})
-	return s.Send(ctx, appID, toType, toID, "text", string(content), "")
-}
-
-func (s *Service) PatchCard(ctx context.Context, appID, messageID, card string) error {
-	c, err := s.Client(appID)
-	if err != nil {
-		return err
-	}
-	return c.Do(ctx, Call{Method: http.MethodPatch, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID), Body: map[string]string{"content": card}}, nil)
-}
-
-// 为指定消息添加表情回复（如 "OK"），需要 im:message.reactions:write_only 权限。
-func (s *Service) React(ctx context.Context, appID, messageID, emoji string) error {
-	c, err := s.Client(appID)
-	if err != nil {
-		return err
-	}
-	return c.Do(ctx, Call{
-		Method: http.MethodPost, Path: "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reactions",
-		Body: map[string]any{"reaction_type": map[string]string{"emoji_type": emoji}},
-	}, nil)
-}
-
-func (s *Service) BotChats(ctx context.Context, appID string) []Chat {
-	s.cacheMu.Lock()
-	hit, ok := s.chats[appID]
-	s.cacheMu.Unlock()
-	if ok && time.Now().Before(hit.until) {
+	st.mu.Lock()
+	hit := st.chats
+	st.mu.Unlock()
+	if time.Now().Before(hit.until) {
 		return hit.value
 	}
-	c, err := s.Client(appID)
-	var items []struct {
+	items, err := ListAll[struct {
 		ChatID string `json:"chat_id"`
 		Name   string `json:"name"`
-	}
-	if err == nil {
-		items, err = ListAll[struct {
-			ChatID string `json:"chat_id"`
-			Name   string `json:"name"`
-		}](ctx, c, Call{Method: http.MethodGet, Path: "/open-apis/im/v1/chats", Query: url.Values{"page_size": {"100"}}}, 0)
-	}
+	}](ctx, st.client, Call{Method: http.MethodGet, Path: "/open-apis/im/v1/chats", Query: url.Values{"page_size": {"100"}}}, 0)
 	if err != nil {
 		slog.Warn("bot chats", "err", err)
 		return hit.value
@@ -334,14 +303,14 @@ func (s *Service) BotChats(ctx context.Context, appID string) []Chat {
 			chats = append(chats, Chat{ChatID: it.ChatID, Name: it.Name})
 		}
 	}
-	s.cacheMu.Lock()
-	s.chats[appID] = cached[[]Chat]{chats, time.Now().Add(memberCacheTTL)}
-	s.cacheMu.Unlock()
+	st.mu.Lock()
+	st.chats = cached[[]Chat]{chats, time.Now().Add(memberCacheTTL)}
+	st.mu.Unlock()
 	return chats
 }
 
-func (s *Service) ChatName(ctx context.Context, appID, chatID string) string {
-	c, err := s.Client(appID)
+func (s *Service) ChatName(ctx context.Context, chatID string) string {
+	c, err := s.Client()
 	if err != nil {
 		return ""
 	}
@@ -359,26 +328,23 @@ func (s *Service) ChatName(ctx context.Context, appID, chatID string) string {
 
 // 短暂缓存群成员 open_id 集合，用于校验谁能从网页端读取或在该群发言；退群成员会在缓存过期后失去访问权限。
 // 无法读取成员列表时 ok 返回 false。
-func (s *Service) ChatMembers(ctx context.Context, appID, chatID string) (members map[string]bool, ok bool) {
-	key := appID + ":" + chatID
-	s.cacheMu.Lock()
-	hit, found := s.members[key]
-	s.cacheMu.Unlock()
-	if found && time.Now().Before(hit.until) {
+func (s *Service) ChatMembers(ctx context.Context, chatID string) (members map[string]bool, ok bool) {
+	st, err := s.current()
+	if err != nil {
+		return nil, false
+	}
+	st.mu.Lock()
+	hit := st.members[chatID]
+	st.mu.Unlock()
+	if time.Now().Before(hit.until) {
 		return hit.value, true
 	}
-	c, err := s.Client(appID)
-	var items []struct {
+	items, err := ListAll[struct {
 		MemberID string `json:"member_id"`
-	}
-	if err == nil {
-		items, err = ListAll[struct {
-			MemberID string `json:"member_id"`
-		}](ctx, c, Call{
-			Method: http.MethodGet, Path: "/open-apis/im/v1/chats/" + url.PathEscape(chatID) + "/members",
-			Query: url.Values{"member_id_type": {"open_id"}, "page_size": {"100"}},
-		}, 0)
-	}
+	}](ctx, st.client, Call{
+		Method: http.MethodGet, Path: "/open-apis/im/v1/chats/" + url.PathEscape(chatID) + "/members",
+		Query: url.Values{"member_id_type": {"open_id"}, "page_size": {"100"}},
+	}, 0)
 	if err != nil {
 		slog.Warn("chat members", "chat", chatID, "err", err)
 		return nil, false
@@ -389,23 +355,23 @@ func (s *Service) ChatMembers(ctx context.Context, appID, chatID string) (member
 			members[m.MemberID] = true
 		}
 	}
-	s.cacheMu.Lock()
-	s.members[key] = cached[map[string]bool]{members, time.Now().Add(memberCacheTTL)}
-	s.cacheMu.Unlock()
+	st.mu.Lock()
+	st.members[chatID] = cached[map[string]bool]{members, time.Now().Add(memberCacheTTL)}
+	st.mu.Unlock()
 	return members, true
 }
 
 // 查询用户展示名称；需要通讯录权限，无权限时返回空字符串。
-func (s *Service) UserName(ctx context.Context, appID, openID string) string {
-	// 若缺少通讯录权限，每次调用都会失败；临时记录拒绝状态，避免每条消息都重复请求和刷警告日志。
-	s.cacheMu.Lock()
-	denied := time.Now().Before(s.contactDenied[appID])
-	s.cacheMu.Unlock()
-	if denied {
+func (s *Service) UserName(ctx context.Context, openID string) string {
+	st, err := s.current()
+	if err != nil {
 		return ""
 	}
-	c, err := s.Client(appID)
-	if err != nil {
+	// 若缺少通讯录权限，每次调用都会失败；临时记录拒绝状态，避免每条消息都重复请求和刷警告日志。
+	st.mu.Lock()
+	denied := time.Now().Before(st.contactDenied)
+	st.mu.Unlock()
+	if denied {
 		return ""
 	}
 	var out struct {
@@ -415,11 +381,11 @@ func (s *Service) UserName(ctx context.Context, appID, openID string) string {
 			} `json:"user"`
 		} `json:"data"`
 	}
-	err = c.Do(ctx, Call{Method: http.MethodGet, Path: "/open-apis/contact/v3/users/" + url.PathEscape(openID), Query: url.Values{"user_id_type": {"open_id"}}}, &out)
-	if Code(err) == 99991672 {
-		s.cacheMu.Lock()
-		s.contactDenied[appID] = time.Now().Add(10 * time.Minute)
-		s.cacheMu.Unlock()
+	err = st.client.Do(ctx, Call{Method: http.MethodGet, Path: "/open-apis/contact/v3/users/" + url.PathEscape(openID), Query: url.Values{"user_id_type": {"open_id"}}}, &out)
+	if Code(err) == CodeAppScopeMissing {
+		st.mu.Lock()
+		st.contactDenied = time.Now().Add(10 * time.Minute)
+		st.mu.Unlock()
 		slog.Warn("no contact permission; names show as 飞书用户 until the employee authorizes the bot")
 	}
 	if err != nil {

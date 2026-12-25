@@ -29,7 +29,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	}))
 	mux.Handle("POST /api/auth/setup", pub(h.setup))
 	mux.Handle("POST /api/auth/login", pub(h.login))
-	mux.HandleFunc("GET /api/auth/oidc/{id}/start", h.start)
+	mux.HandleFunc("GET /api/auth/oidc/start", h.start)
 	mux.HandleFunc("GET /api/auth/oidc/callback", h.callback)
 	mux.Handle("POST /api/auth/password", h.Sessions.Required(h.changePassword))
 	mux.Handle("GET /api/me/account", h.Sessions.Required(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
@@ -64,38 +64,19 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		}
 		return httpx.OK(w, map[string]bool{"ok": true})
 	}))
-	mux.Handle("POST /api/admin/sign-in/providers", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+	mux.Handle("PUT /api/admin/sign-in/oidc", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 		var in ProviderInput
 		if err := httpx.Decode(r, &in); err != nil {
 			return err
 		}
-		p, err := h.SignIn.CreateProvider(r.Context(), in)
-		if err != nil {
-			return err
-		}
-		return httpx.JSON(w, http.StatusCreated, p)
-	}))
-	mux.Handle("PUT /api/admin/sign-in/providers/{id}", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-		id, err := httpx.UUID(r, "id")
-		if err != nil {
-			return err
-		}
-		var in ProviderInput
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-		p, err := h.SignIn.UpdateProvider(r.Context(), id, in)
+		p, err := h.SignIn.SaveProvider(r.Context(), in)
 		if err != nil {
 			return err
 		}
 		return httpx.OK(w, p)
 	}))
-	mux.Handle("DELETE /api/admin/sign-in/providers/{id}", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-		id, err := httpx.UUID(r, "id")
-		if err != nil {
-			return err
-		}
-		if err := h.SignIn.DeleteProvider(r.Context(), id); err != nil {
+	mux.Handle("DELETE /api/admin/sign-in/oidc", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+		if err := h.SignIn.DeleteProvider(r.Context()); err != nil {
 			return err
 		}
 		return httpx.OK(w, map[string]bool{"ok": true})
@@ -153,7 +134,7 @@ func (h *Handlers) changePassword(w http.ResponseWriter, r *http.Request, u *aut
 }
 
 func (h *Handlers) start(w http.ResponseWriter, r *http.Request) {
-	to, err := h.SignIn.Start(w, r, r.PathValue("id"), r.URL.Query().Get("next"))
+	to, err := h.SignIn.Start(w, r, r.URL.Query().Get("next"))
 	if err != nil {
 		h.fail(w, r, err)
 		return

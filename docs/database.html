@@ -151,7 +151,7 @@ button, input { font: inherit; color: inherit; }
   <header class="bar">
     <div>
       <h1>Orvia 数据表关系图</h1>
-      <p>28 张业务表、6 个领域。点一张表看字段和关系；拖空白平移，Ctrl+滚轮或右下角缩放，拖表头挪位置。</p>
+      <p>29 张业务表、6 个领域。点一张表看字段和关系；拖空白平移，Ctrl+滚轮或右下角缩放，拖表头挪位置。</p>
     </div>
     <div class="controls">
       <input id="q" type="search" placeholder="搜表名或字段，如 user_id" aria-label="搜索表名或字段">
@@ -180,8 +180,8 @@ button, input { font: inherit; color: inherit; }
 // The schema comes from apps/server/internal/platform/db/migrations (00001_init.sql is the baseline). When a migration adds or
 // changes a table, a column or a reference, update TABLES (and LAYOUT for a new table) below to match.
 const DOMAINS = {
-  org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书 / 单点登录身份，以及网页登录、登录方式和飞书授权。" },
-  agent: { name: "智能体与渠道", color: "--d-agent", desc: "谁来回答、从哪里进来：智能体配置、模型服务和模型、飞书应用渠道和长连接状态。" },
+  org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书 / 单点登录账号，以及网页登录、登录方式和飞书授权。" },
+  agent: { name: "智能体与飞书接入", color: "--d-agent", desc: "谁来回答、从哪里进来：智能体配置、模型服务和模型、飞书应用和长连接状态。" },
   conv:  { name: "对话与 run", color: "--d-conv",  desc: "每次提问发生了什么：会话、run、消息历史、实时事件、确认和审计。" },
   task:  { name: "定时任务", color: "--d-task",  desc: "按计划自动运行，以创建人的身份执行，结果发到飞书。" },
   conn:  { name: "连接器", color: "--d-conn",  desc: "接入的 MCP 服务、它们的工具快照，以及员工本人的授权。" },
@@ -197,22 +197,22 @@ const TABLES = [
     ["id", "uuid", "pk", ""], ["name", "text", "", "姓名（飞书、单点登录时读取）"], ["avatar_url", "text", "null", "头像"],
     ["email", "text", "null", "登录邮箱，小写；唯一"], ["password_hash", "text", "null", "argon2id；为空表示不能用密码登录"],
     ["status", "text", "", "active 正常 / disabled 停用"], ["role", "text", "", "admin 管理员 / member 成员"], ["created_at", "timestamptz", "", ""]] },
-  { id: "external_identities", d: "org", cn: "外部身份", desc: "成员在某个飞书应用或单点登录身份源下的身份。飞书消息进来、单点登录回来时，靠它找到是哪位成员。没在网页关联就先找机器人的人，会先有一个只带飞书身份的成员，之后在个人页面关联时合并掉。", cols: [
-    ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "对应的成员", "users"],
-    ["provider", "text", "", "feishu / oidc"], ["app_id", "text", "", "飞书应用的 App ID，或身份源 id", "~channels.app_id"], ["external_id", "text", "", "飞书 open_id 或 OIDC 的 sub；和 provider、app_id 一起唯一"],
-    ["union_id", "text", "null", "飞书 union_id"], ["created_at", "timestamptz", "", ""]] },
-  { id: "user_tokens", d: "org", cn: "飞书授权", desc: "员工授权 Orvia 使用他的飞书身份后存下的令牌（加密）。查文档、读群聊这些工具用它，所以只能看到员工本人有权限的内容。", cols: [
-    ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "授权的员工", "users"], ["provider", "text", "", "feishu"],
-    ["app_id", "text", "", "授权给哪个飞书应用", "~channels.app_id"], ["access_token", "text", "", "访问令牌（加密），用前自动刷新"], ["refresh_token", "text", "null", "刷新令牌（加密）"],
-    ["expires_at", "timestamptz", "", ""], ["refresh_expires_at", "timestamptz", "null", ""], ["scope", "text", "", "授权了哪些权限"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
+  { id: "feishu_accounts", d: "org", cn: "飞书账号", desc: "成员关联的飞书账号，一人一行。飞书消息进来、用飞书登录时，靠它找到是哪位成员。没在网页关联就先找机器人的人，会先有一个只带飞书账号的成员，之后在个人页面关联时合并掉。换飞书应用后 open_id 会变，本人再来时按 union_id 找到这一行并更新；更新之前不算已关联。", cols: [
+    ["user_id", "uuid", "pk fk", "对应的成员", "users"], ["app_id", "text", "", "open_id 属于哪个飞书应用", "~feishu_app.app_id"],
+    ["open_id", "text", "", "和 app_id 一起唯一"], ["union_id", "text", "uq null", "同一个人在不同应用里相同"]] },
+  { id: "oidc_accounts", d: "org", cn: "单点登录账号", desc: "成员关联的单点登录账号，一人一行。单点登录回来时，用 issuer 和 sub 一起匹配，所以换身份源后旧行自然失效；老成员经验证过的邮箱登录时，会改成新身份源的。", cols: [
+    ["user_id", "uuid", "pk fk", "对应的成员", "users"], ["issuer", "text", "", "账号属于哪个身份源", "~oidc_provider.issuer"], ["subject", "text", "", "身份源里的 sub；和 issuer 一起唯一"]] },
+  { id: "feishu_tokens", d: "org", cn: "飞书授权", desc: "员工授权 Orvia 使用他的飞书身份后存下的令牌（加密），一人一行，只对当前飞书应用有效，换应用时清空。查文档、读群聊这些工具用它，所以只能看到员工本人有权限的内容。", cols: [
+    ["user_id", "uuid", "pk fk", "授权的员工", "users"], ["access_token", "text", "", "访问令牌（加密），用前自动刷新"], ["refresh_token", "text", "null", "刷新令牌（加密）"],
+    ["expires_at", "timestamptz", "", ""], ["refresh_expires_at", "timestamptz", "null", ""], ["scope", "text", "", "授权了哪些权限"], ["updated_at", "timestamptz", "", ""]] },
   { id: "web_sessions", d: "org", cn: "登录会话", desc: "网页登录状态。浏览器 Cookie 里存随机令牌，这里只存它的哈希，有效 30 天。", cols: [
     ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "登录的成员", "users"],
     ["token_hash", "text", "uq", "令牌的 SHA-256"], ["expires_at", "timestamptz", "", ""], ["created_at", "timestamptz", "", ""]] },
-  { id: "identity_providers", d: "org", cn: "单点登录身份源", desc: "标准 OIDC 身份源（企业统一身份平台）。登录页按创建顺序显示启用的身份源；后台目前只编辑一个。", cols: [
-    ["id", "uuid", "pk", ""], ["type", "text", "", "oidc"], ["name", "text", "", "登录按钮的文字"],
-    ["issuer", "text", "", "身份源地址，从 /.well-known/openid-configuration 读配置"], ["client_id", "text", "", ""], ["client_secret", "text", "null", "加密"],
+  { id: "oidc_provider", d: "org", cn: "单点登录身份源", desc: "企业的 OIDC 身份源（统一身份平台），只有一行；没有行表示没有配置。", cols: [
+    ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["name", "text", "", "登录按钮的文字"],
+    ["issuer", "text", "", "身份源地址，从 /.well-known/openid-configuration 读配置"], ["client_id", "text", "", ""], ["client_secret", "text", "null", "加密；改 issuer 时要重新填"],
     ["scopes", "text", "", "空格分隔，总含 openid"], ["enabled", "boolean", "", ""], ["auto_create", "boolean", "", "没有对应成员时自动加入"],
-    ["allowed_domains", "text[]", "", "自动加入只限这些邮箱域名；空表示不限"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
+    ["allowed_domains", "text[]", "", "自动加入只限这些邮箱域名；空表示不限"], ["updated_at", "timestamptz", "", ""]] },
   { id: "sign_in_failures", d: "org", cn: "登录失败记录", desc: "密码登录、首次创建管理员失败的记录，用来限制尝试次数；各接入层共用，超过一天的会删掉。", cols: [
     ["id", "bigserial", "pk", ""], ["key", "text", "", "email:地址 / ip:地址 / user:id / setup…"], ["created_at", "timestamptz", "", ""]] },
 
@@ -236,18 +236,17 @@ const TABLES = [
     ["max_output", "integer", "null", "单次最长回答；为空按 8192"], ["price", "jsonb", "null", "单价，美元 / 百万 token（input、output、cacheRead、cacheWrite）；为空不计费用"],
     ["is_default", "boolean", "", "默认模型；每个企业只有一个"], ["enabled", "boolean", "", "默认模型或有智能体在用时不能停用"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
-  { id: "channels", d: "agent", cn: "渠道", desc: "员工从哪里和智能体对话。每种渠道最多一行（channels_type 唯一索引），目前只有飞书：凭据、设置，以及由哪个智能体回答。", cols: [
-    ["id", "uuid", "pk", ""], ["type", "text", "", "feishu"], ["name", "text", "", ""],
-    ["app_id", "text", "", "飞书 App ID"], ["agent_id", "uuid", "fk", "回复飞书消息的智能体（接入时必选）", "agents"], ["enabled", "boolean", "", ""],
-    ["secret", "text", "null", "App Secret（加密）"], ["settings", "jsonb", "", "版本（feishu / lark）"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
-  { id: "integration_status", d: "agent", cn: "连接状态", desc: "飞书长连接的健康状况。持有连接的进程每 30 秒刷新一次，管理后台从这里读，超过 90 秒没刷新就算断开。没有外键。", cols: [
-    ["platform", "text", "pk", "feishu"], ["app_id", "text", "pk", "哪个飞书应用", "~channels.app_id"], ["state", "text", "", "idle / connecting / connected / reconnecting / failed"],
-    ["error", "text", "null", "最近的错误"], ["updated_at", "timestamptz", "", "心跳时间"], ["last_event_at", "timestamptz", "null", "最近收到事件的时间"]] },
+  { id: "feishu_app", d: "agent", cn: "飞书应用", desc: "企业接入的飞书应用，只有一行；没有行表示还没接入。存凭据、版本，以及由哪个智能体回答飞书消息。", cols: [
+    ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["app_id", "text", "", "飞书 App ID"], ["secret", "text", "", "App Secret（加密）"], ["edition", "text", "", "feishu 国内版 / lark 国际版"],
+    ["agent_id", "uuid", "fk", "回复飞书消息的智能体（接入时必选）", "agents"], ["enabled", "boolean", "", "停用后断开长连接，不再收消息"], ["updated_at", "timestamptz", "", ""]] },
+  { id: "feishu_connection", d: "agent", cn: "长连接状态", desc: "飞书长连接的健康状况，只有一行。持有连接的进程每 30 秒刷新一次，管理后台从这里读，超过 90 秒没刷新就算断开。", cols: [
+    ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["app_id", "text", "", "状态属于哪个飞书应用；和当前应用不同时，视为还没有连接", "~feishu_app.app_id"], ["state", "text", "", "idle / connecting / connected / reconnecting / failed"],
+    ["error", "text", "null", "最近的错误"], ["updated_at", "timestamptz", "", "心跳时间"], ["last_event_at", "timestamptz", "null", "当前应用最近收到事件的时间；换应用时清空"]] },
 
-  { id: "conversations", d: "conv", cn: "会话", desc: "一段对话：网页、飞书私聊、飞书群聊，或定时任务的 run 记录。飞书会话用 channel_id + external_id（chat_id）定位。", cols: [
+  { id: "conversations", d: "conv", cn: "会话", desc: "一段对话：网页、飞书私聊、飞书群聊，或定时任务的 run 记录。飞书会话用 external_id（chat_id）定位。", cols: [
     ["id", "uuid", "pk", ""], ["agent_id", "uuid", "fk", "由哪个智能体回答", "agents"],
-    ["channel_id", "uuid", "fk null", "飞书会话才有", "channels"], ["kind", "text", "", "web / feishu_p2p / feishu_group / scheduled"],
-    ["external_id", "text", "null", "飞书 chat_id；和 channel_id 一起唯一"], ["title", "text", "null", "标题"], ["user_id", "uuid", "fk null", "所有者；群聊为空", "users"],
+    ["kind", "text", "", "web / feishu_p2p / feishu_group / scheduled"],
+    ["external_id", "text", "uq null", "飞书 chat_id，飞书会话才有"], ["title", "text", "null", "标题"], ["user_id", "uuid", "fk null", "所有者；群聊为空", "users"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", "最近活动，列表按它排序"], ["deleted_at", "timestamptz", "null", "删除时间（软删除）"],
     ["image_pruned_before_seq", "integer", "", "图片水位线：seq 小于它的消息，图片发给模型前换成文字说明；只前移，0 表示没有清理过"]] },
   { id: "runs", d: "conv", cn: "run", desc: "一次 run：成员发消息到智能体回复结束。先排队（queued）。部分唯一索引 runs_one_running_per_conversation 限制同一会话最多有一条 running 记录。进行中同一成员再发的消息并入当前 run（merged）。", cols: [
@@ -323,8 +322,8 @@ const TABLES = [
 ];
 
 const LAYOUT = [
-  ["deployment", "users", "external_identities", "user_tokens", "web_sessions", "identity_providers", "sign_in_failures"],
-  ["agents", "models", "model_services", "channels", "integration_status"],
+  ["deployment", "users", "feishu_accounts", "feishu_tokens", "oidc_accounts", "oidc_provider", "web_sessions", "sign_in_failures"],
+  ["agents", "models", "model_services", "feishu_app", "feishu_connection"],
   ["conversations", "messages", "live_events"],
   ["runs", "pending_actions", "audit_logs"],
   ["scheduled_tasks"],

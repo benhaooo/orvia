@@ -471,29 +471,6 @@ func (q *Queries) DeleteConnectorTokens(ctx context.Context, connectorID string)
 	return err
 }
 
-const identityForConnector = `-- name: IdentityForConnector :one
-select e.external_id, e.union_id from external_identities e
-where e.user_id = $1 and e.provider = 'feishu' and e.app_id = $2
-`
-
-type IdentityForConnectorParams struct {
-	UserID string `json:"userId"`
-	AppID  string `json:"appId"`
-}
-
-type IdentityForConnectorRow struct {
-	ExternalID string  `json:"externalId"`
-	UnionID    *string `json:"unionId"`
-}
-
-// 取成员在当前飞书应用下的身份（open_id 按应用区分）。
-func (q *Queries) IdentityForConnector(ctx context.Context, arg IdentityForConnectorParams) (IdentityForConnectorRow, error) {
-	row := q.db.QueryRow(ctx, identityForConnector, arg.UserID, arg.AppID)
-	var i IdentityForConnectorRow
-	err := row.Scan(&i.ExternalID, &i.UnionID)
-	return i, err
-}
-
 const lockConnectorToken = `-- name: LockConnectorToken :one
 select connector_id, user_id, access_token, refresh_token, expires_at, scope, created_at, updated_at from connector_tokens where connector_id = $1 and user_id = $2 for update
 `
@@ -537,28 +514,12 @@ func (q *Queries) OverviewConnectors(ctx context.Context, days int32) (json.RawM
 	return column_1, err
 }
 
-const packChannel = `-- name: PackChannel :one
-
-select id, agent_id from channels where type = $1
-`
-
-type PackChannelRow struct {
-	ID      string `json:"id"`
-	AgentID string `json:"agentId"`
-}
-
-// 内置工具包（kind <> 'mcp'）：每个工具包对应一条 connectors 记录，工具定义由 Orvia 代码维护。
-func (q *Queries) PackChannel(ctx context.Context, channelType string) (PackChannelRow, error) {
-	row := q.db.QueryRow(ctx, packChannel, channelType)
-	var i PackChannelRow
-	err := row.Scan(&i.ID, &i.AgentID)
-	return i, err
-}
-
 const packConnectorRow = `-- name: PackConnectorRow :one
+
 select id, slug, name, description, template, url, transport, auth, credential, oauth, instructions, timeout_seconds, enabled, status, status_detail, checked_at, checked_by, tools_changed, created_at, updated_at, icon_url, kind from connectors where kind = $1
 `
 
+// 内置工具包（kind <> 'mcp'）：每个工具包对应一条 connectors 记录，工具定义由 Orvia 代码维护。
 func (q *Queries) PackConnectorRow(ctx context.Context, kind string) (Connector, error) {
 	row := q.db.QueryRow(ctx, packConnectorRow, kind)
 	var i Connector
@@ -591,25 +552,35 @@ func (q *Queries) PackConnectorRow(ctx context.Context, kind string) (Connector,
 
 const personExtras = `-- name: PersonExtras :one
 select u.email,
-  coalesce(e.external_id, '')::text as sso_subject, coalesce(p.issuer, '')::text as sso_issuer
+  coalesce(o.issuer, '')::text as sso_issuer, coalesce(o.subject, '')::text as sso_subject,
+  coalesce(f.app_id, '')::text as feishu_app_id, coalesce(f.open_id, '')::text as feishu_open_id, coalesce(f.union_id, '')::text as feishu_union_id
 from users u
-left join lateral (select x.external_id, x.app_id from external_identities x where x.user_id = u.id and x.provider = 'oidc'
-  order by x.created_at limit 1) e on true
-left join identity_providers p on p.id::text = e.app_id
+left join (select a.user_id, a.issuer, a.subject from oidc_accounts a join oidc_provider p on p.issuer = a.issuer) o on o.user_id = u.id
+left join (select a.user_id, a.app_id, a.open_id, a.union_id from feishu_accounts a join feishu_app p on p.app_id = a.app_id and p.enabled) f on f.user_id = u.id
 where u.id = $1
 `
 
 type PersonExtrasRow struct {
-	Email      *string `json:"email"`
-	SsoSubject string  `json:"ssoSubject"`
-	SsoIssuer  string  `json:"ssoIssuer"`
+	Email         *string `json:"email"`
+	SsoIssuer     string  `json:"ssoIssuer"`
+	SsoSubject    string  `json:"ssoSubject"`
+	FeishuAppID   string  `json:"feishuAppId"`
+	FeishuOpenID  string  `json:"feishuOpenId"`
+	FeishuUnionID string  `json:"feishuUnionId"`
 }
 
-// 身份透传时除飞书 ID 外额外提供给连接器的信息：邮箱以及企业单点登录账号 ID（取最早绑定的 OIDC 身份），便于内部系统匹配自有账号。
+// 身份透传时除成员 ID 和名字外，额外提供给连接器的信息，便于内部系统匹配自有账号：邮箱、当前身份源和当前飞书应用下的账号。没有时为空。
 func (q *Queries) PersonExtras(ctx context.Context, id string) (PersonExtrasRow, error) {
 	row := q.db.QueryRow(ctx, personExtras, id)
 	var i PersonExtrasRow
-	err := row.Scan(&i.Email, &i.SsoSubject, &i.SsoIssuer)
+	err := row.Scan(
+		&i.Email,
+		&i.SsoIssuer,
+		&i.SsoSubject,
+		&i.FeishuAppID,
+		&i.FeishuOpenID,
+		&i.FeishuUnionID,
+	)
 	return i, err
 }
 

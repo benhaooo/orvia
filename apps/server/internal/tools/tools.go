@@ -17,17 +17,13 @@ type Context struct {
 	AgentID        string
 	ConversationID string
 	// 会话来源类型：feishu_p2p | feishu_group | web | scheduled
-	Kind         string
-	UserID       string
-	UserName     string
-	Feishu       *Identity
+	Kind     string
+	UserID   string
+	UserName string
+	// 提问成员在当前飞书应用下的 open_id；空表示他没有关联飞书。
+	FeishuOpenID string
 	FeishuChatID string
 	Confirm      actions.Presenter
-}
-
-type Identity struct {
-	AppID  string
-	OpenID string
 }
 
 type Deps struct {

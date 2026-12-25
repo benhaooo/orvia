@@ -50,30 +50,29 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			GroupName   string `json:"group_name"`
 		},
 		) (agent.Result, error) {
-			f := c.Feishu
-			if f == nil || c.UserID == "" {
+			if c.FeishuOpenID == "" || c.UserID == "" {
 				// 定时任务结果需投递到飞书，因此创建前要求用户已关联飞书账号。
 				return agent.Result{}, noFeishu(c, d)
 			}
 			var target tasks.Target
 			switch p.DeliverTo {
 			case "me":
-				target = tasks.Target{Type: "feishu_user", AppID: f.AppID, ID: f.OpenID, Label: c.UserName}
+				target = tasks.Target{Type: "feishu_user", AppID: d.Feishu.AppID(), ID: c.FeishuOpenID, Label: c.UserName}
 			case "current_group":
 				if c.Kind != "feishu_group" || c.FeishuChatID == "" {
 					return agent.Result{}, errors.New("当前不在飞书群里，请说明发到哪个群")
 				}
-				label := d.Feishu.ChatName(ctx, f.AppID, c.FeishuChatID)
+				label := d.Feishu.ChatName(ctx, c.FeishuChatID)
 				if label == "" {
 					label = "当前群"
 				}
-				target = tasks.Target{Type: "feishu_chat", AppID: f.AppID, ID: c.FeishuChatID, Label: label}
+				target = tasks.Target{Type: "feishu_chat", AppID: d.Feishu.AppID(), ID: c.FeishuChatID, Label: label}
 			default:
 				if p.GroupName == "" {
 					return agent.Result{}, errors.New("请说明发到哪个群")
 				}
 				var exact, partial []struct{ id, name string }
-				for _, ch := range d.Feishu.BotChats(ctx, f.AppID) {
+				for _, ch := range d.Feishu.BotChats(ctx) {
 					if ch.Name == p.GroupName {
 						exact = append(exact, struct{ id, name string }{ch.ChatID, ch.Name})
 					} else if strings.Contains(ch.Name, p.GroupName) {
@@ -94,7 +93,7 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 					}
 					return agent.Result{}, fmt.Errorf("有多个群匹配：%s，请说明是哪一个", strings.Join(names, "、"))
 				}
-				target = tasks.Target{Type: "feishu_chat", AppID: f.AppID, ID: hits[0].id, Label: hits[0].name}
+				target = tasks.Target{Type: "feishu_chat", AppID: d.Feishu.AppID(), ID: hits[0].id, Label: hits[0].name}
 			}
 
 			next, err := tasks.Validate(p.Cron)

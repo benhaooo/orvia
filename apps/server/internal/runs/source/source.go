@@ -22,7 +22,6 @@ type Source struct {
 	Via         SourceType          `json:"via,omitempty"`
 	Files       []AttachmentSummary `json:"files,omitempty"`
 	Type        SourceType          `json:"type"`
-	AppID       string              `json:"appId,omitempty"`
 	ChatID      string              `json:"chatId,omitempty"`
 	MessageID   string              `json:"messageId,omitempty"`
 	TaskID      string              `json:"taskId,omitempty"`

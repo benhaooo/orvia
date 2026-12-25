@@ -1,6 +1,4 @@
 export interface Provider {
-  id: string;
-  type: "oidc";
   /** 登录按钮上展示的文本。 */
   name: string;
   issuer: string;
@@ -28,9 +26,10 @@ export interface SignInSettings {
   company: string;
   memberPassword: boolean;
   autoRedirect: boolean;
-  /** 需在身份提供商（IdP）后台登记的回调地址。 */
+  /** 需在身份源后台登记的回调地址。 */
   redirectUrl: string;
   /** 是否已接入飞书应用（开启后登录页会提供飞书登录入口）。 */
   feishu: boolean;
-  providers: Provider[];
+  /** 企业的 OIDC 身份源；没有配置时为 null。 */
+  oidc: Provider | null;
 }

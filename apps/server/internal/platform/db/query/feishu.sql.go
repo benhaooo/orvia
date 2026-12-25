@@ -10,108 +10,22 @@ import (
 	"time"
 )
 
-const channelApp = `-- name: ChannelApp :one
-select app_id, enabled from channels where id = $1
+const deleteExpiringFeishuToken = `-- name: DeleteExpiringFeishuToken :exec
+delete from feishu_tokens where user_id = $1 and expires_at < now() + interval '5 minutes'
 `
 
-type ChannelAppRow struct {
-	AppID   string `json:"appId"`
-	Enabled bool   `json:"enabled"`
-}
-
-func (q *Queries) ChannelApp(ctx context.Context, id string) (ChannelAppRow, error) {
-	row := q.db.QueryRow(ctx, channelApp, id)
-	var i ChannelAppRow
-	err := row.Scan(&i.AppID, &i.Enabled)
-	return i, err
-}
-
-const connectionStatus = `-- name: ConnectionStatus :one
-select state, error, updated_at, last_event_at from integration_status where platform = 'feishu' and app_id = $1
-`
-
-type ConnectionStatusRow struct {
-	State       string     `json:"state"`
-	Error       *string    `json:"error"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
-	LastEventAt *time.Time `json:"lastEventAt"`
-}
-
-func (q *Queries) ConnectionStatus(ctx context.Context, appID string) (ConnectionStatusRow, error) {
-	row := q.db.QueryRow(ctx, connectionStatus, appID)
-	var i ConnectionStatusRow
-	err := row.Scan(
-		&i.State,
-		&i.Error,
-		&i.UpdatedAt,
-		&i.LastEventAt,
-	)
-	return i, err
-}
-
-const createIdentity = `-- name: CreateIdentity :exec
-insert into external_identities (user_id, provider, app_id, external_id, union_id) values ($1, 'feishu', $2, $3, $4)
-`
-
-type CreateIdentityParams struct {
-	UserID     string  `json:"userId"`
-	AppID      string  `json:"appId"`
-	ExternalID string  `json:"externalId"`
-	UnionID    *string `json:"unionId"`
-}
-
-func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) error {
-	_, err := q.db.Exec(ctx, createIdentity,
-		arg.UserID,
-		arg.AppID,
-		arg.ExternalID,
-		arg.UnionID,
-	)
+func (q *Queries) DeleteExpiringFeishuToken(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteExpiringFeishuToken, userID)
 	return err
 }
 
-const deleteExpiringUserToken = `-- name: DeleteExpiringUserToken :exec
-delete from user_tokens where user_id = $1 and provider = 'feishu' and app_id = $2 and expires_at < now() + interval '5 minutes'
+const deleteFeishuToken = `-- name: DeleteFeishuToken :exec
+delete from feishu_tokens where user_id = $1
 `
 
-type DeleteExpiringUserTokenParams struct {
-	UserID string `json:"userId"`
-	AppID  string `json:"appId"`
-}
-
-func (q *Queries) DeleteExpiringUserToken(ctx context.Context, arg DeleteExpiringUserTokenParams) error {
-	_, err := q.db.Exec(ctx, deleteExpiringUserToken, arg.UserID, arg.AppID)
+func (q *Queries) DeleteFeishuToken(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteFeishuToken, userID)
 	return err
-}
-
-const deleteUserToken = `-- name: DeleteUserToken :exec
-delete from user_tokens where user_id = $1 and provider = 'feishu' and app_id = $2
-`
-
-type DeleteUserTokenParams struct {
-	UserID string `json:"userId"`
-	AppID  string `json:"appId"`
-}
-
-func (q *Queries) DeleteUserToken(ctx context.Context, arg DeleteUserTokenParams) error {
-	_, err := q.db.Exec(ctx, deleteUserToken, arg.UserID, arg.AppID)
-	return err
-}
-
-const enabledFeishuChannel = `-- name: EnabledFeishuChannel :one
-select id, agent_id from channels where type = 'feishu' and app_id = $1 and enabled
-`
-
-type EnabledFeishuChannelRow struct {
-	ID      string `json:"id"`
-	AgentID string `json:"agentId"`
-}
-
-func (q *Queries) EnabledFeishuChannel(ctx context.Context, appID string) (EnabledFeishuChannelRow, error) {
-	row := q.db.QueryRow(ctx, enabledFeishuChannel, appID)
-	var i EnabledFeishuChannelRow
-	err := row.Scan(&i.ID, &i.AgentID)
-	return i, err
 }
 
 const enabledPackTools = `-- name: EnabledPackTools :many
@@ -139,81 +53,108 @@ func (q *Queries) EnabledPackTools(ctx context.Context, kind string) ([]string, 
 	return items, nil
 }
 
-const hasUserToken = `-- name: HasUserToken :one
-select exists (select 1 from user_tokens where user_id = $1 and provider = 'feishu' and app_id = $2)::bool
+const feishuConnection = `-- name: FeishuConnection :one
+select state, error, updated_at, last_event_at from feishu_connection where app_id = $1
 `
 
-type HasUserTokenParams struct {
-	UserID string `json:"userId"`
-	AppID  string `json:"appId"`
+type FeishuConnectionRow struct {
+	State       string     `json:"state"`
+	Error       *string    `json:"error"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+	LastEventAt *time.Time `json:"lastEventAt"`
 }
 
-func (q *Queries) HasUserToken(ctx context.Context, arg HasUserTokenParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasUserToken, arg.UserID, arg.AppID)
+func (q *Queries) FeishuConnection(ctx context.Context, appID string) (FeishuConnectionRow, error) {
+	row := q.db.QueryRow(ctx, feishuConnection, appID)
+	var i FeishuConnectionRow
+	err := row.Scan(
+		&i.State,
+		&i.Error,
+		&i.UpdatedAt,
+		&i.LastEventAt,
+	)
+	return i, err
+}
+
+const feishuMember = `-- name: FeishuMember :one
+
+select a.user_id, a.app_id, a.open_id, u.name, u.status
+from feishu_accounts a join users u on u.id = a.user_id
+where (a.app_id = $1 and a.open_id = $2) or a.union_id = $3
+order by (a.app_id = $1 and a.open_id = $2) desc
+limit 1
+`
+
+type FeishuMemberParams struct {
+	AppID   string  `json:"appId"`
+	OpenID  string  `json:"openId"`
+	UnionID *string `json:"unionId"`
+}
+
+type FeishuMemberRow struct {
+	UserID string `json:"userId"`
+	AppID  string `json:"appId"`
+	OpenID string `json:"openId"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// 「当前应用」指 feishu_app 里的那一个。换应用后，别的应用留下的账号行还在，但不算已关联。
+// 先按 open_id 找；换过应用时 open_id 对不上，再按 union_id 找。
+func (q *Queries) FeishuMember(ctx context.Context, arg FeishuMemberParams) (FeishuMemberRow, error) {
+	row := q.db.QueryRow(ctx, feishuMember, arg.AppID, arg.OpenID, arg.UnionID)
+	var i FeishuMemberRow
+	err := row.Scan(
+		&i.UserID,
+		&i.AppID,
+		&i.OpenID,
+		&i.Name,
+		&i.Status,
+	)
+	return i, err
+}
+
+const feishuOpenID = `-- name: FeishuOpenID :one
+select a.open_id from feishu_accounts a join feishu_app f on f.app_id = a.app_id where a.user_id = $1
+`
+
+// 成员在当前应用下的 open_id；查不到表示还没有关联飞书。
+func (q *Queries) FeishuOpenID(ctx context.Context, userID string) (string, error) {
+	row := q.db.QueryRow(ctx, feishuOpenID, userID)
+	var open_id string
+	err := row.Scan(&open_id)
+	return open_id, err
+}
+
+const hasFeishuToken = `-- name: HasFeishuToken :one
+select exists (select 1 from feishu_tokens where user_id = $1)::bool
+`
+
+func (q *Queries) HasFeishuToken(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasFeishuToken, userID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
 }
 
-const identityByOpenID = `-- name: IdentityByOpenID :one
-select e.user_id, u.name, u.status
-from external_identities e join users u on u.id = e.user_id
-where e.provider = 'feishu' and e.app_id = $1 and e.external_id = $2
-`
-
-type IdentityByOpenIDParams struct {
-	AppID      string `json:"appId"`
-	ExternalID string `json:"externalId"`
-}
-
-type IdentityByOpenIDRow struct {
-	UserID string `json:"userId"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-}
-
-func (q *Queries) IdentityByOpenID(ctx context.Context, arg IdentityByOpenIDParams) (IdentityByOpenIDRow, error) {
-	row := q.db.QueryRow(ctx, identityByOpenID, arg.AppID, arg.ExternalID)
-	var i IdentityByOpenIDRow
-	err := row.Scan(&i.UserID, &i.Name, &i.Status)
-	return i, err
-}
-
-const identityOfUser = `-- name: IdentityOfUser :one
-select external_id from external_identities where user_id = $1 and provider = 'feishu' and app_id = $2
-`
-
-type IdentityOfUserParams struct {
-	UserID string `json:"userId"`
-	AppID  string `json:"appId"`
-}
-
-func (q *Queries) IdentityOfUser(ctx context.Context, arg IdentityOfUserParams) (string, error) {
-	row := q.db.QueryRow(ctx, identityOfUser, arg.UserID, arg.AppID)
-	var external_id string
-	err := row.Scan(&external_id)
-	return external_id, err
-}
-
 const knownNames = `-- name: KnownNames :many
-select e.external_id, u.name
-from external_identities e join users u on u.id = e.user_id
-where e.provider = 'feishu' and e.app_id = $1 and e.external_id = any($2::text[]) and u.name <> $3::text
+select a.open_id, u.name
+from feishu_accounts a join feishu_app f on f.app_id = a.app_id join users u on u.id = a.user_id
+where a.open_id = any($1::text[]) and u.name <> $2::text
 `
 
 type KnownNamesParams struct {
-	AppID       string   `json:"appId"`
 	OpenIds     []string `json:"openIds"`
 	UnknownName string   `json:"unknownName"`
 }
 
 type KnownNamesRow struct {
-	ExternalID string `json:"externalId"`
-	Name       string `json:"name"`
+	OpenID string `json:"openId"`
+	Name   string `json:"name"`
 }
 
 func (q *Queries) KnownNames(ctx context.Context, arg KnownNamesParams) ([]KnownNamesRow, error) {
-	rows, err := q.db.Query(ctx, knownNames, arg.AppID, arg.OpenIds, arg.UnknownName)
+	rows, err := q.db.Query(ctx, knownNames, arg.OpenIds, arg.UnknownName)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +162,7 @@ func (q *Queries) KnownNames(ctx context.Context, arg KnownNamesParams) ([]Known
 	items := []KnownNamesRow{}
 	for rows.Next() {
 		var i KnownNamesRow
-		if err := rows.Scan(&i.ExternalID, &i.Name); err != nil {
+		if err := rows.Scan(&i.OpenID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -232,30 +173,21 @@ func (q *Queries) KnownNames(ctx context.Context, arg KnownNamesParams) ([]Known
 	return items, nil
 }
 
-const lockUserToken = `-- name: LockUserToken :one
-select id, access_token, refresh_token, expires_at, refresh_expires_at
-from user_tokens where user_id = $1 and provider = 'feishu' and app_id = $2
-for update
+const lockFeishuToken = `-- name: LockFeishuToken :one
+select access_token, refresh_token, expires_at, refresh_expires_at from feishu_tokens where user_id = $1 for update
 `
 
-type LockUserTokenParams struct {
-	UserID string `json:"userId"`
-	AppID  string `json:"appId"`
-}
-
-type LockUserTokenRow struct {
-	ID               string     `json:"id"`
+type LockFeishuTokenRow struct {
 	AccessToken      string     `json:"accessToken"`
 	RefreshToken     *string    `json:"refreshToken"`
 	ExpiresAt        time.Time  `json:"expiresAt"`
 	RefreshExpiresAt *time.Time `json:"refreshExpiresAt"`
 }
 
-func (q *Queries) LockUserToken(ctx context.Context, arg LockUserTokenParams) (LockUserTokenRow, error) {
-	row := q.db.QueryRow(ctx, lockUserToken, arg.UserID, arg.AppID)
-	var i LockUserTokenRow
+func (q *Queries) LockFeishuToken(ctx context.Context, userID string) (LockFeishuTokenRow, error) {
+	row := q.db.QueryRow(ctx, lockFeishuToken, userID)
+	var i LockFeishuTokenRow
 	err := row.Scan(
-		&i.ID,
 		&i.AccessToken,
 		&i.RefreshToken,
 		&i.ExpiresAt,
@@ -264,14 +196,12 @@ func (q *Queries) LockUserToken(ctx context.Context, arg LockUserTokenParams) (L
 	return i, err
 }
 
-const markConnectionEvent = `-- name: MarkConnectionEvent :exec
-insert into integration_status (platform, app_id, state, updated_at, last_event_at) values ('feishu', $1, 'connected', now() - interval '1 hour', now())
-on conflict (platform, app_id) do update set last_event_at = now()
+const markFeishuEvent = `-- name: MarkFeishuEvent :exec
+update feishu_connection set last_event_at = now() where app_id = $1
 `
 
-// 新建记录的 updated_at 设为 1 小时前，保持过期状态，直到连接自身主动上报状态为止。
-func (q *Queries) MarkConnectionEvent(ctx context.Context, appID string) error {
-	_, err := q.db.Exec(ctx, markConnectionEvent, appID)
+func (q *Queries) MarkFeishuEvent(ctx context.Context, appID string) error {
+	_, err := q.db.Exec(ctx, markFeishuEvent, appID)
 	return err
 }
 
@@ -291,57 +221,71 @@ func (q *Queries) PackConnector(ctx context.Context, kind string) (PackConnector
 	return i, err
 }
 
-const refreshConnectionStatus = `-- name: RefreshConnectionStatus :exec
-update integration_status set state = $2, updated_at = now() where platform = 'feishu' and app_id = $1
+const saveFeishuAccount = `-- name: SaveFeishuAccount :exec
+insert into feishu_accounts (user_id, app_id, open_id, union_id) values ($1, $2, $3, $4)
+on conflict (user_id) do update set app_id = excluded.app_id, open_id = excluded.open_id, union_id = excluded.union_id
 `
 
-type RefreshConnectionStatusParams struct {
-	AppID string `json:"appId"`
-	State string `json:"state"`
+type SaveFeishuAccountParams struct {
+	UserID  string  `json:"userId"`
+	AppID   string  `json:"appId"`
+	OpenID  string  `json:"openId"`
+	UnionID *string `json:"unionId"`
 }
 
-func (q *Queries) RefreshConnectionStatus(ctx context.Context, arg RefreshConnectionStatusParams) error {
-	_, err := q.db.Exec(ctx, refreshConnectionStatus, arg.AppID, arg.State)
-	return err
-}
-
-const updateUserToken = `-- name: UpdateUserToken :exec
-update user_tokens set access_token = $2, refresh_token = $3, expires_at = $4, refresh_expires_at = $5, scope = $6, updated_at = now()
-where id = $1
-`
-
-type UpdateUserTokenParams struct {
-	ID               string     `json:"id"`
-	AccessToken      string     `json:"accessToken"`
-	RefreshToken     *string    `json:"refreshToken"`
-	ExpiresAt        time.Time  `json:"expiresAt"`
-	RefreshExpiresAt *time.Time `json:"refreshExpiresAt"`
-	Scope            string     `json:"scope"`
-}
-
-func (q *Queries) UpdateUserToken(ctx context.Context, arg UpdateUserTokenParams) error {
-	_, err := q.db.Exec(ctx, updateUserToken,
-		arg.ID,
-		arg.AccessToken,
-		arg.RefreshToken,
-		arg.ExpiresAt,
-		arg.RefreshExpiresAt,
-		arg.Scope,
+func (q *Queries) SaveFeishuAccount(ctx context.Context, arg SaveFeishuAccountParams) error {
+	_, err := q.db.Exec(ctx, saveFeishuAccount,
+		arg.UserID,
+		arg.AppID,
+		arg.OpenID,
+		arg.UnionID,
 	)
 	return err
 }
 
-const upsertUserToken = `-- name: UpsertUserToken :exec
-insert into user_tokens (user_id, provider, app_id, access_token, refresh_token, expires_at, refresh_expires_at, scope, updated_at)
-values ($1, 'feishu', $2, $3, $4, $5, $6, $7, now())
-on conflict (user_id, provider, app_id) do update set
+const saveFeishuToken = `-- name: SaveFeishuToken :execrows
+insert into feishu_tokens (user_id, access_token, refresh_token, expires_at, refresh_expires_at, scope)
+select $1::uuid, $2::text, $3::text, $4::timestamptz, $5::timestamptz, $6::text
+from feishu_app where app_id = $7 for share
+on conflict (user_id) do update set
   access_token = excluded.access_token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at,
   refresh_expires_at = excluded.refresh_expires_at, scope = excluded.scope, updated_at = now()
 `
 
-type UpsertUserTokenParams struct {
+type SaveFeishuTokenParams struct {
 	UserID           string     `json:"userId"`
+	AccessToken      string     `json:"accessToken"`
+	RefreshToken     *string    `json:"refreshToken"`
+	ExpiresAt        time.Time  `json:"expiresAt"`
+	RefreshExpiresAt *time.Time `json:"refreshExpiresAt"`
+	Scope            string     `json:"scope"`
 	AppID            string     `json:"appId"`
+}
+
+// 授权途中换了应用时写入 0 行：令牌属于旧应用。锁住 feishu_app 这一行，换应用的事务才能把刚写入的令牌也清掉。
+func (q *Queries) SaveFeishuToken(ctx context.Context, arg SaveFeishuTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveFeishuToken,
+		arg.UserID,
+		arg.AccessToken,
+		arg.RefreshToken,
+		arg.ExpiresAt,
+		arg.RefreshExpiresAt,
+		arg.Scope,
+		arg.AppID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateFeishuToken = `-- name: UpdateFeishuToken :exec
+update feishu_tokens set access_token = $2, refresh_token = $3, expires_at = $4, refresh_expires_at = $5, scope = $6, updated_at = now()
+where user_id = $1
+`
+
+type UpdateFeishuTokenParams struct {
+	UserID           string     `json:"userId"`
 	AccessToken      string     `json:"accessToken"`
 	RefreshToken     *string    `json:"refreshToken"`
 	ExpiresAt        time.Time  `json:"expiresAt"`
@@ -349,10 +293,9 @@ type UpsertUserTokenParams struct {
 	Scope            string     `json:"scope"`
 }
 
-func (q *Queries) UpsertUserToken(ctx context.Context, arg UpsertUserTokenParams) error {
-	_, err := q.db.Exec(ctx, upsertUserToken,
+func (q *Queries) UpdateFeishuToken(ctx context.Context, arg UpdateFeishuTokenParams) error {
+	_, err := q.db.Exec(ctx, updateFeishuToken,
 		arg.UserID,
-		arg.AppID,
 		arg.AccessToken,
 		arg.RefreshToken,
 		arg.ExpiresAt,
@@ -362,18 +305,19 @@ func (q *Queries) UpsertUserToken(ctx context.Context, arg UpsertUserTokenParams
 	return err
 }
 
-const writeConnectionStatus = `-- name: WriteConnectionStatus :exec
-insert into integration_status (platform, app_id, state, error, updated_at) values ('feishu', $1, $2, $3, now())
-on conflict (platform, app_id) do update set state = excluded.state, error = excluded.error, updated_at = now()
+const writeFeishuConnection = `-- name: WriteFeishuConnection :exec
+insert into feishu_connection (app_id, state, error) values ($1, $2, $3)
+on conflict (id) do update set app_id = excluded.app_id, state = excluded.state, error = excluded.error, updated_at = now(),
+  last_event_at = case when feishu_connection.app_id = excluded.app_id then feishu_connection.last_event_at end
 `
 
-type WriteConnectionStatusParams struct {
+type WriteFeishuConnectionParams struct {
 	AppID string  `json:"appId"`
 	State string  `json:"state"`
 	Error *string `json:"error"`
 }
 
-func (q *Queries) WriteConnectionStatus(ctx context.Context, arg WriteConnectionStatusParams) error {
-	_, err := q.db.Exec(ctx, writeConnectionStatus, arg.AppID, arg.State, arg.Error)
+func (q *Queries) WriteFeishuConnection(ctx context.Context, arg WriteFeishuConnectionParams) error {
+	_, err := q.db.Exec(ctx, writeFeishuConnection, arg.AppID, arg.State, arg.Error)
 	return err
 }

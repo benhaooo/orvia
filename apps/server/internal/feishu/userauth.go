@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,12 +19,9 @@ import (
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/signin"
 )
 
 var ErrNeedsAuthorization = errors.New("not authorized")
-
-const UnknownName = "飞书用户"
 
 const (
 	// 提前刷新阈值，防止令牌在接口调用中途过期。
@@ -34,7 +30,8 @@ const (
 	cardCooldown = 10 * time.Minute
 )
 
-// 签入 OAuth state 的上下文：空 k 表示员工授权工具（u）；k="login" 表示网页登录；k="link" 表示已登录成员绑定飞书账号（u）。
+// 签入 OAuth state 的上下文：空 k 表示员工授权工具（u）；k="login" 表示网页登录；k="link" 表示已登录成员关联飞书账号（u）。
+// a 是发起时的应用 ID，换了应用后链接作废。
 type authState struct {
 	K string `json:"k,omitempty"`
 	U string `json:"u,omitempty"`
@@ -70,22 +67,19 @@ type UserAuth struct {
 	box       *crypto.Box
 	feishu    *Service
 	publicURL string
-
-	mu         sync.Mutex
-	cardSentAt map[string]time.Time
 }
 
 func NewUserAuth(pool *db.Pool, box *crypto.Box, feishu *Service, publicURL string) *UserAuth {
-	return &UserAuth{pool: pool, q: query.New(pool), box: box, feishu: feishu, publicURL: publicURL, cardSentAt: map[string]time.Time{}}
+	return &UserAuth{pool: pool, q: query.New(pool), box: box, feishu: feishu, publicURL: publicURL}
 }
 
-// 返回员工用于绑定飞书账号的个人主页 URL。
+// 返回员工用于关联飞书账号的个人页面 URL。
 func (a *UserAuth) ProfileURL() string { return a.publicURL + "/me" }
 
 func (a *UserAuth) RedirectURI() string { return a.publicURL + "/api/feishu/oauth/callback" }
 
-func (a *UserAuth) Link(userID, appID string) string {
-	return a.publicURL + "/api/feishu/oauth/start?s=" + a.box.Sign(map[string]any{"u": userID, "a": appID}, 30*time.Minute)
+func (a *UserAuth) Link(userID string) string {
+	return a.publicURL + "/api/feishu/oauth/start?s=" + a.box.Sign(map[string]any{"u": userID, "a": a.feishu.AppID()}, 30*time.Minute)
 }
 
 func (a *UserAuth) LoginURL(ctx context.Context, next string) string {
@@ -96,7 +90,7 @@ func (a *UserAuth) LoginURL(ctx context.Context, next string) string {
 	return a.AuthorizeURL(ctx, a.box.Sign(map[string]any{"k": "login", "a": app.AppID, "n": next}, 10*time.Minute))
 }
 
-// 生成已登录成员绑定飞书账号的跳转链接；回调时会校验当前浏览器会话仍属于同一成员。
+// 生成已登录成员关联飞书账号的跳转链接；回调时会校验当前浏览器会话仍属于同一成员。
 func (a *UserAuth) LinkURL(ctx context.Context, userID string) string {
 	app, err := a.feishu.Current()
 	if err != nil {
@@ -114,61 +108,73 @@ func (a *UserAuth) Kind(state string) string {
 	return s.K
 }
 
-// 按授权用途组装请求的 scope：登录和绑定仅申请基础身份权限，避免因管理员开启了开放平台未开通的工具权限而阻塞登录；
+// 按授权用途组装请求的 scope：登录和关联仅申请基础身份权限，避免因管理员开启了开放平台未开通的工具权限而阻塞登录；
 // 工具授权则动态申请当前已启用工具所需的全部 scope，便于管理员新开工具后员工在下次授权时补齐权限。
 func (a *UserAuth) AuthorizeURL(ctx context.Context, state string) string {
 	var s authState
 	if !a.box.Verify(state, &s) {
 		return ""
 	}
-	if _, err := a.feishu.App(s.A); err != nil {
+	app, err := a.feishu.App()
+	if err != nil || app.AppID != s.A {
 		return ""
 	}
 	scopes := strings.Join(BaseScopes, " ")
 	if s.K != "login" && s.K != "link" {
 		scopes = strings.Join(a.feishu.userScopes(ctx), " ")
 	}
-	q := url.Values{"client_id": {s.A}, "response_type": {"code"}, "redirect_uri": {a.RedirectURI()}, "scope": {scopes}, "state": {state}}
-	return a.feishu.Hosts(s.A).Accounts + "/open-apis/authen/v1/authorize?" + q.Encode()
+	q := url.Values{"client_id": {app.AppID}, "response_type": {"code"}, "redirect_uri": {a.RedirectURI()}, "scope": {scopes}, "state": {state}}
+	return HostsFor(app.Edition).Accounts + "/open-apis/authen/v1/authorize?" + q.Encode()
 }
 
 type UserError struct{ Msg string }
 
 func (e *UserError) Error() string { return e.Msg }
 
+var errAppChanged = &UserError{"企业换了新的飞书应用，请重新发起。"}
+
 // 完成上述三种 OAuth 回调流程。signedIn 为当前网页会话成员 ID（未登录为空）：
-// 绑定流程要求回调者与发起者为同一登录成员，防止绑定链接被转发给他人后误将对方飞书账号绑定到发起人名下。
+// 关联流程要求回调者与发起者为同一登录成员，防止关联链接被转发给他人后误将对方飞书账号关联到发起人名下。
 func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (*AuthResult, error) {
 	var s authState
 	if !a.box.Verify(state, &s) {
 		return nil, &UserError{"链接已过期，请重新发起。"}
 	}
-	tok, err := a.tokenRequest(ctx, s.A, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {a.RedirectURI()}})
+	if s.A != a.feishu.AppID() {
+		return nil, errAppChanged
+	}
+	tok, err := a.tokenRequest(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {a.RedirectURI()}})
 	if err != nil {
 		return nil, err
 	}
-	info, err := a.userInfo(ctx, s.A, tok.AccessToken)
+	info, err := a.userInfo(ctx, tok.AccessToken)
 	if err != nil {
 		return nil, err
 	}
 
+	account := Account{AppID: s.A, OpenID: info.OpenID, UnionID: info.UnionID}
 	var userID string
 	switch s.K {
 	case "login":
-		if userID, err = a.userForOpenID(ctx, s.A, info.OpenID, info.UnionID, info.Name); err != nil {
+		// 管理员只由初始化或现有管理员授予，飞书登录建的都是普通成员。
+		userID, err = MemberFor(ctx, a.pool, account, func() string { return info.Name })
+		if errors.Is(err, ErrDisabled) {
+			return nil, &UserError{"你的账号已被停用，请联系管理员。"}
+		}
+		if err != nil {
 			return nil, err
 		}
 	case "link":
 		if signedIn == "" || signedIn != s.U {
 			return nil, &UserError{"请先在网页上登录，再从个人页面关联飞书。"}
 		}
-		if err := a.link(ctx, s.U, s.A, info.OpenID, info.UnionID); err != nil {
+		if err := link(ctx, a.pool, s.U, account); err != nil {
 			return nil, err
 		}
 		userID = s.U
 	default:
-		// 工具授权链接与特定员工绑定，若他人点开完成授权则直接拒绝。
-		openID, err := a.q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: s.U, AppID: s.A})
+		// 工具授权链接只给特定员工，若他人点开完成授权则直接拒绝。
+		openID, err := a.q.FeishuOpenID(ctx, s.U)
 		if db.NoRows(err) || (err == nil && openID != info.OpenID) {
 			return nil, &UserError{"这个授权链接不是发给你的，请让机器人重新发一个。"}
 		}
@@ -178,10 +184,10 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 		userID = s.U
 	}
 
-	// 登录与绑定申请的 scope 少于工具授权；若该成员此前已有有效令牌则保留不覆盖，否则每次登录都会冲掉工具权限。
+	// 登录与关联申请的 scope 少于工具授权；若该成员此前已有有效令牌则保留不覆盖，否则每次登录都会冲掉工具权限。
 	keep := false
 	if s.K == "login" || s.K == "link" {
-		if keep, err = a.q.HasUserToken(ctx, query.HasUserTokenParams{UserID: userID, AppID: s.A}); err != nil {
+		if keep, err = a.q.HasFeishuToken(ctx, userID); err != nil {
 			return nil, err
 		}
 	}
@@ -191,7 +197,7 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 		}
 	}
 	if s.K == "link" {
-		// 绑定流程保留成员或管理员此前设置好的姓名，仅在头像为空时补全飞书头像。
+		// 关联流程保留成员或管理员此前设置好的姓名，仅在头像为空时补全飞书头像。
 		if info.AvatarURL != "" {
 			if err := a.q.SetAvatarIfEmpty(ctx, query.SetAvatarIfEmptyParams{ID: userID, AvatarUrl: &info.AvatarURL}); err != nil {
 				return nil, err
@@ -206,76 +212,11 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 	return &AuthResult{Login: s.K == "login", Linked: s.K == "link", UserID: userID, Name: info.Name, Next: auth.SafeNext(s.N)}, nil
 }
 
-// 根据飞书 open_id 查找或首次登录自动创建普通成员（member）；管理员仅通过初始化引导产生，不会因首次登录自动晋升。
-func (a *UserAuth) userForOpenID(ctx context.Context, appID, openID, unionID, name string) (string, error) {
-	found, err := a.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
-	switch {
-	case err == nil && found.Status != "active":
-		return "", &UserError{"你的账号已被停用，请联系管理员。"}
-	case err == nil:
-		return found.UserID, nil
-	case db.NoRows(err):
-		if name == "" {
-			name = UnknownName
-		}
-		return CreateLinkedUser(ctx, a.pool, appID, openID, unionID, name)
-	default:
-		return "", err
-	}
-}
-
-// 将飞书账号绑定到指定成员。若该账号此前因先给机器人发消息而自动生成过临时成员记录，则将其合并到当前成员；
-// 若该飞书账号已归属于其他正式成员则拒绝绑定。
-func (a *UserAuth) link(ctx context.Context, userID, appID, openID, unionID string) error {
-	return db.Tx(ctx, a.pool, func(tx pgx.Tx) error {
-		q := query.New(tx)
-		mine, err := q.IdentityOfUser(ctx, query.IdentityOfUserParams{UserID: userID, AppID: appID})
-		if err == nil {
-			if mine == openID {
-				return nil
-			}
-			return &UserError{"你已经关联了另一个飞书账号，请先在个人页面解除关联。"}
-		}
-		if !db.NoRows(err) {
-			return err
-		}
-		found, err := q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
-		if db.NoRows(err) {
-			return q.CreateIdentity(ctx, query.CreateIdentityParams{UserID: userID, AppID: appID, ExternalID: openID, UnionID: db.NilIfEmpty(unionID)})
-		}
-		if err != nil {
-			return err
-		}
-		botMade, err := q.IsBotMadeMember(ctx, found.UserID)
-		if err != nil {
-			return err
-		}
-		if !botMade {
-			return &UserError{fmt.Sprintf("这个飞书账号已经属于成员「%s」，请联系管理员。", found.Name)}
-		}
-		slog.Info("merging the bot-made member into the one linking", "from", found.UserID, "to", userID)
-		return signin.MergeMember(ctx, q, found.UserID, userID)
-	})
-}
-
-func CreateLinkedUser(ctx context.Context, pool *db.Pool, appID, openID, unionID, name string) (string, error) {
-	var userID string
-	err := db.Tx(ctx, pool, func(tx pgx.Tx) error {
-		q := query.New(tx)
-		var err error
-		if userID, err = q.CreateUser(ctx, query.CreateUserParams{Name: name, Role: "member"}); err != nil {
-			return err
-		}
-		return q.CreateIdentity(ctx, query.CreateIdentityParams{UserID: userID, AppID: appID, ExternalID: openID, UnionID: db.NilIfEmpty(unionID)})
-	})
-	return userID, err
-}
-
-func (a *UserAuth) AccessToken(ctx context.Context, userID, appID string) (string, error) {
+func (a *UserAuth) AccessToken(ctx context.Context, userID string) (string, error) {
 	var token string
 	err := db.Tx(ctx, a.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		row, err := q.LockUserToken(ctx, query.LockUserTokenParams{UserID: userID, AppID: appID})
+		row, err := q.LockFeishuToken(ctx, userID)
 		if db.NoRows(err) {
 			return ErrNeedsAuthorization
 		}
@@ -293,14 +234,14 @@ func (a *UserAuth) AccessToken(ctx context.Context, userID, appID string) (strin
 		if err != nil {
 			return ErrNeedsAuthorization
 		}
-		tok, err := a.tokenRequest(ctx, appID, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt}})
+		tok, err := a.tokenRequest(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt}})
 		if err != nil {
 			slog.Warn("token refresh failed", "user", userID, "err", err)
 			return ErrNeedsAuthorization
 		}
 		c := a.columns(tok)
-		if err := q.UpdateUserToken(ctx, query.UpdateUserTokenParams{
-			ID: row.ID, AccessToken: c.access, RefreshToken: c.refresh,
+		if err := q.UpdateFeishuToken(ctx, query.UpdateFeishuTokenParams{
+			UserID: userID, AccessToken: c.access, RefreshToken: c.refresh,
 			ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope,
 		}); err != nil {
 			return err
@@ -310,33 +251,36 @@ func (a *UserAuth) AccessToken(ctx context.Context, userID, appID string) (strin
 	})
 	// 令牌不可用且无法刷新时清理过期记录，确保下次调用能重新引导授权。
 	if errors.Is(err, ErrNeedsAuthorization) {
-		_ = a.Forget(context.WithoutCancel(ctx), userID, appID, true)
+		_ = a.Forget(context.WithoutCancel(ctx), userID, true)
 	}
 	return token, err
 }
 
 // 清除被飞书拒绝的令牌以便下次重新授权；onlyExpired 为 true 时保留在此期间已被并发刷新过的新令牌。
-func (a *UserAuth) Forget(ctx context.Context, userID, appID string, onlyExpired bool) error {
+func (a *UserAuth) Forget(ctx context.Context, userID string, onlyExpired bool) error {
 	if onlyExpired {
-		return a.q.DeleteExpiringUserToken(ctx, query.DeleteExpiringUserTokenParams{UserID: userID, AppID: appID})
+		return a.q.DeleteExpiringFeishuToken(ctx, userID)
 	}
-	return a.q.DeleteUserToken(ctx, query.DeleteUserTokenParams{UserID: userID, AppID: appID})
+	return a.q.DeleteFeishuToken(ctx, userID)
 }
 
-func (a *UserAuth) SendCard(ctx context.Context, userID, appID, openID string) (bool, error) {
-	key := appID + ":" + userID
-	a.mu.Lock()
-	recent := time.Since(a.cardSentAt[key]) < cardCooldown
-	a.mu.Unlock()
+func (a *UserAuth) SendCard(ctx context.Context, userID, openID string) (bool, error) {
+	st, err := a.feishu.current()
+	if err != nil {
+		return false, err
+	}
+	st.mu.Lock()
+	recent := time.Since(st.cardSentAt[userID]) < cardCooldown
+	st.mu.Unlock()
 	if recent {
 		return false, nil
 	}
-	if _, err := a.feishu.Send(ctx, appID, "open_id", openID, "interactive", AuthCard(a.Link(userID, appID)), ""); err != nil {
+	if _, err := a.feishu.Send(ctx, "open_id", openID, "interactive", AuthCard(a.Link(userID)), ""); err != nil {
 		return false, err
 	}
-	a.mu.Lock()
-	a.cardSentAt[key] = time.Now()
-	a.mu.Unlock()
+	st.mu.Lock()
+	st.cardSentAt[userID] = time.Now()
+	st.mu.Unlock()
 	return true, nil
 }
 
@@ -368,20 +312,24 @@ func (a *UserAuth) columns(tok *tokenResponse) tokenColumns {
 
 func (a *UserAuth) save(ctx context.Context, userID, appID string, tok *tokenResponse) error {
 	c := a.columns(tok)
-	return a.q.UpsertUserToken(ctx, query.UpsertUserTokenParams{
+	n, err := a.q.SaveFeishuToken(ctx, query.SaveFeishuTokenParams{
 		UserID: userID, AppID: appID, AccessToken: c.access,
 		RefreshToken: c.refresh, ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope,
 	})
+	if err == nil && n == 0 {
+		return errAppChanged
+	}
+	return err
 }
 
-func (a *UserAuth) tokenRequest(ctx context.Context, appID string, params url.Values) (*tokenResponse, error) {
-	app, err := a.feishu.App(appID)
+func (a *UserAuth) tokenRequest(ctx context.Context, params url.Values) (*tokenResponse, error) {
+	app, err := a.feishu.App()
 	if err != nil {
 		return nil, err
 	}
 	params.Set("client_id", app.AppID)
 	params.Set("client_secret", app.AppSecret)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.feishu.Hosts(appID).Accounts+"/oauth/v3/token", strings.NewReader(params.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, HostsFor(app.Edition).Accounts+"/oauth/v3/token", strings.NewReader(params.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -415,8 +363,12 @@ type userInfo struct {
 	AvatarURL string `json:"avatar_url"`
 }
 
-func (a *UserAuth) userInfo(ctx context.Context, appID, accessToken string) (*userInfo, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.feishu.Hosts(appID).Open+"/open-apis/authen/v1/user_info", http.NoBody)
+func (a *UserAuth) userInfo(ctx context.Context, accessToken string) (*userInfo, error) {
+	app, err := a.feishu.App()
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, HostsFor(app.Edition).Open+"/open-apis/authen/v1/user_info", http.NoBody)
 	if err != nil {
 		return nil, err
 	}

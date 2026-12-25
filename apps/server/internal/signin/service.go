@@ -77,7 +77,7 @@ type Methods struct {
 	Password string `json:"password"`
 	// SSO 与 IM 登录方式列表，按前端展示顺序排列（OIDC 在前，飞书在后）。
 	Providers []Method `json:"providers"`
-	// 仅启用了唯一外部身份源且管理员开启自动跳转时为 true，登录页将直接重定向过去。
+	// 只有一种单点登录方式（OIDC 或飞书）且管理员开启自动跳转时为 true，登录页将直接重定向过去。
 	AutoRedirect bool `json:"autoRedirect"`
 }
 
@@ -97,14 +97,12 @@ func (s *Service) Methods(ctx context.Context) (*Methods, error) {
 	if m.Setup {
 		return m, nil
 	}
-	providers, err := s.q.IdentityProviders(ctx)
-	if err != nil {
+	p, err := s.q.OIDCProvider(ctx)
+	if err != nil && !db.NoRows(err) {
 		return nil, err
 	}
-	for _, p := range providers {
-		if p.Enabled {
-			m.Providers = append(m.Providers, Method{ID: p.ID, Type: p.Type, Name: p.Name, URL: "/api/auth/oidc/" + p.ID + "/start"})
-		}
+	if p.Enabled {
+		m.Providers = append(m.Providers, Method{ID: "oidc", Type: "oidc", Name: p.Name, URL: "/api/auth/oidc/start"})
 	}
 	if s.Feishu() {
 		m.Providers = append(m.Providers, Method{ID: "feishu", Type: "feishu", Name: "使用飞书登录", URL: "/api/auth/feishu"})

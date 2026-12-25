@@ -23,11 +23,12 @@ type Jobs interface {
 }
 
 type feishuSender interface {
-	ReplyCard(ctx context.Context, appID, messageID, card, uuid string) (string, error)
-	PatchCard(ctx context.Context, appID, messageID, card string) error
-	ReplyFile(ctx context.Context, appID, messageID, name string, data []byte, uuid string) error
-	Send(ctx context.Context, appID, toType, toID, msgType, content, uuid string) (string, error)
-	SendFile(ctx context.Context, appID, toType, toID, name string, data []byte, uuid string) error
+	AppID() string
+	ReplyCard(ctx context.Context, messageID, card, uuid string) (string, error)
+	PatchCard(ctx context.Context, messageID, card string) error
+	ReplyFile(ctx context.Context, messageID, name string, data []byte, uuid string) error
+	Send(ctx context.Context, toType, toID, msgType, content, uuid string) (string, error)
+	SendFile(ctx context.Context, toType, toID, name string, data []byte, uuid string) error
 }
 
 // 交付任务失败时 River 从头重跑，已成功的消息靠固定的 uuid（见 msgUUID）由飞书去重；飞书只在 1 小时内去重，
@@ -52,7 +53,11 @@ func msgUUID(runID, step string) string { return runID + ":" + step }
 func permanent(err error) bool { return feishu.Permanent(err) || db.NoRows(err) }
 
 // try 执行一次交付；retry 为 true 时把 err 交给 River 稍后重试，否则 err 为最终结果（nil 表示送达）。
-func try(job *rivertype.JobRow, send func() error) (retry bool, err error) {
+// appID 是任务参数里的应用。它被换掉后不再交付也不重试：参数里的消息、卡片和 open_id 都属于旧应用。
+func try(job *rivertype.JobRow, f feishuSender, appID string, send func() error) (retry bool, err error) {
+	if appID != f.AppID() {
+		return false, feishu.ErrAppChanged
+	}
 	if job.Attempt > 1 && time.Since(job.CreatedAt) > deliveryWindow {
 		return false, errExpired
 	}

@@ -35,17 +35,19 @@ func NewEnqueuer(pool *db.Pool, q queue.Enqueuer, n notify.Notifier, f *feishu.S
 }
 
 func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
-	ch, err := e.q.EnabledFeishuChannel(ctx, m.AppID)
-	if db.NoRows(err) {
-		slog.Warn("no enabled channel for Feishu app", "app", m.AppID)
-		return nil
-	}
-	if err != nil {
+	app, err := e.q.FeishuApp(ctx)
+	if err != nil && !db.NoRows(err) {
 		return err
 	}
-	userID, err := e.feishuUser(ctx, m.AppID, m.OpenID, m.UnionID)
-	if errors.Is(err, errDisabled) {
-		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}), "")
+	if !app.Enabled || app.AppID != m.AppID {
+		slog.Warn("message from a Feishu app that is replaced or off", "app", m.AppID)
+		return nil
+	}
+	userID, err := feishu.MemberFor(ctx, e.pool, feishu.Account{AppID: m.AppID, OpenID: m.OpenID, UnionID: m.UnionID},
+		func() string { return e.feishu.UserName(ctx, m.OpenID) })
+	if errors.Is(err, feishu.ErrDisabled) {
+		// 不记 run，只回复一句说明。
+		_, err := e.feishu.ReplyCard(ctx, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}), "")
 		return err
 	}
 	if err != nil {
@@ -60,14 +62,13 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		owner = &userID
 	}
 	conv, err := e.q.UpsertFeishuConversation(ctx, query.UpsertFeishuConversationParams{
-		AgentID:   ch.AgentID,
-		ChannelID: &ch.ID, Kind: kind, ExternalID: &m.ChatID, UserID: owner,
+		AgentID: app.AgentID, Kind: kind, ExternalID: &m.ChatID, UserID: owner,
 	})
 	if err != nil {
 		return err
 	}
 	if kind == "feishu_group" && conv.Title == nil {
-		if name := e.feishu.ChatName(ctx, m.AppID, m.ChatID); name != "" {
+		if name := e.feishu.ChatName(ctx, m.ChatID); name != "" {
 			_ = e.q.SetConversationTitle(ctx, query.SetConversationTitleParams{ID: conv.ID, Title: &name})
 		}
 	}
@@ -76,7 +77,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	for i, a := range m.Attachments {
 		attachments[i] = Attachment(a)
 	}
-	source := Source{Type: SourceFeishu, AppID: m.AppID, ChatID: m.ChatID, MessageID: m.MessageID, Attachments: attachments}
+	source := Source{Type: SourceFeishu, ChatID: m.ChatID, MessageID: m.MessageID, Attachments: attachments}
 	unsupported := m.Unsupported || m.Text == ""
 	var runID string
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
@@ -119,16 +120,13 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		if m.Unsupported {
 			text = "暂时只能看懂文字、图片和文件消息。"
 		}
-		_, err := e.feishu.ReplyCard(ctx, m.AppID, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: text}), "")
+		_, err := e.feishu.ReplyCard(ctx, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: text}), "")
 		return err
 	}
 	return nil
 }
 
 var whitespace = regexp.MustCompile(`\s+`)
-
-// errDisabled 表示发消息的人对应的成员已停用：不记 run，回复一句说明。
-var errDisabled = errors.New("member is disabled")
 
 const disabledText = "你的账号已停用，暂时不能使用。有问题请联系管理员。"
 
@@ -172,22 +170,18 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID 
 	source := Source{Type: SourceWeb, UI: msg.UI}
 	var externalID *string
 	if conv.Kind != "web" {
-		if conv.ChannelID == nil || conv.ExternalID == nil {
-			return "", errors.New("这个飞书入口已停用")
-		}
-		ch, err := e.q.ChannelApp(ctx, *conv.ChannelID)
-		if err != nil || !ch.Enabled {
+		if _, err := e.feishu.Current(); err != nil || conv.ExternalID == nil {
 			return "", errors.New("这个飞书入口已停用")
 		}
 		mirrored := "（来自网页）" + text
 		if conv.Kind == "feishu_group" {
 			mirrored = u.Name + "（来自网页）：" + text
 		}
-		messageID, err := e.feishu.SendText(ctx, ch.AppID, "chat_id", *conv.ExternalID, mirrored)
+		messageID, err := e.feishu.SendText(ctx, "chat_id", *conv.ExternalID, mirrored)
 		if err != nil {
 			return "", err
 		}
-		source = Source{Type: SourceFeishu, AppID: ch.AppID, ChatID: *conv.ExternalID, MessageID: messageID}
+		source = Source{Type: SourceFeishu, ChatID: *conv.ExternalID, MessageID: messageID}
 		externalID = &messageID
 	}
 	source.DisplayText, source.UserName, source.Via = &shown, u.Name, SourceWeb
@@ -256,37 +250,4 @@ func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error
 		}
 	}
 	return true, e.notify.Publish(ctx, e.pool, notify.Abort, runID)
-}
-
-func (e *Enqueuer) feishuUser(ctx context.Context, appID, openID, unionID string) (string, error) {
-	found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
-	if err == nil && found.Status != "active" {
-		return "", errDisabled
-	}
-	if err == nil {
-		// 之前建号时尚未拿到通讯录权限，后续授权后再收到消息时顺便补全姓名。
-		if found.Name == feishu.UnknownName {
-			if n := e.feishu.UserName(ctx, appID, openID); n != "" {
-				_ = e.q.SetUserName(ctx, query.SetUserNameParams{ID: found.UserID, Name: n})
-			}
-		}
-		return found.UserID, nil
-	}
-	if !db.NoRows(err) {
-		return "", err
-	}
-	name := e.feishu.UserName(ctx, appID, openID)
-	if name == "" {
-		name = feishu.UnknownName
-	}
-	id, err := feishu.CreateLinkedUser(ctx, e.pool, appID, openID, unionID, name)
-	if db.UniqueViolation(err) {
-		// 同一用户的另一条消息并发先创建了账号，直接回查已有记录即可。
-		found, err := e.q.IdentityByOpenID(ctx, query.IdentityByOpenIDParams{AppID: appID, ExternalID: openID})
-		if err == nil && found.Status != "active" {
-			return "", errDisabled
-		}
-		return found.UserID, err
-	}
-	return id, err
 }
