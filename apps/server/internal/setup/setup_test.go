@@ -1,0 +1,77 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"orvia/internal/platform/config"
+	"orvia/internal/platform/crypto"
+	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/dbtest"
+)
+
+func TestPrepareRefusesAnotherKey(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := t.Context()
+	cfg := &config.Config{}
+	for range 2 {
+		if err := Prepare(ctx, pool, cfg, crypto.New("first")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Prepare(ctx, pool, cfg, crypto.New("second")); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("another key: %v", err)
+	}
+	if err := Prepare(ctx, pool, cfg, crypto.New("first")); err != nil {
+		t.Fatalf("the original key stopped working: %v", err)
+	}
+}
+
+func TestPrepareRefusesNewerSchema(t *testing.T) {
+	for _, table := range []string{
+		"insert into goose_db_version (version_id, is_applied) values (99999, true)",
+		"insert into river_migration (line, version) values ('main', 9999)",
+	} {
+		pool := dbtest.Pool(t)
+		if _, err := pool.Exec(t.Context(), table); err != nil {
+			t.Fatal(err)
+		}
+		if err := Prepare(t.Context(), pool, &config.Config{}, crypto.New("k")); !errors.Is(err, db.ErrNewerSchema) {
+			t.Fatalf("%s: %v", table, err)
+		}
+	}
+}
+
+func TestWaitChecksWhatPrepareLeft(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := t.Context()
+	if err := Prepare(ctx, pool, &config.Config{}, crypto.New("k")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Wait(ctx, pool, crypto.New("k")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Wait(ctx, pool, crypto.New("another")); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("another key: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (99999, true)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Wait(ctx, pool, crypto.New("k")); !errors.Is(err, db.ErrNewerSchema) {
+		t.Fatalf("newer schema: %v", err)
+	}
+}
+
+func TestWaitStopsWithTheService(t *testing.T) {
+	pool := dbtest.Pool(t)
+	if _, err := pool.Exec(t.Context(), "delete from goose_db_version where version_id = 2"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := Wait(ctx, pool, crypto.New("k")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("an unprepared database: %v", err)
+	}
+}

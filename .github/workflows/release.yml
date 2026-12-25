@@ -1,0 +1,53 @@
+# 推送 v 开头的标签时发布：镜像推到 ghcr.io，部署文件和离线镜像包放进 GitHub Release。步骤见 docs/deployment.md「发布新版本」。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: make image VERSION="$VERSION"
+
+      - name: Push the image
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "ghcr.io/benhaooo/orvia:$VERSION"
+
+      - name: Pack the deployment files and the offline images
+        run: |
+          cp -R deploy orvia
+          rm orvia/Dockerfile
+          sed -i "s/^ORVIA_VERSION=.*/ORVIA_VERSION=$VERSION/" orvia/.env.example
+          tar czf "orvia-$VERSION.tar.gz" orvia
+          docker pull -q postgres:16-alpine
+          docker pull -q caddy:2-alpine
+          docker save "ghcr.io/benhaooo/orvia:$VERSION" postgres:16-alpine caddy:2-alpine | gzip > "orvia-images-$VERSION.tar.gz"
+
+      - run: gh release create "$VERSION" --verify-tag --generate-notes "orvia-$VERSION.tar.gz" "orvia-images-$VERSION.tar.gz"

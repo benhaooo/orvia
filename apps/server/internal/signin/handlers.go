@@ -2,8 +2,8 @@ package signin
 
 import (
 	"log/slog"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 
 	"orvia/internal/auth"
@@ -12,8 +12,9 @@ import (
 )
 
 type Handlers struct {
-	SignIn   *Service
-	Sessions *auth.Sessions
+	SignIn         *Service
+	Sessions       *auth.Sessions
+	TrustedProxies []netip.Prefix
 }
 
 func (h *Handlers) Register(mux *http.ServeMux) {
@@ -101,21 +102,12 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	}))
 }
 
-// clientIP 直接取 TCP 对端地址；在缺乏可信前置代理时不可信任 Forwarded 等请求头，以免被客户端伪造绕过限流。
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
 func (h *Handlers) setup(w http.ResponseWriter, r *http.Request) error {
 	var in SetupInput
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	acc, err := h.SignIn.Setup(r.Context(), in, clientIP(r))
+	acc, err := h.SignIn.Setup(r.Context(), in, httpx.ClientIP(r, h.TrustedProxies))
 	if err != nil {
 		return err
 	}
@@ -133,7 +125,7 @@ func (h *Handlers) login(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	acc, err := h.SignIn.Login(r.Context(), in.Email, in.Password, clientIP(r))
+	acc, err := h.SignIn.Login(r.Context(), in.Email, in.Password, httpx.ClientIP(r, h.TrustedProxies))
 	if err != nil {
 		return err
 	}

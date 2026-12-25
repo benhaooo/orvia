@@ -39,8 +39,56 @@ func Open(ctx context.Context, url string, maxConns int32) (*Pool, error) {
 //go:embed migrations/*.sql
 var migrations embed.FS
 
+// ErrNewerSchema 表示表结构来自更新的版本。旧程序继续运行会写坏数据，所以拒绝启动。
+var ErrNewerSchema = errors.New("the database belongs to a newer Orvia version; run that version, or restore the backup taken before the upgrade")
+
+// Migrated 报告表结构是否已是程序需要的版本；比程序新时返回 ErrNewerSchema。
+// 直接查版本表：goose 遇到更新的版本会忽略，River 返回的错误又和连接失败分不开。
+func Migrated(ctx context.Context, pool *Pool) (bool, error) {
+	files, err := migrations.ReadDir("migrations")
+	if err != nil {
+		return false, err
+	}
+	app, err := goose.NumericComponent(files[len(files)-1].Name())
+	if err != nil {
+		return false, err
+	}
+	river, err := rivermigrate.New(riverpgxv5.New(pool), nil)
+	if err != nil {
+		return false, err
+	}
+	jobs := river.AllVersions()
+	done := true
+	for _, t := range []struct {
+		name, column string
+		latest       int64
+	}{
+		{"goose_db_version", "version_id", app},
+		{"river_migration", "version", int64(jobs[len(jobs)-1].Version)},
+	} {
+		var exists bool
+		if err := pool.QueryRow(ctx, "select to_regclass($1) is not null", t.name).Scan(&exists); err != nil {
+			return false, err
+		}
+		var current int64
+		if exists {
+			if err := pool.QueryRow(ctx, "select coalesce(max("+t.column+"), 0) from "+t.name).Scan(&current); err != nil {
+				return false, err
+			}
+		}
+		if current > t.latest {
+			return false, ErrNewerSchema
+		}
+		done = done && current == t.latest
+	}
+	return done, nil
+}
+
 // Migrate 执行业务库与 River 队列的数据库迁移。
 func Migrate(ctx context.Context, pool *Pool) error {
+	if done, err := Migrated(ctx, pool); err != nil || done {
+		return err
+	}
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer sqlDB.Close()
 

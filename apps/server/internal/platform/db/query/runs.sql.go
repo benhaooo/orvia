@@ -408,6 +408,30 @@ func (q *Queries) Run(ctx context.Context, id string) (RunRow, error) {
 	return i, err
 }
 
+const runningRuns = `-- name: RunningRuns :many
+select id from runs where status = 'running'
+`
+
+func (q *Queries) RunningRuns(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, runningRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setPendingActionStatus = `-- name: SetPendingActionStatus :execrows
 update pending_actions set status = $2, detail = $3 where id = $1 and status = 'confirmed'
 `

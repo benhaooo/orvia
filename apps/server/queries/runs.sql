@@ -41,6 +41,9 @@ select id from runs where conversation_id = $1 and status in ('queued', 'running
 order by status = 'running' desc, created_at
 limit 1;
 
+-- name: RunningRuns :many
+select id from runs where status = 'running';
+
 -- name: MergeQueuedRuns :many
 -- 将同一用户在当前对话中排队的消息合并进正在执行的 run（定时任务触发的 run 不参与合并）。
 update runs set status = 'merged', merged_into = @lead_id, merged_after_seq = @after_seq::int, started_at = now(), finished_at = now()

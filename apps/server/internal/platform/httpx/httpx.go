@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,6 +92,24 @@ func UUID(r *http.Request, name string) (string, error) {
 		return "", BadRequest("Validation failed (uuid is expected)")
 	}
 	return strings.ToLower(v), nil
+}
+
+// ClientIP 返回访问者的地址。请求来自可信代理时，取 X-Forwarded-For 的最后一项：它由代理写入，前面的内容可以被访问者伪造。
+func ClientIP(r *http.Request, trusted []netip.Prefix) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil || !slices.ContainsFunc(trusted, func(p netip.Prefix) bool { return p.Contains(peer.Unmap()) }) {
+		return host
+	}
+	forwarded := strings.Join(r.Header.Values("x-forwarded-for"), ",")
+	last := strings.TrimSpace(forwarded[strings.LastIndex(forwarded, ",")+1:])
+	if ip, err := netip.ParseAddr(last); err == nil {
+		return ip.Unmap().String()
+	}
+	return host
 }
 
 func IsUUID(s string) bool { return uuidRe.MatchString(s) }

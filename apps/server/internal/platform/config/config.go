@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -11,8 +12,6 @@ import (
 
 	"orvia/internal/platform/clock"
 )
-
-const devSecret = "dev-only-secret-change-me"
 
 type Config struct {
 	// Role 取值为 all、gateway 或 worker，决定当前进程启用哪些职责。
@@ -25,6 +24,8 @@ type Config struct {
 	// SecretKey 用于加密存储的凭证和签名链接；一旦更换，所有已存用户凭据与 token 都会失效。
 	SecretKey   string
 	DatabaseURL string
+	// TrustedProxies 是 HTTPS 代理的地址段；只有来自这些地址的请求，才采信 X-Forwarded-For。
+	TrustedProxies []netip.Prefix
 
 	LLM     LLM
 	Feishu  Feishu
@@ -68,8 +69,6 @@ type Feishu struct {
 	Domain    string
 }
 
-func (c *Config) UsingDevSecret() bool { return c.SecretKey == devSecret }
-
 // Load 按顺序尝试加载 .env（若存在，且不覆盖已有的环境变量），再读取进程环境变量。
 func Load() (*Config, error) {
 	for _, f := range []string{os.Getenv("ENV_FILE"), ".env", "../../.env"} {
@@ -84,20 +83,22 @@ func Load() (*Config, error) {
 	}
 	secret := env("SECRET_KEY", "")
 	if secret == "" {
-		if os.Getenv("NODE_ENV") == "production" || os.Getenv("APP_ENV") == "production" {
-			return nil, errors.New("missing environment variable SECRET_KEY")
-		}
-		secret = devSecret
+		return nil, errors.New("SECRET_KEY is not set; generate one with: openssl rand -hex 32")
+	}
+	proxies, err := parsePrefixes(env("TRUSTED_PROXIES", ""))
+	if err != nil {
+		return nil, err
 	}
 
 	c := &Config{
-		Role:        role,
-		Gateway:     role != "worker",
-		Worker:      role != "gateway",
-		Port:        envInt("PORT", 8790),
-		PublicURL:   strings.TrimRight(env("PUBLIC_URL", "http://localhost:8790"), "/"),
-		SecretKey:   secret,
-		DatabaseURL: env("DATABASE_URL", "postgres://orvia:orvia@localhost:5432/orvia"),
+		Role:           role,
+		Gateway:        role != "worker",
+		Worker:         role != "gateway",
+		Port:           envInt("PORT", 8790),
+		PublicURL:      strings.TrimRight(env("PUBLIC_URL", "http://localhost:8790"), "/"),
+		SecretKey:      secret,
+		TrustedProxies: proxies,
+		DatabaseURL:    env("DATABASE_URL", "postgres://orvia:orvia@localhost:5432/orvia"),
 		LLM: LLM{
 			API:           env("LLM_API", ""),
 			Provider:      env("LLM_PROVIDER", "deepseek"),
@@ -155,6 +156,26 @@ func envInt(name string, fallback int) int {
 		return v
 	}
 	return fallback
+}
+
+func parsePrefixes(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for item := range strings.SplitSeq(list, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(item)
+		if err != nil {
+			addr, aerr := netip.ParseAddr(item)
+			if aerr != nil {
+				return nil, fmt.Errorf("TRUSTED_PROXIES must list IP addresses or CIDR ranges, got %q", item)
+			}
+			p = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 func loadEnvFile(path string) bool {

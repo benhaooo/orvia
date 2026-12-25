@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
+import { reconnectDelay } from "@/lib/retry";
+
 import type { Director } from "./director";
 import type { Layout } from "./layout";
 import { buildTimeline } from "./timeline";
@@ -19,13 +21,25 @@ export function useLive(
   });
 
   useEffect(() => {
-    const es = new EventSource("/api/admin/atlas/stream");
-    es.addEventListener("ready", () => setConnected(true));
-    es.addEventListener("error", () => setConnected(false));
-    es.addEventListener("message", (m: MessageEvent<string>) =>
-      onAct(JSON.parse(m.data) as Act & { at: string }),
-    );
-    return () => es.close();
+    let es: EventSource;
+    let timer: number | undefined;
+    const connect = () => {
+      es = new EventSource("/api/admin/atlas/stream");
+      es.addEventListener("ready", () => setConnected(true));
+      es.addEventListener("error", () => {
+        setConnected(false);
+        if (es.readyState === EventSource.CLOSED)
+          timer = window.setTimeout(connect, reconnectDelay());
+      });
+      es.addEventListener("message", (m: MessageEvent<string>) =>
+        onAct(JSON.parse(m.data) as Act & { at: string }),
+      );
+    };
+    connect();
+    return () => {
+      clearTimeout(timer);
+      es.close();
+    };
   }, []);
 
   return { connected, lastAt };

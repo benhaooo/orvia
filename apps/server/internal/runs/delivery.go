@@ -18,6 +18,7 @@ import (
 
 // Jobs 在结束 run 的事务里登记交付任务：run 提交即交付不丢，回滚则不交付。
 type Jobs interface {
+	Insert(ctx context.Context, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
 	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
 }
 

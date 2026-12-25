@@ -126,6 +126,7 @@ type Deployment struct {
 	CreatedAt           time.Time `json:"createdAt"`
 	MemberPasswordLogin bool      `json:"memberPasswordLogin"`
 	SsoAutoRedirect     bool      `json:"ssoAutoRedirect"`
+	SecretKeyCheck      *string   `json:"secretKeyCheck"`
 }
 
 type ExternalIdentity struct {

@@ -5,6 +5,7 @@
 //	orvia ask "现在几点了？"          在终端中直接向默认模型提问
 //	orvia dev-session [name] [role] 仅限开发环境：为本地测试用户生成并打印会话 Cookie
 //	orvia setup-code                打印首次初始化表单所需的安装码（仅在尚无管理员时有效）
+//	orvia version                   打印版本号
 package main
 
 import (
@@ -52,6 +53,9 @@ import (
 	"orvia/web"
 )
 
+// version 在构建镜像时写入（-ldflags "-X main.version=…"）。
+var version = "dev"
+
 func main() { os.Exit(run()) }
 
 func run() int {
@@ -61,6 +65,10 @@ func run() int {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
+	if len(os.Args) > 1 && os.Args[1] == "version" {
+		fmt.Println(version)
+		return 0
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -68,6 +76,8 @@ func run() int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// 收到第一次停止信号后恢复默认处理：等待期间再按一次 Ctrl+C 就立即退出。
+	context.AfterFunc(ctx, stop)
 
 	cmd := ""
 	if len(os.Args) > 1 {
@@ -85,7 +95,8 @@ func run() int {
 	default:
 		err = fmt.Errorf("unknown command %q", cmd)
 	}
-	if err != nil {
+	// 启动途中收到停止信号，不算出错。
+	if err != nil && !errors.Is(err, context.Canceled) {
 		slog.Error("orvia", "err", err)
 		return 1
 	}
@@ -93,9 +104,6 @@ func run() int {
 }
 
 func serve(ctx context.Context, cfg *config.Config) error {
-	if cfg.UsingDevSecret() {
-		slog.Warn("SECRET_KEY is not set; using an insecure development key")
-	}
 	if !cfg.FixedDate.IsZero() {
 		clock.Fix(cfg.FixedDate)
 		slog.Warn("FIXED_DATE is set; the model sees this date instead of today", "date", cfg.FixedDate.Format("2006-01-02"))
@@ -106,8 +114,21 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	defer pool.Close()
 	box := crypto.New(cfg.SecretKey)
+	if cfg.Gateway {
+		err = setup.Prepare(ctx, pool, cfg, box)
+	} else {
+		err = setup.Wait(ctx, pool, box)
+	}
+	if err != nil {
+		return err
+	}
+
+	// ctx 在收到停止信号时取消；live 等执行中的 run 收尾后才取消。
+	// 两者之间，通知、网页和飞书长连接照常工作，员工仍能确认操作、停止回复。
+	live, stopLive := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopLive()
 	hub := notify.New(pool)
-	go hub.Run(ctx)
+	go hub.Run(live)
 
 	fs := feishu.NewService(pool, box, cfg)
 	userAuth := feishu.NewUserAuth(pool, box, fs, cfg.PublicURL)
@@ -119,12 +140,6 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	sbx.Describe = ms.Complete
 	fl := files.New(pool, sbx)
 	sbx.Files = fl
-
-	if cfg.Gateway {
-		if err := setup.Prepare(ctx, pool, cfg, box); err != nil {
-			return err
-		}
-	}
 
 	opts := queue.Options{Concurrency: cfg.WorkerConcurrency, DeliveryConcurrency: cfg.DeliveryConcurrency}
 	var worker *runs.Worker
@@ -169,35 +184,13 @@ func serve(ctx context.Context, cfg *config.Config) error {
 
 	if worker != nil {
 		worker.Listen()
-		// worker 可能比 gateway 更早启动并先于数据库迁移完成：持续重试直到队列就绪。
-		for attempt := 1; ; attempt++ {
-			// 不绑定进程退出信号：停机时需走下方的优雅停止流程，避免直接中断正在执行的运行。
-			err := q.Client.Start(context.WithoutCancel(ctx))
-			if err == nil {
-				break
-			}
-			if ctx.Err() != nil {
-				return nil
-			}
-			if attempt == 1 {
-				slog.Warn("job queue not ready yet, retrying", "err", err)
-			}
-			select {
-			case <-time.After(min(time.Duration(attempt)*2*time.Second, 30*time.Second)):
-			case <-ctx.Done():
-				return nil
-			}
+		if err := worker.Recover(ctx); err != nil {
+			return err
 		}
-		defer func() {
-			// 停止接收新任务并等待进行中的运行结束，超过 90 秒后强制中止。
-			sctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-			defer cancel()
-			if err := q.Client.Stop(sctx); err != nil {
-				hctx, hcancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer hcancel()
-				_ = q.Client.StopAndCancel(hctx)
-			}
-		}()
+		// 不跟随停止信号：停止时由 queue.Stop 先等执行中的 run 结束。
+		if err := q.Client.Start(context.WithoutCancel(ctx)); err != nil {
+			return err
+		}
 		// 为尚无画像的技能补齐画像任务（例如在任务化之前已安装，或此前生成任务已放弃重试的技能）。
 		if _, err := q.Client.Insert(ctx, sandbox.ProfileBackfillArgs{}, nil); err != nil {
 			slog.Warn("queue skill profiles", "err", err)
@@ -207,6 +200,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 
 	if !cfg.Gateway {
 		<-ctx.Done()
+		worker.Stopping()
+		q.Stop()
 		return nil
 	}
 
@@ -219,10 +214,17 @@ func serve(ctx context.Context, cfg *config.Config) error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		hctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := pool.Ping(hctx); err != nil {
+			slog.Warn("health check", "err", err)
+			_ = httpx.JSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false})
+			return
+		}
 		_ = httpx.OK(w, map[string]any{"ok": true, "role": cfg.Role})
 	})
 	sessions.Register(mux)
-	(&signin.Handlers{SignIn: signIn, Sessions: sessions}).Register(mux)
+	(&signin.Handlers{SignIn: signIn, Sessions: sessions, TrustedProxies: cfg.TrustedProxies}).Register(mux)
 	(&feishu.OAuthHandlers{Auth: userAuth, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&conversations.Handlers{Conversations: conversations.New(pool, acc), Sessions: sessions, Access: acc, Runs: enq, Actions: acts, Hub: hub}).Register(mux)
 	(&tasks.Handlers{Tasks: ts, Sessions: sessions}).Register(mux)
@@ -242,21 +244,27 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 
 	listener := &feishu.Listener{Feishu: fs, Pool: pool, Messages: enq, Actions: acts}
-	go listener.Run(ctx)
+	listenerDone := make(chan struct{})
+	go func() { defer close(listenerDone); listener.Run(live) }()
 
 	srv := &http.Server{Addr: fmt.Sprintf(":%d", cfg.Port), Handler: httpx.Logger(mux), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	slog.Info("orvia listening", "role", cfg.Role, "port", cfg.Port, "publicUrl", cfg.PublicURL)
+	slog.Info("orvia listening", "version", version, "role", cfg.Role, "port", cfg.Port, "publicUrl", cfg.PublicURL)
 	select {
-	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
+	case err = <-errc:
 	case <-ctx.Done():
 	}
+
+	// 先等 run 收尾，再断开飞书和网页推送，最后关闭网页接口。
+	if worker != nil {
+		worker.Stopping()
+		q.Stop()
+	}
+	stopLive()
+	<-listenerDone
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(sctx)
-	return nil
+	return err
 }

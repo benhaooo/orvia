@@ -65,6 +65,9 @@ var UniqueWhileQueued = river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobS
 // RunTimeout 限制单次执行的超时上限，包含最多 10 分钟的人工确认等待时间。
 const RunTimeout = 30 * time.Minute
 
+// StopWait 是停止时等待任务自己结束的时长，超过后取消剩余任务。部署时给进程的停止时限要比它长（见 deploy/compose.yaml 的 stop_grace_period）。
+const StopWait = time.Minute
+
 // Options 配置 River 客户端；未传 Workers 时仅用于入队（适用于仅作 gateway 的进程）。
 type Options struct {
 	Workers             *river.Workers
@@ -83,6 +86,7 @@ func New(pool *db.Pool, o Options) (*Queue, error) {
 		Logger:                      slog.New(warnOnly{slog.Default().Handler()}).With("component", "queue"),
 		CompletedJobRetentionPeriod: 24 * time.Hour,
 		JobTimeout:                  RunTimeout,
+		SoftStopTimeout:             StopWait,
 		// 超过该时间仍处于 running 的任务说明原 worker 已崩溃，由 River 回收并重新派发。
 		RescueStuckJobsAfter: RunTimeout + 5*time.Minute,
 	}
@@ -99,6 +103,17 @@ func New(pool *db.Pool, o Options) (*Queue, error) {
 		return nil, err
 	}
 	return &Queue{Client: c}, nil
+}
+
+// Stop 不再取新任务，等执行中的任务结束；StopWait 后取消剩余任务，再留 15 秒让它们写完失败状态。
+// 仍写不完的 run，由下次启动的 runs.Worker.Recover 处理。
+func (q *Queue) Stop() {
+	slog.Info("stopping; waiting for running jobs", "max", StopWait)
+	ctx, cancel := context.WithTimeout(context.Background(), StopWait+15*time.Second)
+	defer cancel()
+	if err := q.Client.Stop(ctx); err != nil {
+		slog.Warn("some jobs did not stop in time", "err", err)
+	}
 }
 
 func (q *Queue) EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error {

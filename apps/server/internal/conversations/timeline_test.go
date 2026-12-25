@@ -200,7 +200,9 @@ func TestTimelineAccessAndStreamResync(t *testing.T) {
 	h := Handlers{Access: a, Sessions: auth.New(f.pool, ""), Conversations: New(f.pool, a), Hub: notify.New(f.pool)}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	go h.Hub.Run(ctx)
+	hubCtx, stopHub := context.WithCancel(ctx)
+	defer stopHub()
+	go h.Hub.Run(hubCtx)
 	mux := http.NewServeMux()
 	h.Register(mux)
 	request := func(user, path string) *httptest.ResponseRecorder {
@@ -226,5 +228,10 @@ func TestTimelineAccessAndStreamResync(t *testing.T) {
 	}
 	if res := request(f.user, "/timeline"); res.Code != 200 || !strings.Contains(res.Body.String(), `"items":[]`) {
 		t.Fatal(res.Body.String())
+	}
+	// 服务停止时推送连接要立刻结束，否则 http.Server.Shutdown 会一直等它。
+	stopHub()
+	if res := request(f.user, "/stream"); res.Code != 200 || !strings.Contains(res.Body.String(), "event: ready") || ctx.Err() != nil {
+		t.Fatal(res.Code, res.Body.String(), ctx.Err())
 	}
 }

@@ -52,6 +52,8 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-h.Hub.Done():
+			return nil
 		case <-beat.C:
 			if sse.Ping() != nil {
 				return nil

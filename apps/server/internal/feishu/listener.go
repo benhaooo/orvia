@@ -53,6 +53,8 @@ type Listener struct {
 	mu      sync.Mutex
 	sockets map[string]*socket
 	syncMu  sync.Mutex
+	// handling 跟踪正在入队的消息：飞书已收到确认、不会重发，退出前要等它们写完数据库。
+	handling sync.WaitGroup
 }
 
 type socket struct {
@@ -79,6 +81,7 @@ func (l *Listener) Run(ctx context.Context) {
 				s.ws.Close()
 			}
 			l.mu.Unlock()
+			l.handling.Wait()
 			return
 		case <-t.C:
 			l.report(ctx)
@@ -134,16 +137,18 @@ func (l *Listener) connect(parent context.Context, app *App) {
 		OnP2MessageReceiveV1(func(_ context.Context, e *larkim.P2MessageReceiveV1) error {
 			go l.mark(parent, appID)
 			// 异步处理消息并捕获 panic，避免单条异常事件拖垮整个长连接。
-			go func() {
+			l.handling.Go(func() {
 				defer func() {
 					if p := recover(); p != nil {
 						slog.Error("message handler crashed", "panic", p)
 					}
 				}()
-				if err := l.onMessage(parent, appID, e); err != nil {
+				mctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
+				defer cancel()
+				if err := l.onMessage(mctx, appID, e); err != nil {
 					slog.Error("message", "app", appID, "err", err)
 				}
-			}()
+			})
 			return nil
 		}).
 		// 卡片按钮回调必须在 3 秒内响应，返回结果可附带 toast 提示并原地替换卡片。

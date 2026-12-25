@@ -3,9 +3,11 @@ package runs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -38,21 +40,44 @@ type Worker struct {
 
 	q       *query.Queries
 	mu      sync.Mutex
-	running map[string]context.CancelFunc
+	running map[string]context.CancelCauseFunc
+
+	stopping atomic.Bool
 }
+
+// errStopped 是员工点「停止」时的取消原因，用来和服务停止区分。
+var errStopped = errors.New("stopped by the member")
 
 func (w *Worker) Listen() {
 	w.q = query.New(w.Pool)
-	w.running = map[string]context.CancelFunc{}
+	w.running = map[string]context.CancelCauseFunc{}
 	w.Notify.Subscribe(notify.Abort, func(runID string) {
 		w.mu.Lock()
 		cancel := w.running[runID]
 		w.mu.Unlock()
 		if cancel != nil {
-			cancel()
+			cancel(errStopped)
 		}
 	})
 }
+
+// Recover 找出上次异常退出时留下的 run（仍是 running，但已没有进程在执行），为每个投递一个任务。
+// Work 拿到会话锁后把它标为失败并告诉员工；其他 worker 正在执行的 run 有锁保护，不受影响。
+func (w *Worker) Recover(ctx context.Context) error {
+	ids, err := w.q.RunningRuns(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := w.Jobs.Insert(ctx, queue.RunArgs{RunID: id}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Stopping 在服务开始停止时调用，之后正在执行的 run 不再合并新消息。
+func (w *Worker) Stopping() { w.stopping.Store(true) }
 
 func (w *Worker) Timeout(*river.Job[queue.RunArgs]) time.Duration { return queue.RunTimeout }
 
@@ -132,8 +157,8 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error 
 // execute 返回 false 表示这个 run 在启动前已不再排队（例如被停止），调用方接着取下一个。
 func (w *Worker) execute(jobCtx context.Context, r *run) (handled bool, err error) {
 	bg := context.WithoutCancel(jobCtx)
-	ctx, cancel := context.WithCancel(jobCtx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(jobCtx)
+	defer cancel(nil)
 	w.mu.Lock()
 	w.running[r.ID] = cancel
 	w.mu.Unlock()

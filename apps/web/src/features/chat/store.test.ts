@@ -20,7 +20,8 @@ vi.mock("@/app/router", () => ({
     location.pathname = to;
   },
 }));
-vi.mock("./history/api", () => ({ fetchTimeline: () => new Promise(() => {}) }));
+const fetchTimeline = vi.fn<() => Promise<unknown>>();
+vi.mock("./history/api", () => ({ fetchTimeline: () => fetchTimeline() }));
 vi.mock("@/features/panel", () => ({}));
 vi.mock("@/features/visuals", () => ({
   unsentStates: () => [],
@@ -31,6 +32,25 @@ vi.mock("@/ui", () => ({}));
 
 vi.stubGlobal("location", { pathname: "/" });
 vi.stubGlobal("window", globalThis);
+
+class FakeEventSource extends EventTarget {
+  static CLOSED = 2;
+  static opened: FakeEventSource[] = [];
+  readyState = 1;
+  constructor(readonly url: string) {
+    super();
+    FakeEventSource.opened.push(this);
+  }
+  close() {
+    this.readyState = 2;
+  }
+  /** 重连时代理返回 502：浏览器关闭连接，不再自己重试。 */
+  fail() {
+    this.readyState = 2;
+    this.dispatchEvent(new Event("error"));
+  }
+}
+vi.stubGlobal("EventSource", FakeEventSource);
 
 const { useChat } = await import("./store");
 
@@ -45,6 +65,8 @@ beforeEach(() => {
   failPost = 0;
   location.pathname = "/";
   useChat.setState({ activeId: null });
+  FakeEventSource.opened = [];
+  fetchTimeline.mockReset().mockReturnValue(new Promise(() => {}));
   api.mockImplementation(async (path) => {
     calls.push(path);
     if (path === "/api/conversations") return conv(`c${++created}`);
@@ -91,5 +113,45 @@ describe("从首页发第一条消息", () => {
     await sending;
     expect(location.pathname).toBe("/tasks");
     expect(useChat.getState().activeId).toBeNull();
+  });
+});
+
+describe("服务重启时", () => {
+  const snapshot = {
+    items: [],
+    open: [],
+    runs: {},
+    liveOutputsByRun: {},
+    liveCursor: 7,
+    hasMore: false,
+    nextBefore: null,
+  };
+
+  it("留在对话页，服务恢复后自动接上", async () => {
+    fetchTimeline.mockResolvedValue(snapshot);
+    useChat.getState().open("c1", true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeEventSource.opened).toHaveLength(1);
+
+    fetchTimeline.mockRejectedValue(new ApiError(502, "请求失败（502）"));
+    FakeEventSource.opened[0].fail();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(calls).toEqual([]);
+    expect(useChat.getState()).toMatchObject({ activeId: "c1", connected: false });
+
+    fetchTimeline.mockResolvedValue(snapshot);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(FakeEventSource.opened).toHaveLength(2);
+    expect(useChat.getState().connected).toBe(true);
+  });
+
+  it("重连时会话已不存在，才回首页", async () => {
+    fetchTimeline.mockResolvedValue(snapshot);
+    useChat.getState().open("c1", true);
+    await vi.advanceTimersByTimeAsync(0);
+    fetchTimeline.mockRejectedValue(new ApiError(404, "Not Found"));
+    FakeEventSource.opened[0].fail();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls).toEqual(["navigate /"]);
   });
 });
