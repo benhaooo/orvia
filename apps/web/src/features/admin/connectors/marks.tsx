@@ -31,7 +31,6 @@ const BRANDS: Record<string, Mark> = {
     bg: "linear-gradient(145deg, #3aa0ff, #1a6dff)",
     logo: "M3.5 10.6 20.5 3.5 13.4 20.5l-2.3-7.6z",
   },
-  // 飞书内置工具包图标。
   feishu: { bg: "#ffffff", fg: FEISHU_BLUE, art: { viewBox: "0 0 48 48", node: <FeishuGlyph /> } },
 };
 

@@ -16,6 +16,9 @@ values (@app_id, @secret, @edition, @agent_id, coalesce(sqlc.narg('enabled')::bo
 on conflict (id) do update set app_id = excluded.app_id, secret = excluded.secret, edition = excluded.edition,
   agent_id = excluded.agent_id, enabled = coalesce(sqlc.narg('enabled')::boolean, feishu_app.enabled), updated_at = now();
 
+-- name: SetFeishuInstructions :execrows
+update feishu_app set instructions = sqlc.narg('instructions'), updated_at = now();
+
 -- name: DeleteAllFeishuTokens :exec
 delete from feishu_tokens;
 

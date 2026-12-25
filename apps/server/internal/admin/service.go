@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -30,22 +31,18 @@ func New(pool *db.Pool, cs *connectors.Service, ms *models.Service) *Service {
 	return &Service{pool: pool, q: query.New(pool), connectors: cs, models: ms}
 }
 
-// label 将工具标识映射为面向用户的展示名称（内置工具直接取名称，连接器工具格式为「连接器 · 工具」）。
+// label 将工具标识映射为面向用户的展示名称（通用工具直接取名称，飞书和连接器的工具带上系统名，如「飞书 · 搜索文档」）。
 func (s *Service) label(ctx context.Context) func(string) string {
 	labels := s.connectors.Labels(ctx)
 	return func(name string) string {
-		if l, ok := labels[name]; ok {
-			return l
-		}
-		if l, ok := sandbox.Labels[name]; ok {
-			return l
-		}
-		return tools.Label(name)
+		return cmp.Or(labels[name], sandbox.Labels[name], tools.Label(name))
 	}
 }
 
 type ToolCatalog struct {
-	Builtin    []tools.Info              `json:"builtin"`
+	General []tools.Definition `json:"general"`
+	// 全部飞书工具，包括关掉的；没有接入飞书时为 null。
+	Feishu     []tools.FeishuTool        `json:"feishu"`
 	Connectors []connectors.CatalogGroup `json:"connectors"`
 }
 
@@ -54,7 +51,14 @@ func (s *Service) Tools(ctx context.Context) (*ToolCatalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ToolCatalog{Builtin: tools.Catalog, Connectors: groups}, nil
+	c := &ToolCatalog{General: tools.General, Connectors: groups}
+	if _, err := s.q.FeishuApp(ctx); db.NoRows(err) {
+		return c, nil
+	} else if err != nil {
+		return nil, err
+	}
+	c.Feishu, err = tools.FeishuTools(ctx, s.q)
+	return c, err
 }
 
 type ToolStat struct {
@@ -190,7 +194,7 @@ func validateAgent(b AgentInput, creating bool, connectorTools map[string]bool) 
 		seen := map[string]bool{}
 		list := []string{}
 		for _, t := range *b.Tools {
-			if !tools.Known(t) && !connectorTools[t] {
+			if tools.Find(t) == nil && !connectorTools[t] {
 				return nil, apperr.Invalidf("未知的工具")
 			}
 			if !seen[t] {
@@ -332,8 +336,9 @@ func (s *Service) UpdateAgent(ctx context.Context, id string, in AgentInput) (*q
 
 type AuditFilter struct {
 	Before *time.Time
-	Tool   string
-	// 连接器 slug，用于仅筛选该连接器下的工具审计记录。
+	// 三种筛选最多用一种：一个工具、全部飞书工具、一个连接器（slug）的全部工具。
+	Tool      string
+	Feishu    bool
 	Connector string
 	Limit     int
 }
@@ -341,7 +346,12 @@ type AuditFilter struct {
 func (s *Service) Audit(ctx context.Context, f AuditFilter) ([]map[string]any, error) {
 	p := query.AuditLogParams{Before: f.Before, RowLimit: int32(f.Limit)}
 	if f.Tool != "" {
-		p.Tool = &f.Tool
+		p.Tools = []string{f.Tool}
+	}
+	if f.Feishu {
+		for _, t := range tools.Feishu {
+			p.Tools = append(p.Tools, t.Name)
+		}
 	}
 	if f.Connector != "" {
 		prefix := f.Connector + "__"

@@ -10,19 +10,31 @@ import { Page } from "../Page";
 import type { AuditRow } from "../types";
 
 export function Audit() {
-  // 取值为具体工具名，或用 "c:<slug>" 筛选指定连接器下的全部工具。
+  // 取值为具体工具名；"feishu" 表示全部飞书工具，"c:<slug>" 表示一个连接器的全部工具。
   const [filter, setFilter] = useState(() => {
-    const c = new URLSearchParams(location.search).get("connector");
+    const q = new URLSearchParams(location.search);
+    if (q.has("feishu")) return "feishu";
+    const c = q.get("connector");
     return c ? `c:${c}` : "";
   });
   const [open, setOpen] = useState<string | null>(null);
   const { data: catalog } = useTools();
   const audit = useAudit(
-    filter.startsWith("c:") ? { connector: filter.slice(2) } : { tool: filter },
+    filter === "feishu"
+      ? { feishu: "1" }
+      : filter.startsWith("c:")
+        ? { connector: filter.slice(2) }
+        : { tool: filter },
   );
   const options = [
     { value: "all", label: "全部工具" },
-    ...(catalog?.builtin ?? []).map((t) => ({ value: t.name, label: t.label })),
+    ...(catalog?.general ?? []).map((t) => ({ value: t.name, label: t.label })),
+    ...(catalog?.feishu
+      ? [
+          { value: "feishu", label: "飞书（全部）" },
+          ...catalog.feishu.map((t) => ({ value: t.name, label: `飞书 · ${t.label}` })),
+        ]
+      : []),
     ...(catalog?.connectors ?? []).flatMap((g) => [
       { value: `c:${g.slug}`, label: `${g.name}（全部）` },
       ...g.tools.map((t) => ({ value: t.name, label: `${g.name} · ${t.label}` })),

@@ -58,7 +58,6 @@ func myChats(ctx context.Context, cl *feishu.Client, token string) ([]groupChat,
 
 func listMyChats(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
-		Name:        "list_my_chats",
 		Description: "List the Feishu group chats the current user is a member of (with the user's own permissions). Use it to find a chat before read_chat.",
 		Parameters:  agent.ObjectSchema(agent.Schema{"query": agent.StringProp("Part of the group name to filter by")}),
 		Execute: run(func(ctx context.Context, p struct {
@@ -69,7 +68,7 @@ func listMyChats(c *Context, d *Deps) *agent.Tool {
 			if err != nil {
 				return agent.Result{}, err
 			}
-			chats, err := AsUser(ctx, c, d, func(t string) ([]groupChat, error) { return myChats(ctx, cl, t) })
+			chats, err := asUser(ctx, c, d, func(t string) ([]groupChat, error) { return myChats(ctx, cl, t) })
 			if err != nil {
 				return agent.Result{}, err
 			}
@@ -108,7 +107,6 @@ func listMyChats(c *Context, d *Deps) *agent.Tool {
 
 func readChat(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
-		Name: "read_chat",
 		Description: `Read recent messages of a Feishu chat the current user is in, with the user's own permissions: who said what, when. Use "current" for this conversation. ` +
 			"In a group conversation only the current group can be read.",
 		Parameters: agent.ObjectSchema(agent.Schema{
@@ -132,7 +130,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 				return agent.Result{}, err
 			}
 			wantsCurrent := p.Chat == "current" || p.Chat == "当前"
-			return AsUser(ctx, c, d, func(token string) (agent.Result, error) {
+			return asUser(ctx, c, d, func(token string) (agent.Result, error) {
 				var chatID, chatName string
 				if wantsCurrent {
 					if c.FeishuChatID == "" {

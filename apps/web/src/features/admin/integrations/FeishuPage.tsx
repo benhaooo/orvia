@@ -8,21 +8,21 @@ import { External, Refresh } from "@/ui/icons";
 
 import { adminKeys, useAgents, useFeishu, useSaveFeishu, useTestFeishu } from "../api";
 import { ConfigForm } from "./ConfigForm";
+import { FeishuTools } from "./FeishuTools";
 import { Checks, PlatformMark, Stat, StatusBadge } from "./parts";
 import { SetupGuide } from "./SetupGuide";
-import { Skills } from "./Skills";
 import type { Check, FeishuDetail, PlatformStatus } from "./types";
 
-type Tab = "overview" | "skills" | "config" | "guide";
+type Tab = "overview" | "tools" | "config" | "guide";
 
-export function FeishuPage() {
+/** `first` 是接入飞书后先显示的页签；还没接入时先显示接入指南。 */
+export function FeishuPage({ first }: { first: Tab }) {
   const { data: d } = useFeishu();
   const { data: agents = [] } = useAgents();
   const saveFeishu = useSaveFeishu();
   const testFeishu = useTestFeishu();
-  // 没选过 tab 时，还没配置就先看接入指南。
   const [picked, setPicked] = useState<Tab | null>(null);
-  const tab = picked ?? (d?.configured === false ? "guide" : "overview");
+  const tab = picked ?? (d?.configured === false ? "guide" : first);
 
   async function setEnabled(enabled: boolean) {
     if (
@@ -180,20 +180,13 @@ export function FeishuPage() {
                               </Card>
                             ),
                           },
+                          {
+                            value: "tools" as const,
+                            label: "工具",
+                            content: <FeishuTools detail={d} agents={agents} />,
+                          },
                         ]
                       : []),
-                    {
-                      value: "skills",
-                      label: (
-                        <>
-                          技能{" "}
-                          <span className="text-faint tabular-nums">
-                            {d.skills.reduce((a, g) => a + g.tools.length, 0)}
-                          </span>
-                        </>
-                      ),
-                      content: <Skills groups={d.skills} agents={agents} packId={d.pack.id} />,
-                    },
                     { value: "config", label: "配置", content: <ConfigForm detail={d} /> },
                     {
                       value: "guide",

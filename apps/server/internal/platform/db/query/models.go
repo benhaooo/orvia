@@ -59,7 +59,6 @@ type Connector struct {
 	CreatedAt      time.Time       `json:"createdAt"`
 	UpdatedAt      time.Time       `json:"updatedAt"`
 	IconUrl        *string         `json:"iconUrl"`
-	Kind           string          `json:"kind"`
 }
 
 type ConnectorToken struct {
@@ -125,13 +124,14 @@ type FeishuAccount struct {
 }
 
 type FeishuApp struct {
-	ID        bool      `json:"id"`
-	AppID     string    `json:"appId"`
-	Secret    string    `json:"secret"`
-	Edition   string    `json:"edition"`
-	AgentID   string    `json:"agentId"`
-	Enabled   bool      `json:"enabled"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID           bool      `json:"id"`
+	AppID        string    `json:"appId"`
+	Secret       string    `json:"secret"`
+	Edition      string    `json:"edition"`
+	AgentID      string    `json:"agentId"`
+	Enabled      bool      `json:"enabled"`
+	Instructions *string   `json:"instructions"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 type FeishuConnection struct {
@@ -348,6 +348,12 @@ type Skill struct {
 	CreatedAt   time.Time       `json:"createdAt"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
 	Profile     json.RawMessage `json:"profile"`
+}
+
+type ToolSetting struct {
+	Tool    string `json:"tool"`
+	Enabled bool   `json:"enabled"`
+	Note    string `json:"note"`
 }
 
 type User struct {

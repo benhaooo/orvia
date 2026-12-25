@@ -7,8 +7,6 @@ import type { Edition, FeishuDetail } from "./types";
 
 export function SetupGuide({ setup, edition }: { setup: FeishuDetail["setup"]; edition: Edition }) {
   const consoleUrl = `https://open.${edition === "lark" ? "larksuite.com" : "feishu.cn"}/app`;
-  // 仅包含当前已开启飞书工具所需的用户权限（由服务端汇总计算）。
-  const userScopes = setup.userScopes;
   return (
     <Card className="p-6">
       <ol className="space-y-7">
@@ -29,9 +27,13 @@ export function SetupGuide({ setup, edition }: { setup: FeishuDetail["setup"]; e
         >
           <ScopeList scopes={setup.appScopes} />
         </Step>
-        <Step n={3} title="权限管理 · 用户身份权限" copy={userScopes.map((s) => s.scope).join(",")}>
-          <p className="mb-2">员工授权后，技能以员工本人的权限调用。和「配置」里勾选的保持一致：</p>
-          <ScopeList scopes={userScopes} />
+        <Step
+          n={3}
+          title="权限管理 · 用户身份权限"
+          copy={setup.userScopes.map((s) => s.scope).join(",")}
+        >
+          <p className="mb-2">员工授权后，飞书工具以员工本人的权限调用。开着的工具需要这些权限：</p>
+          <ScopeList scopes={setup.userScopes} />
         </Step>
         <Step n={4} title="安全设置 → 重定向 URL">
           <Value value={setup.redirectUrl} />

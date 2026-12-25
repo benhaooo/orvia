@@ -19,7 +19,7 @@ func (q *Queries) DeleteAllFeishuTokens(ctx context.Context) error {
 }
 
 const feishuApp = `-- name: FeishuApp :one
-select id, app_id, secret, edition, agent_id, enabled, updated_at from feishu_app
+select id, app_id, secret, edition, agent_id, enabled, instructions, updated_at from feishu_app
 `
 
 func (q *Queries) FeishuApp(ctx context.Context) (FeishuApp, error) {
@@ -32,6 +32,7 @@ func (q *Queries) FeishuApp(ctx context.Context) (FeishuApp, error) {
 		&i.Edition,
 		&i.AgentID,
 		&i.Enabled,
+		&i.Instructions,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -69,7 +70,7 @@ func (q *Queries) FeishuStats(ctx context.Context) (FeishuStatsRow, error) {
 }
 
 const lockFeishuApp = `-- name: LockFeishuApp :one
-select id, app_id, secret, edition, agent_id, enabled, updated_at from feishu_app for update
+select id, app_id, secret, edition, agent_id, enabled, instructions, updated_at from feishu_app for update
 `
 
 // 修改应用时用：锁住这一行到事务结束。
@@ -83,6 +84,7 @@ func (q *Queries) LockFeishuApp(ctx context.Context) (FeishuApp, error) {
 		&i.Edition,
 		&i.AgentID,
 		&i.Enabled,
+		&i.Instructions,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -113,6 +115,18 @@ func (q *Queries) SaveFeishuApp(ctx context.Context, arg SaveFeishuAppParams) er
 		arg.Enabled,
 	)
 	return err
+}
+
+const setFeishuInstructions = `-- name: SetFeishuInstructions :execrows
+update feishu_app set instructions = $1, updated_at = now()
+`
+
+func (q *Queries) SetFeishuInstructions(ctx context.Context, instructions *string) (int64, error) {
+	result, err := q.db.Exec(ctx, setFeishuInstructions, instructions)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const useFeishuApp = `-- name: UseFeishuApp :one

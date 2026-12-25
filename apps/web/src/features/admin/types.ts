@@ -26,23 +26,32 @@ export interface AgentComputer {
   allowDomains?: string[];
 }
 
-interface ToolInfo {
+/** 对应服务端 `tools.Definition`。 */
+export interface ToolDefinition {
   name: string;
   label: string;
   description: string;
+  /** 以谁的身份执行；空表示和身份无关。 */
   identity: string;
-  sideEffect: boolean;
+  /** 执行前请发起人确认。 */
+  confirm: boolean;
+}
+
+/** 飞书工具，带上管理员的设置。 */
+export interface FeishuTool extends ToolDefinition {
+  scopes: { scope: string; label: string }[];
+  enabled: boolean;
+  /** 接在工具说明后面给模型看的补充说明。 */
+  note: string;
 }
 
 interface ConnectorToolGroup {
   id: string;
-  /** `"mcp"` 或原生工具包（如 `"feishu"`）。 */
-  kind: string;
   slug: string;
   name: string;
   template: string | null;
   iconUrl: string | null;
-  auth: "none" | "shared" | "user_oauth" | "identity" | "platform";
+  auth: "none" | "shared" | "user_oauth" | "identity";
   enabled: boolean;
   status: "unknown" | "ok" | "error";
   tools: {
@@ -55,7 +64,9 @@ interface ConnectorToolGroup {
 }
 
 export interface ToolCatalog {
-  builtin: ToolInfo[];
+  general: ToolDefinition[];
+  /** 包括关掉的；没有接入飞书时为 null。 */
+  feishu: FeishuTool[] | null;
   connectors: ConnectorToolGroup[];
 }
 

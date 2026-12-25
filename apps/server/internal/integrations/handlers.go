@@ -50,4 +50,31 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		}
 		return httpx.OK(w, d)
 	}))
+	mux.Handle("PUT /api/admin/integrations/feishu/tools/{name}", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+		var in struct {
+			Enabled bool   `json:"enabled"`
+			Note    string `json:"note"`
+		}
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+		d, err := h.Integrations.SaveTool(r.Context(), r.PathValue("name"), in.Enabled, in.Note)
+		if err != nil {
+			return err
+		}
+		return httpx.OK(w, d)
+	}))
+	mux.Handle("PUT /api/admin/integrations/feishu/instructions", a(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+		var in struct {
+			Instructions string `json:"instructions"`
+		}
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+		d, err := h.Integrations.SaveInstructions(r.Context(), in.Instructions)
+		if err != nil {
+			return err
+		}
+		return httpx.OK(w, d)
+	}))
 }

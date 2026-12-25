@@ -1,6 +1,7 @@
 package feishu
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -182,13 +183,38 @@ func TestLink(t *testing.T) {
 	}
 }
 
+func noToolScopes(context.Context) ([]Scope, error) { return nil, nil }
+
+// 登录和关联只要基础权限：工具的权限可能还没在开放平台开通，带上就登录不了。
+func TestOnlyToolAccessAsksForToolScopes(t *testing.T) {
+	f := newFixture(t)
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test", func(context.Context) ([]Scope, error) {
+		return []Scope{{"search:docs:read", "搜索云文档"}}, nil
+	})
+	ctx, me := t.Context(), f.user("我")
+	tool, err := url.Parse(ua.Link(me))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for link, want := range map[string]string{
+		ua.LoginURL(ctx, "/"):                       "offline_access auth:user.id:read",
+		ua.LinkURL(ctx, me):                         "offline_access auth:user.id:read",
+		ua.AuthorizeURL(ctx, tool.Query().Get("s")): "offline_access auth:user.id:read search:docs:read",
+	} {
+		u, err := url.Parse(link)
+		if err != nil || u.Query().Get("scope") != want {
+			t.Errorf("%s asks for %q, want %q", link, u.Query().Get("scope"), want)
+		}
+	}
+}
+
 func TestStateFromAReplacedAppIsRefused(t *testing.T) {
 	f := newFixture(t)
 	fakeFeishu(t, func(r *http.Request) (int, any) {
 		t.Errorf("asked Feishu: %s", r.URL)
 		return http.StatusInternalServerError, nil
 	})
-	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test", noToolScopes)
 	me := f.user("我")
 	ctx := t.Context()
 	stateOf := func(link string) string {
@@ -224,7 +250,7 @@ func TestStateFromAReplacedAppIsRefused(t *testing.T) {
 
 func TestLoginThroughFeishu(t *testing.T) {
 	f := newFixture(t)
-	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test", noToolScopes)
 	appID := "cli_old"
 	fakeFeishu(t, func(r *http.Request) (int, any) {
 		if r.URL.Path == "/oauth/v3/token" {
@@ -283,7 +309,7 @@ func TestAppReplacedDuringTheCallback(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+			ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test", noToolScopes)
 			me := f.user("我")
 			tc.setup(f, me)
 			fakeFeishu(t, func(r *http.Request) (int, any) {
@@ -383,7 +409,7 @@ func TestOnlyTheCurrentAppCountsAsLinked(t *testing.T) {
 func TestFeishuJoiningRules(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test", noToolScopes)
 	sessions := auth.New(f.pool, "http://orvia.test")
 	mux := http.NewServeMux()
 	(&OAuthHandlers{Auth: ua, Sessions: sessions, Feishu: f.s}).Register(mux)

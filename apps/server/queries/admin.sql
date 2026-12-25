@@ -60,7 +60,7 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   left join runs r on r.id = l.run_id
   left join conversations c on c.id = r.conversation_id
   where (sqlc.narg('before')::timestamptz is null or l.created_at < sqlc.narg('before')::timestamptz)
-    and (sqlc.narg('tool')::text is null or l.tool = sqlc.narg('tool')::text)
+    and (sqlc.narg('tools')::text[] is null or l.tool = any(sqlc.narg('tools')::text[]))
     and (sqlc.narg('prefix')::text is null or left(l.tool, length(sqlc.narg('prefix')::text)) = sqlc.narg('prefix')::text)
   order by l.created_at desc
   limit @row_limit::int

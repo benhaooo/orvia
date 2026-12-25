@@ -9,7 +9,8 @@ import { PlatformMark, Stat, StatusBadge } from "./parts";
 import type { PlatformSummary } from "./types";
 
 export function Integrations({ path }: { path: string }) {
-  if (path.startsWith("/admin/integrations/feishu")) return <FeishuPage />;
+  if (path.startsWith("/admin/integrations/feishu"))
+    return <FeishuPage first={path.endsWith("/tools") ? "tools" : "overview"} />;
   return <PlatformList />;
 }
 
@@ -19,7 +20,7 @@ function PlatformList() {
   return (
     <Page
       title="接入"
-      desc="员工从哪些平台使用智能体，每个平台带来哪些技能。连接、配置和健康状况都在这里。"
+      desc="员工从哪些平台使用智能体，每个平台带来哪些工具。连接、配置和健康状况都在这里。"
     >
       {!data ? (
         <Loading />

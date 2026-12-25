@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 
 	"orvia/internal/chat"
 	"orvia/internal/connectors"
@@ -93,8 +94,8 @@ func (s *Service) Picture(ctx context.Context, days int) (*Picture, error) {
 	for _, n := range names {
 		p.Names[n.ID] = n.Name
 	}
-	for _, x := range tools.Catalog {
-		p.ToolLabels[x.Name] = x.Label
+	for _, x := range slices.Concat(tools.General, tools.Feishu) {
+		p.ToolLabels[x.Name] = x.FullLabel()
 	}
 	maps.Copy(p.ToolLabels, s.connectors.Labels(ctx))
 

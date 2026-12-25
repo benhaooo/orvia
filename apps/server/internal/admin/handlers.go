@@ -89,8 +89,9 @@ func (h *Handlers) updateAgent(w http.ResponseWriter, r *http.Request, u *auth.U
 }
 
 func (h *Handlers) audit(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	f := AuditFilter{Tool: r.URL.Query().Get("tool"), Connector: r.URL.Query().Get("connector"), Limit: Clamp(r, "limit", 50, 1, 200)}
-	if before := r.URL.Query().Get("before"); before != "" {
+	q := r.URL.Query()
+	f := AuditFilter{Tool: q.Get("tool"), Feishu: q.Get("feishu") == "1", Connector: q.Get("connector"), Limit: Clamp(r, "limit", 50, 1, 200)}
+	if before := q.Get("before"); before != "" {
 		if t, err := time.Parse(time.RFC3339Nano, before); err == nil {
 			f.Before = &t
 		}

@@ -1,5 +1,5 @@
 // Package tooldesc 描述工具在名称和 schema 之外的展示与交互元信息，供前端渲染活动列表和自然语言确认卡片。
-// 内置工具集在代码中直接构造；外部 MCP server 则通过工具定义里的 _meta["orvia"] 传入同构 JSON。
+// 通用工具和飞书工具在代码中直接构造；外部 MCP server 则通过工具定义里的 _meta["orvia"] 传入同构 JSON。
 // 该结构属于对外适配器契约，变更需保持向后兼容：
 //
 // Tool _meta: {"orvia": {"kind": "search", "summary": "query", "confirm": [{"label": "发给", "arg": "to"}]}}

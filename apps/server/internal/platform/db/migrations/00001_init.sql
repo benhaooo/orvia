@@ -99,7 +99,18 @@ create table feishu_app (
     -- 回复飞书消息的智能体。
     agent_id uuid not null references agents(id),
     enabled boolean not null default true,
+    -- 给模型的飞书工具使用说明；null 表示用默认说明（tools.FeishuInstructions）。
+    instructions text,
     updated_at timestamptz not null default now()
+);
+
+-- 管理员对飞书工具的设置；没有行时用默认值：启用，没有补充说明。
+create table tool_settings (
+    -- 工具名，取值见 internal/tools 的定义。
+    tool text primary key,
+    enabled boolean not null,
+    -- 补充说明，接在工具说明后面给模型看。
+    note text not null
 );
 
 -- 飞书长连接的健康状态，只有这一行，任意进程都能读取。
@@ -339,9 +350,7 @@ create table connectors (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     -- 管理员选的图标链接；null 时显示模板默认图标。
-    icon_url text,
-    -- mcp，或原生工具包名称（如 feishu）。原生工具包的工具在 connector_tools 中 key 直接为裸工具名。
-    kind text not null default 'mcp'
+    icon_url text
 );
 create unique index connectors_slug on connectors (slug);
 
@@ -364,7 +373,7 @@ create table connector_tools (
     removed_at timestamptz,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
-    -- 工具描述，来自工具包代码（internal/platform/tooldesc）或 MCP 服务端 _meta。
+    -- 工具描述，来自 MCP 服务端 _meta（结构见 internal/platform/tooldesc）。
     meta jsonb not null default '{}',
     primary key (connector_id, name)
 );
