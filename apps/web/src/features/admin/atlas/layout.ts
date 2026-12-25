@@ -22,6 +22,9 @@ const insets = (vertical: boolean, statsOnStage: boolean) => ({
   bottom: 84,
 });
 
+/** 纵向布局时，一个资源的名字大约占这么宽。 */
+const LABEL_WIDTH = 66;
+
 /** 按对数把调用量映射到连线粗细，0 表示不画。 */
 const norm = (v: number, max: number) =>
   max > 0 && v > 0 ? 0.15 + 0.85 * (Math.log1p(v) / Math.log1p(max)) : 0;
@@ -114,7 +117,14 @@ export function layout(
   if (vertical) {
     row(people, w, top + 16, 22, nodes);
     row(entries, w, top + usable * 0.26, 10, nodes);
-    row(resources, w, top + usable * 0.84, -16, nodes);
+    // 一行放不下时排成两行，否则名字会叠在一起。
+    const perRow = Math.floor((w - 28) / LABEL_WIDTH);
+    if (resources.length <= perRow) row(resources, w, top + usable * 0.84, -16, nodes);
+    else {
+      const half = Math.ceil(resources.length / 2);
+      row(resources.slice(0, half), w, top + usable * 0.78, -16, nodes);
+      row(resources.slice(half), w, top + usable * 0.95, -16, nodes);
+    }
   } else {
     column(people, cx - ax, cy, Math.min(52, usable / Math.max(1, people.length)), 30, nodes);
     column(
