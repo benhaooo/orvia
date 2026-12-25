@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Button, CopyButton, Field, Input, Sheet, Switch, confirmDialog, toast } from "@/ui";
+import { Button, CopyButton, Field, Input, Sheet, confirmDialog, toast } from "@/ui";
 
 import { useDeleteProvider, useSaveProvider } from "../api";
 import type { Provider } from "./types";
@@ -22,8 +22,6 @@ export function OIDCSheet({
   const [clientId, setClientId] = useState(p?.clientId ?? "");
   const [secret, setSecret] = useState("");
   const [scopes, setScopes] = useState(p?.scopes ?? "openid profile email");
-  const [autoCreate, setAutoCreate] = useState(p?.autoCreate ?? true);
-  const [domains, setDomains] = useState((p?.allowedDomains ?? []).join(", "));
   const save = useSaveProvider();
   const remove = useDeleteProvider();
 
@@ -36,8 +34,6 @@ export function OIDCSheet({
         clientSecret: secret.trim() || undefined,
         scopes,
         enabled: p?.enabled ?? true,
-        autoCreate,
-        allowedDomains: domains.split(/[\s,，;；]+/).filter(Boolean),
       },
       {
         onSuccess: () => {
@@ -152,33 +148,6 @@ export function OIDCSheet({
             spellCheck={false}
           />
         </Field>
-
-        <div className="space-y-4 border-t border-line pt-5">
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-[14px] font-medium">第一次登录时自动加入企业</div>
-              <div className="mt-1 text-[12.5px] leading-relaxed text-muted">
-                关闭后，只有成员列表里已有的人能登录。按邮箱认出已有成员时，只认身份源确认过的邮箱（email_verified）。
-              </div>
-            </div>
-            <Switch
-              label="第一次登录时自动加入企业"
-              checked={autoCreate}
-              onChange={setAutoCreate}
-            />
-          </div>
-          {autoCreate && (
-            <Field label="只允许这些邮箱域名" hint="多个用逗号分隔，留空表示不限制">
-              <Input
-                value={domains}
-                onChange={(e) => setDomains(e.target.value)}
-                placeholder="example.com"
-                className="font-mono"
-                spellCheck={false}
-              />
-            </Field>
-          )}
-        </div>
         {save.error && <p className="text-[13px] text-bad">{save.error.message}</p>}
       </div>
     </Sheet>

@@ -62,7 +62,7 @@ func TestSetupAndPasswordLogin(t *testing.T) {
 	if _, err := query.New(pool).CreateAccount(ctx, query.CreateAccountParams{Name: "成员", Role: "member", Email: &email, PasswordHash: &hash}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveSettings(ctx, SettingsInput{Company: "示例科技", MemberPassword: false}); err != nil {
+	if err := s.SaveSettings(ctx, SettingsInput{Company: "示例科技", MemberPassword: false, AutoJoin: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Login(ctx, "m@example.com", "member-pass", "2.2.2.2"); err == nil {
@@ -89,17 +89,31 @@ func TestOIDCMemberLinking(t *testing.T) {
 	q := query.New(pool)
 	p, err := q.SaveOIDCProvider(ctx, query.SaveOIDCProviderParams{
 		Name: "使用公司账号登录", Issuer: "https://id.example.com",
-		ClientID: "c", Scopes: "openid", Enabled: true, AutoCreate: false, AllowedDomains: []string{},
+		ClientID: "c", Scopes: "openid", Enabled: true,
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	setPolicy := func(autoJoin bool, domains ...string) {
+		t.Helper()
+		if err := s.SaveSettings(ctx, SettingsInput{
+			Company: "默认企业", MemberPassword: true, AutoJoin: autoJoin, AllowedDomains: domains,
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	email := "link@example.com"
 	existing, err := q.CreateAccount(ctx, query.CreateAccountParams{Name: "老成员", Role: "member", Email: &email})
 	if err != nil {
 		t.Fatal(err)
 	}
+	otherEmail := "old@other.com"
+	otherExisting, err := q.CreateAccount(ctx, query.CreateAccountParams{Name: "外域老成员", Role: "member", Email: &otherEmail})
+	if err != nil {
+		t.Fatal(err)
+	}
 
+	setPolicy(false)
 	// 未经身份源验证的邮箱绝不能自动关联并接管已有成员账号。
 	if _, err := s.memberFor(ctx, p, &Claims{Subject: "s-1", Email: email, Name: "x"}); err == nil {
 		t.Fatal("unverified email linked or created an account")
@@ -108,18 +122,41 @@ func TestOIDCMemberLinking(t *testing.T) {
 	if err != nil || acc.UserID != existing {
 		t.Fatalf("verified email should link: %+v %v", acc, err)
 	}
-	// 一旦完成关联，后续均以身份源的 subject 为准，不再受邮箱变更影响。
+	// 一旦完成关联，后续均以身份源的 subject 为准，不受邮箱变更和 auto_join 关闭影响。
 	acc, err = s.memberFor(ctx, p, &Claims{Subject: "s-1", Email: "changed@example.com", EmailVerified: true})
 	if err != nil || acc.UserID != existing {
 		t.Fatalf("subject should find the member: %+v %v", acc, err)
 	}
-
 	if _, err := s.memberFor(ctx, p, &Claims{Subject: "s-2", Email: "new@example.com", EmailVerified: true}); err == nil {
-		t.Fatal("created a member with auto-create off")
+		t.Fatal("created a member with auto_join off")
 	}
-	p.AutoCreate, p.AllowedDomains = true, []string{"example.com"}
-	if _, err := s.memberFor(ctx, p, &Claims{Subject: "s-3", Email: "x@other.com", EmailVerified: true}); err == nil {
-		t.Fatal("created a member outside the allowed domains")
+
+	// 没设域名限制时，未验证邮箱照常忽略，不拦人，也不用它匹配已有成员。
+	setPolicy(true)
+	acc, err = s.memberFor(ctx, p, &Claims{Subject: "s-unv-open", Email: otherEmail, EmailVerified: false, Name: "未验证新人"})
+	if err != nil || acc.UserID == otherExisting {
+		t.Fatalf("open policy with unverified email: %+v %v", acc, err)
+	}
+	var storedEmail *string
+	if err := pool.QueryRow(ctx, `select email from users where id = $1`, acc.UserID).Scan(&storedEmail); err != nil || storedEmail != nil {
+		t.Fatalf("unverified email must not be saved: %v %v", storedEmail, err)
+	}
+
+	// 设了域名限制：域名匹配才建号，未验证邮箱给专门提示，已有成员不受域名限制影响。
+	setPolicy(true, "example.com")
+	if _, err := s.memberFor(ctx, p, &Claims{Subject: "s-3", Email: "x@other.com", EmailVerified: true}); err == nil || !strings.Contains(err.Error(), "指定邮箱域名") {
+		t.Fatalf("domain mismatch: %v", err)
+	}
+	if _, err := s.memberFor(ctx, p, &Claims{Subject: "s-4", Email: "unv@example.com", EmailVerified: false}); err == nil || !strings.Contains(err.Error(), "还没验证") {
+		t.Fatalf("unverified email with domain restriction: %v", err)
+	}
+	if _, err := s.memberFor(ctx, p, &Claims{Subject: "s-5"}); err == nil || !strings.Contains(err.Error(), "指定邮箱域名") {
+		t.Fatalf("missing email with domain restriction: %v", err)
+	}
+	// 已有成员（即使邮箱不在允许域名内）仍可正常登录。
+	acc, err = s.memberFor(ctx, p, &Claims{Subject: "s-old-other", Email: otherEmail, EmailVerified: true})
+	if err != nil || acc.UserID != otherExisting {
+		t.Fatalf("existing member outside allowed domains: %+v %v", acc, err)
 	}
 	acc, err = s.memberFor(ctx, p, &Claims{Subject: "s-2", Email: "new@example.com", EmailVerified: true, Name: "新人"})
 	if err != nil || acc.UserID == existing {
@@ -192,9 +229,12 @@ func TestNewIssuerDropsOldSubjects(t *testing.T) {
 		back, _ := get("/api/auth/oidc/callback?code=the-code&state="+to.Query().Get("state"), flow)
 		return back.String()
 	}
-	configure := func(idp *fakeIdP, autoCreate bool) error {
+	configure := func(idp *fakeIdP, autoJoin bool) error {
+		if err := s.SaveSettings(ctx, SettingsInput{Company: "默认企业", MemberPassword: true, AutoJoin: autoJoin}); err != nil {
+			return err
+		}
 		secret := "s"
-		_, err := s.SaveProvider(ctx, ProviderInput{Name: "公司账号", Issuer: idp.URL, ClientID: "client-1", ClientSecret: &secret, Enabled: true, AutoCreate: autoCreate})
+		_, err := s.SaveProvider(ctx, ProviderInput{Name: "公司账号", Issuer: idp.URL, ClientID: "client-1", ClientSecret: &secret, Enabled: true})
 		return err
 	}
 	accounts := func() (out string) {
@@ -285,6 +325,18 @@ func TestSaveProvider(t *testing.T) {
 	}
 	if st, err := s.Settings(ctx); err != nil || st.OIDC != nil {
 		t.Fatalf("settings: %+v %v", st, err)
+	}
+	if st, err := s.Settings(ctx); err != nil || !st.AutoJoin || len(st.AllowedDomains) != 0 {
+		t.Fatalf("default settings: %+v %v", st, err)
+	}
+	if err := s.SaveSettings(ctx, SettingsInput{Company: "默认企业", MemberPassword: true, AutoJoin: false, AllowedDomains: []string{"@Example.COM"}}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := s.Settings(ctx); err != nil || st.AutoJoin || len(st.AllowedDomains) != 1 || st.AllowedDomains[0] != "example.com" {
+		t.Fatalf("saved settings: %+v %v", st, err)
+	}
+	if err := s.SaveSettings(ctx, SettingsInput{Company: "默认企业", MemberPassword: true, AutoJoin: true, AllowedDomains: []string{"a@b.com"}}); err == nil {
+		t.Fatal("accepted bad domain")
 	}
 	if err := s.DeleteProvider(ctx); err == nil {
 		t.Fatal("deleted twice")

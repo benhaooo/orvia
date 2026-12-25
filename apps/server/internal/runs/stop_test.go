@@ -24,7 +24,7 @@ func stopFixture(t *testing.T, w *Worker) *Enqueuer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewEnqueuer(w.Pool, jobs, w.Notify, w.Feishu, access.New(w.Pool, w.Feishu))
+	return NewEnqueuer(w.Pool, jobs, w.Notify, w.Feishu, access.New(w.Pool, w.Feishu), "")
 }
 
 func TestStopOnlyAffectsTheMembersOwnMessages(t *testing.T) {

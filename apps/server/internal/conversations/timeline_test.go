@@ -224,7 +224,7 @@ func TestConversationAccessAndStreamResync(t *testing.T) {
 	f := fixture(t)
 	a := access.New(f.pool, nil)
 	hub := notify.New(f.pool)
-	h := Handlers{Access: a, Sessions: auth.New(f.pool, ""), Conversations: New(f.pool, a), Hub: hub, Runs: runs.NewEnqueuer(f.pool, nil, hub, nil, a)}
+	h := Handlers{Access: a, Sessions: auth.New(f.pool, ""), Conversations: New(f.pool, a), Hub: hub, Runs: runs.NewEnqueuer(f.pool, nil, hub, nil, a, "")}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	hubCtx, stopHub := context.WithCancel(ctx)

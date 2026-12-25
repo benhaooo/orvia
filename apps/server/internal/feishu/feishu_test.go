@@ -37,6 +37,15 @@ func TestCards(t *testing.T) {
 	if long := ReplyCard(ReplyCardState{Text: strings.Repeat("字", 20000)}); !strings.Contains(long, "已截断") {
 		t.Fatal("long text not truncated")
 	}
+	linkCard := LinkAccountCard("https://orvia.test/me")
+	if err := json.Unmarshal([]byte(linkCard), &c); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"先关联你的账号", "在个人页面关联飞书后就能在这里提问", "去关联", "https://orvia.test/me"} {
+		if !strings.Contains(linkCard, want) {
+			t.Fatalf("link account card missing %q: %s", want, linkCard)
+		}
+	}
 }
 
 func TestScopesFollowTheToolsThatAreOn(t *testing.T) {

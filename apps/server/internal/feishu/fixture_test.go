@@ -23,6 +23,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, pool: dbtest.Pool(t), box: crypto.New("test")}
+	f.exec(`insert into deployment (name) values ('默认企业')`)
 	f.exec(`insert into agents (name, system_prompt, persona) values ('a', 'p', '{}')`)
 	f.s = NewService(f.pool, f.box)
 	f.use("cli_old")

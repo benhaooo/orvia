@@ -6,8 +6,6 @@ export interface Provider {
   hasSecret: boolean;
   scopes: string;
   enabled: boolean;
-  autoCreate: boolean;
-  allowedDomains: string[];
 }
 
 export interface ProviderInput {
@@ -18,14 +16,14 @@ export interface ProviderInput {
   clientSecret?: string;
   scopes: string;
   enabled: boolean;
-  autoCreate: boolean;
-  allowedDomains: string[];
 }
 
 export interface SignInSettings {
   company: string;
   memberPassword: boolean;
   autoRedirect: boolean;
+  autoJoin: boolean;
+  allowedDomains: string[];
   /** 需在身份源后台登记的回调地址。 */
   redirectUrl: string;
   /** 是否已接入飞书应用（开启后登录页会提供飞书登录入口）。 */
@@ -33,3 +31,8 @@ export interface SignInSettings {
   /** 企业的 OIDC 身份源；没有配置时为 null。 */
   oidc: Provider | null;
 }
+
+export type SignInSettingsInput = Pick<
+  SignInSettings,
+  "company" | "memberPassword" | "autoRedirect" | "autoJoin" | "allowedDomains"
+>;
