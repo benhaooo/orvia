@@ -104,6 +104,31 @@ func TestRecoverEndsLeftoverRunsAndContinues(t *testing.T) {
 	}
 }
 
+// 原来的任务都丢了，重启时每个会话只投递一个任务，它要把几轮等待的消息全部处理完。
+func TestOneJobHandlesEveryWaitingRound(t *testing.T) {
+	w, m := queued(t)
+	var models requestLog
+	addDefaultModel(t, w, models.server(t).URL)
+	group := scalar(t, w.Pool, `insert into conversations(agent_id,kind) select agent_id,'feishu_group' from conversations where id=$1 returning id`, m.ConversationID)
+	other := scalar(t, w.Pool, `insert into users(name) values('乙') returning id`)
+	ask(t, w, group, m.UserID, "甲问")
+	ask(t, w, group, other, "乙问")
+
+	rounds := 1
+	for ; rounds < 10; rounds++ {
+		err := w.Work(t.Context(), job(group))
+		if err == nil {
+			break
+		}
+		if !snoozed(err) {
+			t.Fatal(err)
+		}
+	}
+	if got := outcome(t, w, group); rounds != 2 || got != "甲问:accepted succeeded, 乙问:accepted succeeded" {
+		t.Fatalf("after %d rounds: %s", rounds, got)
+	}
+}
+
 func TestStoppingKeepsNewMessagesWaiting(t *testing.T) {
 	w, r := started(t)
 	conv := r.ConversationID

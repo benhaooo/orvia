@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"context"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -74,7 +75,9 @@ func TestScheduledTriggersRunSeparately(t *testing.T) {
 	execSQL(t, w.Pool, `update user_messages set via=$1`, string(chat.ViaSchedule))
 	var models requestLog
 	addDefaultModel(t, w, models.server(t).URL)
-	work(t, w, conv)
+	if err := w.Work(t.Context(), job(conv)); !snoozed(err) {
+		t.Fatalf("the second trigger was left behind: %v", err)
+	}
 	if got := outcome(t, w, conv); got != "你好:accepted succeeded, 第二次:pending" {
 		t.Fatal(got)
 	}
@@ -95,6 +98,24 @@ func TestScheduledTriggersRunSeparately(t *testing.T) {
 	execSQL(t, w.Pool, `update user_messages set via=$1`, string(chat.ViaSchedule))
 	if got := w.acceptMore(t.Context(), r); len(got) != 0 {
 		t.Fatalf("accepted %v", got)
+	}
+}
+
+// 定时任务刚开始执行就被停止，按「已停止」收尾，不算失败。
+func TestStopRightAfterAScheduledRunStarts(t *testing.T) {
+	w, m := queued(t)
+	conv := m.ConversationID
+	execSQL(t, w.Pool, `update conversations set kind='scheduled'`)
+	execSQL(t, w.Pool, `insert into scheduled_tasks(user_id,agent_id,name,prompt,cron,deliver_to,conversation_id,next_run_at) select $1,agent_id,'日报','写日报','0 9 * * *','web',id,now() from conversations`, m.UserID)
+	r := begin(t, w, conv)
+	ctx, stop := context.WithCancelCause(t.Context())
+	stop(errStopped)
+	if err := w.execute(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	assertState(t, w, r.ID, chat.RunAborted, 1)
+	if msg := notice(t, w.Pool, r.ID); msg != "已停止" {
+		t.Fatalf("message=%q", msg)
 	}
 }
 
