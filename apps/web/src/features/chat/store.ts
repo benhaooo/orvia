@@ -12,15 +12,8 @@ import { toast } from "@/ui";
 
 import { fetchTimeline } from "./history/api";
 import { chatKeys } from "./keys";
-import {
-  apply,
-  emptyTimeline,
-  fromSnapshot,
-  prependSnapshot,
-  myOpenRuns,
-  type Timeline,
-} from "./timeline";
-import type { ConversationSummary, DeliveredFile, UiEvent } from "./types";
+import { apply, emptyTimeline, fromSnapshot, prependSnapshot, type Timeline } from "./timeline";
+import type { ConversationSummary, DeliveredFile, Push } from "./types";
 
 const AGENT_KEY = "orvia.agent";
 
@@ -124,18 +117,19 @@ export const useChat = create<ChatState>((set, get) => ({
         nextBefore: snapshot.nextBefore,
       });
       const es = new EventSource(
-        `/api/conversations/${conversationId}/stream?after=${snapshot.liveCursor}`,
+        `/api/conversations/${conversationId}/stream?after=${snapshot.cursor}`,
       );
       source = es;
       es.addEventListener("message", (m: MessageEvent<string>) => {
         if (source !== es) return;
-        const ev = JSON.parse(m.data) as UiEvent;
-        set((s) => ({ timeline: apply(s.timeline, ev), connected: true }));
-        if (ev.type === "run_end" || ev.type === "user" || ev.type === "title")
-          scheduleListRefresh();
-        if (ev.type === "run_end" || ev.type === "files")
+        const push = JSON.parse(m.data) as Push;
+        set((s) => ({ timeline: apply(s.timeline, push), connected: true }));
+        const item = push.type === "put" ? push.data.item : null;
+        const ended = push.type === "run" && !!push.data.end;
+        if (ended || item?.kind === "user" || push.type === "title") scheduleListRefresh();
+        if (ended || item?.kind === "files")
           void queryClient.invalidateQueries({ queryKey: chatKeys.files(conversationId) });
-        if (ev.type === "files" && get().ready) showDelivered(ev.data.files ?? []);
+        if (item?.kind === "files" && get().ready) showDelivered(item.files);
       });
       es.addEventListener("resync", () => {
         if (source !== es) return;
@@ -207,8 +201,7 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   async stop() {
-    const runs = myOpenRuns(get().timeline, get().me?.id);
-    await Promise.all(runs.map((runId) => api(`/api/runs/${runId}/abort`, { body: {} })));
+    await api(`/api/conversations/${get().activeId}/stop`, { body: {} });
   },
 
   async decide(actionId, decision) {

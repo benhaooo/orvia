@@ -52,78 +52,19 @@ export interface LiveOutput {
   modified: string;
 }
 
-// 对应后端 actions.Status 和 runs.SourceType。
+// 对应后端 actions.Status、source.SourceType 和 timeline.UserStatus。
 export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
 export type SourceType = "web" | "feishu" | "scheduled";
+export type UserStatus = "waiting" | "cancelled";
 
-// 字段与后端 events 包中各事件的 Data 结构体对应。
-export type EventPayload =
-  | {
-      type: "user";
-      data: {
-        text: string;
-        name: string;
-        userId: string | null;
-        via: SourceType;
-        files?: { id: string; name: string; size: number }[];
-      };
-    }
-  | { type: "text"; data: { delta: string; seq?: number } }
-  | {
-      type: "tool_start";
-      data: {
-        seq?: number;
-        id: string;
-        name: string;
-        label: string;
-        args: Record<string, unknown> | null;
-        kind?: string;
-        summary?: string;
-      };
-    }
-  | {
-      type: "tool_end";
-      data: { id: string; name: string; ok: boolean; output: string; ms: number };
-    }
-  | {
-      type: "confirm";
-      data: {
-        actionId: string;
-        title: string;
-        body: string;
-        status: ConfirmStatus;
-        detail?: string;
-      };
-    }
-  | { type: "files"; data: { files: DeliveredFile[] } }
-  | { type: "outputs"; data: { files: LiveOutput[] | null } }
-  | { type: "run_start"; data: Record<string, never> }
-  | { type: "title"; data: { title: string } }
-  | { type: "run_merged"; data: { into: string } }
-  | {
-      type: "run_end";
-      data: {
-        aborted: boolean;
-        error?: string;
-        usage?: {
-          input: number;
-          output: number;
-          cacheRead: number;
-          cacheWrite: number;
-          totalTokens: number;
-          cost: number;
-        };
-      };
-    };
-
-// 对应后端 events.UIEvent。
-export type UiEvent = EventPayload & { id: number; runId: string | null; at: string };
-
-export type Item =
+/**
+ * 时间线上的一项，对应后端 timeline.Item。历史和推送里同一项的键相同。
+ * 只有员工消息的 runId 可能为 null，表示没有 run 处理它。
+ */
+export type Item = { key: string; runId: string | null } & (
   | {
       kind: "user";
-      key: string;
-      runId: string | null;
+      status?: UserStatus;
       text: string;
       name: string;
       userId: string | null;
@@ -131,43 +72,57 @@ export type Item =
       at: string;
       files?: { id: string; name: string; size: number }[];
     }
-  | { kind: "assistant"; key: string; runId: string | null; text: string; persistedSeq?: number }
+  | { kind: "assistant"; text: string; done: boolean }
   | {
       kind: "tool";
-      key: string;
-      runId: string | null;
-      id: string;
       name: string;
       label: string;
-      args: Record<string, unknown> | null;
-      done: boolean;
-      ok?: boolean;
-      output?: string;
-      ms?: number;
+      args?: Record<string, unknown>;
       /** 来自服务端工具描述（tooldesc）的类型：search | read | send | write。 */
       toolKind?: string;
       /** 工具描述中指定的摘要参数值，用于活动栏展示。 */
       summary?: string;
+      done: boolean;
+      /** 完成后才有。 */
+      ok?: boolean;
+      output?: string;
+      ms?: number;
     }
   | {
       kind: "confirm";
-      key: string;
       actionId: string;
       title: string;
       body: string;
       status: ConfirmStatus;
       detail?: string;
     }
-  | { kind: "notice"; key: string; level: "info" | "error"; text: string }
-  | { kind: "files"; key: string; runId: string | null; files: DeliveredFile[] };
+  | { kind: "files"; files: DeliveredFile[] }
+  | { kind: "notice"; level: "info" | "error"; text: string }
+);
 
-// 对应后端 conversations.TimelineSnapshot。
-export interface TimelineSnapshot {
+/** 对应后端 timeline.Run。有 start 没有 end 表示正在执行。 */
+export interface Run {
+  id: string;
+  userId: string | null;
+  start?: string;
+  end?: string;
+}
+
+/** 服务端推送的一次变化，对应后端 timeline.Push。 */
+export type Push = { id: number } & (
+  | { type: "put"; data: { item: Item; move?: boolean } }
+  | { type: "text"; data: { key: string; runId: string; delta: string } }
+  | { type: "run"; data: Run }
+  | { type: "outputs"; data: { files: LiveOutput[] } }
+  | { type: "title"; data: { title: string } }
+);
+
+// 对应后端 conversations.Snapshot。
+export interface Snapshot {
   items: Item[];
-  open: string[];
-  runs: Record<string, { start?: string; end?: string }>;
-  liveOutputsByRun: Record<string, LiveOutput[]>;
-  liveCursor: number;
+  runs: Record<string, Run>;
+  outputs: LiveOutput[];
+  cursor: number;
   hasMore: boolean;
   nextBefore: string | null;
 }

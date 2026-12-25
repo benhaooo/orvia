@@ -2,7 +2,6 @@ package conversations
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -11,7 +10,6 @@ import (
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
-	"orvia/internal/events"
 	"orvia/internal/models"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
@@ -82,18 +80,12 @@ func TestTitleWorkerReplacesOnlyTheDraft(t *testing.T) {
 		}
 		return s
 	}
-	titleEvents := func() []events.UIEvent {
-		all, err := events.After(ctx, q, f.conv, 0)
+	titlePushes := func() []query.PushesAfterRow {
+		all, err := q.PushesAfter(ctx, query.PushesAfterParams{ConversationID: f.conv})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var out []events.UIEvent
-		for _, e := range all {
-			if e.Type == "title" {
-				out = append(out, e)
-			}
-		}
-		return out
+		return all
 	}
 
 	w := &TitleWorker{Pool: f.pool, Complete: answer("「检查运行环境」。", nil)}
@@ -103,10 +95,8 @@ func TestTitleWorkerReplacesOnlyTheDraft(t *testing.T) {
 	if got := title(); got != "检查运行环境" {
 		t.Fatal(got)
 	}
-	ev := titleEvents()
-	var data events.TitleData
-	if len(ev) != 1 || json.Unmarshal(ev[0].Data, &data) != nil || data.Title != "检查运行环境" || ev[0].RunID != nil {
-		t.Fatal(ev)
+	if got := titlePushes(); len(got) != 1 || got[0].Type != "title" || string(got[0].Data) != `{"title": "检查运行环境"}` {
+		t.Fatal(got)
 	}
 
 	f.exec("update conversations set title='我自己起的名字' where id=$1", f.conv)
@@ -114,8 +104,8 @@ func TestTitleWorkerReplacesOnlyTheDraft(t *testing.T) {
 	if err := w.Work(ctx, titleJob(f.conv)); err != nil {
 		t.Fatal(err)
 	}
-	if got := title(); got != "我自己起的名字" || len(titleEvents()) != 1 {
-		t.Fatal(got, titleEvents())
+	if got := title(); got != "我自己起的名字" || len(titlePushes()) != 1 {
+		t.Fatal(got, titlePushes())
 	}
 
 	f.exec("update conversations set title=$2 where id=$1", f.conv, draft)
@@ -132,7 +122,7 @@ func TestTitleWorkerReplacesOnlyTheDraft(t *testing.T) {
 	if err := w.Work(ctx, titleJob(f.conv)); err != nil {
 		t.Fatal(err)
 	}
-	if got := title(); got != draft || len(titleEvents()) != 1 {
+	if got := title(); got != draft || len(titlePushes()) != 1 {
 		t.Fatal(got)
 	}
 }

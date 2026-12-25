@@ -38,15 +38,11 @@ func queuedRun(t *testing.T) (*Worker, *run) {
 	}
 	w := &Worker{Pool: pool, Notify: notify.New(pool), Models: models.New(pool, nil), Connectors: connectors.New(pool, box, fs, ""), Sandbox: &sandbox.Service{}, Feishu: fs, Tasks: tasks.New(pool), Jobs: jobs.Client}
 	w.Listen()
-	id, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: conv, AgentID: ag, Prompt: "你好", Source: []byte(`{"type":"web"}`)})
+	row, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: conv, AgentID: ag, Prompt: "你好", Source: []byte(`{"type":"web"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := w.load(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return w, r
+	return w, newRun(row)
 }
 
 func execSQL(t *testing.T, pool *db.Pool, sql string, args ...any) {
@@ -60,12 +56,18 @@ func assertState(t *testing.T, w *Worker, r *run, want Status, ends int) {
 	t.Helper()
 	var got Status
 	var n int
-	if err := w.Pool.QueryRow(t.Context(), `select status, (select count(*) from live_events where run_id = $1 and type = 'run_end') from runs where id=$1`, r.ID).Scan(&got, &n); err != nil {
+	if err := w.Pool.QueryRow(t.Context(), `select status, (select count(*) from live_events where run_id = $1 and data ? 'end') from runs where id=$1`, r.ID).Scan(&got, &n); err != nil {
 		t.Fatal(err)
 	}
 	if got != want || n != ends {
 		t.Fatalf("status=%s ends=%d, want %s/%d", got, n, want, ends)
 	}
+}
+
+// notice 返回 run 结束时推送给网页的提示。
+func notice(t *testing.T, pool *db.Pool, runID string) string {
+	t.Helper()
+	return scalar(t, pool, `select data->'item'->>'text' from live_events where run_id=$1 and data->'item'->>'kind'='notice'`, runID)
 }
 
 func addDefaultModel(t *testing.T, w *Worker, url string) {
@@ -112,7 +114,7 @@ func TestWorkerFailsOnMessageWrite(t *testing.T) {
 			if reason := scalar(t, w.Pool, `select error from runs where id=$1`, r.ID); !strings.Contains(reason, "reject_message") {
 				t.Fatalf("run error=%s", reason)
 			}
-			if n := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and type='tool_start'`, r.ID); n != "0" {
+			if n := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and data->'item'->>'kind'='tool'`, r.ID); n != "0" {
 				t.Fatal("tool executed")
 			}
 		})
@@ -144,8 +146,12 @@ func TestFailureBeforeModel(t *testing.T) {
 				t.Fatalf("handled=%v err=%v", handled, err)
 			}
 			assertState(t, w, r, StatusFailed, 1)
-			if msg := scalar(t, w.Pool, `select data->>'error' from live_events where run_id=$1 and type='run_end'`, r.ID); msg == "" || msg != scalar(t, w.Pool, `select user_error from runs where id=$1`, r.ID) || (scenario == "disabled member" && msg != disabledText) {
+			if msg := notice(t, w.Pool, r.ID); msg == "" || msg != scalar(t, w.Pool, `select user_error from runs where id=$1`, r.ID) || (scenario == "disabled member" && msg != disabledText) {
 				t.Fatalf("error=%q", msg)
+			}
+			// 不管开始之前还是之后失败，网页上的消息都不再等待。
+			if got := scalar(t, w.Pool, `select data->'item'->>'runId' from live_events where run_id=$1 and data->'item'->>'kind'='user'`, r.ID); got != r.ID {
+				t.Fatalf("message handled by %s", got)
 			}
 		})
 	}
@@ -167,12 +173,12 @@ func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
  values($1,$2,'output','outputs/r',1,'报告','text/plain',1,'digest','1') returning id`, r.ConversationID, r.ID)
 	delivered := []files.File{{ID: fileID, Name: "报告"}}
 	res := agent.RunResult{Text: "完成"}
-	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (type <> 'run_end')`)
+	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (not data ? 'end')`)
 	if err := w.finish(ctx, r, sink, res, delivered); err == nil {
 		t.Fatal("expected event write failure")
 	}
 	assertState(t, w, r, StatusRunning, 0)
-	if got := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and type='files'`, r.ID); got != "0" || countJobs(t, w.Pool, "feishu_reply") != 0 {
+	if got := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and data->'item'->>'kind'='files'`, r.ID); got != "0" || countJobs(t, w.Pool, "feishu_reply") != 0 {
 		t.Fatalf("files=%s, delivery enqueued despite rollback", got)
 	}
 	if got := scalar(t, w.Pool, `select delivered::text from files where id=$1`, fileID); got != "false" {
@@ -218,7 +224,7 @@ func TestInterruptedIsIdempotent(t *testing.T) {
 	if ok, err := w.start(t.Context(), r); err != nil || !ok {
 		t.Fatalf("start: %v %v", ok, err)
 	}
-	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (type <> 'run_end')`)
+	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (not data ? 'end')`)
 	if err := w.interrupted(t.Context(), r); err == nil {
 		t.Fatal("expected event write failure")
 	}

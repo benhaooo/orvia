@@ -45,7 +45,7 @@ func TestServiceStopAsksToResend(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertState(t, w, r, StatusFailed, 1)
-	if msg := scalar(t, w.Pool, `select data->>'error' from live_events where run_id=$1 and type='run_end'`, r.ID); msg != errInterrupted.msg {
+	if msg := notice(t, w.Pool, r.ID); msg != errInterrupted.msg {
 		t.Fatalf("message=%q", msg)
 	}
 }

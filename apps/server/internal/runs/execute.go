@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/agent"
-	"orvia/internal/events"
 	"orvia/internal/feishu"
 	"orvia/internal/files"
 	"orvia/internal/platform/clock"
@@ -22,6 +21,7 @@ import (
 	"orvia/internal/platform/tooldesc"
 	"orvia/internal/sandbox"
 	"orvia/internal/tasks"
+	"orvia/internal/timeline"
 	"orvia/internal/tools"
 )
 
@@ -33,18 +33,22 @@ func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
 	if w.stopping.Load() || lead.UserID == nil || lead.Source.Type == SourceScheduled {
 		return nil
 	}
-	var rows []query.MergeQueuedRunsRow
+	var rows []query.Run
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
+		q := query.New(tx)
+		if err := q.LockConversationRow(ctx, lead.ConversationID); err != nil {
+			return err
+		}
 		var err error
-		rows, err = query.New(tx).MergeQueuedRuns(ctx, query.MergeQueuedRunsParams{LeadID: &lead.ID, AfterSeq: int32(afterSeq), ConversationID: lead.ConversationID, UserID: lead.UserID})
+		rows, err = q.MergeQueuedRuns(ctx, query.MergeQueuedRunsParams{LeadID: &lead.ID, AfterSeq: int32(afterSeq), ConversationID: lead.ConversationID, UserID: lead.UserID})
 		if err != nil {
 			return err
 		}
-		slices.SortFunc(rows, func(a, b query.MergeQueuedRunsRow) int {
+		slices.SortFunc(rows, func(a, b query.Run) int {
 			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
 		})
 		for _, row := range rows {
-			if _, err := events.Emit(ctx, tx, lead.ConversationID, &row.ID, events.RunMergedData{Into: lead.ID}); err != nil {
+			if err := timeline.EmitUser(ctx, tx, row, "", &lead.ID); err != nil {
 				return err
 			}
 		}
@@ -56,11 +60,7 @@ func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
 	}
 	out := make([]*run, 0, len(rows))
 	for _, row := range rows {
-		m := &run{RunRow: query.RunRow{
-			ID: row.ID, ConversationID: lead.ConversationID, AgentID: lead.AgentID,
-			UserID: lead.UserID, Status: string(StatusMerged), Prompt: row.Prompt, Source: row.Source,
-		}}
-		_ = json.Unmarshal(row.Source, &m.Source)
+		m := newRun(row)
 		if m.Source.Type == SourceFeishu && m.Source.MessageID != "" {
 			rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			if err := w.Feishu.React(rctx, m.Source.MessageID, receivedEmoji); err != nil {
@@ -140,7 +140,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	toolset = append(toolset, conn.Tools...)
 	info := sandbox.RunInfo{
 		ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
-		OnOutputs: func(list []sandbox.LiveOutput) { web.outputs(events.OutputsData{Files: list}) },
+		OnOutputs: web.Outputs,
 	}
 	// save_to_feishu 由 sandbox 包实现，但开关属于飞书工具包。是否挂上不看提问的人有没有关联飞书，群聊里换人发言工具列表才不变；
 	// 没关联的人用到时，AsUser 返回请他去关联的说明。
@@ -208,6 +208,10 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		Room:              cfg.Room(),
 		Prompt:            prompt,
 		Inbox: func() []string {
+			// 并入的消息在它自己的事务里推送，不经过写入队列，所以先等前面的推送写完。
+			if err := web.Flush(ctx); err != nil {
+				slog.Warn("flush pushes", "run", r.ID, "err", err)
+			}
 			var more []string
 			for _, m := range w.merge(ctx, r, seq) {
 				more = append(more, say(m))
@@ -224,6 +228,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 			err := w.recordMessage(bg, r, m, describe)
 			if err == nil {
 				seq = m.Seq
+				web.Recorded(m)
 			}
 			return err
 		},

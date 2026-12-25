@@ -30,7 +30,7 @@ export function Reply({
         <Activity
           steps={block.steps}
           live={block.live}
-          writing={!!block.writing}
+          writing={block.writing}
           startedAt={block.startedAt}
           endedAt={block.endedAt}
         />
@@ -40,7 +40,7 @@ export function Reply({
           <Answer
             key={p.key}
             text={p.text}
-            writing={!!block.writing && p === lastText}
+            writing={block.writing && p === lastText}
             visualId={(n) =>
               visualId(
                 block,

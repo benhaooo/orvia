@@ -36,9 +36,9 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/conversations/{id}", s.Required(h.rename))
 	mux.Handle("DELETE /api/conversations/{id}", s.Required(h.remove))
 	mux.Handle("POST /api/conversations/{id}/messages", s.Required(h.send))
+	mux.Handle("POST /api/conversations/{id}/stop", s.Required(h.stop))
 	mux.Handle("GET /api/conversations/{id}/timeline", s.Required(h.timeline))
 	mux.Handle("GET /api/conversations/{id}/stream", s.Required(h.stream))
-	mux.Handle("POST /api/runs/{id}/abort", s.Required(h.abort))
 	mux.Handle("POST /api/actions/{id}", s.Required(h.decide))
 }
 
@@ -167,19 +167,19 @@ func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	return httpx.JSON(w, http.StatusCreated, map[string]string{"runId": runID})
 }
 
-func (h *Handlers) abort(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+func (h *Handlers) stop(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	id, err := httpx.UUID(r, "id")
 	if err != nil {
 		return err
 	}
-	ok, err := h.Runs.Abort(r.Context(), u.ID, id)
+	ok, err := h.Runs.Stop(r.Context(), u, id)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return httpx.NotFound()
 	}
-	return httpx.JSON(w, http.StatusCreated, map[string]bool{"ok": true})
+	return httpx.OK(w, map[string]bool{"ok": true})
 }
 
 func (h *Handlers) decide(w http.ResponseWriter, r *http.Request, u *auth.User) error {
@@ -283,7 +283,7 @@ func (h *Handlers) stream(w http.ResponseWriter, r *http.Request, u *auth.User) 
 
 	sse := httpx.OpenSSE(w)
 	send := func() error {
-		list, err := h.Conversations.Events(ctx, id, sent)
+		list, err := h.Conversations.pushesAfter(ctx, id, sent)
 		if errors.Is(err, errResync) {
 			_ = sse.Reset("resync")
 			return err

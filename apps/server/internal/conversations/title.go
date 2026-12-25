@@ -9,11 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
-	"orvia/internal/events"
 	"orvia/internal/models"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/queue"
+	"orvia/internal/timeline"
 )
 
 const (
@@ -65,8 +65,7 @@ func (w *TitleWorker) Work(ctx context.Context, job *river.Job[queue.TitleArgs])
 		if err != nil || n == 0 {
 			return err
 		}
-		_, err = events.Emit(ctx, tx, job.Args.ConversationID, nil, events.TitleData{Title: title})
-		return err
+		return timeline.Emit(ctx, tx, job.Args.ConversationID, nil, timeline.Title{Title: title})
 	})
 }
 

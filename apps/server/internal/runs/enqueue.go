@@ -12,13 +12,13 @@ import (
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
-	"orvia/internal/events"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
 	"orvia/internal/platform/queue"
+	"orvia/internal/timeline"
 )
 
 type Enqueuer struct {
@@ -93,7 +93,7 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 			s := "unsupported message"
 			status, errMsg = StatusFailed, &s
 		}
-		id, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{
+		row, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{
 			ConversationID: conv.ID, AgentID: conv.AgentID,
 			UserID: &userID, Prompt: m.Text, Source: rawSource, ExternalMessageID: &m.MessageID, Status: string(status), Error: errMsg,
 		})
@@ -103,14 +103,11 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		if err != nil {
 			return err
 		}
-		runID = id
+		runID = row.ID
 		if unsupported {
 			return nil
 		}
-		if _, err := events.Emit(ctx, tx, conv.ID, &runID, source.User(m.Text, &userID)); err != nil {
-			return err
-		}
-		return e.queue.EnqueueRun(ctx, tx, runID)
+		return e.wait(ctx, tx, row)
 	})
 	if err != nil || runID == "" {
 		return err
@@ -194,13 +191,14 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID 
 	var runID string
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		var err error
-		if runID, err = q.InsertRun(ctx, query.InsertRunParams{
+		row, err := q.InsertRun(ctx, query.InsertRunParams{
 			ConversationID: conv.ID, AgentID: conv.AgentID,
 			UserID: &u.ID, Prompt: text, Source: rawSource, ExternalMessageID: externalID,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
+		runID = row.ID
 		if err := q.TouchConversation(ctx, conv.ID); err != nil {
 			return err
 		}
@@ -214,40 +212,47 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID 
 				return err
 			}
 		}
-		if _, err := events.Emit(ctx, tx, conv.ID, &runID, source.User(text, &u.ID)); err != nil {
-			return err
-		}
-		return e.queue.EnqueueRun(ctx, tx, runID)
+		return e.wait(ctx, tx, row)
 	})
 	return runID, err
 }
 
-func (e *Enqueuer) Abort(ctx context.Context, userID, runID string) (bool, error) {
-	run, err := e.q.UserRun(ctx, query.UserRunParams{ID: runID, UserID: &userID})
-	if db.NoRows(err) {
-		return false, nil
+// wait 让新消息出现在网页上并等待处理。
+func (e *Enqueuer) wait(ctx context.Context, tx pgx.Tx, r query.Run) error {
+	if err := timeline.EmitUser(ctx, tx, r, timeline.UserWaiting, nil); err != nil {
+		return err
 	}
-	if err != nil {
+	return e.queue.EnqueueRun(ctx, tx, r.ID)
+}
+
+// Stop 取消 u 在这个会话里等待的消息，并停止正在处理他消息的 run。群聊里别人的消息和 run 不受影响。
+// 若会话不属于当前用户，返回 false。
+func (e *Enqueuer) Stop(ctx context.Context, u *auth.User, conversationID string) (bool, error) {
+	conv, err := e.access.Conversation(ctx, u, conversationID)
+	if err != nil || conv == nil {
 		return false, err
 	}
-	if Status(run.Status) == StatusMerged && run.MergedInto != nil {
-		// 已被合并进正在进行的回复中：中止它即转为中止对应的主运行。
-		runID = *run.MergedInto
-	}
-	if Status(run.Status) == StatusQueued {
-		stopped := false
-		err := db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
-			n, err := query.New(tx).AbortQueuedRun(ctx, runID)
-			if err != nil || n == 0 {
+	return true, db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
+		q := query.New(tx)
+		if err := q.LockConversationRow(ctx, conv.ID); err != nil {
+			return err
+		}
+		cancelled, err := q.CancelQueuedRuns(ctx, query.CancelQueuedRunsParams{ConversationID: conv.ID, UserID: &u.ID})
+		if err != nil {
+			return err
+		}
+		for _, r := range cancelled {
+			if err := timeline.EmitUser(ctx, tx, r, timeline.UserCancelled, nil); err != nil {
 				return err
 			}
-			stopped = true
-			_, err = events.Emit(ctx, tx, run.ConversationID, &runID, events.RunEndData{Aborted: true})
-			return err
-		})
-		if err != nil || stopped {
-			return true, err
 		}
-	}
-	return true, e.notify.Publish(ctx, e.pool, notify.Abort, runID)
+		running, err := q.RunningRun(ctx, conv.ID)
+		if db.NoRows(err) || (err == nil && (running.UserID == nil || *running.UserID != u.ID)) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return e.notify.Publish(ctx, tx, notify.Abort, running.ID)
+	})
 }

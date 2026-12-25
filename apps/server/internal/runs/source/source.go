@@ -1,10 +1,6 @@
 package source
 
-import (
-	"encoding/json"
-
-	"orvia/internal/events"
-)
+import "encoding/json"
 
 type SourceType string
 
@@ -14,7 +10,11 @@ const (
 	SourceScheduled SourceType = "scheduled"
 )
 
-type AttachmentSummary = events.AttachmentData
+type AttachmentSummary struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
 
 type Source struct {
 	DisplayText *string             `json:"displayText,omitempty"`
@@ -45,15 +45,4 @@ type Attachment struct {
 	Name string `json:"name,omitempty"`
 	// 当附件来自被引用的消息而非当前回复的这条消息时，记录实际携带该附件的 message_id。
 	MessageID string `json:"messageId,omitempty"`
-}
-
-func (s Source) User(prompt string, userID *string) events.UserData {
-	if s.DisplayText != nil {
-		prompt = *s.DisplayText
-	}
-	via := s.Via
-	if via == "" {
-		via = s.Type
-	}
-	return events.UserData{Text: prompt, Name: s.UserName, UserID: userID, Via: string(via), Files: s.Files}
 }

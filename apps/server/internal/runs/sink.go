@@ -16,13 +16,16 @@ type End struct {
 	Text    string
 	Error   string
 	Aborted bool
-	Usage   *agent.RunUsage
 	Files   []files.File
 }
 
 type ToolInfo struct {
 	Label string
 	Desc  tooldesc.Desc
+}
+
+func (i ToolInfo) meta(args map[string]any) agent.ToolMeta {
+	return agent.ToolMeta{Label: i.Label, Kind: i.Desc.Kind, Summary: i.Desc.SummaryOf(args)}
 }
 
 type Describe func(name string) ToolInfo

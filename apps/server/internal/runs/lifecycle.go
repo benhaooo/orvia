@@ -11,12 +11,12 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/agent"
-	"orvia/internal/events"
 	"orvia/internal/files"
 	"orvia/internal/models"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
+	"orvia/internal/timeline"
 )
 
 const DefaultUserError = "这次回复失败了，请稍后再试。"
@@ -94,8 +94,8 @@ func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, des
 			b := &m.Content[i]
 			switch b.Type {
 			case "toolCall", agent.BlockServerToolCall:
-				info := describe(b.Name)
-				b.Meta = &agent.ToolMeta{Label: info.Label, Kind: info.Desc.Kind, Summary: info.Desc.SummaryOf(b.Arguments)}
+				meta := describe(b.Name).meta(b.Arguments)
+				b.Meta = &meta
 				calls[b.ID] = b.Arguments
 			case agent.BlockServerToolResult:
 				// 服务端搜索没有单独的工具结果消息，在这里记审计。
@@ -140,37 +140,51 @@ func (w *Worker) pruneImages(ctx context.Context, r *run, beforeSeq int) error {
 	return err
 }
 
-func (r *run) emit(ctx context.Context, tx pgx.Tx, data events.Data) error {
-	_, err := events.Emit(ctx, tx, r.ConversationID, &r.ID, data)
-	return err
+func (r *run) emit(ctx context.Context, tx pgx.Tx, pushes ...timeline.Push) error {
+	return timeline.Emit(ctx, tx, r.ConversationID, &r.ID, pushes...)
 }
 
+// start 返回 false 表示这个 run 已不再排队。
 func (w *Worker) start(ctx context.Context, r *run) (bool, error) {
-	var n int64
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
-		var err error
-		n, err = query.New(tx).StartRun(ctx, r.ID)
-		if err != nil || n == 0 {
+		q := query.New(tx)
+		if err := q.LockConversationRow(ctx, r.ConversationID); err != nil {
 			return err
 		}
-		return r.emit(ctx, tx, events.RunStartData{})
+		row, err := q.StartRun(ctx, r.ID)
+		if err != nil {
+			return err
+		}
+		if err := timeline.EmitUser(ctx, tx, row, "", &row.ID); err != nil {
+			return err
+		}
+		return r.emit(ctx, tx, timeline.NewRun(row))
 	})
-	return n == 1 && err == nil, err
+	if db.NoRows(err) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // sink 可以为 nil（失败时还没有输出端，或网页来源被中断）。
 func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause, message string) (bool, error) {
-	var n int64
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
-		var err error
-		n, err = query.New(tx).FailRun(ctx, query.FailRunParams{ID: r.ID, Error: &cause, UserError: &message})
-		if err != nil || n == 0 {
+		q := query.New(tx)
+		// 先锁会话再改 run，和停止的顺序一样，否则两边会互相等待。
+		if err := q.TouchConversation(ctx, r.ConversationID); err != nil {
 			return err
 		}
-		if err := query.New(tx).TouchConversation(ctx, r.ConversationID); err != nil {
+		row, err := q.FailRun(ctx, query.FailRunParams{ID: r.ID, Error: &cause, UserError: &message})
+		if err != nil {
 			return err
 		}
-		if err := r.emit(ctx, tx, events.RunEndData{Error: message}); err != nil {
+		if row.StartedAt == nil {
+			// 还没开始就失败了：消息不再等待。
+			if err := timeline.EmitUser(ctx, tx, row, "", &row.ID); err != nil {
+				return err
+			}
+		}
+		if err := r.emit(ctx, tx, timeline.Put{Item: timeline.NewFailed(r.ID, message)}, timeline.NewRun(row)); err != nil {
 			return err
 		}
 		if sink == nil {
@@ -178,7 +192,10 @@ func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause, message str
 		}
 		return sink.Finish(ctx, tx, End{Error: message})
 	})
-	return n == 1 && err == nil, err
+	if db.NoRows(err) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (w *Worker) failEarly(ctx context.Context, r *run, sink Sink, cause error) error {
@@ -191,7 +208,7 @@ func (w *Worker) failEarly(ctx context.Context, r *run, sink Sink, cause error) 
 	}
 	if sink != nil {
 		if err := sink.Drain(ctx); err != nil {
-			slog.Error("drain run events", "run", r.ID, "err", err)
+			slog.Error("drain sink", "run", r.ID, "err", err)
 		}
 	}
 	changed, err := w.fail(ctx, r, sink, cause.Error(), msg)
@@ -213,7 +230,7 @@ func (w *Worker) interrupted(ctx context.Context, r *run) error {
 
 func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunResult, delivered []files.File) error {
 	status := StatusSucceeded
-	end := End{Text: res.Text, Aborted: res.Aborted, Usage: &res.Usage, Files: delivered}
+	end := End{Text: res.Text, Aborted: res.Aborted, Files: delivered}
 	var cause *string
 	switch {
 	case res.Aborted:
@@ -233,13 +250,11 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 	}
 	err = db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		n, err := q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(status), Error: cause, Usage: usage, UserError: db.NilIfEmpty(end.Error)})
+		row, err := q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(status), Error: cause, Usage: usage, UserError: db.NilIfEmpty(end.Error)})
 		if err != nil {
-			return err
+			return fmt.Errorf("finish run %s: %w", r.ID, err)
 		}
-		if n != 1 {
-			return fmt.Errorf("finish run %s: affected %d rows", r.ID, n)
-		}
+		var pushes []timeline.Push
 		if err := q.TouchConversation(ctx, r.ConversationID); err != nil {
 			return err
 		}
@@ -255,12 +270,15 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 			if n != int64(len(ids)) {
 				return fmt.Errorf("deliver run files: updated %d of %d", n, len(ids))
 			}
-
-			if err := r.emit(ctx, tx, events.FilesData{Files: end.Files}); err != nil {
-				return err
-			}
+			pushes = append(pushes, timeline.Put{Item: timeline.NewFiles(r.ID, end.Files)})
 		}
-		if err := r.emit(ctx, tx, events.RunEndData{Error: end.Error, Aborted: end.Aborted, Usage: end.Usage}); err != nil {
+		switch {
+		case end.Aborted:
+			pushes = append(pushes, timeline.Put{Item: timeline.NewStopped(r.ID)})
+		case end.Error != "":
+			pushes = append(pushes, timeline.Put{Item: timeline.NewFailed(r.ID, end.Error)})
+		}
+		if err := r.emit(ctx, tx, append(pushes, timeline.NewRun(row))...); err != nil {
 			return err
 		}
 		return sink.Finish(ctx, tx, end)

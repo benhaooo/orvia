@@ -2,201 +2,109 @@ package conversations
 
 import (
 	"encoding/json"
-	"fmt"
+	"math"
 
+	"orvia/internal/actions"
 	"orvia/internal/agent"
-	"orvia/internal/events"
 	"orvia/internal/files"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/platform/httpx"
 	"orvia/internal/runs"
-	"orvia/internal/tools"
+	"orvia/internal/timeline"
 )
 
-type anchoredCard struct {
-	callID *string
-	card   confirmItem
+// record 是数据库里关于一个 run 的全部记录。
+type record struct {
+	run      query.Run
+	merged   []query.Run
+	messages []query.TimelineMessagesRow
+	cards    []query.TimelineActionsRow
+	files    []files.File
 }
 
-type runProjection struct {
-	id      string
-	merged  []query.Run
-	rows    []query.TimelineMessagesRow
-	tools   map[string]*toolItem
-	items   []TimelineItem
-	cards   []anchoredCard
-	files   []files.File
-	lastSeq int32
-}
-
-func (p *runProjection) user(r query.Run) error {
-	var src runs.Source
-	if err := json.Unmarshal(r.Source, &src); err != nil {
-		return err
+// items 生成这个 run 的条目，顺序和执行时推送的顺序一致。
+func (r *record) items() ([]timeline.Item, error) {
+	status := runs.Status(r.run.Status)
+	switch {
+	case status == runs.StatusQueued:
+		return r.messageOnly(timeline.UserWaiting)
+	case status == runs.StatusAborted && r.run.StartedAt == nil:
+		return r.messageOnly(timeline.UserCancelled)
+	case status == runs.StatusFailed && r.run.FinishedAt == nil:
+		// 看不懂的飞书消息：只记下来，没有执行过。
+		return r.messageOnly("")
 	}
-	p.items = append(p.items, userItem{itemBase{"user", "user-" + r.ID}, r.ID, httpx.Time{Time: r.CreatedAt}, src.User(r.Prompt, r.UserID)})
-	return nil
-}
 
-func (p *runProjection) mergeThrough(seq int32) error {
-	for len(p.merged) > 0 {
-		next := p.merged[0]
-		if next.MergedAfterSeq != nil && *next.MergedAfterSeq > seq {
-			break
+	id := r.run.ID
+	first, err := timeline.NewUser(r.run, "", &id)
+	if err != nil {
+		return nil, err
+	}
+	out := []timeline.Item{first}
+	mergedBefore := func(seq int32) error {
+		for len(r.merged) > 0 && *r.merged[0].MergedAfterSeq < seq {
+			item, err := timeline.NewUser(r.merged[0], "", &id)
+			if err != nil {
+				return err
+			}
+			out, r.merged = append(out, item), r.merged[1:]
 		}
-		if err := p.user(next); err != nil {
-			return err
+		return nil
+	}
+	for _, row := range r.messages {
+		if err := mergedBefore(row.Seq); err != nil {
+			return nil, err
 		}
-		p.merged = p.merged[1:]
-	}
-	return nil
-}
-
-func (p *runProjection) messages(r query.Run) error {
-	if err := p.user(r); err != nil {
-		return err
-	}
-	if err := p.mergeThrough(0); err != nil {
-		return err
-	}
-	for _, row := range p.rows {
-		if err := p.mergeThrough(row.Seq - 1); err != nil {
-			return err
-		}
-		var m agent.Message
+		m := agent.Message{Seq: int(row.Seq)}
 		if err := json.Unmarshal(row.Data, &m); err != nil {
-			return err
+			return nil, err
 		}
-		p.lastSeq = row.Seq
 		switch row.Role {
 		case agent.RoleCompaction:
-			t := p.tool(m.ToolCallID, "compact", nil, agent.ToolMeta{Label: "整理上下文"})
-			t.complete(true, "", m.DurationMs)
+			out = append(out, timeline.NewCompaction(id, m.ToolCallID).Finished(true, "", m.DurationMs))
 		case agent.RoleAssistant:
-			for i, b := range m.Content {
-				switch b.Type {
-				case "text":
-					if b.Text != "" {
-						p.items = append(p.items, &assistantItem{itemBase{"assistant", fmt.Sprintf("message-%s-%d-%d", r.ID, row.Seq, i)}, r.ID, b.Text, row.Seq})
-					}
-				case "toolCall", agent.BlockServerToolCall:
-					meta := agent.ToolMeta{Label: tools.Label(b.Name)}
-					if b.Meta != nil {
-						meta = *b.Meta
-					}
-					p.tool(b.ID, b.Name, b.Arguments, meta)
-				case agent.BlockServerToolResult:
-					if t := p.tools[b.ID]; t != nil {
-						t.complete(!b.IsError, b.Text, 0)
-					}
-				}
-			}
+			out = append(out, timeline.NewReply(id, m)...)
 		case agent.RoleToolResult:
-			if t := p.tools[m.ToolCallID]; t != nil {
-				output := ""
-				if len(m.Content) > 0 {
-					output = m.Content[0].Text
-				}
-				t.complete(!m.IsError, output, m.DurationMs)
+			output := ""
+			if len(m.Content) > 0 {
+				output = m.Content[0].Text
 			}
-		}
-		if err := p.mergeThrough(row.Seq); err != nil {
-			return err
+			timeline.Finish(out, id, m.ToolCallID, !m.IsError, output, m.DurationMs)
 		}
 	}
-	for _, m := range p.merged {
-		if err := p.user(m); err != nil {
-			return err
-		}
+	if err := mergedBefore(math.MaxInt32); err != nil {
+		return nil, err
 	}
-	return nil
+
+	for _, row := range r.cards {
+		c := actions.ConfirmState{ActionID: row.ID, Status: actions.Status(row.Status)}
+		var shown actions.Shown
+		if err := json.Unmarshal(row.Shown, &shown); err != nil {
+			return nil, err
+		}
+		c.Title, c.Body = shown.Title, shown.Body
+		if row.Detail != nil {
+			c.Detail = *row.Detail
+		}
+		callID := ""
+		if row.ToolCallID != nil {
+			callID = *row.ToolCallID
+		}
+		out = timeline.AnchorConfirm(out, callID, timeline.NewConfirm(id, c))
+	}
+	if len(r.files) > 0 {
+		out = append(out, timeline.NewFiles(id, r.files))
+	}
+	switch {
+	case status == runs.StatusAborted:
+		out = append(out, timeline.NewStopped(id))
+	case r.run.UserError != nil:
+		out = append(out, timeline.NewFailed(id, *r.run.UserError))
+	}
+	return out, nil
 }
 
-func (p *runProjection) tool(id, name string, args map[string]any, meta agent.ToolMeta) *toolItem {
-	t := &toolItem{itemBase: itemBase{"tool", "tool-" + p.id + "-" + id}, RunID: p.id, ID: id, Name: name, Args: args, Label: meta.Label, ToolKind: meta.Kind, Summary: meta.Summary}
-	p.tools[id] = t
-	p.items = append(p.items, t)
-	return t
-}
-
-func (t *toolItem) complete(ok bool, output string, ms int64) {
-	chars := []rune(output)
-	t.Done = true
-	t.toolResult = &toolResult{ok, string(chars[:min(len(chars), 4000)]), ms}
-}
-
-func (p *runProjection) applyLive(e query.LiveEventsForRunsRow) error {
-	switch e.Type {
-	case "text":
-		var data events.TextData
-		if err := json.Unmarshal(e.Data, &data); err != nil {
-			return err
-		}
-		if int32(data.Seq) <= p.lastSeq {
-			return nil
-		}
-		if len(p.items) > 0 {
-			if last, ok := p.items[len(p.items)-1].(*assistantItem); ok && last.PersistedSeq == 0 {
-				last.Text += data.Delta
-				return nil
-			}
-		}
-		p.items = append(p.items, &assistantItem{itemBase{"assistant", fmt.Sprintf("e%d", e.ID)}, p.id, data.Delta, 0})
-	case "tool_start":
-		var data events.ToolStartData
-		if err := json.Unmarshal(e.Data, &data); err != nil {
-			return err
-		}
-		if data.Seq > int(p.lastSeq) && p.tools[data.ID] == nil {
-			p.tool(data.ID, data.Name, data.Args, agent.ToolMeta{Label: data.Label, Kind: data.Kind, Summary: data.Summary})
-		}
-
-	}
-	return nil
-}
-
-func (p *runProjection) finish(r query.Run) []TimelineItem {
-	status := runs.Status(r.Status)
-	cards := map[string][]confirmItem{}
-	var tail []TimelineItem
-	for _, c := range p.cards {
-		if c.callID != nil && p.tools[*c.callID] != nil {
-			cards[*c.callID] = append(cards[*c.callID], c.card)
-		} else {
-			tail = append(tail, c.card)
-		}
-	}
-	out := make([]TimelineItem, 0, len(p.items)+len(p.cards)+2)
-	for _, it := range p.items {
-		out = append(out, it)
-		if t, ok := it.(*toolItem); ok {
-			if status != runs.StatusRunning && !t.Done {
-				t.complete(false, "已中断", 0)
-			}
-			for _, card := range cards[t.ID] {
-				out = append(out, card)
-			}
-		}
-	}
-	out = append(out, tail...)
-	if len(p.files) > 0 {
-		out = append(out, filesItem{itemBase{"files", "files-" + r.ID}, r.ID, p.files})
-	}
-	notice := itemBase{"notice", "notice-" + r.ID}
-	switch status {
-	case runs.StatusQueued, runs.StatusRunning, runs.StatusSucceeded, runs.StatusMerged:
-		return out
-	case runs.StatusAborted:
-		out = append(out, noticeItem{notice, "info", "已停止"})
-	case runs.StatusFailed:
-		if r.Error != nil && *r.Error == "unsupported message" {
-			break
-		}
-		msg := runs.DefaultUserError
-		if r.UserError != nil && *r.UserError != "" {
-			msg = *r.UserError
-		}
-		out = append(out, noticeItem{notice, "error", msg})
-	}
-	return out
+// messageOnly 用于没有 run 处理的消息：条目只有它自己。
+func (r *record) messageOnly(status timeline.UserStatus) ([]timeline.Item, error) {
+	item, err := timeline.NewUser(r.run, status, nil)
+	return []timeline.Item{item}, err
 }

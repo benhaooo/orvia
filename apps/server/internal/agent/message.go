@@ -60,6 +60,8 @@ type Block struct {
 	// 用于界面、审计和上下文压缩。ID 与对应 serverToolCall 的 ID 相同。
 	Raw     json.RawMessage `json:"raw,omitempty"`
 	IsError bool            `json:"isError,omitempty"`
+	// serverToolResult：从调用写完到收到结果的时长。
+	DurationMs int64 `json:"durationMs,omitempty"`
 }
 
 // 模型服务自己执行的工具（联网搜索）：调用和结果都在同一条 assistant 消息里，不经过工具循环。

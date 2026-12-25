@@ -40,12 +40,14 @@ type Image struct {
 func Text(s string, details any) (Result, error) { return Result{Text: s, Details: details}, nil }
 
 type Event struct {
-	Seq int
 	// 事件类型：text | thinking | tool_start | tool_end | compact_start | compact_end（压缩失败时 Output 为错误信息）
 	Type string
 	// text、thinking 事件中表示本次增量片段；text 事件同时通过 Text 携带当前消息截至目前的完整文本。
-	Delta      string
-	Text       string
+	Delta string
+	Text  string
+	// text 事件所属消息的序号，以及这条消息里在它之前有几次服务端工具调用。
+	Seq        int
+	Part       int
 	ToolCallID string
 	Name       string
 	Args       map[string]any
@@ -158,7 +160,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		if cmp.due(o.System, specs, convo) {
 			compactions++
 			id := fmt.Sprintf("compact-%d", compactions)
-			emit(Event{Type: "compact_start", Seq: o.Seq + len(res.Messages) + 1, ToolCallID: id, Name: "compact"})
+			emit(Event{Type: "compact_start", ToolCallID: id, Name: "compact"})
 			start := time.Now()
 			marker, tail, err := cmp.summary(ctx, convo)
 			e := Event{Type: "compact_end", ToolCallID: id, Name: "compact", DurationMs: time.Since(start).Milliseconds()}
@@ -184,27 +186,27 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		}
 		return nil
 	}
-	ask := func(extra []Message, onDelta func(Delta)) (Message, error) {
+	ask := func(extra ...Message) (Message, error) {
 		if err := prepare(); err != nil {
 			return Message{}, err
 		}
 		msgs := append(append([]Message{}, convo...), extra...)
-		return o.Model.Stream(ctx, Request{System: o.System, Messages: msgs, Tools: specs, WebSearch: o.WebSearch}, onDelta), nil
-	}
-	// 服务端工具（联网搜索）在流式回复中途开始和结束，按普通工具的开始、结束事件推给界面。
-	started := map[string]time.Time{}
-	server := func(b *Block) {
-		seq := o.Seq + len(res.Messages) + 1
-		if b.Type == BlockServerToolCall {
-			started[b.ID] = time.Now()
-			emit(Event{Type: "tool_start", Seq: seq, ToolCallID: b.ID, Name: b.Name, Args: b.Arguments})
-			return
-		}
-		e := Event{Type: "tool_end", Seq: seq, ToolCallID: b.ID, Name: b.Name, Output: b.Text, IsError: b.IsError}
-		if t, ok := started[b.ID]; ok {
-			e.DurationMs = time.Since(t).Milliseconds()
-		}
-		emit(e)
+		text, part := "", 0
+		return o.Model.Stream(ctx, Request{System: o.System, Messages: msgs, Tools: specs, WebSearch: o.WebSearch}, func(d Delta) {
+			// 服务端工具（联网搜索）在流式回复中途开始和结束，按普通工具的开始、结束事件推给界面。
+			switch b := d.Server; {
+			case b != nil && b.Type == BlockServerToolCall:
+				part++
+				emit(Event{Type: "tool_start", ToolCallID: b.ID, Name: b.Name, Args: b.Arguments})
+			case b != nil:
+				emit(Event{Type: "tool_end", ToolCallID: b.ID, Name: b.Name, Output: b.Text, IsError: b.IsError, DurationMs: b.DurationMs})
+			case d.Thinking:
+				emit(Event{Type: "thinking", Delta: d.Text})
+			default:
+				text += d.Text
+				emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Part: part, Delta: d.Text, Text: text})
+			}
+		}), nil
 	}
 
 	var last Message
@@ -212,19 +214,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		if ctx.Err() != nil {
 			break
 		}
-		text := ""
-		am, err := ask(nil, func(d Delta) {
-			if d.Server != nil {
-				server(d.Server)
-				return
-			}
-			if d.Thinking {
-				emit(Event{Type: "thinking", Delta: d.Text})
-				return
-			}
-			text += d.Text
-			emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: d.Text, Text: text})
-		})
+		am, err := ask()
 		if err != nil {
 			return failed(err)
 		}
@@ -240,7 +230,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		if len(calls) == 0 {
 			break
 		}
-		results := execute(ctx, calls, tools, func(e Event) { e.Seq = am.Seq; emit(e) })
+		results := execute(ctx, calls, tools, emit)
 		if left := maxTurns - turn - 1; left == fewTurnsLeft && maxTurns > 2*fewTurnsLeft {
 			// 将收尾提示附在最后一条工具结果末尾，而不是单独插入一条 user 消息：既可随工具结果一起落库，也不会触发部分提供商对连续 user 消息的限制。
 			last := &results[len(results)-1]
@@ -266,23 +256,15 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		}
 		if turn == maxTurns-1 && ctx.Err() == nil {
 			// 步数耗尽时仍在调用工具：再追加一次模型调用要求收尾并汇报进度。这次回复里只执行收尾工具（如交付文件），其余工具调用丢弃。
-			text := ""
-			am, err := ask([]Message{UserMessage(outOfTurnsNote(o.Tools))}, func(d Delta) {
-				if d.Server != nil {
-					server(d.Server)
-					return
-				}
-				if d.Thinking {
-					return
-				}
-				text += d.Text
-				emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: d.Text, Text: text})
-			})
+			am, err := ask(UserMessage(outOfTurnsNote(o.Tools)))
 			if err != nil {
 				return failed(err)
 			}
-			kept := Content{}
+			kept, part := Content{}, 0
 			for _, b := range am.Content {
+				if b.Type == BlockServerToolCall {
+					part++
+				}
 				if b.Type != "toolCall" || (tools[b.Name] != nil && tools[b.Name].Wrapup) {
 					kept = append(kept, b)
 				}
@@ -293,15 +275,15 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 				am.StopReason = StopDone
 			}
 			if am.StopReason != StopError && am.StopReason != StopAborted && strings.TrimSpace(am.Text()) == "" {
-				am.Content = append(am.Content, Block{Type: "text", Text: "这次能用的步骤用完了，事情还没做完。回复「继续」我接着做。"})
-				emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: am.Text(), Text: am.Text()})
+				am.Content = append(am.Content, Block{Type: "text", Text: outOfTurnsText})
+				emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Part: part, Delta: outOfTurnsText, Text: am.Text()})
 			}
 			if err := record(&am); err != nil {
 				return failed(err)
 			}
 			last = am
 			// 回复文字已经写好，收尾工具的结果不再交给模型，运行以工具结果结束。
-			for _, r := range execute(ctx, calls, tools, func(e Event) { e.Seq = am.Seq; emit(e) }) {
+			for _, r := range execute(ctx, calls, tools, emit) {
 				if err := record(&r); err != nil {
 					return failed(err)
 				}
@@ -322,6 +304,9 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 const fewTurnsLeft = 5
 
 const fewTurnsNote = "\n\n（系统提示：这次回复只剩 %d 步了。请尽快收尾：先把已经做好的成品交付，再说明完成了什么、还差什么。）"
+
+// 步数用完而模型什么都没写时，代它告诉员工。
+const outOfTurnsText = "这次能用的步骤用完了，事情还没做完。回复「继续」我接着做。"
 
 // 步数用完时追加的收尾要求；智能体有收尾工具（如交付文件）时提示它在这次回复里一并调用。
 func outOfTurnsNote(tools []*Tool) string {
@@ -345,7 +330,6 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 	run := func(i int) {
 		c := calls[i]
 		start := time.Now()
-		emit(Event{Type: "tool_start", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments})
 		r, err := call(WithToolCallID(ctx, c.ID), tools, c)
 		msg := Message{Role: RoleToolResult, ToolCallID: c.ID, ToolName: c.Name, Details: r.Details, Timestamp: now()}
 		text := r.Text
@@ -366,14 +350,17 @@ func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit fu
 	}
 	var wg sync.WaitGroup
 	for i, c := range calls {
-		if t := tools[c.Name]; t != nil && t.Sequential {
+		sequential := tools[c.Name] != nil && tools[c.Name].Sequential
+		if sequential {
 			wg.Wait()
-			run(i)
-			continue
 		}
-		wg.Go(func() {
+		// 开始事件在这里依次发出，不放进并发的 run，界面上的顺序才和调用顺序一致。
+		emit(Event{Type: "tool_start", ToolCallID: c.ID, Name: c.Name, Args: c.Arguments})
+		if sequential {
 			run(i)
-		})
+		} else {
+			wg.Go(func() { run(i) })
+		}
 	}
 	wg.Wait()
 	return out
