@@ -169,15 +169,6 @@ func (s *Service) SaveProvider(ctx context.Context, in ProviderInput) (*Provider
 	if err != nil {
 		return nil, err
 	}
-	secret := s.secret(in.ClientSecret)
-	// 密钥只发给它所属的身份源，不能带到新地址。
-	cur, err := s.q.OIDCProvider(ctx)
-	if err != nil && !db.NoRows(err) {
-		return nil, err
-	}
-	if cur.ClientSecret != nil && cur.Issuer != p.issuer && secret == nil {
-		return nil, apperr.Invalidf("改了 Issuer，需要重新填写 Client Secret")
-	}
 	if in.Enabled {
 		if err := s.checkIssuer(ctx, p.issuer); err != nil {
 			return nil, err
@@ -185,8 +176,11 @@ func (s *Service) SaveProvider(ctx context.Context, in ProviderInput) (*Provider
 	}
 	row, err := s.q.SaveOIDCProvider(ctx, query.SaveOIDCProviderParams{
 		Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
-		ClientSecret: secret, Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
+		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
 	})
+	if db.NoRows(err) {
+		return nil, apperr.Invalidf("改了 Issuer，需要重新填写 Client Secret")
+	}
 	if err != nil {
 		return nil, err
 	}

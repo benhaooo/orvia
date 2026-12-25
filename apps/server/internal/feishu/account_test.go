@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -95,6 +96,9 @@ func TestDisabledMemberCannotComeInThroughFeishu(t *testing.T) {
 	if _, err := f.member(Account{"cli_new", "ou_new", "on_1"}, "小王"); !errors.Is(err, ErrDisabled) {
 		t.Fatalf("by union_id: %v", err)
 	}
+	if got := f.account(id); got != "cli_old/ou_1/on_1" {
+		t.Fatalf("a refused request changed the account to %s", got)
+	}
 	if n := f.scalar(`select count(*)::text from users`); n != "1" {
 		t.Fatalf("a disabled member got a second account: %s members", n)
 	}
@@ -153,7 +157,7 @@ func TestLink(t *testing.T) {
 			tc.setup(f, me)
 			const snapshot = `select coalesce(json_agg(a order by user_id), '[]')::text || (select count(*) from users) from feishu_accounts a`
 			before := f.scalar(snapshot)
-			err := link(t.Context(), f.pool, me, mine)
+			err := inApp(t.Context(), f.pool, mine.AppID, func(q *query.Queries) error { return link(t.Context(), q, me, mine) })
 			if tc.refuse != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.refuse) {
 					t.Fatalf("err=%v", err)
@@ -257,17 +261,57 @@ func TestLoginThroughFeishu(t *testing.T) {
 	}
 }
 
-// 令牌表不记应用，靠「写入时锁住当前应用、换应用时清空」保证令牌都属于当前应用。
-func TestTokensOnlyBelongToTheCurrentApp(t *testing.T) {
-	f := newFixture(t)
-	auth := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
-	me, ctx := f.user("我"), t.Context()
-	tok := &tokenResponse{AccessToken: "at"}
-	if err := auth.save(ctx, me, "cli_other", tok); !errors.Is(err, errAppChanged) {
-		t.Fatalf("saved a token of another app: %v", err)
+// 应用在回调请求飞书的途中换掉：建号、合并、存令牌要么都生效，要么都不生效，也不能把已换到新应用的账号写回旧应用。
+func TestAppReplacedDuringTheCallback(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(f *fixture, me string)
+		link  func(a *UserAuth, me string) string
+	}{
+		{name: "login of a new person", setup: func(*fixture, string) {}, link: func(a *UserAuth, _ string) string { return a.LoginURL(t.Context(), "/") }},
+		{name: "login of a member already under the new app", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_new', 'ou_new', 'on_1')`, me)
+		}, link: func(a *UserAuth, _ string) string { return a.LoginURL(t.Context(), "/") }},
+		{name: "link that merges", setup: func(f *fixture, _ string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_1', 'on_1')`, f.user("机器人建的"))
+		}, link: func(a *UserAuth, me string) string { return a.LinkURL(t.Context(), me) }},
+		{name: "tool access", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_1', 'on_1')`, me)
+		}, link: func(a *UserAuth, me string) string { return a.Link(me) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			auth := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+			me := f.user("我")
+			tc.setup(f, me)
+			fakeFeishu(t, func(r *http.Request) (int, any) {
+				if r.URL.Path == "/oauth/v3/token" {
+					return http.StatusOK, map[string]any{"access_token": "at", "expires_in": 7200}
+				}
+				// 别的进程换掉了应用，这个进程还没有收到通知。
+				f.exec(`update feishu_app set app_id = 'cli_new'`)
+				return http.StatusOK, map[string]any{"data": map[string]string{"open_id": "ou_1", "union_id": "on_1", "name": "新名字"}}
+			})
+			u, err := url.Parse(tc.link(auth, me))
+			if err != nil {
+				t.Fatal(err)
+			}
+			const snapshot = `select (select json_agg(u order by id)::text from users u) || coalesce((select json_agg(a order by user_id)::text from feishu_accounts a), '') || (select count(*) from feishu_tokens)`
+			before := f.scalar(snapshot)
+			if _, err := auth.Complete(t.Context(), "code", u.Query().Get("state")+u.Query().Get("s"), me); !errors.Is(err, errAppChanged) {
+				t.Fatalf("err=%v", err)
+			}
+			if after := f.scalar(snapshot); after != before {
+				t.Fatalf("changed from\n%s\nto\n%s", before, after)
+			}
+		})
 	}
+}
 
-	// 换应用的事务提交前，员工刚好完成了旧应用的授权。
+// 令牌表不记应用，靠「写入时锁住当前应用、换应用时清空」保证令牌都属于当前应用。
+func TestWritesWaitForTheAppBeingReplaced(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
 	tx, err := f.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -276,20 +320,20 @@ func TestTokensOnlyBelongToTheCurrentApp(t *testing.T) {
 	if _, err := tx.Exec(ctx, `update feishu_app set app_id = 'cli_new'`); err != nil {
 		t.Fatal(err)
 	}
-	saved := make(chan error, 1)
-	go func() { saved <- auth.save(ctx, me, "cli_old", tok) }()
+	done := make(chan error, 1)
+	go func() {
+		_, err := MemberFor(ctx, f.pool, Account{"cli_old", "ou_1", "on_1"}, func() string { return "小王" })
+		done <- err
+	}()
 	waitForLock(t, f.pool)
-	if err := query.New(tx).DeleteAllFeishuTokens(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-saved; !errors.Is(err, errAppChanged) {
-		t.Fatalf("saved a token of the replaced app: %v", err)
+	if err := <-done; !errors.Is(err, ErrAppChanged) {
+		t.Fatalf("wrote for the replaced app: %v", err)
 	}
-	if n := f.scalar(`select count(*)::text from feishu_tokens`); n != "0" {
-		t.Fatalf("%s tokens", n)
+	if n := f.scalar(`select (select count(*) from users) || '/' || (select count(*) from feishu_accounts)`); n != "0/0" {
+		t.Fatalf("members/accounts: %s", n)
 	}
 }
 
@@ -305,6 +349,7 @@ func waitForLock(t *testing.T, pool *db.Pool) {
 		if waiting {
 			return
 		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

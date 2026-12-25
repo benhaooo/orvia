@@ -74,9 +74,10 @@ func TestLongConnectionFollowsTheApp(t *testing.T) {
 	if second == nil || second.app.AppID != "cli_new" {
 		t.Fatalf("socket=%+v", second)
 	}
-	// 旧应用晚到的事件不算在新应用上。
-	l.mark(ctx, "cli_old")
-	if got := status(); got != "cli_new false false" {
+	// 旧应用晚到的事件和状态都不算在新应用上。
+	l.mark(ctx, "cli_new")
+	l.write(ctx, "cli_old", "idle", "")
+	if got := status(); got != "cli_new false true" {
 		t.Fatalf("status: %s", got)
 	}
 	if conn, last, err := ReadStatus(ctx, query.New(f.pool), "cli_old"); conn != nil || last != nil || err != nil {
@@ -86,7 +87,7 @@ func TestLongConnectionFollowsTheApp(t *testing.T) {
 	f.exec(`update feishu_app set enabled = false`)
 	f.reload()
 	l.sync(ctx)
-	if socketOf() != nil || status() != "cli_new true false" {
+	if socketOf() != nil || status() != "cli_new true true" {
 		t.Fatalf("still connected after being switched off: %s", status())
 	}
 }

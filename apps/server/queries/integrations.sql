@@ -1,6 +1,14 @@
 -- name: FeishuApp :one
 select * from feishu_app;
 
+-- name: LockFeishuApp :one
+-- 修改应用时用：锁住这一行到事务结束。
+select * from feishu_app for update;
+
+-- name: UseFeishuApp :one
+-- 写成员的飞书账号和令牌之前，在同一事务里先确认应用没有换掉。锁住这一行到事务结束，期间应用换不了；查不到表示已经换掉。
+select app_id from feishu_app where app_id = $1 for share;
+
 -- name: SaveFeishuApp :exec
 -- enabled 为 null 时不改；首次接入默认启用。
 insert into feishu_app (app_id, secret, edition, agent_id, enabled)

@@ -27,85 +27,102 @@ type Account struct {
 // ErrDisabled 表示飞书账号对应的成员已停用。
 var ErrDisabled = errors.New("member is disabled")
 
-// findMember 查找飞书账号对应的成员，没有时返回 pgx.ErrNoRows。成员的账号行还属于换掉的应用时，更新成现在这个账号。
-func findMember(ctx context.Context, q *query.Queries, a Account) (query.FeishuMemberRow, error) {
-	m, err := q.FeishuMember(ctx, query.FeishuMemberParams{AppID: a.AppID, OpenID: a.OpenID, UnionID: db.NilIfEmpty(a.UnionID)})
-	if err == nil && (m.AppID != a.AppID || m.OpenID != a.OpenID) {
-		err = saveAccount(ctx, q, m.UserID, a)
+// inApp 在事务里执行 fn，写成员的飞书账号和令牌都要经过它。应用 appID 已换掉时返回 ErrAppChanged；fn 执行期间应用换不了。
+// fn 可能执行两次：同一个人的另一个请求刚好先建好了成员时，重来一次就能找到他。
+func inApp(ctx context.Context, pool *db.Pool, appID string, fn func(q *query.Queries) error) error {
+	run := func() error {
+		return db.Tx(ctx, pool, func(tx pgx.Tx) error {
+			q := query.New(tx)
+			_, err := q.UseFeishuApp(ctx, appID)
+			if db.NoRows(err) {
+				return ErrAppChanged
+			}
+			if err != nil {
+				return err
+			}
+			return fn(q)
+		})
 	}
-	return m, err
+	err := run()
+	if db.UniqueViolation(err) {
+		return run()
+	}
+	return err
+}
+
+func findMember(ctx context.Context, q *query.Queries, a Account) (query.FeishuMemberRow, error) {
+	return q.FeishuMember(ctx, query.FeishuMemberParams{AppID: a.AppID, OpenID: a.OpenID, UnionID: db.NilIfEmpty(a.UnionID)})
 }
 
 func saveAccount(ctx context.Context, q *query.Queries, userID string, a Account) error {
 	return q.SaveFeishuAccount(ctx, query.SaveFeishuAccountParams{UserID: userID, AppID: a.AppID, OpenID: a.OpenID, UnionID: db.NilIfEmpty(a.UnionID)})
 }
 
-// MemberFor 返回飞书账号对应的成员 ID，第一次来的人建为普通成员；成员已停用时返回 ErrDisabled。
-// lookup 查询这个人的姓名，查不到时返回空；只在成员还没有姓名时调用。
+// MemberFor 返回给机器人发消息的人对应的成员 ID，规则见 memberFor。
+// lookup 向飞书查询这个人的姓名，查不到时返回空；只在成员还没有姓名时调用。
 func MemberFor(ctx context.Context, pool *db.Pool, a Account, lookup func() string) (string, error) {
-	id, err := memberFor(ctx, pool, a, lookup)
-	if db.UniqueViolation(err) {
-		// 同一个人的另一条消息刚好先建好了成员，重查一次就能找到。
-		return memberFor(ctx, pool, a, lookup)
-	}
-	return id, err
-}
-
-func memberFor(ctx context.Context, pool *db.Pool, a Account, lookup func() string) (string, error) {
-	q := query.New(pool)
-	m, err := findMember(ctx, q, a)
-	switch {
-	case err == nil && m.Status != "active":
-		return "", ErrDisabled
-	case err == nil:
-		// 建成员时可能还没有通讯录权限，之后能查到姓名时补上。
-		if m.Name == UnknownName {
-			if n := lookup(); n != "" {
-				_ = q.SetUserName(ctx, query.SetUserNameParams{ID: m.UserID, Name: n})
-			}
-		}
-		return m.UserID, nil
-	case !db.NoRows(err):
+	m, err := findMember(ctx, query.New(pool), a)
+	if err != nil && !db.NoRows(err) {
 		return "", err
 	}
-	name := cmp.Or(lookup(), UnknownName)
+	name := ""
+	if err != nil || m.Name == UnknownName {
+		name = lookup()
+	}
 	var userID string
-	err = db.Tx(ctx, pool, func(tx pgx.Tx) error {
-		q := query.New(tx)
+	err = inApp(ctx, pool, a.AppID, func(q *query.Queries) error {
 		var err error
-		if userID, err = q.CreateUser(ctx, query.CreateUserParams{Name: name, Role: "member"}); err != nil {
-			return err
-		}
-		return saveAccount(ctx, q, userID, a)
+		userID, err = memberFor(ctx, q, a, name)
+		return err
 	})
 	return userID, err
 }
 
+// memberFor 返回飞书账号对应的成员 ID，第一次来的人建为普通成员；成员已停用时返回 ErrDisabled，不改任何数据。
+// 换过应用的成员按 union_id 找到，他的账号行更新成现在这个账号。name 为空表示不知道姓名。
+func memberFor(ctx context.Context, q *query.Queries, a Account, name string) (string, error) {
+	m, err := findMember(ctx, q, a)
+	if db.NoRows(err) {
+		id, err := q.CreateUser(ctx, query.CreateUserParams{Name: cmp.Or(name, UnknownName), Role: "member"})
+		if err != nil {
+			return "", err
+		}
+		return id, saveAccount(ctx, q, id, a)
+	}
+	if err != nil {
+		return "", err
+	}
+	if m.Status != "active" {
+		return "", ErrDisabled
+	}
+	// 建成员时可能还没有通讯录权限，之后能查到姓名时补上。
+	if m.Name == UnknownName && name != "" {
+		if err := q.SetUserName(ctx, query.SetUserNameParams{ID: m.UserID, Name: name}); err != nil {
+			return "", err
+		}
+	}
+	if m.AppID != a.AppID || m.OpenID != a.OpenID {
+		return m.UserID, saveAccount(ctx, q, m.UserID, a)
+	}
+	return m.UserID, nil
+}
+
 // link 把飞书账号关联到成员 userID。这个账号先找过机器人、已有自动建的成员时，把那个成员合并进来；
 // 已属于别的正式成员，或属于已停用的成员时拒绝。
-func link(ctx context.Context, pool *db.Pool, userID string, a Account) error {
-	return db.Tx(ctx, pool, func(tx pgx.Tx) error {
-		q := query.New(tx)
-		mine, err := q.FeishuOpenID(ctx, userID)
-		if err == nil {
-			if mine == a.OpenID {
-				return nil
-			}
-			return &UserError{"你已经关联了另一个飞书账号，请先在个人页面解除关联。"}
-		}
-		if !db.NoRows(err) {
-			return err
-		}
-		found, err := findMember(ctx, q, a)
-		if db.NoRows(err) {
-			return saveAccount(ctx, q, userID, a)
-		}
-		if err != nil {
-			return err
-		}
-		if found.UserID == userID {
-			return nil // 换过应用：findMember 已按 union_id 找到自己并更新了账号
-		}
+func link(ctx context.Context, q *query.Queries, userID string, a Account) error {
+	mine, err := q.FeishuOpenID(ctx, userID)
+	if err != nil && !db.NoRows(err) {
+		return err
+	}
+	if err == nil && mine != a.OpenID {
+		return &UserError{"你已经关联了另一个飞书账号，请先在个人页面解除关联。"}
+	}
+	found, err := findMember(ctx, q, a)
+	if err != nil && !db.NoRows(err) {
+		return err
+	}
+	// 换过应用时，按 union_id 找到的可能就是自己。
+	if err == nil && found.UserID != userID {
 		if found.Status != "active" {
 			return &UserError{"这个飞书账号对应的成员已被停用，请联系管理员。"}
 		}
@@ -117,6 +134,9 @@ func link(ctx context.Context, pool *db.Pool, userID string, a Account) error {
 			return &UserError{fmt.Sprintf("这个飞书账号已经属于成员「%s」，请联系管理员。", found.Name)}
 		}
 		slog.Info("merging the bot-made member into the one linking", "from", found.UserID, "to", userID)
-		return signin.MergeMember(ctx, q, found.UserID, userID)
-	})
+		if err := signin.MergeMember(ctx, q, found.UserID, userID); err != nil {
+			return err
+		}
+	}
+	return saveAccount(ctx, q, userID, a)
 }

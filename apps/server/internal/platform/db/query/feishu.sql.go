@@ -233,6 +233,7 @@ type SaveFeishuAccountParams struct {
 	UnionID *string `json:"unionId"`
 }
 
+// 和 UseFeishuApp 在同一事务里执行，SaveFeishuToken 也一样。
 func (q *Queries) SaveFeishuAccount(ctx context.Context, arg SaveFeishuAccountParams) error {
 	_, err := q.db.Exec(ctx, saveFeishuAccount,
 		arg.UserID,
@@ -243,10 +244,8 @@ func (q *Queries) SaveFeishuAccount(ctx context.Context, arg SaveFeishuAccountPa
 	return err
 }
 
-const saveFeishuToken = `-- name: SaveFeishuToken :execrows
-insert into feishu_tokens (user_id, access_token, refresh_token, expires_at, refresh_expires_at, scope)
-select $1::uuid, $2::text, $3::text, $4::timestamptz, $5::timestamptz, $6::text
-from feishu_app where app_id = $7 for share
+const saveFeishuToken = `-- name: SaveFeishuToken :exec
+insert into feishu_tokens (user_id, access_token, refresh_token, expires_at, refresh_expires_at, scope) values ($1, $2, $3, $4, $5, $6)
 on conflict (user_id) do update set
   access_token = excluded.access_token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at,
   refresh_expires_at = excluded.refresh_expires_at, scope = excluded.scope, updated_at = now()
@@ -259,24 +258,18 @@ type SaveFeishuTokenParams struct {
 	ExpiresAt        time.Time  `json:"expiresAt"`
 	RefreshExpiresAt *time.Time `json:"refreshExpiresAt"`
 	Scope            string     `json:"scope"`
-	AppID            string     `json:"appId"`
 }
 
-// 授权途中换了应用时写入 0 行：令牌属于旧应用。锁住 feishu_app 这一行，换应用的事务才能把刚写入的令牌也清掉。
-func (q *Queries) SaveFeishuToken(ctx context.Context, arg SaveFeishuTokenParams) (int64, error) {
-	result, err := q.db.Exec(ctx, saveFeishuToken,
+func (q *Queries) SaveFeishuToken(ctx context.Context, arg SaveFeishuTokenParams) error {
+	_, err := q.db.Exec(ctx, saveFeishuToken,
 		arg.UserID,
 		arg.AccessToken,
 		arg.RefreshToken,
 		arg.ExpiresAt,
 		arg.RefreshExpiresAt,
 		arg.Scope,
-		arg.AppID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	return err
 }
 
 const updateFeishuToken = `-- name: UpdateFeishuToken :exec
@@ -306,18 +299,20 @@ func (q *Queries) UpdateFeishuToken(ctx context.Context, arg UpdateFeishuTokenPa
 }
 
 const writeFeishuConnection = `-- name: WriteFeishuConnection :exec
-insert into feishu_connection (app_id, state, error) values ($1, $2, $3)
+insert into feishu_connection (app_id, state, error)
+select f.app_id, $1::text, $2::text from feishu_app f where f.app_id = $3 for share
 on conflict (id) do update set app_id = excluded.app_id, state = excluded.state, error = excluded.error, updated_at = now(),
   last_event_at = case when feishu_connection.app_id = excluded.app_id then feishu_connection.last_event_at end
 `
 
 type WriteFeishuConnectionParams struct {
-	AppID string  `json:"appId"`
 	State string  `json:"state"`
 	Error *string `json:"error"`
+	AppID string  `json:"appId"`
 }
 
+// 只记当前应用的状态：换应用后，旧连接晚到的回调不能盖掉新应用的。
 func (q *Queries) WriteFeishuConnection(ctx context.Context, arg WriteFeishuConnectionParams) error {
-	_, err := q.db.Exec(ctx, writeFeishuConnection, arg.AppID, arg.State, arg.Error)
+	_, err := q.db.Exec(ctx, writeFeishuConnection, arg.State, arg.Error, arg.AppID)
 	return err
 }

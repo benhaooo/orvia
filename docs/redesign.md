@@ -215,7 +215,7 @@
 - **合并成员时，飞书令牌跟着飞书账号走**，以并入的成员为准。以前保留目标成员的令牌，但一人一行之后，那个令牌属于已删掉的账号。
 - **`runs.source` 的 `appId` 已经删掉**，没有代码再读它。飞书接入页的「近 7 天」统计因此不再按应用区分。回复的交付任务仍带应用 ID，取的是发占位卡片时的应用。
 - **交付任务发现应用已更换时**，回复直接放弃。定时任务的结果也不发，但创建人已关联新应用时会收到「结果没能发到…」。以前创建人也收不到。
-- **改了 `issuer` 时必须重新填写 Client Secret**，和模型服务改地址的规则一致，因为密钥只能发给它所属的地址。
+- **改了 `issuer` 时必须重新填写 Client Secret**，和模型服务改地址的规则一致，因为密钥只能发给它所属的地址。这条由 `SaveOIDCProvider` 的条件保证，同时修改也不会错配。
 - **接口也按一个写**：`GET /api/admin/sign-in` 返回 `oidc`（对象或 `null`），保存和删除用 `PUT`、`DELETE /api/admin/sign-in/oidc`；`GET /api/me/account` 的 `sso` 是一个名字或 `null`；成员列表用 `feishu`、`sso` 两个布尔值代替 `signIns`。
 - 通知频道 `orvia_channels` 改名为 `orvia_feishu_app`，术语「渠道」改为「飞书应用」。
 
@@ -223,7 +223,9 @@
 
 - 每一步：新表的字段引用 `users` 时，要在 `signin.MergeMember` 里迁移，并在 `TestMergeMovesEveryReference` 里造一行数据，否则测试失败。
 - 第 4 步：`feishu.MemberFor` 是飞书消息和飞书登录共用的「找到或新建成员」。`tools.Context` 用 `FeishuOpenID` 代替原来的 `Feishu`，空表示没有关联。
+- 写 `feishu_accounts`、`feishu_tokens` 都要经过 `feishu.inApp`，它在同一事务里锁住当前应用。改这两张表的步骤要守住这一点。
 - 第 5 步：`tasks.Target` 仍有 `appId`，只用来在交付时核对，换应用后旧任务仍要重建。改成新字段后可以删掉它。
+- 第 5 步：定时任务的失败通知现在按任务目标的应用核对，但收件人 `ownerOpenId` 是执行时查到的，两者可能属于不同应用。改成交付时现查创建人的 `open_id` 后，这个问题消失。
 - 第 6 步：`feishu_app` 已经是单行表，直接加 `instructions`。
 - 第 8 步：飞书授权卡片的冷却时间存在 `feishu.appState` 里，换应用时随它一起清空。
 - 第 9 步：能不能自动建成员，飞书在 `feishu.memberFor` 里判断，OIDC 在 `signin.memberFor` 里判断。

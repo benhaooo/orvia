@@ -64,6 +64,26 @@ func (q *Queries) FeishuStats(ctx context.Context) (FeishuStatsRow, error) {
 	return i, err
 }
 
+const lockFeishuApp = `-- name: LockFeishuApp :one
+select id, app_id, secret, edition, agent_id, enabled, updated_at from feishu_app for update
+`
+
+// 修改应用时用：锁住这一行到事务结束。
+func (q *Queries) LockFeishuApp(ctx context.Context) (FeishuApp, error) {
+	row := q.db.QueryRow(ctx, lockFeishuApp)
+	var i FeishuApp
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Secret,
+		&i.Edition,
+		&i.AgentID,
+		&i.Enabled,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const saveFeishuApp = `-- name: SaveFeishuApp :exec
 insert into feishu_app (app_id, secret, edition, agent_id, enabled)
 values ($1, $2, $3, $4, coalesce($5::boolean, true))
@@ -89,4 +109,16 @@ func (q *Queries) SaveFeishuApp(ctx context.Context, arg SaveFeishuAppParams) er
 		arg.Enabled,
 	)
 	return err
+}
+
+const useFeishuApp = `-- name: UseFeishuApp :one
+select app_id from feishu_app where app_id = $1 for share
+`
+
+// 写成员的飞书账号和令牌之前，在同一事务里先确认应用没有换掉。锁住这一行到事务结束，期间应用换不了；查不到表示已经换掉。
+func (q *Queries) UseFeishuApp(ctx context.Context, appID string) (string, error) {
+	row := q.db.QueryRow(ctx, useFeishuApp, appID)
+	var app_id string
+	err := row.Scan(&app_id)
+	return app_id, err
 }

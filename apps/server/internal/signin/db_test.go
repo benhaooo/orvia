@@ -253,7 +253,18 @@ func TestSaveProvider(t *testing.T) {
 	if _, err := s.SaveProvider(ctx, in); err == nil {
 		t.Fatal("the secret moved to another issuer")
 	}
+	if st, err := s.Settings(ctx); err != nil || st.OIDC.Issuer != "https://a.example.com" || !st.OIDC.HasSecret {
+		t.Fatalf("a refused change was saved: %+v %v", st, err)
+	}
 	in.ClientSecret = &secret
+	if _, err := s.SaveProvider(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	// 没有密钥的客户端可以直接换地址。
+	if _, err := pool.Exec(ctx, `update oidc_provider set client_secret = null`); err != nil {
+		t.Fatal(err)
+	}
+	in.Issuer, in.ClientSecret = "https://c.example.com", nil
 	if _, err := s.SaveProvider(ctx, in); err != nil {
 		t.Fatal(err)
 	}

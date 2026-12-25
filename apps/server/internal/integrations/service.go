@@ -34,18 +34,6 @@ func New(pool *db.Pool, f *feishu.Service, box *crypto.Box, n notify.Notifier, p
 	return &Service{pool: pool, q: query.New(pool), feishu: f, box: box, notify: n, publicURL: publicURL}
 }
 
-// app 返回库里的飞书应用；还没接入时返回 nil。
-func (h *Service) app(ctx context.Context) (*query.FeishuApp, error) {
-	row, err := h.q.FeishuApp(ctx)
-	if db.NoRows(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &row, nil
-}
-
 func (h *Service) List(ctx context.Context) (map[string]any, error) {
 	detail, err := h.Feishu(ctx)
 	if err != nil {
@@ -92,8 +80,9 @@ type agentRow struct {
 }
 
 func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
-	app, err := h.app(ctx)
-	if err != nil {
+	app, err := h.q.FeishuApp(ctx)
+	configured := !db.NoRows(err)
+	if err != nil && configured {
 		return nil, err
 	}
 	rows, err := h.q.Agents(ctx)
@@ -128,7 +117,7 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 		userScopes[i] = Scope{Scope: sc, Label: feishu.ScopeLabels[sc], Required: true}
 	}
 	setup := map[string]any{"redirectUrl": h.publicURL + "/api/feishu/oauth/callback", "appScopes": AppScopes, "userScopes": userScopes, "events": Events}
-	if app == nil {
+	if !configured {
 		return &Detail{Configured: false, Checks: []check{}, Skills: skills(agents, enabled, nil), Setup: setup, Agents: agentList, Pack: pack}, nil
 	}
 
@@ -288,34 +277,35 @@ type TestResult struct {
 	Error string      `json:"error,omitempty"`
 }
 
-// fill 用已接入的应用补全表单里没填的部分。密钥属于原来的应用，换了 App ID 就不沿用。
-func (h *Service) fill(ctx context.Context, in ConfigInput) (next query.SaveFeishuAppParams, cur *query.FeishuApp, err error) {
-	if cur, err = h.app(ctx); err != nil {
-		return next, nil, err
-	}
-	next = query.SaveFeishuAppParams{AppID: strings.TrimSpace(in.AppID), Edition: in.Edition, AgentID: in.AgentID, Enabled: in.Enabled}
+// seal 把表单转成要保存的配置，没填的部分留空。
+func (h *Service) seal(in ConfigInput) query.SaveFeishuAppParams {
+	p := query.SaveFeishuAppParams{AppID: strings.TrimSpace(in.AppID), Edition: in.Edition, AgentID: in.AgentID, Enabled: in.Enabled}
 	if secret := strings.TrimSpace(in.AppSecret); secret != "" {
-		next.Secret = h.box.Encrypt(secret)
+		p.Secret = h.box.Encrypt(secret)
 	}
-	if cur != nil {
-		next.AppID = cmp.Or(next.AppID, cur.AppID)
-		next.Edition = cmp.Or(next.Edition, cur.Edition)
-		next.AgentID = cmp.Or(next.AgentID, cur.AgentID)
-		if next.AppID == cur.AppID {
-			next.Secret = cmp.Or(next.Secret, cur.Secret)
-		}
-	}
-	next.Edition = cmp.Or(next.Edition, feishu.EditionFeishu)
-	return next, cur, nil
+	return p
 }
+
+// fill 用已接入的应用 cur 补全留空的部分；还没接入时 cur 是零值。密钥属于原来的应用，换了 App ID 就不沿用。
+func fill(p query.SaveFeishuAppParams, cur query.FeishuApp) query.SaveFeishuAppParams {
+	p.AppID = cmp.Or(p.AppID, cur.AppID)
+	p.Edition = cmp.Or(p.Edition, cur.Edition, feishu.EditionFeishu)
+	p.AgentID = cmp.Or(p.AgentID, cur.AgentID)
+	if p.AppID == cur.AppID {
+		p.Secret = cmp.Or(p.Secret, cur.Secret)
+	}
+	return p
+}
+
+type credentials struct{ appID, secret, edition string }
 
 // Test 仅校验飞书应用凭证而不落库。
 func (h *Service) Test(ctx context.Context, in ConfigInput) (*TestResult, error) {
-	app, _, err := h.fill(ctx, in)
-	if err != nil {
+	cur, err := h.q.FeishuApp(ctx)
+	if err != nil && !db.NoRows(err) {
 		return nil, err
 	}
-	return h.test(ctx, app)
+	return h.test(ctx, fill(h.seal(in), cur))
 }
 
 func (h *Service) test(ctx context.Context, app query.SaveFeishuAppParams) (*TestResult, error) {
@@ -340,10 +330,12 @@ var appIDPattern = regexp.MustCompile(`(?i)^cli_[a-z0-9]+$`)
 
 // Save 创建或更新飞书应用配置；保存前先校验凭证有效性，保存后广播通知各进程重载。
 func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
-	next, cur, err := h.fill(ctx, in)
-	if err != nil {
+	cur, err := h.q.FeishuApp(ctx)
+	if err != nil && !db.NoRows(err) {
 		return nil, err
 	}
+	form := h.seal(in)
+	next := fill(form, cur)
 	if !appIDPattern.MatchString(next.AppID) {
 		return nil, apperr.Invalidf("App ID 的格式不对，应该以 cli_ 开头")
 	}
@@ -358,7 +350,8 @@ func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	if cur == nil || next.AppID != cur.AppID || next.Secret != cur.Secret || next.Edition != cur.Edition {
+	checked := credentials{next.AppID, next.Secret, next.Edition}
+	if checked != (credentials{cur.AppID, cur.Secret, cur.Edition}) {
 		t, err := h.test(ctx, next)
 		if err != nil {
 			return nil, err
@@ -369,10 +362,20 @@ func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
 	}
 	err = db.Tx(ctx, h.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
+		// 检查凭据期间，别的管理员可能改了配置：锁住最新的一行，重新补全没填的部分。
+		cur, err := q.LockFeishuApp(ctx)
+		if err != nil && !db.NoRows(err) {
+			return err
+		}
+		next := fill(form, cur)
+		creds := credentials{next.AppID, next.Secret, next.Edition}
+		if creds != (credentials{cur.AppID, cur.Secret, cur.Edition}) && creds != checked {
+			return apperr.Invalidf("别的管理员刚改了飞书配置，请刷新页面后再保存")
+		}
 		if err := q.SaveFeishuApp(ctx, next); err != nil {
 			return err
 		}
-		if cur != nil && next.AppID != cur.AppID {
+		if next.AppID != cur.AppID {
 			// 成员的令牌是旧应用发的，新应用用不了。
 			if err := q.DeleteAllFeishuTokens(ctx); err != nil {
 				return err

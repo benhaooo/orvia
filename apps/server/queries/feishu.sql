@@ -9,6 +9,7 @@ order by (a.app_id = @app_id and a.open_id = @open_id) desc
 limit 1;
 
 -- name: SaveFeishuAccount :exec
+-- 和 UseFeishuApp 在同一事务里执行，SaveFeishuToken 也一样。
 insert into feishu_accounts (user_id, app_id, open_id, union_id) values ($1, $2, $3, $4)
 on conflict (user_id) do update set app_id = excluded.app_id, open_id = excluded.open_id, union_id = excluded.union_id;
 
@@ -28,11 +29,8 @@ select access_token, refresh_token, expires_at, refresh_expires_at from feishu_t
 update feishu_tokens set access_token = $2, refresh_token = $3, expires_at = $4, refresh_expires_at = $5, scope = $6, updated_at = now()
 where user_id = $1;
 
--- name: SaveFeishuToken :execrows
--- 授权途中换了应用时写入 0 行：令牌属于旧应用。锁住 feishu_app 这一行，换应用的事务才能把刚写入的令牌也清掉。
-insert into feishu_tokens (user_id, access_token, refresh_token, expires_at, refresh_expires_at, scope)
-select @user_id::uuid, @access_token::text, sqlc.narg('refresh_token')::text, @expires_at::timestamptz, sqlc.narg('refresh_expires_at')::timestamptz, @scope::text
-from feishu_app where app_id = @app_id for share
+-- name: SaveFeishuToken :exec
+insert into feishu_tokens (user_id, access_token, refresh_token, expires_at, refresh_expires_at, scope) values ($1, $2, $3, $4, $5, $6)
 on conflict (user_id) do update set
   access_token = excluded.access_token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at,
   refresh_expires_at = excluded.refresh_expires_at, scope = excluded.scope, updated_at = now();
@@ -47,7 +45,9 @@ delete from feishu_tokens where user_id = $1;
 delete from feishu_tokens where user_id = $1 and expires_at < now() + interval '5 minutes';
 
 -- name: WriteFeishuConnection :exec
-insert into feishu_connection (app_id, state, error) values ($1, $2, $3)
+-- 只记当前应用的状态：换应用后，旧连接晚到的回调不能盖掉新应用的。
+insert into feishu_connection (app_id, state, error)
+select f.app_id, @state::text, sqlc.narg('error')::text from feishu_app f where f.app_id = @app_id for share
 on conflict (id) do update set app_id = excluded.app_id, state = excluded.state, error = excluded.error, updated_at = now(),
   last_event_at = case when feishu_connection.app_id = excluded.app_id then feishu_connection.last_event_at end;
 

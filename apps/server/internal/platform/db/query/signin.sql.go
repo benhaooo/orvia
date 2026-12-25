@@ -489,6 +489,7 @@ values ($1, $2, $3, $4, $5, $6, $7, $8::text[])
 on conflict (id) do update set name = excluded.name, issuer = excluded.issuer, client_id = excluded.client_id,
   client_secret = coalesce(excluded.client_secret, oidc_provider.client_secret), scopes = excluded.scopes, enabled = excluded.enabled,
   auto_create = excluded.auto_create, allowed_domains = excluded.allowed_domains, updated_at = now()
+where excluded.client_secret is not null or oidc_provider.client_secret is null or oidc_provider.issuer = excluded.issuer
 returning id, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, updated_at
 `
 
@@ -504,6 +505,7 @@ type SaveOIDCProviderParams struct {
 }
 
 // client_secret 为 null 时保留库中原有密钥：管理后台前端不会回显或回传该密钥。
+// 密钥只能发给它所属的身份源：已有密钥、改了 issuer 又没有带新密钥时不修改，也不返回行。
 func (q *Queries) SaveOIDCProvider(ctx context.Context, arg SaveOIDCProviderParams) (OidcProvider, error) {
 	row := q.db.QueryRow(ctx, saveOIDCProvider,
 		arg.Name,
