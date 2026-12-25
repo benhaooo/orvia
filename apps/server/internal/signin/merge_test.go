@@ -81,7 +81,8 @@ func TestMergeMovesEveryReference(t *testing.T) {
 	connector := one(`insert into connectors (slug, name, url, checked_by) values ('c', 'c', '', $1) returning id`, from)
 	ids := strings.NewReplacer("$from", "'"+from+"'", "$conv", "'"+conv+"'", "$agent", "'"+agent+"'", "$connector", "'"+connector+"'")
 	for _, sql := range []string{
-		`insert into runs (conversation_id, agent_id, user_id, prompt) values ($conv, $agent, $from, '')`,
+		`insert into runs (conversation_id, agent_id, user_id, status) values ($conv, $agent, $from, 'succeeded')`,
+		`insert into user_messages (conversation_id, user_id, user_name, text, via) values ($conv, $from, '源', '你好', 'web')`,
 		`insert into messages (conversation_id, seq, role, user_id, data) values ($conv, 1, 'user', $from, '{}')`,
 		`insert into audit_logs (user_id, agent_id, tool) values ($from, $agent, 't')`,
 		`insert into pending_actions (user_id, kind, payload) values ($from, 'k', '{}')`,
@@ -89,7 +90,7 @@ func TestMergeMovesEveryReference(t *testing.T) {
 		`insert into feishu_tokens (user_id, access_token, expires_at) values ($from, 't', now())`,
 		`insert into oidc_accounts values ($from, 'https://id.example.com', 's')`,
 		`insert into web_sessions (user_id, token_hash, expires_at) values ($from, 'h', now())`,
-		`insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, next_run_at) values ($from, $agent, 'n', 'p', '0 9 * * *', '{}', now())`,
+		`insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, conversation_id, next_run_at) values ($from, $agent, 'n', 'p', '0 9 * * *', '{}', $conv, now())`,
 		`insert into connector_tokens (connector_id, user_id, access_token) values ($connector, $from, 't')`,
 		`insert into files (conversation_id, user_id, source, path, version, name, mime_type, size, sha256, content) values ($conv, $from, 'input', 'p', 1, 'n', 'm', 1, 'x', 'x')`,
 		`insert into skills (name, description, source, archive, size, files, created_by) values ('s', '', 'upload', 'x', 1, 1, $from)`,

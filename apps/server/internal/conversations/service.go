@@ -8,6 +8,7 @@ import (
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -95,7 +96,7 @@ func (s *Service) Create(ctx context.Context, u *auth.User, agentID string) (*Vi
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.q.CreateConversation(ctx, query.CreateConversationParams{AgentID: ag.ID, Kind: "web", UserID: &u.ID})
+	c, err := s.q.CreateConversation(ctx, query.CreateConversationParams{AgentID: ag.ID, Kind: string(chat.KindWeb), UserID: &u.ID})
 	if err != nil {
 		return nil, err
 	}

@@ -58,7 +58,7 @@ where a.created_at > now() - make_interval(days => @days::int) and a.tool in ('v
 group by n.name;
 
 -- name: RecentSkillUses :many
-select r.id as run_id, r.created_at, r.conversation_id, coalesce(c.title, '')::text as title,
+select r.id as run_id, r.started_at, r.conversation_id, coalesce(c.title, '')::text as title,
   coalesce(u.name, '')::text as user_name, coalesce(ag.name, '')::text as agent_name
 from runs r
 left join conversations c on c.id = r.conversation_id
@@ -68,4 +68,4 @@ where r.id in (
   select a.run_id from audit_logs a where a.tool in ('view', 'bash')
     and strpos(coalesce(a.args->>'path', a.args->>'file_path', a.args->>'command', ''), '/skills/' || @name::text || '/') > 0
     and a.created_at > now() - interval '90 days')
-order by r.created_at desc limit 20;
+order by r.started_at desc limit 20;

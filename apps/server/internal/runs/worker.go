@@ -2,13 +2,13 @@ package runs
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"github.com/riverqueue/river"
 
@@ -26,7 +26,7 @@ import (
 )
 
 type Worker struct {
-	river.WorkerDefaults[queue.RunArgs]
+	river.WorkerDefaults[queue.MessagesArgs]
 
 	Pool       *db.Pool
 	Models     *models.Service
@@ -62,153 +62,122 @@ func (w *Worker) Listen() {
 	})
 }
 
-// Recover 找出上次异常退出时留下的 run（仍是 running，但已没有进程在执行），为每个投递一个任务。
-// Work 拿到会话锁后把它标为失败并告诉员工；其他 worker 正在执行的 run 有锁保护，不受影响。
+// Recover 给每个没处理完的会话投递一个任务：上次异常退出时，run 可能停在 running，它的任务也要等很久才会重新派发。
+// 别的 worker 正在处理的会话有锁保护，不受影响。
 func (w *Worker) Recover(ctx context.Context) error {
-	ids, err := w.q.RunningRuns(ctx)
+	ids, err := w.q.UnfinishedConversations(ctx)
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
-		if _, err := w.Jobs.Insert(ctx, queue.RunArgs{RunID: id}, nil); err != nil {
+		if _, err := w.Jobs.Insert(ctx, queue.MessagesArgs{ConversationID: id}, nil); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// Stopping 在服务开始停止时调用，之后正在执行的 run 不再合并新消息。
+// Stopping 在服务开始停止时调用，之后不再接收新消息：不开始新的 run，也不并入正在执行的 run。
 func (w *Worker) Stopping() { w.stopping.Store(true) }
 
-func (w *Worker) Timeout(*river.Job[queue.RunArgs]) time.Duration { return queue.RunTimeout }
+func (w *Worker) Timeout(*river.Job[queue.MessagesArgs]) time.Duration { return queue.RunTimeout }
 
-type run struct {
-	query.Run
-	Source Source
+// 会话正忙，或服务正在停止时，过这么久再来。
+const waitForTurn = 3 * time.Second
+
+// Work 处理会话里等待的消息，最多开始一个 run，因为超时按任务计算。
+//
+// 消息不会漏：等待的消息有几条，没结束的任务就至少有几个。消息和它的任务在同一个事务里提交；任务结束之前，要么交出去至少一条消息，
+// 要么看到已经没有等待的。所以就算消息在别的任务看过之后才提交，它自己的任务还在，拿不到会话锁时会过几秒再来。
+func (w *Worker) Work(ctx context.Context, job *river.Job[queue.MessagesArgs]) error {
+	convID := job.Args.ConversationID
+	unlock, err := w.lock(ctx, convID)
+	if err != nil {
+		return err
+	}
+	if unlock == nil {
+		return river.JobSnooze(waitForTurn)
+	}
+	defer unlock()
+
+	if err := w.endLeftover(ctx, convID); err != nil {
+		return err
+	}
+	if w.stopping.Load() {
+		return river.JobSnooze(waitForTurn)
+	}
+	runID := uuid.New().String()
+	// 先登记再开始：run 一提交，停止的通知就可能到。
+	ctx, forget := w.stoppable(ctx, runID)
+	defer forget()
+	r, err := w.start(ctx, convID, runID)
+	if err != nil || r == nil {
+		return err
+	}
+	return w.execute(ctx, r)
 }
 
-func (w *Worker) load(ctx context.Context, id string) (*run, error) {
-	row, err := w.q.Run(ctx, id)
+// lock 拿到会话锁，返回解锁函数；别的任务正在处理这个会话时，返回的函数为 nil。
+func (w *Worker) lock(ctx context.Context, convID string) (unlock func(), err error) {
+	conn, err := w.Pool.Acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return newRun(row), nil
+	q := query.New(conn)
+	got, err := q.TryLockConversation(ctx, convID)
+	if err != nil || !got {
+		conn.Release()
+		return nil, err
+	}
+	return func() {
+		defer conn.Release()
+		bg := context.WithoutCancel(ctx)
+		if err := q.UnlockConversation(bg, convID); err != nil {
+			// 会话锁跟着连接走：解锁失败时关掉这条连接，否则它回到连接池后锁一直不释放。
+			slog.Warn("unlock conversation", "conversation", convID, "err", err)
+			_ = conn.Conn().Close(bg)
+		}
+	}, nil
 }
 
-func newRun(row query.Run) *run {
-	r := &run{Run: row}
-	_ = json.Unmarshal(row.Source, &r.Source)
-	return r
-}
-
-// 对话正忙时，排队任务让出 worker 后重新检查的等待间隔。
-const waitForTurn = 3 * time.Second
-
-func (w *Worker) Work(ctx context.Context, job *river.Job[queue.RunArgs]) error {
-	pending, err := w.load(ctx, job.Args.RunID)
-	if db.NoRows(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	conn, err := w.Pool.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-	lock := query.New(conn)
-	got, err := lock.TryLockConversation(ctx, pending.ConversationID)
-	if err != nil {
-		return err
-	}
-	if !got {
-		return river.JobSnooze(waitForTurn)
-	}
-	defer func() {
-		if err := lock.UnlockConversation(context.WithoutCancel(ctx), pending.ConversationID); err != nil {
-			// 会话级锁跟着连接走：解锁失败时关掉这条连接，否则它回到连接池后锁一直不释放。
-			slog.Warn("unlock conversation", "conversation", pending.ConversationID, "err", err)
-			_ = conn.Conn().Close(context.WithoutCancel(ctx))
-		}
-	}()
-
-	// 实际执行的未必是当前 job 对应的 run：同一对话按创建时间从早到晚依次处理，当前 job 对应的消息可能已被更早的 run 合并处理；每条消息都有独立 job，因此不会漏掉任何排队消息。
-	for range 10 {
-		id, err := w.q.NextConversationRun(ctx, pending.ConversationID)
-		if db.NoRows(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		r, err := w.load(ctx, id)
-		if err != nil {
-			return err
-		}
-		if Status(r.Status) == StatusRunning {
-			if err := w.interrupted(ctx, r); err != nil {
-				return err
-			}
-			continue
-		}
-		if handled, err := w.execute(ctx, r); err != nil || handled {
-			return err
-		}
-	}
-	return nil
-}
-
-// execute 返回 false 表示这个 run 在启动前已不再排队（例如被停止），调用方接着取下一个。
-func (w *Worker) execute(jobCtx context.Context, r *run) (handled bool, err error) {
-	bg := context.WithoutCancel(jobCtx)
-	ctx, cancel := context.WithCancelCause(jobCtx)
-	defer cancel(nil)
+// stoppable 登记一个 run，员工停止它时取消返回的 ctx。
+func (w *Worker) stoppable(ctx context.Context, runID string) (_ context.Context, forget func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
 	w.mu.Lock()
-	w.running[r.ID] = cancel
+	w.running[runID] = cancel
 	w.mu.Unlock()
-	defer func() {
+	return ctx, func() {
 		w.mu.Lock()
-		delete(w.running, r.ID)
+		delete(w.running, runID)
 		w.mu.Unlock()
-	}()
+		cancel(nil)
+	}
+}
 
-	var sink Sink
+// execute 执行一个已经开始的 run。返回错误表示结果没能存进数据库，run 还停在 running，任务重试时把它标为中断。
+func (w *Worker) execute(ctx context.Context, r *run) (err error) {
+	bg := context.WithoutCancel(ctx)
+	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
+	var sink Sink = web
 	defer func() {
 		if p := recover(); p != nil {
-			handled, err = true, w.failEarly(bg, r, sink, fmt.Errorf("panic: %v", p))
+			err = w.fail(bg, r, sink, fmt.Errorf("panic: %v", p))
 		}
 	}()
-	conv, err := w.q.Conversation(ctx, r.ConversationID)
-	if err != nil {
-		return true, w.failEarly(bg, r, nil, err)
+	if r.task, err = w.taskInfo(ctx, r.conv); err != nil {
+		return w.fail(bg, r, sink, err)
 	}
-	ag, err := w.q.AgentByID(ctx, r.AgentID)
-	if err != nil {
-		return true, w.failEarly(bg, r, nil, err)
+	if p := w.platformSink(r); p != nil {
+		sink = TeeSink{p, web}
 	}
-	var task *taskInfo
-	if r.Source.Type == SourceScheduled {
-		task = w.taskInfo(ctx, r.Source.TaskID)
-	}
-	// 不随停止取消：停止通知可能在 run 刚变成执行中、这里还没收到结果时就到了。
-	started, err := w.start(bg, r)
-	if err != nil {
-		return true, w.failEarly(bg, r, nil, err)
-	}
-	if !started {
-		return false, nil
-	}
-	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
-	sink = w.sinkFor(r, task, web)
 	sink.Start(ctx)
-	res, files, err := w.runAgent(ctx, r, conv, ag, task, sink, web)
+	res, files, err := w.runAgent(ctx, r, sink, web)
 	if err != nil && errors.Is(context.Cause(ctx), errStopped) {
 		// 还在准备时员工就点了停止，不算失败。
 		res, err = agent.RunResult{Aborted: true}, nil
 	}
 	if err != nil {
-		return true, w.failEarly(bg, r, sink, err)
+		return w.fail(bg, r, sink, err)
 	}
-	return true, w.finish(bg, r, sink, res, files)
+	return w.finish(bg, r, sink, res, files)
 }

@@ -8,55 +8,17 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/riverqueue/river"
-
 	"orvia/internal/agent"
-	"orvia/internal/connectors"
-	"orvia/internal/feishu"
 	"orvia/internal/files"
-	"orvia/internal/models"
-	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
-	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/platform/notify"
-	"orvia/internal/platform/queue"
-	"orvia/internal/sandbox"
-	"orvia/internal/tasks"
 )
 
-func queuedRun(t *testing.T) (*Worker, *run) {
-	t.Helper()
-	pool := dbtest.Pool(t)
-	ag := scalar(t, pool, `insert into agents(name,system_prompt,persona,tools) values ('a','p','{}','["current_time"]') returning id`)
-	conv := scalar(t, pool, `insert into conversations(agent_id,kind) values ($1,'web') returning id`, ag)
-	box := crypto.New("test")
-	fs := feishu.NewService(pool, box)
-	jobs, err := queue.New(pool, queue.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := &Worker{Pool: pool, Notify: notify.New(pool), Models: models.New(pool, nil), Connectors: connectors.New(pool, box, fs, ""), Sandbox: &sandbox.Service{}, Feishu: fs, Tasks: tasks.New(pool), Jobs: jobs.Client}
-	w.Listen()
-	row, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: conv, AgentID: ag, Prompt: "你好", Source: []byte(`{"type":"web"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return w, newRun(row)
-}
-
-func execSQL(t *testing.T, pool *db.Pool, sql string, args ...any) {
-	t.Helper()
-	if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func assertState(t *testing.T, w *Worker, r *run, want Status, ends int) {
+func assertState(t *testing.T, w *Worker, runID string, want Status, ends int) {
 	t.Helper()
 	var got Status
 	var n int
-	if err := w.Pool.QueryRow(t.Context(), `select status, (select count(*) from live_events where run_id = $1 and data ? 'end') from runs where id=$1`, r.ID).Scan(&got, &n); err != nil {
+	if err := w.Pool.QueryRow(t.Context(), `select status, (select count(*) from live_events where run_id = $1 and data ? 'end') from runs where id=$1`, runID).Scan(&got, &n); err != nil {
 		t.Fatal(err)
 	}
 	if got != want || n != ends {
@@ -86,7 +48,7 @@ func TestWorkerFailsOnMessageWrite(t *testing.T) {
 		{"final assistant", agent.RoleAssistant, `{"content":"完成"}`, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, r := queuedRun(t)
+			w, m := queued(t)
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 				calls.Add(1)
@@ -104,17 +66,16 @@ func TestWorkerFailsOnMessageWrite(t *testing.T) {
 			} else {
 				execSQL(t, w.Pool, `alter table messages add constraint reject_message check (role <> 'assistant')`)
 			}
-			if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}); err != nil {
-				t.Fatal(err)
-			}
-			assertState(t, w, r, StatusFailed, 1)
+			work(t, w, m.ConversationID)
+			id := lastRun(t, w, m.ConversationID)
+			assertState(t, w, id, StatusFailed, 1)
 			if n := calls.Load(); n != tc.calls {
 				t.Fatalf("model calls=%d, want %d", n, tc.calls)
 			}
-			if reason := scalar(t, w.Pool, `select error from runs where id=$1`, r.ID); !strings.Contains(reason, "reject_message") {
+			if reason := scalar(t, w.Pool, `select error from runs where id=$1`, id); !strings.Contains(reason, "reject_message") {
 				t.Fatalf("run error=%s", reason)
 			}
-			if n := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and data->'item'->>'kind'='tool'`, r.ID); n != "0" {
+			if n := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and data->'item'->>'kind'='tool'`, id); n != "0" {
 				t.Fatal("tool executed")
 			}
 		})
@@ -122,48 +83,49 @@ func TestWorkerFailsOnMessageWrite(t *testing.T) {
 }
 
 func TestFailureBeforeModel(t *testing.T) {
-	for _, scenario := range []string{"load conversation", "load history", "missing agent", "unavailable model", "start conflict", "panic", "disabled member"} {
+	for _, scenario := range []string{"load history", "unavailable model", "panic", "disabled while waiting"} {
 		t.Run(scenario, func(t *testing.T) {
-			w, r := queuedRun(t)
+			w, m := queued(t)
 			switch scenario {
-			case "load conversation":
-				execSQL(t, w.Pool, `alter table conversations rename column kind to hidden_kind`)
 			case "load history":
 				addDefaultModel(t, w, "http://example.invalid")
-				execSQL(t, w.Pool, `insert into messages(conversation_id,seq,role,data) values($1,1,'user','[]')`, r.ConversationID)
-			case "missing agent":
-				r.AgentID = scalar(t, w.Pool, `select gen_random_uuid()::text`)
-			case "start conflict":
-				execSQL(t, w.Pool, `insert into runs(conversation_id,agent_id,status,prompt,source) values($1,$2,'running','hi','{}')`, r.ConversationID, r.AgentID)
+				execSQL(t, w.Pool, `insert into messages(conversation_id,seq,role,data) values($1,1,'user','[]')`, m.ConversationID)
 			case "panic":
 				w.Models = nil
-			case "disabled member":
-				id := scalar(t, w.Pool, `insert into users(name,status) values('甲','disabled') returning id`)
-				r.UserID = &id
+			case "disabled while waiting":
+				execSQL(t, w.Pool, `update users set status='disabled' where id=$1`, m.UserID)
 			}
-			handled, err := w.execute(t.Context(), r)
-			if err != nil || !handled {
-				t.Fatalf("handled=%v err=%v", handled, err)
-			}
-			assertState(t, w, r, StatusFailed, 1)
-			if msg := notice(t, w.Pool, r.ID); msg == "" || msg != scalar(t, w.Pool, `select user_error from runs where id=$1`, r.ID) || (scenario == "disabled member" && msg != disabledText) {
+			work(t, w, m.ConversationID)
+			id := lastRun(t, w, m.ConversationID)
+			assertState(t, w, id, StatusFailed, 1)
+			if msg := notice(t, w.Pool, id); msg == "" || msg != scalar(t, w.Pool, `select user_error from runs where id=$1`, id) || (scenario == "disabled while waiting" && msg != disabledText) {
 				t.Fatalf("error=%q", msg)
 			}
-			// 不管开始之前还是之后失败，网页上的消息都不再等待。
-			if got := scalar(t, w.Pool, `select data->'item'->>'runId' from live_events where run_id=$1 and data->'item'->>'kind'='user'`, r.ID); got != r.ID {
-				t.Fatalf("message handled by %s", got)
+			if got := outcome(t, w, m.ConversationID); got != "你好:accepted failed" {
+				t.Fatal(got)
 			}
 		})
 	}
 }
 
-func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
-	w, r := queuedRun(t)
-	ctx := t.Context()
-	r.Source = Source{Type: SourceFeishu, MessageID: "om_ask"}
-	if ok, err := w.start(ctx, r); err != nil || !ok {
-		t.Fatalf("start: %v %v", ok, err)
+// 建 run 和接收消息在同一个事务：没建成时消息还在等待，由任务重试。
+func TestFailedStartKeepsTheMessageWaiting(t *testing.T) {
+	w, m := queued(t)
+	execSQL(t, w.Pool, `alter table live_events add constraint reject_run check (type <> 'run')`)
+	if err := w.Work(t.Context(), job(m.ConversationID)); err == nil {
+		t.Fatal("the job should be retried")
 	}
+	if got := outcome(t, w, m.ConversationID); got != "你好:pending" || scalar(t, w.Pool, `select count(*)::text from runs`) != "0" {
+		t.Fatal(got)
+	}
+	if len(w.running) != 0 {
+		t.Fatalf("still registered: %v", w.running)
+	}
+}
+
+func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
+	w, r := started(t)
+	ctx := t.Context()
 	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
 	web.Event(agent.Event{Type: "text", Delta: "完成"}, nil)
 	card := NewFeishuSink(newFakeFeishu(), w.Jobs, r.ID, "om_ask")
@@ -177,7 +139,7 @@ func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
 	if err := w.finish(ctx, r, sink, res, delivered); err == nil {
 		t.Fatal("expected event write failure")
 	}
-	assertState(t, w, r, StatusRunning, 0)
+	assertState(t, w, r.ID, StatusRunning, 0)
 	if got := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and data->'item'->>'kind'='files'`, r.ID); got != "0" || countJobs(t, w.Pool, "feishu_reply") != 0 {
 		t.Fatalf("files=%s, delivery enqueued despite rollback", got)
 	}
@@ -191,7 +153,7 @@ func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
 	if err := w.finish(ctx, r, sink, res, delivered); err == nil {
 		t.Fatal("duplicate finish succeeded")
 	}
-	assertState(t, w, r, StatusSucceeded, 1)
+	assertState(t, w, r.ID, StatusSucceeded, 1)
 	if n := countJobs(t, w.Pool, "feishu_reply"); n != 1 {
 		t.Fatalf("deliveries=%d", n)
 	}
@@ -209,36 +171,37 @@ func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
 }
 
 func TestOneRunningPerConversation(t *testing.T) {
-	w, r := queuedRun(t)
-	if ok, err := w.start(t.Context(), r); err != nil || !ok {
-		t.Fatalf("start: %v %v", ok, err)
-	}
-	_, err := w.Pool.Exec(t.Context(), `insert into runs(conversation_id,agent_id,status,prompt,source) values($1,$2,'running','hi','{}')`, r.ConversationID, r.AgentID)
+	w, r := started(t)
+	_, err := w.Pool.Exec(t.Context(), `insert into runs(conversation_id,agent_id,user_id,status) values($1,$2,$3,'running')`, r.ConversationID, r.AgentID, r.UserID)
 	if !db.UniqueViolation(err) {
 		t.Fatalf("second running run: %v", err)
 	}
 }
 
-func TestInterruptedIsIdempotent(t *testing.T) {
-	w, r := queuedRun(t)
-	if ok, err := w.start(t.Context(), r); err != nil || !ok {
-		t.Fatalf("start: %v %v", ok, err)
-	}
+func TestLeftoverRunEndsOnce(t *testing.T) {
+	w, r := started(t)
+	ctx := t.Context()
 	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (not data ? 'end')`)
-	if err := w.interrupted(t.Context(), r); err == nil {
+	if err := w.endLeftover(ctx, r.ConversationID); err == nil {
 		t.Fatal("expected event write failure")
 	}
-	assertState(t, w, r, StatusRunning, 0)
+	assertState(t, w, r.ID, StatusRunning, 0)
 	execSQL(t, w.Pool, `alter table live_events drop constraint reject_end`)
-	if err := w.interrupted(t.Context(), r); err != nil {
+	// 飞书会话里，机器人用一张新卡片回复原来的提问。
+	execSQL(t, w.Pool, `update user_messages set feishu_message_id='om_ask' where run_id=$1`, r.ID)
+	for range 2 {
+		if err := w.endLeftover(ctx, r.ConversationID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertState(t, w, r.ID, StatusFailed, 1)
+	if args := jobArgs[FeishuReplyArgs](t, w.Pool, "feishu_reply"); args.ReplyTo != "om_ask" || args.CardID != "" || args.Text != errInterrupted.msg {
+		t.Fatalf("args=%+v", args)
+	}
+	if err := w.fail(ctx, r, NewFeishuSink(newFakeFeishu(), w.Jobs, r.ID, "om_ask"), errInterrupted); err != nil {
 		t.Fatal(err)
 	}
-	r.Source.Type = SourceFeishu
-	if err := w.interrupted(t.Context(), r); err != nil {
-		t.Fatal(err)
-	}
-	assertState(t, w, r, StatusFailed, 1)
-	if n := countJobs(t, w.Pool, "feishu_reply"); n != 0 {
-		t.Fatalf("an already failed run enqueued %d deliveries", n)
+	if n := countJobs(t, w.Pool, "feishu_reply"); n != 1 {
+		t.Fatalf("an already failed run enqueued another delivery: %d", n)
 	}
 }

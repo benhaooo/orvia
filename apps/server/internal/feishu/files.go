@@ -14,16 +14,23 @@ import (
 	"strings"
 )
 
+// Attachment 是飞书消息里的一个文件或图片。
 type Attachment struct {
+	// 图片没有文件名，这里为「图片」，下载时再起一个。
+	Name string
+	Resource
+}
+
+// Resource 指明从哪里下载。
+type Resource struct {
 	// 取值：file | image
 	Kind string `json:"kind"`
 	Key  string `json:"key"`
-	Name string `json:"name,omitempty"`
-	// 当附件来自被引用的消息而非当前回复的这条消息时，记录实际携带该附件的 message_id。
-	MessageID string `json:"messageId,omitempty"`
+	// 带着它的那条消息。员工引用别人的文件提问时，不是员工发的这一条。
+	MessageID string `json:"messageId"`
 }
 
-func attachmentOf(msgType, content string) (Attachment, bool) {
+func attachmentOf(messageID, msgType, content string) (Attachment, bool) {
 	var body struct {
 		FileKey  string `json:"file_key"`
 		FileName string `json:"file_name"`
@@ -34,24 +41,22 @@ func attachmentOf(msgType, content string) (Attachment, bool) {
 	}
 	switch {
 	case msgType == "file" && body.FileKey != "":
-		return Attachment{Kind: "file", Key: body.FileKey, Name: body.FileName}, true
+		return Attachment{body.FileName, Resource{"file", body.FileKey, messageID}}, true
 	case msgType == "image" && body.ImageKey != "":
-		return Attachment{Kind: "image", Key: body.ImageKey}, true
+		return Attachment{"图片", Resource{"image", body.ImageKey, messageID}}, true
 	}
 	return Attachment{}, false
 }
 
 const maxDownload = 50 << 20
 
-func (s *Service) Download(ctx context.Context, messageID string, a Attachment) (name string, data []byte, err error) {
+// Download 下载一个附件，返回它的内容和文件名。
+func (s *Service) Download(ctx context.Context, a Attachment) (name string, data []byte, err error) {
 	c, err := s.Client()
 	if err != nil {
 		return "", nil, err
 	}
-	if a.MessageID != "" {
-		messageID = a.MessageID
-	}
-	res, err := c.raw(ctx, http.MethodGet, "/open-apis/im/v1/messages/"+url.PathEscape(messageID)+"/resources/"+url.PathEscape(a.Key),
+	res, err := c.raw(ctx, http.MethodGet, "/open-apis/im/v1/messages/"+url.PathEscape(a.MessageID)+"/resources/"+url.PathEscape(a.Key),
 		url.Values{"type": {a.Kind}}, nil, "")
 	if err != nil {
 		return "", nil, err
@@ -79,7 +84,7 @@ func (s *Service) Download(ctx context.Context, messageID string, a Attachment) 
 		}
 	}
 	name = a.Name
-	if name == "" {
+	if a.Kind == "image" {
 		ext := ".png"
 		switch http.DetectContentType(data) {
 		case "image/jpeg":
@@ -218,8 +223,7 @@ func (s *Service) RepliedAttachment(ctx context.Context, parentID string) (Attac
 		return Attachment{}, false, nil
 	}
 	m := out.Data.Items[0]
-	a, ok := attachmentOf(m.MsgType, m.Body.Content)
-	a.MessageID = parentID
+	a, ok := attachmentOf(parentID, m.MsgType, m.Body.Content)
 	return a, ok, nil
 }
 

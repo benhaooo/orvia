@@ -259,22 +259,16 @@ type PendingAction struct {
 }
 
 type Run struct {
-	ID                string          `json:"id"`
-	ConversationID    string          `json:"conversationId"`
-	AgentID           string          `json:"agentId"`
-	UserID            *string         `json:"userId"`
-	Status            string          `json:"status"`
-	Prompt            string          `json:"prompt"`
-	Source            json.RawMessage `json:"source"`
-	ExternalMessageID *string         `json:"externalMessageId"`
-	Error             *string         `json:"error"`
-	Usage             json.RawMessage `json:"usage"`
-	CreatedAt         time.Time       `json:"createdAt"`
-	StartedAt         *time.Time      `json:"startedAt"`
-	FinishedAt        *time.Time      `json:"finishedAt"`
-	MergedInto        *string         `json:"mergedInto"`
-	MergedAfterSeq    *int32          `json:"mergedAfterSeq"`
-	UserError         *string         `json:"userError"`
+	ID             string          `json:"id"`
+	ConversationID string          `json:"conversationId"`
+	AgentID        string          `json:"agentId"`
+	UserID         string          `json:"userId"`
+	Status         string          `json:"status"`
+	Error          *string         `json:"error"`
+	UserError      *string         `json:"userError"`
+	Usage          json.RawMessage `json:"usage"`
+	StartedAt      time.Time       `json:"startedAt"`
+	FinishedAt     *time.Time      `json:"finishedAt"`
 }
 
 type Sandbox struct {
@@ -321,7 +315,7 @@ type ScheduledTask struct {
 	Timezone       string          `json:"timezone"`
 	Target         json.RawMessage `json:"target"`
 	Enabled        bool            `json:"enabled"`
-	ConversationID *string         `json:"conversationId"`
+	ConversationID string          `json:"conversationId"`
 	LastRunAt      *time.Time      `json:"lastRunAt"`
 	LastStatus     *string         `json:"lastStatus"`
 	CreatedAt      time.Time       `json:"createdAt"`
@@ -364,6 +358,22 @@ type User struct {
 	Role         string    `json:"role"`
 	Email        *string   `json:"email"`
 	PasswordHash *string   `json:"passwordHash"`
+}
+
+type UserMessage struct {
+	ID              string          `json:"id"`
+	ConversationID  string          `json:"conversationId"`
+	UserID          string          `json:"userId"`
+	UserName        string          `json:"userName"`
+	Text            string          `json:"text"`
+	Via             string          `json:"via"`
+	FeishuMessageID *string         `json:"feishuMessageId"`
+	Attachments     json.RawMessage `json:"attachments"`
+	Ui              json.RawMessage `json:"ui"`
+	Status          string          `json:"status"`
+	RunID           *string         `json:"runId"`
+	AfterSeq        *int32          `json:"afterSeq"`
+	CreatedAt       time.Time       `json:"createdAt"`
 }
 
 type WebSession struct {

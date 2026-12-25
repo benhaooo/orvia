@@ -33,9 +33,12 @@ func (q *Queries) ActiveConversation(ctx context.Context, id string) (Conversati
 }
 
 const busyConversations = `-- name: BusyConversations :many
-select distinct conversation_id from runs where conversation_id = any($1::uuid[]) and status in ('queued', 'running')
+select conversation_id from runs where conversation_id = any($1::uuid[]) and status = 'running'
+union
+select conversation_id from user_messages where conversation_id = any($1::uuid[]) and status = 'pending'
 `
 
+// 正在回复，或有消息在等待。
 func (q *Queries) BusyConversations(ctx context.Context, ids []string) ([]string, error) {
 	rows, err := q.db.Query(ctx, busyConversations, ids)
 	if err != nil {
@@ -151,17 +154,6 @@ func (q *Queries) EnsureGroupConversation(ctx context.Context, arg EnsureGroupCo
 	return err
 }
 
-const firstRunPrompt = `-- name: FirstRunPrompt :one
-select prompt from runs where conversation_id = $1 order by created_at, id limit 1
-`
-
-func (q *Queries) FirstRunPrompt(ctx context.Context, conversationID string) (string, error) {
-	row := q.db.QueryRow(ctx, firstRunPrompt, conversationID)
-	var prompt string
-	err := row.Scan(&prompt)
-	return prompt, err
-}
-
 const groupConversations = `-- name: GroupConversations :many
 select id, agent_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where kind = 'feishu_group' and deleted_at is null
 `
@@ -208,22 +200,6 @@ type HasLiveCursorParams struct {
 
 func (q *Queries) HasLiveCursor(ctx context.Context, arg HasLiveCursorParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasLiveCursor, arg.ConversationID, arg.ID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasRunInConversation = `-- name: HasRunInConversation :one
-select exists (select 1 from runs where conversation_id = $1 and user_id = $2)
-`
-
-type HasRunInConversationParams struct {
-	ConversationID string  `json:"conversationId"`
-	UserID         *string `json:"userId"`
-}
-
-func (q *Queries) HasRunInConversation(ctx context.Context, arg HasRunInConversationParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasRunInConversation, arg.ConversationID, arg.UserID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

@@ -11,11 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/riverqueue/river"
-
 	"orvia/internal/agent"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/platform/queue"
 )
 
 const droppedMark = "这张图片已从上下文移除"
@@ -25,7 +22,7 @@ func picture(i int) string {
 }
 
 // 存入一段看过 n 张图的会话历史：seq 1 为提问，第 i 张图（从 0 数）的工具结果 seq 为 2i+3，最后一条为助手回复。
-func seedPictures(t *testing.T, w *Worker, r *run, n int) {
+func seedPictures(t *testing.T, w *Worker, conv string, n int) {
 	t.Helper()
 	q := w.q
 	seq := 0
@@ -35,7 +32,7 @@ func seedPictures(t *testing.T, w *Worker, r *run, n int) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := q.InsertMessage(t.Context(), query.InsertMessageParams{ConversationID: r.ConversationID, Seq: int32(seq), Role: m.Role, Data: data}); err != nil {
+		if err := q.InsertMessage(t.Context(), query.InsertMessageParams{ConversationID: conv, Seq: int32(seq), Role: m.Role, Data: data}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,33 +70,26 @@ func (l *requestLog) last() string {
 }
 
 func TestImagePruneMovesWatermarkAndKeepsMessages(t *testing.T) {
-	w, r := queuedRun(t)
-	seedPictures(t, w, r, 21)
-	stored := scalar(t, w.Pool, `select md5(string_agg(data::text, '|' order by seq)) from messages where conversation_id = $1`, r.ConversationID)
+	w, m := queued(t)
+	seedPictures(t, w, m.ConversationID, 21)
+	stored := scalar(t, w.Pool, `select md5(string_agg(data::text, '|' order by seq)) from messages where conversation_id = $1`, m.ConversationID)
 	var models requestLog
 	addDefaultModel(t, w, models.server(t).URL)
 	execSQL(t, w.Pool, `update models set vision = true`)
 
-	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}); err != nil {
-		t.Fatal(err)
-	}
-	assertState(t, w, r, StatusSucceeded, 1)
+	work(t, w, m.ConversationID)
+	assertState(t, w, lastRun(t, w, m.ConversationID), StatusSucceeded, 1)
 	// 21 张图保留最新 6 张（第 15–20 张），最后清理的是第 14 张，在 seq 31。
-	if got := scalar(t, w.Pool, `select image_pruned_before_seq::text from conversations where id = $1`, r.ConversationID); got != "32" {
+	if got := scalar(t, w.Pool, `select image_pruned_before_seq::text from conversations where id = $1`, m.ConversationID); got != "32" {
 		t.Fatalf("watermark = %s", got)
 	}
-	if got := scalar(t, w.Pool, `select md5(string_agg(data::text, '|' order by seq)) from messages where conversation_id = $1 and seq <= 44`, r.ConversationID); got != stored {
+	if got := scalar(t, w.Pool, `select md5(string_agg(data::text, '|' order by seq)) from messages where conversation_id = $1 and seq <= 44`, m.ConversationID); got != stored {
 		t.Fatal("stored messages were rewritten")
 	}
 	first := models.last()
 
-	next, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: r.ConversationID, AgentID: r.AgentID, Prompt: "继续", Source: []byte(`{"type":"web"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: next.ID}}); err != nil {
-		t.Fatal(err)
-	}
+	ask(t, w, m.ConversationID, m.UserID, "继续")
+	work(t, w, m.ConversationID)
 	body := models.last()
 	if strings.Contains(body, picture(14)) || !strings.Contains(body, picture(15)) || strings.Count(body, droppedMark) != 15 {
 		t.Fatalf("next run sent old pictures: placeholders=%d", strings.Count(body, droppedMark))
@@ -107,35 +97,33 @@ func TestImagePruneMovesWatermarkAndKeepsMessages(t *testing.T) {
 	if strings.Count(first, droppedMark) != 15 || strings.Contains(first, picture(14)) {
 		t.Fatal("the first run did not send trimmed history")
 	}
-	if got := scalar(t, w.Pool, `select image_pruned_before_seq::text from conversations where id = $1`, r.ConversationID); got != "32" {
+	if got := scalar(t, w.Pool, `select image_pruned_before_seq::text from conversations where id = $1`, m.ConversationID); got != "32" {
 		t.Fatalf("watermark moved on the next run: %s", got)
 	}
 }
 
 func TestImagePruneWriteFailureFailsRun(t *testing.T) {
-	w, r := queuedRun(t)
-	seedPictures(t, w, r, 21)
+	w, m := queued(t)
+	seedPictures(t, w, m.ConversationID, 21)
 	var models requestLog
 	addDefaultModel(t, w, models.server(t).URL)
 	execSQL(t, w.Pool, `update models set vision = true`)
 	execSQL(t, w.Pool, `alter table conversations add constraint reject_prune check (image_pruned_before_seq = 0)`)
 
-	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}); err != nil {
-		t.Fatal(err)
-	}
-	assertState(t, w, r, StatusFailed, 1)
+	work(t, w, m.ConversationID)
+	assertState(t, w, lastRun(t, w, m.ConversationID), StatusFailed, 1)
 	if len(models.bodies) != 0 {
 		t.Fatalf("model called %d times", len(models.bodies))
 	}
-	if reason := scalar(t, w.Pool, `select error from runs where id = $1`, r.ID); !strings.Contains(reason, "reject_prune") {
+	if reason := scalar(t, w.Pool, `select error from runs`); !strings.Contains(reason, "reject_prune") {
 		t.Fatalf("run error = %s", reason)
 	}
 }
 
 func TestImageWatermarkOnlyMovesForward(t *testing.T) {
-	w, r := queuedRun(t)
+	w, m := queued(t)
 	advance := func(before int) int64 {
-		n, err := w.q.AdvanceImagePrunedBefore(t.Context(), query.AdvanceImagePrunedBeforeParams{ID: r.ConversationID, BeforeSeq: int32(before)})
+		n, err := w.q.AdvanceImagePrunedBefore(t.Context(), query.AdvanceImagePrunedBeforeParams{ID: m.ConversationID, BeforeSeq: int32(before)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +135,7 @@ func TestImageWatermarkOnlyMovesForward(t *testing.T) {
 	if n := advance(10); n != 1 {
 		t.Fatalf("rows = %d", n)
 	}
-	if got := scalar(t, w.Pool, `select image_pruned_before_seq::text from conversations where id = $1`, r.ConversationID); got != "30" {
+	if got := scalar(t, w.Pool, `select image_pruned_before_seq::text from conversations where id = $1`, m.ConversationID); got != "30" {
 		t.Fatalf("watermark = %s", got)
 	}
 }

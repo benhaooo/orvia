@@ -127,15 +127,13 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
                           上次：{fmtWhen(t.lastRunAt)}
                           {t.lastStatus === "failed" && <span className="ml-1 text-bad">失败</span>}
                         </span>
-                        {t.conversationId && (
-                          <a
-                            href={`/c/${t.conversationId}`}
-                            onClick={linkClick(`/c/${t.conversationId}`)}
-                            className="text-accent hover:underline"
-                          >
-                            运行记录
-                          </a>
-                        )}
+                        <a
+                          href={`/c/${t.conversationId}`}
+                          onClick={linkClick(`/c/${t.conversationId}`)}
+                          className="text-accent hover:underline"
+                        >
+                          运行记录
+                        </a>
                       </div>
                     </div>
                   </div>

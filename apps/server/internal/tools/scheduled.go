@@ -9,6 +9,7 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/tasks"
 )
 
@@ -59,7 +60,7 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			case "me":
 				target = tasks.Target{Type: "feishu_user", AppID: d.Feishu.AppID(), ID: c.FeishuOpenID, Label: c.UserName}
 			case "current_group":
-				if c.Kind != "feishu_group" || c.FeishuChatID == "" {
+				if c.Kind != chat.KindFeishuGroup || c.FeishuChatID == "" {
 					return agent.Result{}, errors.New("当前不在飞书群里，请说明发到哪个群")
 				}
 				label := d.Feishu.ChatName(ctx, c.FeishuChatID)

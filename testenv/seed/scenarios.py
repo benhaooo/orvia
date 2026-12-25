@@ -9,7 +9,7 @@ import sys
 from datetime import datetime
 
 from common import OUT
-from orvia_client import Member, auth_links, collect, wait_run
+from orvia_client import Member, auth_links, collect, wait_reply
 from people import who
 
 RES = OUT / "scenarios"
@@ -52,10 +52,10 @@ def run(key):
     conv = m.api("POST", "/api/conversations", json={"agentId": agents[agent_name]["id"]})
     tries = []
     for attempt in range(3):
-        rid = m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": question})["runId"]
+        message = m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": question})["messageId"]
         confirms = []
-        status, secs = wait_run(rid, m, confirms)
-        res = collect(rid)
+        status, secs = wait_reply(message, m, confirms)
+        res = collect(message)
         res["status"], res["seconds"], res["confirmations"] = status, secs, confirms
         tries.append(res)
         links = auth_links(res)

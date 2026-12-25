@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -16,8 +17,7 @@ import (
 
 // Snapshot 是某一刻的时间线。网页从 Cursor 之后接着接收推送。
 type Snapshot struct {
-	Items []timeline.Item `json:"items"`
-	// 已经开始的 run。
+	Items      []timeline.Item         `json:"items"`
 	Runs       map[string]timeline.Run `json:"runs"`
 	Outputs    []sandbox.LiveOutput    `json:"outputs"`
 	Cursor     int64                   `json:"cursor"`
@@ -28,6 +28,8 @@ type Snapshot struct {
 // 同一次读取的各条查询看到的是同一刻的数据，条目和游标才对得上。
 var consistentRead = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 
+// Timeline 返回一页时间线，按 run 分页：最近的 limit 个，或 before 这个 run 之前的 limit 个。
+// 没有 run 处理的消息按发送时间插在 run 之间，更早的都在最早的一页。
 func (s *Service) Timeline(ctx context.Context, convID string, limit int, before *string) (Snapshot, error) {
 	snap := Snapshot{Items: []timeline.Item{}, Runs: map[string]timeline.Run{}, Outputs: []sandbox.LiveOutput{}}
 	err := pgx.BeginTxFunc(ctx, s.pool, consistentRead, func(tx pgx.Tx) error {
@@ -36,16 +38,21 @@ func (s *Service) Timeline(ctx context.Context, convID string, limit int, before
 		if snap.Cursor, err = q.LatestLiveEventID(ctx, convID); err != nil {
 			return err
 		}
-		roots, err := q.TimelineRoots(ctx, query.TimelineRootsParams{ConversationID: convID, Before: before, PageSize: int32(limit + 1)})
+		page, err := q.TimelineRuns(ctx, query.TimelineRunsParams{ConversationID: convID, Before: before, PageSize: int32(limit + 1)})
 		if err != nil {
 			return err
 		}
-		if len(roots) > limit {
-			roots = roots[:limit]
-			snap.HasMore = true
-			snap.NextBefore = &roots[limit-1].ID
+		var since *time.Time
+		if len(page) > limit {
+			page = page[:limit]
+			oldest := page[limit-1]
+			snap.HasMore, snap.NextBefore, since = true, &oldest.ID, &oldest.StartedAt
 		}
-		records, err := load(ctx, q, convID, roots)
+		unhandled, err := q.UnhandledMessages(ctx, query.UnhandledMessagesParams{ConversationID: convID, Since: since, Before: before})
+		if err != nil {
+			return err
+		}
+		records, err := load(ctx, q, convID, page)
 		if err != nil {
 			return err
 		}
@@ -65,7 +72,20 @@ func (s *Service) Timeline(ctx context.Context, convID string, limit int, before
 				}
 			}
 		}
-		for _, r := range slices.Backward(roots) {
+		addUnhandled := func(sentBefore time.Time) error {
+			for len(unhandled) > 0 && (sentBefore.IsZero() || unhandled[0].CreatedAt.Before(sentBefore)) {
+				item, err := timeline.NewUser(unhandled[0])
+				if err != nil {
+					return err
+				}
+				snap.Items, unhandled = append(snap.Items, item), unhandled[1:]
+			}
+			return nil
+		}
+		for _, r := range slices.Backward(page) {
+			if err := addUnhandled(r.StartedAt); err != nil {
+				return err
+			}
 			items, err := records[r.ID].items()
 			if err != nil {
 				return err
@@ -74,11 +94,9 @@ func (s *Service) Timeline(ctx context.Context, convID string, limit int, before
 				items = timeline.Fill(items, pushes)
 			}
 			snap.Items = append(snap.Items, items...)
-			if r.StartedAt != nil {
-				snap.Runs[r.ID] = timeline.NewRun(r)
-			}
+			snap.Runs[r.ID] = timeline.NewRun(r)
 		}
-		return nil
+		return addUnhandled(time.Time{})
 	})
 	return snap, err
 }
@@ -97,20 +115,20 @@ func livePushes(ctx context.Context, q *query.Queries, r query.Run) ([]timeline.
 	return out, nil
 }
 
-func load(ctx context.Context, q *query.Queries, convID string, roots []query.Run) (map[string]*record, error) {
-	byRun := make(map[string]*record, len(roots))
+func load(ctx context.Context, q *query.Queries, convID string, page []query.Run) (map[string]*record, error) {
+	byRun := make(map[string]*record, len(page))
 	p := query.TimelineMessagesParams{ConversationID: convID}
-	for _, r := range roots {
+	for _, r := range page {
 		p.Ids = append(p.Ids, r.ID)
 		byRun[r.ID] = &record{run: r}
 	}
-	merged, err := q.TimelineMerged(ctx, query.TimelineMergedParams(p))
+	asked, err := q.MessagesOfRuns(ctx, p.Ids)
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range merged {
-		rec := byRun[*r.MergedInto]
-		rec.merged = append(rec.merged, r)
+	for _, m := range asked {
+		rec := byRun[*m.RunID]
+		rec.asked = append(rec.asked, m)
 	}
 	messages, err := q.TimelineMessages(ctx, p)
 	if err != nil {

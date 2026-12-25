@@ -54,13 +54,22 @@ export function apply(t: Timeline, push: Push): Timeline {
   return next;
 }
 
+/**
+ * 放入新的一项：放在它那个 run 的最后一项后面。回复途中，别人的消息可能已经排在后面等待，或者取消了。
+ * 这个 run 还没有内容，或者它不属于任何 run 时，放到末尾。
+ */
+function insert(items: Item[], item: Item): Item[] {
+  const i = item.runId ? items.findLastIndex((x) => x.runId === item.runId) : -1;
+  return i < 0 ? [...items, item] : items.toSpliced(i + 1, 0, item);
+}
+
 const isDone = (it: Item) => "done" in it && it.done;
 
 function put(items: Item[], item: Item, move = false): Item[] {
   const i = items.findLastIndex((x) => x.key === item.key);
-  if (i < 0) return [...items, item];
+  if (i < 0) return insert(items, item);
   if (isDone(items[i]) && !isDone(item)) return items;
-  return move ? [...items.toSpliced(i, 1), item] : items.with(i, item);
+  return move ? insert(items.toSpliced(i, 1), item) : items.with(i, item);
 }
 
 function append(
@@ -68,13 +77,13 @@ function append(
   { key, runId, delta }: { key: string; runId: string; delta: string },
 ): Item[] {
   const i = items.findLastIndex((x) => x.key === key);
-  if (i < 0) return [...items, { kind: "assistant", key, runId, text: delta, done: false }];
+  if (i < 0) return insert(items, { kind: "assistant", key, runId, text: delta, done: false });
   const it = items[i];
   if (it.kind !== "assistant" || it.done) return items;
   return items.with(i, { ...it, text: it.text + delta });
 }
 
-export const isRunning = (r: Run | undefined) => !!r?.start && !r.end;
+export const isRunning = (r: Run | undefined) => !!r && !r.end;
 
 export const anyRunning = (t: Timeline) => Object.values(t.runs).some(isRunning);
 

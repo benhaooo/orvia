@@ -115,7 +115,7 @@ create table feishu_connection (
 create table conversations (
     id uuid primary key default gen_random_uuid(),
     agent_id uuid not null references agents(id),
-    -- web | feishu_p2p | feishu_group | scheduled
+    -- 入口：web | feishu_p2p | feishu_group | scheduled
     kind text not null,
     -- 飞书会话的 chat_id；其他会话为 null。
     external_id text,
@@ -130,33 +130,57 @@ create table conversations (
 create unique index conversations_external on conversations (external_id);
 create index conversations_user on conversations (user_id, updated_at);
 
+-- 智能体的一次执行：处理一名成员的一条或几条消息，到给出回复为止。
 create table runs (
     id uuid primary key default gen_random_uuid(),
     conversation_id uuid not null references conversations(id),
     agent_id uuid not null references agents(id),
-    user_id uuid references users(id),
-    -- queued | running | succeeded | failed | aborted | merged
-    status text not null default 'queued',
-    prompt text not null,
-    source jsonb,
-    -- 飞书事件重投会带相同的 message_id，靠唯一约束去重。
-    external_message_id text unique,
+    user_id uuid not null references users(id),
+    -- running | succeeded | failed | aborted
+    status text not null,
+    -- 内部错误，只给管理员排查。
     error text,
+    -- 员工看到的失败提示。
+    user_error text,
     usage jsonb,
-    created_at timestamptz not null default now(),
-    started_at timestamptz,
-    finished_at timestamptz,
-    -- 合并消息：回复进行中同一成员发来的新消息并入该 run，status 记为 merged。
-    merged_into uuid references runs(id) on delete set null,
-    -- 并入时 lead run 已写到的消息 seq，时间线按它排列合并消息。
-    merged_after_seq integer,
-    user_error text
+    started_at timestamptz not null default now(),
+    finished_at timestamptz
 );
-create index runs_conversation on runs (conversation_id, created_at);
+create index runs_conversation on runs (conversation_id, started_at, id);
 create unique index runs_one_running_per_conversation on runs (conversation_id) where status = 'running';
-create index runs_merged_into on runs (merged_into) where merged_into is not null;
-create index runs_timeline on runs (conversation_id, created_at, id) where merged_into is null;
 
+-- 员工消息：员工说的每一句话。先等待，再由 worker 交给一个 run 处理。发给模型的内容在 messages 里。
+-- 和 runs、messages 一样，是会话历史的一部分，长期保留，不清理。
+create table user_messages (
+    id uuid primary key default gen_random_uuid(),
+    conversation_id uuid not null references conversations(id),
+    -- 定时任务触发时，由系统替创建人写一条。
+    user_id uuid not null references users(id),
+    -- 发言时的姓名，改名后历史消息不变。
+    user_name text not null,
+    -- 员工写的原文。只发了附件时为空字符串。
+    text text not null,
+    -- web | feishu | schedule
+    via text not null,
+    -- 这句话在飞书里的消息 ID：机器人回复它，重复投递时靠它去重。
+    feishu_message_id text unique,
+    -- [{fileId, name, size, feishu: {kind, key, messageId}}]。只有飞书附件带 feishu，下载后才有 fileId 和 size。
+    attachments jsonb not null default '[]',
+    -- 员工在图形控件上改过的值：[{values, shown}]。只给模型看。
+    ui jsonb not null default '[]',
+    -- pending | accepted | cancelled | unsupported
+    status text not null default 'pending',
+    -- 处理它的 run。
+    run_id uuid references runs(id),
+    -- 交给 run 时，messages 已写到的 seq。时间线按它排位置。
+    after_seq integer,
+    created_at timestamptz not null default now(),
+    constraint user_messages_run check (num_nulls(run_id, after_seq) = case status when 'accepted' then 0 else 2 end)
+);
+create index user_messages_conversation on user_messages (conversation_id, created_at, id);
+create index user_messages_run_id on user_messages (run_id);
+
+-- 对话记录：发给模型的内容，和模型、工具返回的内容。员工的原话在 user_messages 里。
 -- 只追加，不改写：清理旧图片靠 conversations.image_pruned_before_seq。
 create table messages (
     id uuid primary key default gen_random_uuid(),
@@ -264,7 +288,8 @@ create table scheduled_tasks (
     timezone text not null default 'Asia/Shanghai',
     target jsonb not null,
     enabled boolean not null default true,
-    conversation_id uuid references conversations(id),
+    -- 每个任务有自己的会话，触发记录都在里面。
+    conversation_id uuid not null unique references conversations(id),
     last_run_at timestamptz,
     last_status text,
     created_at timestamptz not null default now(),

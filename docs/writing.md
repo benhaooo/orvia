@@ -78,12 +78,14 @@
 | 默认模型 | 未选模型的智能体与后台任务使用的模型（只有一个） | `models.is_default` | 全局模型 |
 | 形象 | 智能体的像素角色 | `agents.persona` | 头像 |
 | 飞书应用 | 企业在飞书开放平台建的应用，最多接入一个；同时指定回复飞书消息的智能体 | `feishu_app` | 渠道 |
-| 入口 | 消息来源：网页、飞书私聊、飞书群聊、定时任务 | `runs.EntryOf`、`source.type` | 来源、渠道 |
+| 入口 | 会话从哪里来：网页、飞书私聊、飞书群聊、定时任务 | `conversations.kind`、`chat.Kind` | 来源、渠道 |
 | 会话 | 一段对话及其历史 | `conversations` | 聊天 |
 | 私聊、群聊 | 飞书两种会话 | `feishu_p2p`、`feishu_group` | 单聊（飞书权限原文除外） |
-| run | 智能体处理消息的一次过程（技术文字） | `runs` | 运行、任务、执行 |
+| 员工消息 | 员工说的一句话，包括定时任务替创建人发的 | `user_messages` | — |
+| 对话记录 | 发给模型的内容，和模型、工具返回的内容 | `messages` | — |
+| run | 智能体处理员工消息的一次过程（技术文字） | `runs` | 运行、任务、执行 |
 | 回复 | run 在界面和产品文字中的名字 | — | — |
-| 合并消息 | 回复进行中同一成员新消息并入当前 run | `status = 'merged'` | 吸纳 |
+| 合并消息 | 回复进行中同一成员发来的新消息，交给当前 run 一起处理 | `Worker.acceptMore` | 吸纳 |
 | 步数 | 一次 run 调用模型的次数上限 | `agents.max_turns` | 轮数、轮次 |
 | 整理上下文 | 把较早对话写成摘要，保留最近几轮原文 | `role = 'compaction'` | 压缩（指上下文时） |
 | 时间线 | 按顺序展示会话消息、工具、确认和成品的记录 | `timeline`、`/timeline` | — |
@@ -105,10 +107,10 @@
 | 可视化表达 | 回复里帮助理解的图形、图表和控件 | `tools.Visuals`、`features/visuals` | 交互界面、卡片、小程序 |
 | 沙箱 | 电脑背后的隔离环境（技术文字） | `sandboxes` | 容器、虚拟机 |
 | 规格 | 管理员为沙箱模板起名后的选项 | `sandbox` 设置中的 specs | 套餐 |
-| 附件 | 员工发来的文件 | `files.source = 'input'`、`inputs/` | 输入文件 |
+| 附件 | 员工发来的文件 | `user_messages.attachments`、`files.source = 'input'`、`inputs/` | 输入文件 |
 | 成品 | 智能体在 `outputs/` 中生成的文件 | `files.source = 'output'` | 产物、输出文件 |
 | 文件库 | 存附件和成品的表 | `files` | — |
-| 定时任务 | 按时间表自动发起的 run | `scheduled_tasks` | 计划任务、cron 任务 |
+| 定时任务 | 按时间表自动触发的任务 | `scheduled_tasks` | 计划任务、cron 任务 |
 | 全景 | 管理后台的资源和活动图 | `atlas` | — |
 
 ### 部署

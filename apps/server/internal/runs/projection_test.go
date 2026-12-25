@@ -9,34 +9,23 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/riverqueue/river"
-
 	"orvia/internal/agent"
 	"orvia/internal/files"
-	"orvia/internal/platform/db/query"
-	"orvia/internal/platform/queue"
 	"orvia/internal/platform/tooldesc"
 )
 
-func TestWorkerPersistsMergeAnchorsDespiteLiveWriteFailure(t *testing.T) {
-	w, r := queuedRun(t)
-	user := scalar(t, w.Pool, `insert into users(name) values('小王') returning id`)
-	execSQL(t, w.Pool, "update runs set user_id=$1 where id=$2", user, r.ID)
-	insert := func() string {
-		row, err := w.q.InsertRun(t.Context(), query.InsertRunParams{ConversationID: r.ConversationID, AgentID: r.AgentID, UserID: &user, Prompt: "补充", Source: []byte(`{"type":"web"}`)})
-		if err != nil {
-			t.Error(err)
-		}
-		return row.ID
-	}
-	early := insert()
+func TestAcceptedMessagesRememberTheirPlace(t *testing.T) {
+	w, m := queued(t)
+	conv := m.ConversationID
+	early := ask(t, w, conv, m.UserID, "补充")
+	// 推送写不进去，不影响消息的位置。
 	execSQL(t, w.Pool, `alter table live_events add constraint reject_text check (type <> 'text')`)
 	var calls atomic.Int32
 	middle := make(chan string, 1)
 	model := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/event-stream")
 		if calls.Add(1) == 1 {
-			middle <- insert()
+			middle <- ask(t, w, conv, m.UserID, "再补充").ID
 			_, _ = fmt.Fprint(rw, "data: "+`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"current_time","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
 			return
 		}
@@ -44,29 +33,34 @@ func TestWorkerPersistsMergeAnchorsDespiteLiveWriteFailure(t *testing.T) {
 	}))
 	defer model.Close()
 	addDefaultModel(t, w, model.URL)
-	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}); err != nil {
-		t.Fatal(err)
-	}
-	assertState(t, w, r, StatusSucceeded, 1)
+	work(t, w, conv)
+	id := lastRun(t, w, conv)
+	assertState(t, w, id, StatusSucceeded, 1)
 	if calls.Load() != 2 {
 		t.Fatal(calls.Load())
 	}
-	for id, want := range map[string]string{early: "0", <-middle: "3"} {
-		if got := scalar(t, w.Pool, "select merged_after_seq::text from runs where id=$1 and merged_into=$2", id, r.ID); got != want {
-			t.Fatalf("anchor=%s want=%s", got, want)
+	for message, want := range map[string]string{m.ID: "0", early.ID: "0", <-middle: "3"} {
+		if got := scalar(t, w.Pool, "select after_seq::text from user_messages where id=$1 and run_id=$2", message, id); got != want {
+			t.Fatalf("after_seq=%s want=%s", got, want)
 		}
 	}
-	if got := scalar(t, w.Pool, "select count(*)::text from audit_logs where run_id=$1 and tool='current_time'", r.ID); got != "1" {
+	if got := scalar(t, w.Pool, "select count(*)::text from audit_logs where run_id=$1 and tool='current_time'", id); got != "1" {
 		t.Fatal(got)
 	}
-	if got := scalar(t, w.Pool, "select data->'content'->0->>'text' from messages where run_id=$1 and seq=5", r.ID); got != "完成" {
+	if got := scalar(t, w.Pool, "select data->'content'->0->>'text' from messages where run_id=$1 and seq=5", id); got != "完成" {
 		t.Fatal(got)
+	}
+	// 下一次 run 从对话记录的末尾接着排。
+	next := ask(t, w, conv, m.UserID, "继续")
+	begin(t, w, conv)
+	if got := scalar(t, w.Pool, "select after_seq::text from user_messages where id=$1", next.ID); got != "5" {
+		t.Fatalf("after_seq=%s", got)
 	}
 }
 
-// 并入的消息在自己的事务里推送。推送还排着队时，要先等它们写完，否则消息会出现在前面的文字和工具之前。
+// 途中接收的消息在自己的事务里推送。推送还排着队时，要先等它们写完，否则消息会出现在前面的文字和工具之前。
 func TestFlushWaitsForEarlierPushes(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	ctx := t.Context()
 	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
 	describe := func(string) ToolInfo { return ToolInfo{} }
@@ -77,7 +71,7 @@ func TestFlushWaitsForEarlierPushes(t *testing.T) {
 	if err := web.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := scalar(t, w.Pool, "select string_agg(type, ' ' order by id) from live_events where run_id=$1", r.ID); got != "text put text put text put text put text put" {
+	if got := scalar(t, w.Pool, "select string_agg(type, ' ' order by id) from live_events where run_id=$1", r.ID); got != "put run text put text put text put text put text put" {
 		t.Fatal(got)
 	}
 	if err := web.Drain(ctx); err != nil {
@@ -89,7 +83,7 @@ func TestFlushWaitsForEarlierPushes(t *testing.T) {
 }
 
 func TestToolSnapshotAndAuditTransaction(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	name := "当时的名称"
 	describe := func(string) ToolInfo { return ToolInfo{Label: name, Desc: tooldesc.Desc{Kind: "read", Summary: "q"}} }
 	m := agent.Message{Seq: 1, Role: agent.RoleAssistant, Content: agent.Content{{Type: "toolCall", Name: "c__tool", ID: "call", Arguments: map[string]any{"q": "问题"}}}}
@@ -123,7 +117,7 @@ func TestToolSnapshotAndAuditTransaction(t *testing.T) {
 }
 
 func TestServerSearchIsAudited(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	describe := func(string) ToolInfo {
 		return ToolInfo{Label: "联网搜索", Desc: tooldesc.Desc{Kind: "read", Summary: "query"}}
 	}
@@ -145,13 +139,10 @@ func TestServerSearchIsAudited(t *testing.T) {
 
 // 回归：以前运行失败或被中止时，模型已经用 present_files 交付的文件也不发。
 func TestFailedRunStillDeliversPresentedFiles(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	f, _, err := files.New(w.Pool, nil).SaveOutput(t.Context(), files.Scope{ConversationID: r.ConversationID, RunID: r.ID}, "outputs/report.xlsx", []byte("x"), true)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if ok, err := w.start(t.Context(), r); err != nil || !ok {
-		t.Fatal(ok, err)
 	}
 	if err := w.finish(t.Context(), r, NewWebSink(w.Pool, r.ConversationID, r.ID), agent.RunResult{Error: "model failed"}, []files.File{f}); err != nil {
 		t.Fatal(err)
@@ -162,33 +153,21 @@ func TestFailedRunStillDeliversPresentedFiles(t *testing.T) {
 }
 
 func TestDeliveryOfSameFileInTwoRuns(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	service := files.New(w.Pool, nil)
-	scope := files.Scope{ConversationID: r.ConversationID, RunID: r.ID}
-	first, _, err := service.SaveOutput(t.Context(), scope, "outputs/report.txt", []byte("report"), true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deliver := func(r *run, f files.File) {
+	deliver := func(r *run) {
 		t.Helper()
-		if ok, err := w.start(t.Context(), r); err != nil || !ok {
-			t.Fatal(ok, err)
+		f, _, err := service.SaveOutput(t.Context(), files.Scope{ConversationID: r.ConversationID, RunID: r.ID}, "outputs/report.txt", []byte("report"), true)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if err := w.finish(t.Context(), r, NewWebSink(w.Pool, r.ConversationID, r.ID), agent.RunResult{}, []files.File{f}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	deliver(r, first)
-	row, err := w.q.InsertRun(t.Context(), query.InsertRunParams{AgentID: r.AgentID, ConversationID: r.ConversationID, Prompt: "再发一次", Source: []byte(`{"type":"web"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	scope.RunID = row.ID
-	second, _, err := service.SaveOutput(t.Context(), scope, "outputs/report.txt", []byte("report"), true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deliver(newRun(row), second)
+	deliver(r)
+	ask(t, w, r.ConversationID, r.UserID, "再发一次")
+	deliver(begin(t, w, r.ConversationID))
 	if got := scalar(t, w.Pool, "select count(distinct run_id)::text from files where delivered"); got != "2" {
 		t.Fatal(got)
 	}

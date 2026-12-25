@@ -252,3 +252,24 @@
 - 第 4 步：`unsupported` 的消息现在仍显示在历史里（`runId` 为 null），由 `record.messageOnly` 生成。
 - 第 7 步：`timeline.Tool` 去掉 `args`；`ToolMeta` 缺失时现在显示为空，不再查工具表，可以改为必填。
 - 第 8 步：卡片的位置由 `timeline.AnchorConfirm` 决定。推送时卡片总在末尾，历史里的位置要和它一致。
+
+### 第 4 步：员工消息单独一张表（已完成）
+
+和本文的出入：
+
+- **`user_messages` 多一列 `user_name`**，存发言时的姓名。原来存在 `runs.source` 里，成员改名后历史不变，这个行为保留。
+- **`runs` 只留 `started_at`，删掉 `created_at`**。run 建好就开始执行，两个时间总是相同。
+- **没能建成 run 时，消息继续等待，由任务重试**。以前会直接记为失败，因为消息和 run 是同一行。
+- **执行任务不再限制只试 2 次**，用 River 的默认值。重试是安全的：已经开始的 run 不会再执行，只会被标为中断。
+- **`Worker.Recover` 也给有等待消息的会话投递任务**，不只是停在 `running` 的。任务被丢弃或迟迟没有重新派发时，重启就能接上。
+- **推送的规则改了一条**：新的一项放在它那个 run 的最后一项后面，不再一律放到末尾。群聊里别人等待或取消的消息不会夹在回复中间，推送和快照的列表才能逐项相同。`blocks.ts` 里对应的调整随之删掉。
+- **引用别人的文件提问、又没写字时**，给模型的说明统一为「（发来了文件：…）」。以前另有「请看我回复的这个文件」「发来了一张图片」两种写法。网页上不再显示这类说明，改为显示附件的名字。
+- **`timeline.Fill` 的插入位置只前进不后退**（第 3 步的问题）。以前并发的工具里有一个要确认时，刷新后，正在写的文字会排到后面的工具之前。
+- 接口里的 `bySource`、审计的 `source` 改名为 `byEntry`、`entry`，取值就是会话的 `kind`。
+
+后面的步骤要注意：
+
+- 会话入口、消息的来源和状态、附件和控件值的结构都在 `internal/chat`。附件里飞书的下载位置由 `runs` 包自己的 `attachment` 读写，不进 `chat`，也不发给网页。
+- 第 5 步：任务由会话反查（`tasks.Service.OfConversation`）。`runs.taskInfo` 里的创建人就是 run 的发起人，拆 `Sink` 时可以合并。`last_run_at`、`last_status` 可以从 `runs` 按 `conversation_id` 取最近一行，索引 `runs_conversation` 已经够用。
+- 第 8 步：`via = 'authorization'` 加到 `chat.Via`。补消息和发消息一样，要在同一事务里写入 `user_messages`、推送、投递任务（见 `runs.Enqueuer.wait` 和 `tasks.Service.trigger`）。
+- 第 8 步：机器人回复的对象由 `Worker.platformSink` 从 run 的第一条消息取。没有飞书消息 ID 的补充消息，要改为取被中断的那次提问。

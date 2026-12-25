@@ -82,6 +82,12 @@ func TestFill(t *testing.T) {
 			"tool-r-a tool-r-compact-1 saved",
 		},
 		{"还没开始的工具不放", []Item{saved, call("a"), call("b")}, []Push{Put{Item: saved}, Put{Item: call("a")}}, "saved tool-r-a"},
+		{
+			"卡片在数据库里的位置靠前时，还没存库的文字仍排在最后",
+			[]Item{call("a").Finished(true, "", 1), card, call("b").Finished(true, "", 1)},
+			[]Push{Put{Item: call("a")}, Put{Item: call("b")}, Put{Item: card}, Text{"new", "r", "新内容"}},
+			"tool-r-a confirm-1 tool-r-b new",
+		},
 		{"推送还没写完时，已经开始的工具照样放", []Item{call("a").Finished(true, "", 1), call("b"), card, call("c")}, nil, "tool-r-a tool-r-b confirm-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

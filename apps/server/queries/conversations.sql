@@ -12,9 +12,6 @@ order by updated_at desc limit 200;
 -- name: GroupConversations :many
 select * from conversations where kind = 'feishu_group' and deleted_at is null;
 
--- name: HasRunInConversation :one
-select exists (select 1 from runs where conversation_id = $1 and user_id = $2);
-
 -- name: EnsureGroupConversation :exec
 -- 将 updated_at 设为 epoch（1970-01-01），使尚未产生对话的群排在有活跃记录的群之后。
 insert into conversations (agent_id, kind, external_id, title, updated_at)
@@ -35,9 +32,6 @@ select id from conversations where id = $1 and user_id = $2 and kind = 'web' and
 -- name: SetConversationTitle :exec
 update conversations set title = $2 where id = $1;
 
--- name: FirstRunPrompt :one
-select prompt from runs where conversation_id = $1 order by created_at, id limit 1;
-
 -- name: ReplaceDraftTitle :execrows
 -- 只替换发第一条消息时写入的截取标题；员工期间改过名或删了对话则不动。
 update conversations set title = @title
@@ -50,7 +44,10 @@ update conversations set updated_at = now() where id = $1;
 update conversations set deleted_at = now() where id = $1;
 
 -- name: BusyConversations :many
-select distinct conversation_id from runs where conversation_id = any(@ids::uuid[]) and status in ('queued', 'running');
+-- 正在回复，或有消息在等待。
+select conversation_id from runs where conversation_id = any(@ids::uuid[]) and status = 'running'
+union
+select conversation_id from user_messages where conversation_id = any(@ids::uuid[]) and status = 'pending';
 
 -- name: InsertPush :exec
 insert into live_events (conversation_id, run_id, type, data) values ($1, $2, $3, $4);

@@ -1,11 +1,14 @@
 package runs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +21,16 @@ import (
 	"orvia/internal/platform/notify"
 	"orvia/internal/timeline"
 )
+
+// run 是一个 run，和处理它要用的会话、消息。
+type run struct {
+	query.Run
+	conv query.Conversation
+	// 开始时交给它的消息，至少有一条。机器人回复其中第一条。
+	messages []query.UserMessage
+	// 定时任务的 run 才有。
+	task *taskInfo
+}
 
 const DefaultUserError = "这次回复失败了，请稍后再试。"
 
@@ -74,7 +87,7 @@ func (w *Worker) activity(ctx context.Context, r *run, data map[string]any) {
 func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, describe Describe) error {
 	var userID *string
 	if m.Role == agent.RoleUser {
-		userID = r.UserID
+		userID = &r.UserID
 	}
 	var audits []query.InsertAuditParams
 	audit := func(tool string, argsOf map[string]any, output string, isError bool, ms *int32) error {
@@ -84,7 +97,7 @@ func (w *Worker) recordMessage(ctx context.Context, r *run, m agent.Message, des
 		}
 		out := []rune(output)
 		text := string(out[:min(len(out), 20_000)])
-		audits = append(audits, query.InsertAuditParams{RunID: &r.ID, UserID: r.UserID, AgentID: &r.AgentID, Tool: tool, Args: args, Output: &text, IsError: isError, DurationMs: ms})
+		audits = append(audits, query.InsertAuditParams{RunID: &r.ID, UserID: &r.UserID, AgentID: &r.AgentID, Tool: tool, Args: args, Output: &text, IsError: isError, DurationMs: ms})
 		return nil
 	}
 	switch m.Role {
@@ -144,45 +157,125 @@ func (r *run) emit(ctx context.Context, tx pgx.Tx, pushes ...timeline.Push) erro
 	return timeline.Emit(ctx, tx, r.ConversationID, &r.ID, pushes...)
 }
 
-// start 返回 false 表示这个 run 已不再排队。
-func (w *Worker) start(ctx context.Context, r *run) (bool, error) {
+// start 开始处理会话里最早的等待消息：建一个 run，连同这名成员等待的其他消息一起交给它。没有等待的消息时返回 nil。
+func (w *Worker) start(ctx context.Context, convID, runID string) (*run, error) {
+	// 不随停止取消：事务刚提交、这里还没收到结果时，停止的通知可能已经到了。
+	ctx = context.WithoutCancel(ctx)
+	var r *run
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		if err := q.LockConversationRow(ctx, r.ConversationID); err != nil {
-			return err
-		}
-		row, err := q.StartRun(ctx, r.ID)
+		conv, err := q.LockConversation(ctx, convID)
 		if err != nil {
 			return err
 		}
-		if err := timeline.EmitUser(ctx, tx, row, "", &row.ID); err != nil {
+		first, err := q.NextMessage(ctx, convID)
+		if db.NoRows(err) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
+		row, err := q.StartRun(ctx, query.StartRunParams{ID: runID, ConversationID: convID, AgentID: conv.AgentID, UserID: first.UserID})
+		if err != nil {
+			return err
+		}
+		list, err := accept(ctx, tx, row, &first.ID)
+		if err != nil {
+			return err
+		}
+		r = &run{Run: row, conv: conv, messages: list}
 		return r.emit(ctx, tx, timeline.NewRun(row))
 	})
-	if db.NoRows(err) {
-		return false, nil
-	}
-	return err == nil, err
+	return r, err
 }
 
-// sink 可以为 nil（失败时还没有输出端，或网页来源被中断）。
-func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause, message string) (bool, error) {
+// accept 把 r 的成员在会话里等待的消息都交给 r。要先锁住会话那一行，和停止一个接一个进行。
+// first 是 r 要处理的第一条消息，回复途中追加时为 nil。
+func accept(ctx context.Context, tx pgx.Tx, r query.Run, first *string) ([]query.UserMessage, error) {
+	list, err := query.New(tx).AcceptMessages(ctx, query.AcceptMessagesParams{RunID: r.ID, ConversationID: r.ConversationID, UserID: r.UserID, First: first})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(list, func(a, b query.UserMessage) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+	for _, m := range list {
+		if err := timeline.EmitUser(ctx, tx, m, true); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
+}
+
+// acceptMore 接收回复途中同一成员新发来的消息。
+func (w *Worker) acceptMore(ctx context.Context, r *run) []query.UserMessage {
+	// 停止期间不再接收：run 可能马上被打断，等待的消息重启后照常处理。定时任务每次触发单独执行，也不接收。
+	if w.stopping.Load() || r.task != nil {
+		return nil
+	}
+	var list []query.UserMessage
+	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
+		if _, err := query.New(tx).LockConversation(ctx, r.ConversationID); err != nil {
+			return err
+		}
+		var err error
+		list, err = accept(ctx, tx, r.Run, nil)
+		return err
+	})
+	if err != nil {
+		slog.Warn("accept new messages", "run", r.ID, "err", err)
+		return nil
+	}
+	return list
+}
+
+// endLeftover 结束上次异常退出时留下的 run：已经拿到会话锁，说明没有进程在执行它。
+func (w *Worker) endLeftover(ctx context.Context, convID string) error {
+	row, err := w.q.RunningRun(ctx, convID)
+	if db.NoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	r := &run{Run: row}
+	if r.conv, err = w.q.Conversation(ctx, convID); err != nil {
+		return err
+	}
+	if r.messages, err = w.q.MessagesOfRuns(ctx, []string{r.ID}); err != nil {
+		return err
+	}
+	if r.task, err = w.taskInfo(ctx, r.conv); err != nil {
+		return err
+	}
+	// 原执行的占位卡片 id 只在内存里，随进程丢了：飞书来源会另回一张卡片。
+	return w.fail(ctx, r, w.platformSink(r), errInterrupted)
+}
+
+// fail 把 run 标为失败，并告诉员工原因；run 已经结束时什么都不做。
+// sink 可以为 nil：网页来源的 run 被中断后，没有别的输出端。
+func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause error) error {
+	slog.Error("run failed", "run", r.ID, "err", cause)
+	reason, message := cause.Error(), DefaultUserError
+	if u, ok := models.IsUnavailable(cause); ok {
+		message = u.Msg
+	} else if u, ok := errors.AsType[*userError](cause); ok {
+		message = u.msg
+	}
+	if sink != nil {
+		if err := sink.Drain(ctx); err != nil {
+			slog.Error("drain sink", "run", r.ID, "err", err)
+		}
+	}
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
 		// 先锁会话再改 run，和停止的顺序一样，否则两边会互相等待。
 		if err := q.TouchConversation(ctx, r.ConversationID); err != nil {
 			return err
 		}
-		row, err := q.FailRun(ctx, query.FailRunParams{ID: r.ID, Error: &cause, UserError: &message})
+		row, err := q.FailRun(ctx, query.FailRunParams{ID: r.ID, Error: &reason, UserError: &message})
 		if err != nil {
 			return err
-		}
-		if row.StartedAt == nil {
-			// 还没开始就失败了：消息不再等待。
-			if err := timeline.EmitUser(ctx, tx, row, "", &row.ID); err != nil {
-				return err
-			}
 		}
 		if err := r.emit(ctx, tx, timeline.Put{Item: timeline.NewFailed(r.ID, message)}, timeline.NewRun(row)); err != nil {
 			return err
@@ -193,39 +286,13 @@ func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause, message str
 		return sink.Finish(ctx, tx, End{Error: message})
 	})
 	if db.NoRows(err) {
-		return false, nil
+		return nil
 	}
-	return err == nil, err
-}
-
-func (w *Worker) failEarly(ctx context.Context, r *run, sink Sink, cause error) error {
-	slog.Error("run failed", "run", r.ID, "err", cause)
-	msg := DefaultUserError
-	if u, ok := models.IsUnavailable(cause); ok {
-		msg = u.Msg
-	} else if u, ok := errors.AsType[*userError](cause); ok {
-		msg = u.msg
-	}
-	if sink != nil {
-		if err := sink.Drain(ctx); err != nil {
-			slog.Error("drain sink", "run", r.ID, "err", err)
-		}
-	}
-	changed, err := w.fail(ctx, r, sink, cause.Error(), msg)
-	if err != nil || !changed {
+	if err != nil {
 		return err
 	}
 	w.done(ctx, r, StatusFailed)
 	return nil
-}
-
-func (w *Worker) interrupted(ctx context.Context, r *run) error {
-	var task *taskInfo
-	if r.Source.Type == SourceScheduled {
-		task = w.taskInfo(ctx, r.Source.TaskID)
-	}
-	// 原执行的占位卡片 id 只在内存里，随进程丢了：飞书来源会另回一张卡片。
-	return w.failEarly(ctx, r, w.platformSink(r, task), errInterrupted)
 }
 
 func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunResult, delivered []files.File) error {
@@ -242,7 +309,7 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 		slog.Error("run failed", "run", r.ID, "err", res.Error)
 	}
 	if err := sink.Drain(ctx); err != nil {
-		return w.failEarly(ctx, r, sink, err)
+		return w.fail(ctx, r, sink, err)
 	}
 	usage, err := json.Marshal(res.Usage)
 	if err != nil {

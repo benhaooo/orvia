@@ -86,7 +86,7 @@ type Overview struct {
 	ByAgent     json.RawMessage `json:"byAgent"`
 	ByUser      json.RawMessage `json:"byUser"`
 	ByTool      []ToolStat      `json:"byTool"`
-	BySource    json.RawMessage `json:"bySource"`
+	ByEntry     json.RawMessage `json:"byEntry"`
 	ByConnector json.RawMessage `json:"byConnector"`
 }
 
@@ -113,7 +113,7 @@ func (s *Service) Overview(ctx context.Context, days int) (*Overview, error) {
 	if o.ByTool, err = s.ToolStats(ctx, days); err != nil {
 		return nil, err
 	}
-	if o.BySource, err = s.q.OverviewBySource(ctx, int32(days)); err != nil {
+	if o.ByEntry, err = s.q.OverviewByEntry(ctx, int32(days)); err != nil {
 		return nil, err
 	}
 	if o.ByConnector, err = s.q.OverviewConnectors(ctx, int32(days)); err != nil {

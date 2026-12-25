@@ -114,7 +114,7 @@ type CreateTaskParams struct {
 	Cron           string          `json:"cron"`
 	Timezone       string          `json:"timezone"`
 	Target         json.RawMessage `json:"target"`
-	ConversationID *string         `json:"conversationId"`
+	ConversationID string          `json:"conversationId"`
 	NextRunAt      time.Time       `json:"nextRunAt"`
 }
 
@@ -246,13 +246,13 @@ func (q *Queries) SetTaskNextRun(ctx context.Context, arg SetTaskNextRunParams) 
 	return err
 }
 
-const taskByID = `-- name: TaskByID :one
-select id, user_id, agent_id, name, prompt, cron, timezone, target, enabled, conversation_id, last_run_at, last_status, created_at, updated_at, deleted_at, next_run_at from scheduled_tasks where id = $1
+const taskOfConversation = `-- name: TaskOfConversation :one
+select id, user_id, agent_id, name, prompt, cron, timezone, target, enabled, conversation_id, last_run_at, last_status, created_at, updated_at, deleted_at, next_run_at from scheduled_tasks where conversation_id = $1
 `
 
-// 包含已软删除的任务：已触发运行的定时任务仍需上报执行结果。
-func (q *Queries) TaskByID(ctx context.Context, id string) (ScheduledTask, error) {
-	row := q.db.QueryRow(ctx, taskByID, id)
+// 包含已删除的任务：删除之前触发的 run 照常执行和交付。
+func (q *Queries) TaskOfConversation(ctx context.Context, conversationID string) (ScheduledTask, error) {
+	row := q.db.QueryRow(ctx, taskOfConversation, conversationID)
 	var i ScheduledTask
 	err := row.Scan(
 		&i.ID,

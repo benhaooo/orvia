@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "seed"))
 
 import truth  # noqa: E402
-from orvia_client import Member, auth_links, collect, psql, wait_run  # noqa: E402
+from orvia_client import Member, auth_links, collect, psql, wait_reply  # noqa: E402
 from run import load_cases  # noqa: E402
 
 PROBES = {
@@ -37,9 +37,9 @@ def authorize(login, slug):
     agents = {a["name"]: a for a in m.api("GET", "/api/agents")}
     conv = m.api("POST", "/api/conversations", json={"agentId": agents["经营助手"]["id"]})
     for _ in range(2):
-        rid = m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": PROBES[slug]})["runId"]
-        wait_run(rid, m, [], timeout=300)
-        for u in auth_links(collect(rid)):
+        message = m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": PROBES[slug]})["messageId"]
+        wait_reply(message, m, [], timeout=300)
+        for u in auth_links(collect(message)):
             m.authorize(u)
         if has_token(login, slug):
             return "ok"

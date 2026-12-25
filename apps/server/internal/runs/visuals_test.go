@@ -3,10 +3,6 @@ package runs
 import (
 	"strings"
 	"testing"
-
-	"github.com/riverqueue/river"
-
-	"orvia/internal/platform/queue"
 )
 
 func TestVisualsPromptOnlyInWebConversations(t *testing.T) {
@@ -20,16 +16,14 @@ func TestVisualsPromptOnlyInWebConversations(t *testing.T) {
 		{"feishu", "feishu_p2p", `["visuals"]`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, r := queuedRun(t)
-			execSQL(t, w.Pool, `update agents set tools = $2 where id = $1`, r.AgentID, tc.tools)
-			execSQL(t, w.Pool, `update conversations set kind = $2 where id = $1`, r.ConversationID, tc.kind)
-			execSQL(t, w.Pool, `update runs set source = '{"type":"web","ui":[{"values":{"budget":80},"shown":"合计 ¥25,400"}]}' where id = $1`, r.ID)
+			w, m := queued(t)
+			execSQL(t, w.Pool, `update agents set tools = $1`, tc.tools)
+			execSQL(t, w.Pool, `update conversations set kind = $1`, tc.kind)
+			execSQL(t, w.Pool, `update user_messages set ui = '[{"values":{"budget":80},"shown":"合计 ¥25,400"}]'`)
 			var models requestLog
 			addDefaultModel(t, w, models.server(t).URL)
-			if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}); err != nil {
-				t.Fatal(err)
-			}
-			assertState(t, w, r, StatusSucceeded, 1)
+			work(t, w, m.ConversationID)
+			assertState(t, w, lastRun(t, w, m.ConversationID), StatusSucceeded, 1)
 			body := models.last()
 			if strings.Contains(body, heading) != tc.want {
 				t.Fatalf("prompt present = %v, want %v", !tc.want, tc.want)

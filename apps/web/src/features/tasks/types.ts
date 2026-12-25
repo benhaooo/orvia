@@ -9,7 +9,7 @@ export interface ScheduledTask {
   nextRunAt: string | null;
   lastRunAt: string | null;
   lastStatus: "succeeded" | "failed" | null;
-  conversationId: string | null;
+  conversationId: string;
   createdAt: string;
   ownerName?: string;
 }

@@ -1,16 +1,18 @@
 package atlas
 
+import "orvia/internal/chat"
+
 type Entry struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Icon  string `json:"icon"`
+	ID    chat.Kind `json:"id"`
+	Label string    `json:"label"`
+	Icon  string    `json:"icon"`
 }
 
 var Entries = []Entry{
-	{"feishu_p2p", "飞书私聊", "message"},
-	{"feishu_group", "飞书群聊", "users"},
-	{"web", "网页", "monitor"},
-	{"scheduled", "定时任务", "clock"},
+	{chat.KindFeishuP2P, "飞书私聊", "message"},
+	{chat.KindFeishuGroup, "飞书群聊", "users"},
+	{chat.KindWeb, "网页", "monitor"},
+	{chat.KindScheduled, "定时任务", "clock"},
 }
 
 // Resource 表示智能体可触达的资源；Tools 为空时在界面上展示为“可接入”状态。

@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -38,7 +39,7 @@ func (a *Access) Conversation(ctx context.Context, u *auth.User, id string) (*Co
 }
 
 func (a *Access) Can(ctx context.Context, u *auth.User, c *Conversation) (bool, error) {
-	if c.Kind != "feishu_group" {
+	if chat.Kind(c.Kind) != chat.KindFeishuGroup {
 		return c.UserID != nil && *c.UserID == u.ID, nil
 	}
 	if c.ExternalID == nil {
@@ -55,7 +56,7 @@ func (a *Access) Can(ctx context.Context, u *auth.User, c *Conversation) (bool, 
 		return members[openID], nil
 	}
 	// 缺少群成员读取权限时无法拉取成员列表，回退为“曾在该群内与机器人互动过”。
-	return a.q.HasRunInConversation(ctx, query.HasRunInConversationParams{ConversationID: c.ID, UserID: &u.ID})
+	return a.q.HasSpokenIn(ctx, query.HasSpokenInParams{ConversationID: c.ID, UserID: u.ID})
 }
 
 // Groups 返回当前用户可见的飞书群对话：涵盖机器人所在的全部群聊，无论群内是否已有对话记录。

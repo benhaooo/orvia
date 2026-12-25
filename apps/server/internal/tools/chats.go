@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db/query"
 )
@@ -26,7 +27,7 @@ const (
 	maxChatChars = 30_000
 )
 
-type chat struct {
+type groupChat struct {
 	ChatID      string `json:"chat_id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -51,8 +52,8 @@ type chatMessage struct {
 	} `json:"mentions"`
 }
 
-func myChats(ctx context.Context, cl *feishu.Client, token string) ([]chat, error) {
-	return feishu.ListAll[chat](ctx, cl, feishu.Call{Method: http.MethodGet, Path: "/open-apis/im/v1/chats", UserToken: token, Query: url.Values{"page_size": {"100"}}}, 500)
+func myChats(ctx context.Context, cl *feishu.Client, token string) ([]groupChat, error) {
+	return feishu.ListAll[groupChat](ctx, cl, feishu.Call{Method: http.MethodGet, Path: "/open-apis/im/v1/chats", UserToken: token, Query: url.Values{"page_size": {"100"}}}, 500)
 }
 
 func listMyChats(c *Context, d *Deps) *agent.Tool {
@@ -68,11 +69,11 @@ func listMyChats(c *Context, d *Deps) *agent.Tool {
 			if err != nil {
 				return agent.Result{}, err
 			}
-			chats, err := AsUser(ctx, c, d, func(t string) ([]chat, error) { return myChats(ctx, cl, t) })
+			chats, err := AsUser(ctx, c, d, func(t string) ([]groupChat, error) { return myChats(ctx, cl, t) })
 			if err != nil {
 				return agent.Result{}, err
 			}
-			var hits []chat
+			var hits []groupChat
 			for _, ch := range chats {
 				if p.Query == "" || strings.Contains(ch.Name, p.Query) {
 					hits = append(hits, ch)
@@ -138,7 +139,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 						return agent.Result{}, errors.New("当前不是飞书会话，请说明要读哪个群")
 					}
 					chatID, chatName = c.FeishuChatID, "当前群聊"
-					if c.Kind == "feishu_p2p" {
+					if c.Kind == chat.KindFeishuP2P {
 						chatName = "和机器人的单聊"
 					}
 				} else {
@@ -146,7 +147,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 					if err != nil {
 						return agent.Result{}, err
 					}
-					var exact, partial []chat
+					var exact, partial []groupChat
 					for _, ch := range chats {
 						if ch.Name == p.Chat {
 							exact = append(exact, ch)
@@ -171,7 +172,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 					chatID, chatName = hits[0].ChatID, "群「"+hits[0].Name+"」"
 				}
 				// 群聊属于多人共享上下文，禁止读取其他会话内容以免造成隐私泄露。
-				if c.Kind == "feishu_group" && chatID != c.FeishuChatID {
+				if c.Kind == chat.KindFeishuGroup && chatID != c.FeishuChatID {
 					return agent.Result{}, errors.New("在群里只能读当前这个群的聊天记录。要看其他会话，请让用户私聊机器人或在网页里问。")
 				}
 

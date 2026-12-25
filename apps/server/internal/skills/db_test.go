@@ -132,7 +132,8 @@ func TestDetailCountsUses(t *testing.T) {
 	s, pool := installed(t, "deck", "notes")
 	agent := addAgent(t, pool, "a", "null")
 	_, err := pool.Exec(t.Context(), `with c as (insert into conversations (agent_id, kind, title) values ($1, 'web', '做汇报') returning id),
-		r as (insert into runs (conversation_id, agent_id, prompt) select id, $1, 'p' from c returning id)
+		u as (insert into users (name) values ('甲') returning id),
+		r as (insert into runs (conversation_id, agent_id, user_id, status) select c.id, $1, u.id, 'succeeded' from c, u returning id)
 		insert into audit_logs (run_id, agent_id, tool, args)
 		select r.id, $1::uuid, x.tool, x.args::jsonb from r, (values
 			('view', '{"path":"/skills/deck/SKILL.md"}'), ('bash', '{"command":"python /skills/deck/make.py"}'),
