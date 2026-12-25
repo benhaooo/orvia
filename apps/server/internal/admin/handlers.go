@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"orvia/internal/auth"
+	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/httpx"
 )
 
@@ -90,17 +91,23 @@ func (h *Handlers) updateAgent(w http.ResponseWriter, r *http.Request, u *auth.U
 
 func (h *Handlers) audit(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 	q := r.URL.Query()
-	f := AuditFilter{Tool: q.Get("tool"), Feishu: q.Get("feishu") == "1", Connector: q.Get("connector"), Limit: Clamp(r, "limit", 50, 1, 200)}
+	f := AuditFilter{
+		Tool: q.Get("tool"), Feishu: q.Get("feishu") == "1", Computer: q.Get("computer") == "1", ConnectorID: q.Get("connector"),
+		Limit: Clamp(r, "limit", 50, 1, 200),
+	}
+	if f.ConnectorID != "" && !httpx.IsUUID(f.ConnectorID) {
+		return apperr.Invalidf("连接器不存在")
+	}
 	if before := q.Get("before"); before != "" {
 		if t, err := time.Parse(time.RFC3339Nano, before); err == nil {
 			f.Before = &t
 		}
 	}
-	rows, err := h.Admin.Audit(r.Context(), f)
+	raw, err := h.Admin.Audit(r.Context(), f)
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, rows)
+	return httpx.RawJSON(w, raw)
 }
 
 func (h *Handlers) members(w http.ResponseWriter, r *http.Request, u *auth.User) error {

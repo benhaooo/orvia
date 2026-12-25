@@ -62,7 +62,7 @@ func keys(items []Item) string {
 	return strings.Join(out, " ")
 }
 
-func call(id string) *Tool { return NewTool("r", id, "look", nil, agent.ToolMeta{}) }
+func call(id string) *Tool { return NewTool("r", id, agent.ToolMeta{}) }
 
 func TestFill(t *testing.T) {
 	saved := &Assistant{Base: Base{KindAssistant, "saved", nil}, Text: "已保存", Done: true}
@@ -111,7 +111,7 @@ func TestFill(t *testing.T) {
 func TestNewReply(t *testing.T) {
 	items := NewReply("r", agent.Message{Seq: 3, Content: agent.Content{
 		{Type: "text", Text: "先"},
-		{Type: "toolCall", ID: "a", Name: "look", Meta: &agent.ToolMeta{Label: "查看", Kind: "read", Summary: "报告"}},
+		{Type: "toolCall", ID: "a", Name: "look", Meta: agent.ToolMeta{Label: "查看", Kind: "read", Summary: "报告"}},
 		{Type: "thinking", Thinking: "嗯"},
 		{Type: "text", Text: "查"},
 		{Type: agent.BlockServerToolCall, ID: "s", Name: "web_search"},

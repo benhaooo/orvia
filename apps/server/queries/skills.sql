@@ -40,12 +40,12 @@ delete from skills where id = $1;
 select archive from skills where name = $1;
 
 -- name: ComputerAgents :many
--- 查询启用了 computer 工具的 Agent 及其可用技能列表（skills 为 null 表示可使用全部已启用技能）。
-select id, name, skills from agents where tools ? 'computer' order by created_at;
+-- 查询打开了「电脑」的 Agent 及其可用技能列表（skills 为 null 表示可使用全部已启用技能）。
+select id, name, skills from agents where computer_enabled order by created_at;
 
 -- name: LockComputerAgents :many
 -- 同上，用于批量更新技能列表时加锁。由于只修改 skills 字段，采用较轻量的 for no key update 锁：既能防止管理员并发覆盖，又不阻塞指向这些 Agent 的新对话与 run 插入。
-select id, name, skills from agents where tools ? 'computer' order by created_at for no key update;
+select id, name, skills from agents where computer_enabled order by created_at for no key update;
 
 -- name: SetAgentSkills :exec
 update agents set skills = $2, updated_at = now() where id = $1;

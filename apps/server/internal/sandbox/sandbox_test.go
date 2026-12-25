@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"orvia/internal/agent"
 )
 
 func TestEnvelopes(t *testing.T) {
@@ -116,5 +118,31 @@ func TestCappedOutput(t *testing.T) {
 	small.Write([]byte("hello"))
 	if small.String() != "hello" {
 		t.Errorf("small output changed: %q", small.String())
+	}
+}
+
+func TestToolsDescribeThemselves(t *testing.T) {
+	byName := map[string]*agent.Tool{}
+	for _, tool := range Tools() {
+		byName[tool.Name] = tool
+		if tool.Label == "" || tool.Kind == "" {
+			t.Errorf("%s has no label or kind", tool.Name)
+		}
+	}
+	for _, c := range []struct{ tool, args, want string }{
+		{"bash", `{"command": "python make.py\nls"}`, "python make.py"},
+		{"view", `{"path": "/workspace/inputs/a.xlsx"}`, "inputs/a.xlsx"},
+		{"create_file", `{"path": "make.py", "file_text": "x"}`, "make.py"},
+		{"str_replace", `{"path": "/skills/a", "old_str": "x"}`, "/skills/a"},
+		{"present_files", `{"paths": ["/workspace/outputs/报告.pptx", "outputs/附录.docx"]}`, "报告.pptx、附录.docx"},
+		{"present_files", `{}`, ""},
+	} {
+		var args map[string]any
+		if err := json.Unmarshal([]byte(c.args), &args); err != nil {
+			t.Fatal(err)
+		}
+		if got := byName[c.tool].Summary(args); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.tool, c.args, got, c.want)
+		}
 	}
 }

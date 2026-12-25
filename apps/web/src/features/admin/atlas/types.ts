@@ -8,17 +8,15 @@ export interface AtlasData {
     label: string;
     description: string;
     icon: string;
-    tools: string[];
     identity?: string;
     connected: boolean;
     calls: number;
     errors: number;
-    toolStats: { name: string; label: string; enabled: boolean; calls: number; errors: number }[];
+    tools: { name: string; label: string; enabled: boolean; calls: number; errors: number }[];
   }[];
   people: { id: string; name: string; avatarUrl: string | null; runs: number }[];
   flows: { userId: string | null; entry: string; runs: number }[];
   names: Record<string, string>;
-  toolLabels: Record<string, string>;
   replay: {
     runs: {
       id: string;
@@ -28,13 +26,27 @@ export interface AtlasData {
       at: string;
       finishedAt: string | null;
     }[];
-    tools: { runId: string; tool: string; ok: boolean; at: string; ms: number | null }[];
+    tools: {
+      runId: string;
+      tool: string;
+      label: string;
+      ok: boolean;
+      at: string;
+      ms: number | null;
+    }[];
   };
 }
 
 export type Act =
   | { type: "run"; runId: string; userId: string | null; userName?: string; entry: string }
-  | { type: "tool"; runId: string; userId: string | null; tool: string; ok: boolean }
+  | {
+      type: "tool";
+      runId: string;
+      userId: string | null;
+      tool: string;
+      label: string;
+      ok: boolean;
+    }
   | { type: "done"; runId: string; userId: string | null; status: string };
 
 export interface Tick {

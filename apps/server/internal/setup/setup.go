@@ -16,6 +16,7 @@ import (
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/runs"
+	"orvia/internal/tools"
 )
 
 // ErrWrongKey 表示 SECRET_KEY 不是首次启动时用的那一个，已存的凭据都无法解密。
@@ -79,12 +80,15 @@ func Prepare(ctx context.Context, pool *db.Pool, box *crypto.Box) error {
 		if err != nil || has {
 			return err
 		}
-		tools, _ := json.Marshal(runs.DefaultTools)
 		look, _ := json.Marshal(persona.Default())
-		_, err = q.CreateAgent(ctx, query.CreateAgentParams{
+		a, err := q.CreateAgent(ctx, query.CreateAgentParams{
 			Name: "办公助手", Description: "回答问题、帮忙办事",
-			SystemPrompt: runs.DefaultSystemPrompt, Tools: tools, MaxTurns: agent.DefaultMaxTurns, Persona: look,
+			SystemPrompt: runs.DefaultSystemPrompt, MaxTurns: agent.DefaultMaxTurns, Persona: look,
 		})
+		if err != nil {
+			return err
+		}
+		_, err = q.AddAgentTools(ctx, query.AddAgentToolsParams{AgentID: a.ID, Own: tools.Defaults(tools.General), External: []string{}})
 		return err
 	})
 }

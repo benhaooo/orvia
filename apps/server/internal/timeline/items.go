@@ -14,6 +14,7 @@ import (
 	"orvia/internal/files"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
+	"orvia/internal/platform/tooldesc"
 )
 
 type Kind string
@@ -113,32 +114,21 @@ func NewReply(runID string, m agent.Message) []Item {
 			}
 		case agent.BlockServerToolCall:
 			part++
-			out = append(out, newCall(runID, b))
+			out = append(out, NewTool(runID, b.ID, b.Meta))
 		case agent.BlockServerToolResult:
 			Finish(out, runID, b.ID, !b.IsError, b.Text, b.DurationMs)
 		case "toolCall":
-			calls = append(calls, newCall(runID, b))
+			calls = append(calls, NewTool(runID, b.ID, b.Meta))
 		}
 	}
 	return append(out, calls...)
 }
 
-func newCall(runID string, b agent.Block) *Tool {
-	var meta agent.ToolMeta
-	if b.Meta != nil {
-		meta = *b.Meta
-	}
-	return NewTool(runID, b.ID, b.Name, b.Arguments, meta)
-}
-
 type Tool struct {
 	Base
-	Name string `json:"name"`
-	// 给员工看的名称。
-	Label    string         `json:"label"`
-	Args     map[string]any `json:"args,omitempty"`
-	ToolKind string         `json:"toolKind,omitempty"`
-	Summary  string         `json:"summary,omitempty"`
+	Label    string        `json:"label"`
+	ToolKind tooldesc.Kind `json:"toolKind,omitempty"`
+	Summary  string        `json:"summary,omitempty"`
 	// run 已经结束而工具还没完成，表示它被中断了，由网页判断。
 	Done bool `json:"done"`
 	*Result
@@ -157,15 +147,15 @@ func (t *Tool) finished() bool { return t.Done }
 
 func toolKey(runID, callID string) string { return "tool-" + runID + "-" + callID }
 
-func NewTool(runID, callID, name string, args map[string]any, meta agent.ToolMeta) *Tool {
-	return &Tool{Base: Base{KindTool, toolKey(runID, callID), &runID}, Name: name, Label: meta.Label, Args: args, ToolKind: meta.Kind, Summary: meta.Summary}
+func NewTool(runID, callID string, meta agent.ToolMeta) *Tool {
+	return &Tool{Base: Base{KindTool, toolKey(runID, callID), &runID}, Label: meta.Label, ToolKind: meta.Kind, Summary: meta.Summary}
 }
 
 // CompactLabel 是「整理上下文」这一步的名称。
 const CompactLabel = "整理上下文"
 
 func NewCompaction(runID, id string) *Tool {
-	return NewTool(runID, id, "compact", nil, agent.ToolMeta{Label: CompactLabel})
+	return NewTool(runID, id, agent.ToolMeta{Label: CompactLabel})
 }
 
 // Finished 返回填好结果的副本。

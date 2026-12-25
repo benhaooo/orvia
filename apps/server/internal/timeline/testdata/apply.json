@@ -30,13 +30,13 @@
       { "type": "put", "data": { "item": { "kind": "user", "key": "user-1", "runId": null, "status": "waiting", "at": "2026-12-26T01:02:03.000Z", "text": "我也问", "name": "小李", "userId": "v", "via": "feishu" } } },
       { "type": "put", "data": { "item": { "kind": "user", "key": "user-2", "runId": null, "status": "waiting", "at": "2026-12-26T01:02:04.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" } } },
       { "type": "put", "data": { "item": { "kind": "user", "key": "user-1", "runId": null, "status": "cancelled", "at": "2026-12-26T01:02:03.000Z", "text": "我也问", "name": "小李", "userId": "v", "via": "feishu" } } },
-      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "look", "label": "查看", "done": false } } },
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "label": "查看", "done": false } } },
       { "type": "put", "data": { "move": true, "item": { "kind": "user", "key": "user-2", "runId": "r", "at": "2026-12-26T01:02:04.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" } } },
       { "type": "text", "data": { "key": "text-r-4-0", "runId": "r", "delta": "好了" } }
     ],
     "items": [
       { "kind": "assistant", "key": "text-r-2-0", "runId": "r", "text": "先查", "done": false },
-      { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "look", "label": "查看", "done": false },
+      { "kind": "tool", "key": "tool-r-a", "runId": "r", "label": "查看", "done": false },
       { "kind": "user", "key": "user-2", "runId": "r", "at": "2026-12-26T01:02:04.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" },
       { "kind": "assistant", "key": "text-r-4-0", "runId": "r", "text": "好了", "done": false },
       { "kind": "user", "key": "user-1", "runId": null, "status": "cancelled", "at": "2026-12-26T01:02:03.000Z", "text": "我也问", "name": "小李", "userId": "v", "via": "feishu" }
@@ -78,14 +78,14 @@
   {
     "name": "已完成的工具不接受未完成的替换，未完成的接受",
     "pushes": [
-      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "bash", "label": "执行命令", "args": { "command": "ls" }, "done": true, "ok": false, "output": "没有这个文件", "ms": 12 } } },
-      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-b", "runId": "r", "name": "look", "label": "查看", "toolKind": "read", "summary": "报告", "done": false } } },
-      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "bash", "label": "执行命令", "args": { "command": "ls" }, "done": false } } },
-      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-b", "runId": "r", "name": "look", "label": "查看", "toolKind": "read", "summary": "报告", "done": true, "ok": true, "output": "", "ms": 0 } } }
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "label": "执行命令", "toolKind": "run", "summary": "ls", "done": true, "ok": false, "output": "没有这个文件", "ms": 12 } } },
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-b", "runId": "r", "label": "查看", "toolKind": "read", "summary": "报告", "done": false } } },
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "label": "执行命令", "toolKind": "run", "summary": "ls", "done": false } } },
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-b", "runId": "r", "label": "查看", "toolKind": "read", "summary": "报告", "done": true, "ok": true, "output": "", "ms": 0 } } }
     ],
     "items": [
-      { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "bash", "label": "执行命令", "args": { "command": "ls" }, "done": true, "ok": false, "output": "没有这个文件", "ms": 12 },
-      { "kind": "tool", "key": "tool-r-b", "runId": "r", "name": "look", "label": "查看", "toolKind": "read", "summary": "报告", "done": true, "ok": true, "output": "", "ms": 0 }
+      { "kind": "tool", "key": "tool-r-a", "runId": "r", "label": "执行命令", "toolKind": "run", "summary": "ls", "done": true, "ok": false, "output": "没有这个文件", "ms": 12 },
+      { "kind": "tool", "key": "tool-r-b", "runId": "r", "label": "查看", "toolKind": "read", "summary": "报告", "done": true, "ok": true, "output": "", "ms": 0 }
     ]
   },
   {

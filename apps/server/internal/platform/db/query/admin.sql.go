@@ -13,7 +13,7 @@ import (
 
 const auditLog = `-- name: AuditLog :one
 select coalesce(json_agg(d order by d.at desc), '[]')::json from (
-  select l.id, l.created_at as at, l.tool, l.args, left(l.output, 600) as output, l.is_error as "isError",
+  select l.id, l.created_at as at, l.label, l.summary, l.args, left(l.output, 600) as output, l.is_error as "isError",
          l.duration_ms as "durationMs", u.name as "userName", a.name as "agentName", c.kind as entry
   from audit_logs l
   left join users u on u.id = l.user_id
@@ -22,24 +22,24 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   left join conversations c on c.id = r.conversation_id
   where ($1::timestamptz is null or l.created_at < $1::timestamptz)
     and ($2::text[] is null or l.tool = any($2::text[]))
-    and ($3::text is null or left(l.tool, length($3::text)) = $3::text)
+    and ($3::uuid is null or l.connector_id = $3::uuid)
   order by l.created_at desc
   limit $4::int
 ) d
 `
 
 type AuditLogParams struct {
-	Before   *time.Time `json:"before"`
-	Tools    []string   `json:"tools"`
-	Prefix   *string    `json:"prefix"`
-	RowLimit int32      `json:"rowLimit"`
+	Before      *time.Time `json:"before"`
+	Tools       []string   `json:"tools"`
+	ConnectorID *string    `json:"connectorId"`
+	RowLimit    int32      `json:"rowLimit"`
 }
 
 func (q *Queries) AuditLog(ctx context.Context, arg AuditLogParams) (json.RawMessage, error) {
 	row := q.db.QueryRow(ctx, auditLog,
 		arg.Before,
 		arg.Tools,
-		arg.Prefix,
+		arg.ConnectorID,
 		arg.RowLimit,
 	)
 	var column_1 json.RawMessage
@@ -182,17 +182,20 @@ func (q *Queries) OverviewTotals(ctx context.Context, days int32) (OverviewTotal
 }
 
 const toolStats = `-- name: ToolStats :many
-select tool, count(*)::int as calls, count(*) filter (where is_error)::int as errors
+select tool, ((array_agg(label order by created_at desc))[1])::text as label,
+       count(*)::int as calls, count(*) filter (where is_error)::int as errors
 from audit_logs where created_at > now() - make_interval(days => $1::int)
-group by tool order by 2 desc
+group by tool order by 3 desc
 `
 
 type ToolStatsRow struct {
 	Tool   string `json:"tool"`
+	Label  string `json:"label"`
 	Calls  int32  `json:"calls"`
 	Errors int32  `json:"errors"`
 }
 
+// 工具改过名时，label 是最近一次调用时的名称。
 func (q *Queries) ToolStats(ctx context.Context, days int32) ([]ToolStatsRow, error) {
 	rows, err := q.db.Query(ctx, toolStats, days)
 	if err != nil {
@@ -202,7 +205,12 @@ func (q *Queries) ToolStats(ctx context.Context, days int32) ([]ToolStatsRow, er
 	items := []ToolStatsRow{}
 	for rows.Next() {
 		var i ToolStatsRow
-		if err := rows.Scan(&i.Tool, &i.Calls, &i.Errors); err != nil {
+		if err := rows.Scan(
+			&i.Tool,
+			&i.Label,
+			&i.Calls,
+			&i.Errors,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

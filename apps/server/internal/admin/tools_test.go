@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -9,7 +10,7 @@ import (
 	"orvia/internal/tools"
 )
 
-func TestFeishuInCatalogAndAudit(t *testing.T) {
+func TestFeishuInCatalog(t *testing.T) {
 	pool := dbtest.Pool(t)
 	ctx := t.Context()
 	exec := func(sql string) {
@@ -32,31 +33,68 @@ func TestFeishuInCatalogAndAudit(t *testing.T) {
 	if i := slices.IndexFunc(c.Feishu, func(t tools.FeishuTool) bool { return t.Name == "read_chat" }); c.Feishu[i].Enabled {
 		t.Error("read_chat is off")
 	}
+}
 
-	// 回归：以前按 feishu__ 前缀匹配，而飞书工具没有前缀，所以按飞书筛选永远是空的。
-	exec(`insert into connectors (slug, name, url) values ('crm', 'CRM', 'http://crm.test')`)
-	exec(`insert into connector_tools (connector_id, name, key, label) select id, 'find', 'crm__find', '查客户' from connectors`)
-	exec(`insert into audit_logs (tool, created_at) values ('search_docs', now() - interval '3 minutes'), ('read_chat', now() - interval '2 minutes'), ('crm__find', now() - interval '1 minute'), ('bash', now())`)
+func TestAudit(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := t.Context()
+	s := New(pool, nil, nil)
+	var connector string
+	if err := pool.QueryRow(ctx, `insert into connectors (slug, name, url) values ('crm', 'CRM', 'http://crm.test') returning id`).Scan(&connector); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into audit_logs (tool, label, summary, connector_id, created_at) values
+ ('search_docs', '飞书 · 搜索文档', '「报销」', null, now() - interval '5 minutes'),
+ ('read_chat', '飞书 · 读取聊天记录', '当前会话', null, now() - interval '4 minutes'),
+ ('crm__find', 'CRM · 查客户', '', $1, now() - interval '3 minutes'),
+ ('crm__find', 'CRM · 查找客户', '', $1, now() - interval '2 minutes'),
+ ('web_search', '联网搜索', '天气', null, now() - interval '1 minute'),
+ ('bash', '执行命令', 'ls', null, now())`, connector); err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		f    AuditFilter
 		want []string
 	}{
-		"everything": {AuditFilter{}, []string{"执行命令", "CRM · 查客户", "飞书 · 读取聊天记录", "飞书 · 搜索文档"}},
-		"Feishu":     {AuditFilter{Feishu: true}, []string{"飞书 · 读取聊天记录", "飞书 · 搜索文档"}},
-		"one tool":   {AuditFilter{Tool: "search_docs"}, []string{"飞书 · 搜索文档"}},
-		"connector":  {AuditFilter{Connector: "crm"}, []string{"CRM · 查客户"}},
+		"everything": {AuditFilter{}, []string{"执行命令 ls", "联网搜索 天气", "CRM · 查找客户 ", "CRM · 查客户 ", "飞书 · 读取聊天记录 当前会话", "飞书 · 搜索文档 「报销」"}},
+		// 回归：以前按 feishu__ 前缀匹配，而飞书工具没有前缀，所以按飞书筛选永远是空的。
+		"Feishu": {AuditFilter{Feishu: true}, []string{"飞书 · 读取聊天记录 当前会话", "飞书 · 搜索文档 「报销」"}},
+		// 回归：以前按名为 computer 的工具筛选，而执行时没有这个工具，所以永远是空的。
+		"computer":   {AuditFilter{Computer: true}, []string{"执行命令 ls"}},
+		"one tool":   {AuditFilter{Tool: "web_search"}, []string{"联网搜索 天气"}},
+		"connector":  {AuditFilter{ConnectorID: connector}, []string{"CRM · 查找客户 ", "CRM · 查客户 "}},
+		"no records": {AuditFilter{Tool: "read_doc"}, []string{}},
 	} {
 		tc.f.Limit = 10
-		rows, err := s.Audit(ctx, tc.f)
+		raw, err := s.Audit(ctx, tc.f)
 		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []struct{ Label, Summary string }
+		if err := json.Unmarshal(raw, &rows); err != nil {
 			t.Fatal(err)
 		}
 		got := []string{}
 		for _, r := range rows {
-			got = append(got, r["toolLabel"].(string))
+			got = append(got, r.Label+" "+r.Summary)
 		}
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %q", name, got)
 		}
+	}
+
+	o, err := s.Overview(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if top := o.ByTool[0]; len(o.ByTool) != 5 || top.Tool != "crm__find" || top.Label != "CRM · 查找客户" || top.Calls != 2 {
+		t.Errorf("tools: %+v", o.ByTool)
+	}
+	var used []struct {
+		Name  string
+		Calls int
+	}
+	if err := json.Unmarshal(o.ByConnector, &used); err != nil || len(used) != 1 || used[0].Calls != 2 {
+		t.Errorf("connectors: %s %v", o.ByConnector, err)
 	}
 }

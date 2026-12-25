@@ -106,21 +106,20 @@ export class Director {
     }
 
     if (a.type === "tool") {
-      const res = data.resources.find((r) => r.tools.includes(a.tool));
+      const res = data.resources.find((r) => r.tools.some((t) => t.name === a.tool));
       if (!res || !g.byId.has(`r:${res.id}`)) {
         engine.pulseCore(0.35);
         return wait(250);
       }
       const node = `r:${res.id}`;
-      const label = data.toolLabels[a.tool] ?? a.tool;
       const tone: Tone = a.ok ? "call" : "error";
-      this.onTick({ at, who, what: label + (a.ok ? "" : "（失败）"), tone });
+      this.onTick({ at, who, what: a.label + (a.ok ? "" : "（失败）"), tone });
       return new Promise((done) => {
         engine.send(["core", node], this.color("call"), {
           onArrive: (_id, last) => {
             if (!last) return;
             engine.ripple(node, this.color(tone), 1);
-            engine.float(node, `${who} · ${label}`, this.color(tone));
+            engine.float(node, `${who} · ${a.label}`, this.color(tone));
             engine.send([node, "core"], this.color(tone), {
               size: 0.8,
               onArrive: (_i, l) => l && engine.pulseCore(0.4),

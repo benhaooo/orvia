@@ -49,6 +49,9 @@ func TestAnthropicWebSearch(t *testing.T) {
 	if !strings.HasPrefix(rec.types(), "tool_start,tool_end,tool_start,tool_end") {
 		t.Fatalf("events = %s", rec.types())
 	}
+	if e := rec.events[0]; e.Meta != (ToolMeta{Label: "联网搜索", Kind: "read", Summary: "北京天气"}) {
+		t.Fatalf("search start event = %+v", e)
+	}
 	if e := rec.events[1]; e.ToolCallID != "srvtoolu_1" || e.Name != "web_search" || !strings.Contains(e.Output, "https://weather.example/bj") {
 		t.Fatalf("search end event = %+v", e)
 	}

@@ -30,19 +30,32 @@ import { ModelPicker } from "../models/ModelPicker";
 import { SkillIcon, look } from "../skills/look";
 import type { Agent, AgentComputer } from "../types";
 import { PersonaPicker } from "./PersonaPicker";
-import { COMPUTER, groupsOf, type ToolGroup } from "./tools";
+import { countOn, defaultTools, groupsOf, isOn, turn, type ToolGroup } from "./tools";
 
 /** 新建智能体在管理员未选形象前保持 null，提交后由服务端按空闲顺位分配。 */
 type Draft = Pick<
   Agent,
-  "name" | "description" | "systemPrompt" | "tools" | "modelId" | "skills" | "computer" | "maxTurns"
+  | "name"
+  | "description"
+  | "systemPrompt"
+  | "tools"
+  | "computerEnabled"
+  | "webSearch"
+  | "visuals"
+  | "modelId"
+  | "skills"
+  | "computer"
+  | "maxTurns"
 > & { persona: Persona | null };
 
 const NEW_AGENT: Draft = {
   name: "",
   description: "",
   systemPrompt: "",
-  tools: ["current_time", "search_docs", "read_doc"],
+  tools: [],
+  computerEnabled: false,
+  webSearch: false,
+  visuals: false,
   modelId: null,
   skills: null,
   computer: null,
@@ -55,6 +68,9 @@ const draftOf = (a: Agent): Draft => ({
   description: a.description,
   systemPrompt: a.systemPrompt,
   tools: a.tools,
+  computerEnabled: a.computerEnabled,
+  webSearch: a.webSearch,
+  visuals: a.visuals,
   modelId: a.modelId,
   skills: a.skills,
   computer: a.computer,
@@ -79,21 +95,20 @@ export function AgentEditor({ id }: { id: string | null }) {
   const [d, setD] = useState<Draft | null>(null);
   const save = useSaveAgent();
 
-  // 等列表加载后初始化一次草稿（新建时沿用首个智能体的提示词作为模板），避免后续 refetch 冲掉未保存的编辑。
+  // 等列表和工具加载后初始化一次草稿（新建时沿用首个智能体的提示词作为模板），避免后续 refetch 冲掉未保存的编辑。
   const started = useRef<string | null>(null);
   useEffect(() => {
     const key = id ?? "new";
-    if (started.current === key || !agents || (id && !agent)) return;
+    if (started.current === key || !agents || !catalog || (id && !agent)) return;
     started.current = key;
     const start = agent
       ? draftOf(agent)
-      : { ...NEW_AGENT, systemPrompt: agents[0]?.systemPrompt ?? "" };
+      : { ...NEW_AGENT, tools: defaultTools(catalog), systemPrompt: agents[0]?.systemPrompt ?? "" };
     setSaved(start);
     setD(start);
-  }, [agents, agent, id]);
+  }, [agents, agent, catalog, id]);
 
   const groups = groupsOf(catalog);
-  const offered = new Set(groups.flatMap((g) => g.tools.map((t) => t.name)));
   const dirty = !!d && !!saved && JSON.stringify(d) !== JSON.stringify(saved);
   useLeaveGuard(dirty);
 
@@ -102,10 +117,8 @@ export function AgentEditor({ id }: { id: string | null }) {
     if (!d.name.trim()) return toast("请填写名称", "error");
     if (!Number.isInteger(d.maxTurns) || d.maxTurns < 5 || d.maxTurns > 200)
       return toast("每次回复最多步数要在 5 到 200 之间", "error");
-    // 过滤掉已下线或被停用的连接器工具，避免保存无效工具名。
-    const tools = d.tools.filter((t) => offered.has(t));
     save.mutate(
-      { id: id ?? undefined, ...d, tools },
+      { id: id ?? undefined, ...d },
       {
         onSuccess: (a) => {
           toast("已保存");
@@ -220,8 +233,7 @@ function Body({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(SECTIONS[0].id);
-  const offered = new Set(groups.flatMap((g) => g.tools.map((t) => t.name)));
-  const enabled = d.tools.filter((t) => offered.has(t)).length;
+  const enabled = countOn(d, groups);
 
   useEffect(() => {
     const el = scroller.current;
@@ -384,38 +396,21 @@ function Abilities({
   setD: (d: Draft) => void;
   groups: ToolGroup[];
 }) {
-  const set = (names: string[], on: boolean) =>
-    setD({
-      ...d,
-      tools: on ? [...new Set([...d.tools, ...names])] : d.tools.filter((t) => !names.includes(t)),
-    });
-  const computer = groups.flatMap((g) => g.tools).find((t) => t.name === COMPUTER);
-  const rest = groups
-    .map((g) => ({ ...g, tools: g.tools.filter((t) => t.name !== COMPUTER) }))
-    .filter((g) => g.tools.length > 0);
-  const [first, ...others] = rest;
+  const [general, ...others] = groups;
   return (
     <div className="space-y-3">
-      {first && <Group g={first} tools={d.tools} set={set} />}
-      {computer && <ComputerCard d={d} setD={setD} description={computer.description} />}
+      <Group g={general} d={d} setD={setD} />
+      <ComputerCard d={d} setD={setD} />
       {others.map((g) => (
-        <Group key={g.id} g={g} tools={d.tools} set={set} />
+        <Group key={g.id} g={g} d={d} setD={setD} />
       ))}
     </div>
   );
 }
 
-function Group({
-  g,
-  tools,
-  set,
-}: {
-  g: ToolGroup;
-  tools: string[];
-  set: (names: string[], on: boolean) => void;
-}) {
+function Group({ g, d, setD }: { g: ToolGroup; d: Draft; setD: (d: Draft) => void }) {
   const names = g.tools.map((t) => t.name);
-  const on = names.filter((n) => tools.includes(n)).length;
+  const on = names.filter((n) => isOn(d, n)).length;
   const [open, setOpen] = useState(!g.mark || on > 0);
   const all = on === names.length;
   return (
@@ -461,7 +456,7 @@ function Group({
           checked={all}
           label={all ? `关闭${g.title}的全部能力` : `打开${g.title}的全部能力`}
           onChange={(v) => {
-            set(names, v);
+            setD(turn(d, names, v));
             if (v) setOpen(true);
           }}
         />
@@ -484,9 +479,9 @@ function Group({
                   </Tooltip>
                 </span>
                 <Switch
-                  checked={tools.includes(t.name)}
+                  checked={isOn(d, t.name)}
                   label={t.label}
-                  onChange={(v) => set([t.name], v)}
+                  onChange={(v) => setD(turn(d, [t.name], v))}
                 />
               </label>
             </li>
@@ -497,16 +492,11 @@ function Group({
   );
 }
 
-function ComputerCard({
-  d,
-  setD,
-  description,
-}: {
-  d: Draft;
-  setD: (d: Draft) => void;
-  description: string;
-}) {
-  const on = d.tools.includes(COMPUTER);
+const COMPUTER_DESCRIPTION =
+  "一台临时电脑（沙箱）：执行命令、读写文件，做 PPT、Word、Excel 并交付给员工";
+
+function ComputerCard({ d, setD }: { d: Draft; setD: (d: Draft) => void }) {
+  const on = d.computerEnabled;
   return (
     <Card className={cx("overflow-hidden p-0 transition-colors", on && "border-accent/40")}>
       <label className="flex cursor-pointer items-center gap-3 px-4 py-3">
@@ -515,21 +505,16 @@ function ComputerCard({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-medium">电脑</span>
-          <Tooltip content={description}>
+          <Tooltip content={COMPUTER_DESCRIPTION}>
             <span className="line-clamp-2 block text-xs leading-relaxed text-faint">
-              {description}
+              {COMPUTER_DESCRIPTION}
             </span>
           </Tooltip>
         </span>
         <Switch
           checked={on}
           label="电脑"
-          onChange={(v) =>
-            setD({
-              ...d,
-              tools: v ? [...d.tools, COMPUTER] : d.tools.filter((t) => t !== COMPUTER),
-            })
-          }
+          onChange={(computerEnabled) => setD({ ...d, computerEnabled })}
         />
       </label>
       {on && (

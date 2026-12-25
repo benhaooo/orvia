@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // 智能体照着这段提示词写界面，里面的示例必须能运行。
-import prompt from "../../../../server/internal/tools/visuals.md?raw";
+import prompt from "../../../../server/internal/runs/visuals.md?raw";
 import { compile } from "./compiler";
 import { createRuntime } from "./sandbox/runtime";
 import { countVisuals, splitReply } from "./segments";

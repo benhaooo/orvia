@@ -1,12 +1,14 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -119,6 +121,9 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 	return &agent.Tool{
 		Name:        r.Key,
 		Label:       label,
+		Kind:        cmp.Or(meta.Kind, guessKind(r.Name, r.ReadOnly)),
+		Summary:     tooldesc.Arg(meta.Summary),
+		ConnectorID: &c.ID,
 		Description: cutRunes(desc, 4000),
 		Parameters:  params,
 		// 串行只看是否只读，与是否需要确认无关：串行保护的是有副作用的调用之间的先后顺序；只读标记来自 MCP 的 readOnlyHint，未声明按非只读处理。
@@ -192,6 +197,24 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 			return agent.Text(text, map[string]any{"connector": c.Name, "tool": r.Name})
 		},
 	}
+}
+
+var (
+	sends  = regexp.MustCompile(`(?i)send|post|notify|reply|message`)
+	writes = regexp.MustCompile(`(?i)create|update|write|edit|delete|remove|add|set|upload`)
+)
+
+// guessKind 给没有声明类别的工具猜一个，多数现成的 MCP 服务都没有声明。类别只影响图标和形象的动作，猜错了也不要紧。
+func guessKind(name string, readOnly bool) tooldesc.Kind {
+	switch {
+	case readOnly:
+		return tooldesc.KindSearch
+	case sends.MatchString(name):
+		return tooldesc.KindSend
+	case writes.MatchString(name):
+		return tooldesc.KindWrite
+	}
+	return tooldesc.KindSearch
 }
 
 // call 执行工具调用，必要时懒加载建立连接；调用出错会丢弃当前会话以便下次自动重连。

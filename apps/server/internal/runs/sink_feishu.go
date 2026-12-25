@@ -71,13 +71,13 @@ func (s *FeishuSink) placeholder(ctx context.Context) {
 	s.cardID = id
 }
 
-func (s *FeishuSink) Event(e agent.Event, describe Describe) {
+func (s *FeishuSink) Event(e agent.Event) {
 	s.mu.Lock()
 	switch e.Type {
 	case "text":
 		s.state.Text = e.Text
 	case "tool_start":
-		s.state.Note = "正在使用：" + describe(e.Name).Label
+		s.state.Note = "正在使用：" + e.Meta.Label
 	case "compact_start":
 		s.state.Note = "对话较长，正在" + timeline.CompactLabel
 	case "tool_end", "compact_end":

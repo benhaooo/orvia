@@ -10,31 +10,42 @@ import (
 )
 
 type Agent struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Description  string          `json:"description"`
-	SystemPrompt string          `json:"systemPrompt"`
-	Tools        json.RawMessage `json:"tools"`
-	CreatedAt    time.Time       `json:"createdAt"`
-	UpdatedAt    time.Time       `json:"updatedAt"`
-	Skills       json.RawMessage `json:"skills"`
-	Computer     json.RawMessage `json:"computer"`
-	MaxTurns     int32           `json:"maxTurns"`
-	Persona      json.RawMessage `json:"persona"`
-	ModelID      *string         `json:"modelId"`
+	ID              string          `json:"id"`
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+	SystemPrompt    string          `json:"systemPrompt"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	UpdatedAt       time.Time       `json:"updatedAt"`
+	Skills          json.RawMessage `json:"skills"`
+	ComputerEnabled bool            `json:"computerEnabled"`
+	WebSearch       bool            `json:"webSearch"`
+	Visuals         bool            `json:"visuals"`
+	Computer        json.RawMessage `json:"computer"`
+	MaxTurns        int32           `json:"maxTurns"`
+	Persona         json.RawMessage `json:"persona"`
+	ModelID         *string         `json:"modelId"`
+}
+
+type AgentTool struct {
+	AgentID     string  `json:"agentId"`
+	Tool        string  `json:"tool"`
+	ConnectorID *string `json:"connectorId"`
 }
 
 type AuditLog struct {
-	ID         string          `json:"id"`
-	RunID      *string         `json:"runId"`
-	UserID     *string         `json:"userId"`
-	AgentID    *string         `json:"agentId"`
-	Tool       string          `json:"tool"`
-	Args       json.RawMessage `json:"args"`
-	Output     *string         `json:"output"`
-	IsError    bool            `json:"isError"`
-	DurationMs *int32          `json:"durationMs"`
-	CreatedAt  time.Time       `json:"createdAt"`
+	ID          string          `json:"id"`
+	RunID       *string         `json:"runId"`
+	UserID      *string         `json:"userId"`
+	AgentID     *string         `json:"agentId"`
+	Tool        string          `json:"tool"`
+	Label       string          `json:"label"`
+	Summary     string          `json:"summary"`
+	ConnectorID *string         `json:"connectorId"`
+	Args        json.RawMessage `json:"args"`
+	Output      *string         `json:"output"`
+	IsError     bool            `json:"isError"`
+	DurationMs  *int32          `json:"durationMs"`
+	CreatedAt   time.Time       `json:"createdAt"`
 }
 
 type Connector struct {

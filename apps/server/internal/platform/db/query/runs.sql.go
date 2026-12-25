@@ -172,19 +172,22 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (Run, erro
 }
 
 const insertAudit = `-- name: InsertAudit :exec
-insert into audit_logs (run_id, user_id, agent_id, tool, args, output, is_error, duration_ms)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into audit_logs (run_id, user_id, agent_id, tool, label, summary, connector_id, args, output, is_error, duration_ms)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type InsertAuditParams struct {
-	RunID      *string         `json:"runId"`
-	UserID     *string         `json:"userId"`
-	AgentID    *string         `json:"agentId"`
-	Tool       string          `json:"tool"`
-	Args       json.RawMessage `json:"args"`
-	Output     *string         `json:"output"`
-	IsError    bool            `json:"isError"`
-	DurationMs *int32          `json:"durationMs"`
+	RunID       *string         `json:"runId"`
+	UserID      *string         `json:"userId"`
+	AgentID     *string         `json:"agentId"`
+	Tool        string          `json:"tool"`
+	Label       string          `json:"label"`
+	Summary     string          `json:"summary"`
+	ConnectorID *string         `json:"connectorId"`
+	Args        json.RawMessage `json:"args"`
+	Output      *string         `json:"output"`
+	IsError     bool            `json:"isError"`
+	DurationMs  *int32          `json:"durationMs"`
 }
 
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
@@ -193,6 +196,9 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 		arg.UserID,
 		arg.AgentID,
 		arg.Tool,
+		arg.Label,
+		arg.Summary,
+		arg.ConnectorID,
 		arg.Args,
 		arg.Output,
 		arg.IsError,

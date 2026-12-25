@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"orvia/internal/chat"
 	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tooldesc"
 )
 
 func names(list []*agent.Tool) string {
@@ -34,29 +36,62 @@ func TestDefinitions(t *testing.T) {
 		if d.Label == "" || d.Description == "" {
 			t.Errorf("%s has nothing to show the admin", d.Name)
 		}
+		if d.build == nil {
+			t.Errorf("%s has nothing to build", d.Name)
+		}
 		if d.Confirm && !d.Attended {
 			t.Errorf("%s asks first, but scheduled runs have no one to answer", d.Name)
 		}
 	}
 	groups := []Group{}
-	for _, d := range Feishu {
-		if d.build == nil || len(d.Scopes) == 0 {
-			t.Errorf("%s: %+v", d.Name, d)
+	for _, d := range slices.Concat(Feishu, General) {
+		if d.Group == (Group{}) {
+			continue
 		}
 		if n := len(groups); n == 0 || groups[n-1] != d.Group {
-			if d.Group == (Group{}) || slices.Contains(groups, d.Group) {
+			if slices.Contains(groups, d.Group) {
 				t.Errorf("%s is not next to the rest of its group", d.Name)
 			}
 			groups = append(groups, d.Group)
 		}
 	}
+	for _, d := range Feishu {
+		if d.Group.System == "" || len(d.Scopes) == 0 {
+			t.Errorf("%s: %+v", d.Name, d)
+		}
+	}
+}
+
+// 摘要显示在时间线里工具名的后面，也写进审计日志。
+func TestSummaries(t *testing.T) {
+	for _, c := range []struct{ tool, args, want string }{
+		{"search_docs", `{"query": "报销"}`, "「报销」"},
+		{"search_docs", `{"query": "报销", "mine": true, "sort": "recently_edited"}`, "「报销」 · 我创建的 · 最近编辑"},
+		{"search_docs", `{"query": "", "mine": false, "sort": "recently_opened"}`, "最近打开"},
+		{"search_docs", `{"sort": "relevance"}`, ""},
+		{"read_doc", `{"url": "https://x.feishu.cn/docx/a"}`, "https://x.feishu.cn/docx/a"},
+		{"read_chat", `{"chat": "current", "hours": 24}`, "当前会话 · 24 小时"},
+		{"read_chat", `{"chat": "项目群", "date": "yesterday"}`, "「项目群」 · yesterday"},
+		{"send_message", `{"to": "group", "name": "项目群", "text": "开会"}`, "群「项目群」"},
+		{"send_message", `{"to": "person", "name": "小王", "text": "开会"}`, "「小王」"},
+		{"create_scheduled_task", `{"name": "日报"}`, "日报"},
+		{SaveToFeishu, `{"paths": ["outputs/a.pptx", "outputs/b.docx"]}`, "outputs/a.pptx、outputs/b.docx"},
+	} {
+		var args map[string]any
+		if err := json.Unmarshal([]byte(c.args), &args); err != nil {
+			t.Fatal(err)
+		}
+		if got := Find(c.tool).Summary(args); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.tool, c.args, got, c.want)
+		}
+	}
 }
 
 func TestBuild(t *testing.T) {
-	// 智能体保存的先后不影响给模型的顺序；开关、飞书工具和不认识的名字不在这里。
-	picked := []string{Visuals, "manage_scheduled_task", "search_docs", "gone", "create_scheduled_task", "current_time", Computer, "list_scheduled_tasks"}
+	// 智能体保存的先后不影响给模型的顺序；飞书工具和不认识的名字不在这里。
+	picked := []string{"manage_scheduled_task", "search_docs", "gone", "create_scheduled_task", "current_time", "list_scheduled_tasks"}
 	got := Build(picked, &Context{Kind: chat.KindWeb}, &Deps{})
-	if names(got) != "current_time create_scheduled_task list_scheduled_tasks manage_scheduled_task" || got[0].Label != "当前时间" {
+	if names(got) != "current_time create_scheduled_task list_scheduled_tasks manage_scheduled_task" || got[0].Label != "当前时间" || got[1].Kind != tooldesc.KindSchedule || got[1].Summary == nil {
 		t.Errorf("got %s", names(got))
 	}
 	if got := names(Build(picked, &Context{Kind: chat.KindScheduled}, &Deps{})); got != "current_time list_scheduled_tasks" {
@@ -111,6 +146,12 @@ func TestBuildFeishu(t *testing.T) {
 	if names(list) != "search_docs read_doc send_message save_to_feishu" || !strings.HasSuffix(list[1].Description, "\n\n优先读制度") || guide.Text != "先搜索" {
 		t.Errorf("after the admin's changes: %s, %q, %+v", names(list), list[1].Description, guide)
 	}
+	// 回归：以前停用接入后，智能体仍拿到飞书工具和「先搜索」的说明，每次调用都失败。
+	exec(`update feishu_app set enabled = false`)
+	if list, guide := build(group); len(list) != 0 || guide != (Guide{}) {
+		t.Errorf("Feishu is switched off, got %s, %+v", names(list), guide)
+	}
+
 	q := query.New(pool)
 	for name, want := range map[string]bool{"read_chat": false, "read_doc": true, "list_my_chats": true, "current_time": false} {
 		if on, err := FeishuToolOn(ctx, q, name); err != nil || on != want {

@@ -6,33 +6,21 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
-	"orvia/internal/platform/tooldesc"
 )
-
-type ToolInfo struct {
-	Label string
-	Desc  tooldesc.Desc
-}
-
-func (i ToolInfo) meta(args map[string]any) agent.ToolMeta {
-	return agent.ToolMeta{Label: i.Label, Kind: i.Desc.Kind, Summary: i.Desc.SummaryOf(args)}
-}
-
-type Describe func(name string) ToolInfo
 
 // Sink 是执行过程的实时输出，尽力而为。最终结果由交付任务发送，见 Worker.deliver。
 type Sink interface {
 	actions.Presenter
-	Event(e agent.Event, describe Describe)
+	Event(e agent.Event)
 	// Drain 等已经收到的内容都输出完，之后不再输出。可以重复调用。
 	Drain()
 }
 
 type TeeSink []Sink
 
-func (t TeeSink) Event(e agent.Event, describe Describe) {
+func (t TeeSink) Event(e agent.Event) {
 	for _, s := range t {
-		s.Event(e, describe)
+		s.Event(e)
 	}
 }
 

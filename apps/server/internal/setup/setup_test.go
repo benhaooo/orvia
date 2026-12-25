@@ -42,6 +42,11 @@ func TestFreshInstall(t *testing.T) {
 			t.Errorf("%s: %d rows, want %d (%v)", table, n, want, err)
 		}
 	}
+	// 还没有接入飞书，所以没有飞书工具。
+	var tools string
+	if err := pool.QueryRow(t.Context(), "select string_agg(tool, ' ' order by tool) from agent_tools").Scan(&tools); err != nil || tools != "create_scheduled_task current_time list_scheduled_tasks manage_scheduled_task" {
+		t.Errorf("the first agent has %s (%v)", tools, err)
+	}
 }
 
 func TestPrepareRefusesNewerSchema(t *testing.T) {

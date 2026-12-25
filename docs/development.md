@@ -130,29 +130,39 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 智能体工具分三类：
 
-1. **通用工具**（`tools.General`）：`current_time`、定时任务管理（`create_scheduled_task` 执行前需确认），以及「电脑」「联网搜索」「可视化表达」三个开关。模型看到的「现在」（消息开头的时间戳和 `current_time`）统一从 `internal/platform/clock` 取；评测时设置 `FIXED_DATE` 可把日期固定为某一天，系统逻辑（定时任务、令牌过期）仍用真实时间。
-2. **飞书工具**（`tools.Feishu`）：接入飞书后才有，在「接入 → 飞书 → 工具」里管理，「连接器」列表里也放一个入口。管理员可以改开关和补充说明（`tool_settings`，没有行就用默认值），以及给模型的使用说明（`feishu_app.instructions`，为空用默认说明）。名称、要不要确认由代码决定。
+1. **通用工具**（`tools.General`）：`current_time`、定时任务管理（`create_scheduled_task` 执行前需确认）。模型看到的「现在」（消息开头的时间戳和 `current_time`）统一从 `internal/platform/clock` 取；评测时设置 `FIXED_DATE` 可把日期固定为某一天，系统逻辑（定时任务、令牌过期）仍用真实时间。
+2. **飞书工具**（`tools.Feishu`）：接入飞书后才有，在「接入 → 飞书 → 工具」里管理，「连接器」列表里也放一个入口。管理员可以改开关和补充说明（`tool_settings`，没有行就用默认值），以及给模型的使用说明（`feishu_app.instructions`，为空用默认说明）。名称、要不要确认由代码决定。停用飞书接入时，和没接入一样，不给模型工具和说明。
 3. **MCP 连接器**（`internal/connectors`）：管理员接入的外部 MCP 服务，在「连接器」页管理开关、中文名、补充说明和执行前确认，模型看到的名字为 `连接器标识__工具名`。
 
-关键约定：
+智能体勾选的工具存在 `agent_tools`。「电脑」「联网搜索」「可视化表达」不是工具，是 `agents` 的三个字段（`computer_enabled`、`web_search`、`visuals`）。打开「电脑」后，模型另外得到沙箱的工具（`internal/sandbox/tools.go`）。
 
-- **一个工具一份定义**：通用工具和飞书工具的名称、说明、要不要确认、能不能用于定时任务、要不要「电脑」、飞书权限和构建方法都写在 `internal/tools/definitions.go`，其他地方从这里取，不另列清单。新增一个工具就是加一份定义。
+### 新增一个工具
+
+- **通用工具或飞书工具**：在 `internal/tools/definitions.go` 加一份定义，并写好它的 `build` 函数（参数和执行）。要默认勾选时填 `Default`。飞书工具必须填分组（`Group`）和飞书权限（`Scopes`）；通用工具填了分组才在全景里显示。
+- **电脑的工具**：在 `internal/sandbox/tools.go` 的 `tools()` 里加一个 `agent.Tool`，填好 `Label`、`Kind` 和 `Summary`。
+
+其他地方都不用改：智能体编辑页、接入页、授权范围、时间线、飞书卡片、审计日志、概览和全景都从这里取。只有一组新的工具想在全景里用新图标时，要在前端 `atlas/NodeView.tsx` 登记图标；要一种新的类别时，在 `tooldesc` 和前端 `chat/types.ts` 各加一个取值。
+
+### 关键约定
+
+- **工具自带展示信息**：`agent.Tool` 有名称（`Label`）、类别（`Kind`，决定图标和形象的动作）和摘要函数（`Summary`，例如搜索词、文件名，最多 80 字）。执行循环在模型发出调用时算好（`agent.ToolMeta`），存进消息和审计日志，所以工具以后改名或删除，历史不变。网页不认识工具名，只按类别选图标。联网搜索不在工具列表里，它的信息在 `agent.WebSearch`；整理上下文的在 `timeline.NewCompaction`。
+- **连接器工具的类别**：服务没有声明时，由 `connectors.guessKind` 猜：只读的算搜索，其余看工具名里的动词。
+- **临时关闭的工具留在智能体上**：管理员关掉的、连接器服务端下线的工具，保存智能体时照样保留，恢复后照常可用。删除连接器时，由外键级联去掉。
 - **飞书工具开着没有，只由 `tools.FeishuTools` 判断**：执行、接入页、员工授权范围、网页上的「存到飞书」都用它。`feishu`、`files`、`signin` 不能依赖 `tools`（会循环），由 `cmd/orvia` 把需要的函数传进去。
 - **顺序固定**：工具按「通用、飞书、连接器、电脑」排列，前两类按定义的先后，和智能体保存时的先后无关。系统提示词「接入的系统」一节由 `runs.externalPrompt` 拼，飞书在前，连接器在后。
 - **存到云空间**：`save_to_feishu` 是普通的飞书工具，通过 `tools.Outputs` 读取一个成品，沙箱不知道飞书。没有「电脑」时不提供给模型。
-- **首次接入飞书**时，在保存配置的同一事务里，给回复飞书消息的智能体勾上只读的飞书工具；它已经有飞书工具时不动，之后换应用、换智能体也不动。
-- **联网搜索**：智能体工具列表含 `web_search` 时，请求带上该协议标准的搜索声明（见 `apps/server/README.md`「模型协议」），系统提示词末尾拼上搜索用法。搜索在模型服务端执行：调用和结果存为 assistant 消息里的 `serverToolCall`、`serverToolResult` 块，结果块保留提供商原始内容并原样回传给同一种协议，后续步骤才看得到搜索内容；可读的标题、网址、摘要另存一份，用于界面步骤、审计和上下文整理。
-- **可视化表达**：见下文「可视化表达」。它也用工具列表里的开关（`visuals`），但不是模型调用的工具。
+- **首次接入飞书**时，在保存配置的同一事务里，给回复飞书消息的智能体勾上默认的飞书工具（`Default`，都是只读的）；它已经有飞书工具时不动，之后换应用、换智能体也不动。
+- **联网搜索**：智能体打开 `web_search` 时，请求带上该协议标准的搜索声明（见 `apps/server/README.md`「模型协议」），系统提示词末尾拼上搜索用法。搜索在模型服务端执行：调用和结果存为 assistant 消息里的 `serverToolCall`、`serverToolResult` 块，结果块保留提供商原始内容并原样回传给同一种协议，后续步骤才看得到搜索内容；可读的标题、网址、摘要另存一份，用于界面步骤、审计和上下文整理。
 - **连接器不设可用范围**：连接器只配给智能体，能用该智能体的成员都可见同一工具列表（保证群聊换人时前缀缓存不断）；数据权限由连接器身份方式决定（员工本人授权或身份透传）。
 - **动态飞书权限**：员工授权申请的 scope 由开着的飞书工具算出（`tools.FeishuScopes`）。登录和个人页关联飞书只申请最小权限（`offline_access`、`auth:user.id:read`），避免开放平台漏开某个工具权限导致无法登录；工具调用遇缺权错误（`99991679`）时保留现有令牌并引导补授权。登录/关联若已有更高权限令牌，不降级覆盖。
-- **工具描述约定**（`internal/platform/tooldesc`）：MCP 服务在工具 `_meta.orvia` 中声明类型、活动摘要参数和确认卡片字段（存在 `connector_tools.meta`），用于前端图标、摘要和形象动作；工具返回值中的 `_meta.orvia` 已不再读取。此约定面向客户适配服务，只做向后兼容修改。
+- **工具描述约定**（`internal/platform/tooldesc`）：MCP 服务在工具 `_meta.orvia` 中声明类别、摘要用的参数和确认卡片字段（存在 `connector_tools.meta`）；工具返回值中的 `_meta.orvia` 已不再读取。此约定面向客户适配服务，只增加，不修改已有的。
 - **身份透传**：向自建 MCP 适配服务传递成员 ID、姓名、邮箱、单点登录账号（`sso_iss`、`sso_sub`）及飞书 `open_id` / `union_id`，不往 Orvia 主干加客户专属代码。
 
 ## 可视化表达
 
 智能体打开「可视化表达」后，可以在网页对话的回复里插入图形，让员工更快看懂：流程图、时序图、甘特图、步骤、时间线、图表、关键数字、提示框，以及用格子和色块拼出来的矩阵、热力图、座位图、漏斗、看板等。需要员工自己改条件时，再加上滑块、选项等控件，结果在本地立即重新计算，不用再问一次模型。代码在 `apps/web/src/features/visuals`。
 
-- **选哪种方式由提示词教**：提示词（`apps/server/internal/tools/visuals.md`）先按「要让人看懂什么」给出选择，再讲写法。文字是主体，简单问题只用文字。
+- **选哪种方式由提示词教**：提示词（`apps/server/internal/runs/visuals.md`）先按「要让人看懂什么」给出选择，再讲写法。文字是主体，简单问题只用文字。
 - **模型给内容，布局由组件算**：例如流程图只写节点和连线，位置由 `view/flow/` 排，见下文「流程图怎么排」。没有开放让模型自己画的 SVG：试过 DeepSeek Flash，算坐标经常重叠、出界，标注还会放错位置，看着像对的其实是错的。新增一种图就是新增一个组件，登记在 `view/UiTree.tsx`，并写进提示词；`describe.ts` 也要能把它写成文字。
 - **流程图怎么排**：通用的排版库把往回的线和主线一起算，主线会被挤歪，所以自己写（一张图最多 40 个节点，每次不到 1 毫秒）。改动时用一批真实的流程图前后对比，不要只看一张。
   - 分层（`graph.ts`）：先找出往回的线，剩下的决定每个节点在第几层；同一层保持给出的先后，只有能减少交叉时才调整。
@@ -251,7 +261,8 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 | 连接器模板 | `apps/server/internal/connectors/catalog.go` |
 | 预设模型与默认参数 | `apps/server/internal/models/catalog.go` |
 | 后台推荐技能 | `apps/server/internal/skills/recommended.go` |
-| 全景资源清单 | `apps/server/internal/atlas/catalog.go` |
+| 全景里还没有的能力 | `apps/server/internal/atlas/catalog.go` |
 | 通用工具、飞书工具和它们要的飞书权限 | `apps/server/internal/tools/definitions.go` |
+| 电脑的工具 | `apps/server/internal/sandbox/tools.go` |
 | 飞书应用身份权限与事件 | `apps/server/internal/integrations/catalog.go` |
 | 智能体像素角色 | `apps/server/internal/persona/characters/*.json` |

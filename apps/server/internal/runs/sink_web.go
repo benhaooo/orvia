@@ -100,7 +100,7 @@ func (s *WebSink) put(it timeline.Item) {
 	s.enqueue(webJob{push: timeline.Put{Item: it}})
 }
 
-func (s *WebSink) Event(e agent.Event, describe Describe) {
+func (s *WebSink) Event(e agent.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -123,7 +123,7 @@ func (s *WebSink) Event(e agent.Event, describe Describe) {
 			})
 		}
 	case "tool_start":
-		t := timeline.NewTool(s.runID, e.ToolCallID, e.Name, e.Args, describe(e.Name).meta(e.Args))
+		t := timeline.NewTool(s.runID, e.ToolCallID, e.Meta)
 		s.tools[e.ToolCallID] = t
 		s.put(t)
 	case "compact_start":

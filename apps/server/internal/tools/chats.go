@@ -17,6 +17,7 @@ import (
 	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tooldesc"
 )
 
 // 使用员工本人令牌实时读取其所在群聊记录，不在本地数据库落盘；
@@ -103,6 +104,25 @@ func listMyChats(c *Context, d *Deps) *agent.Tool {
 			return agent.Text(fmt.Sprintf("共 %d 个群：\n%s", len(hits), strings.Join(lines, "\n")), map[string]any{"count": len(hits)})
 		}),
 	}
+}
+
+// readChatSummary 例如：「项目群」 · yesterday，或：当前会话 · 24 小时。
+func readChatSummary(args map[string]any) string {
+	var parts []string
+	switch name := tooldesc.Text(args["chat"]); name {
+	case "":
+	case "current":
+		parts = append(parts, "当前会话")
+	default:
+		parts = append(parts, "「"+name+"」")
+	}
+	if date := tooldesc.Text(args["date"]); date != "" {
+		parts = append(parts, date)
+	}
+	if hours := tooldesc.Text(args["hours"]); hours != "" {
+		parts = append(parts, hours+" 小时")
+	}
+	return strings.Join(parts, " · ")
 }
 
 func readChat(c *Context, d *Deps) *agent.Tool {
