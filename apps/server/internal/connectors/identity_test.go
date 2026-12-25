@@ -26,7 +26,7 @@ func TestPersonCarriesOnlyCurrentAccounts(t *testing.T) {
 	exec(`insert into oidc_provider (name, issuer, client_id) values ('SSO', 'https://a.example.com', 'c')`)
 	exec(`insert into feishu_accounts values ($1, 'cli_a', 'ou_1', 'on_1')`, id)
 	exec(`insert into oidc_accounts values ($1, 'https://a.example.com', 'sub-1')`, id)
-	s := New(pool, crypto.New("test"), nil, "")
+	s := New(pool, crypto.New("test"), "")
 	base := Person{UserID: id, Name: "甲", Email: "jia@example.com"}
 	want := base
 	want.SSOIssuer, want.SSOSubject = "https://a.example.com", "sub-1"

@@ -19,7 +19,7 @@ func TestAgentTools(t *testing.T) {
 	}
 	exec(`insert into connectors (slug, name, url) values ('crm', 'CRM', 'http://crm.test'), ('erp', 'ERP', 'http://erp.test')`)
 	exec(`insert into connector_tools (connector_id, name, key, label, enabled) select id, 'find', slug || '__find', '查', true from connectors`)
-	cs := connectors.New(pool, nil, nil, "")
+	cs := connectors.New(pool, nil, "")
 	s := New(pool, cs, nil)
 	name, prompt, on, off := "a", "p", true, false
 	input := func(names ...string) AgentInput { return AgentInput{Tools: &names} }

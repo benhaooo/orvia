@@ -8,21 +8,21 @@ import (
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
-	"orvia/internal/actions"
+	"orvia/internal/confirmations"
 	"orvia/internal/platform/db/query"
 )
 
 type countDecisions struct{ n int }
 
-func (c *countDecisions) DecideFromFeishu(context.Context, string, string, actions.Status) actions.DecisionResult {
+func (c *countDecisions) DecideFromFeishu(context.Context, string, string, confirmations.Status) confirmations.FeishuReply {
 	c.n++
-	return actions.DecisionResult{ToastType: "success"}
+	return confirmations.FeishuReply{ToastType: "success"}
 }
 
 func TestCardOfAReplacedAppIsRefused(t *testing.T) {
 	f := newFixture(t)
 	decided := &countDecisions{}
-	l := &Listener{Feishu: f.s, Pool: f.pool, Actions: decided}
+	l := &Listener{Feishu: f.s, Pool: f.pool, Confirmations: decided}
 	click := &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
 		Operator: &callback.Operator{OpenID: "ou_1"},
 		Action:   &callback.CallBackAction{Value: map[string]any{"orvia": "confirm", "id": "a1"}},

@@ -1,14 +1,9 @@
 package conversations
 
 import (
-	"context"
-	"strings"
 	"testing"
-	"time"
 
 	"orvia/internal/access"
-	"orvia/internal/actions"
-	"orvia/internal/agent"
 	"orvia/internal/auth"
 	"orvia/internal/chat"
 	"orvia/internal/feishu"
@@ -77,47 +72,6 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 		}
 		if tc.via == "web" && (len(it.Files) != 1 || it.Files[0].FileID != file.ID || it.Files[0].Size != 3) {
 			t.Fatal(it)
-		}
-	}
-}
-
-type acceptCard struct {
-	svc  *actions.Service
-	user string
-}
-
-func (p acceptCard) Show(ctx context.Context, s actions.ConfirmState) error {
-	_, err := p.svc.DecideFromWeb(ctx, p.user, s.ActionID, string(actions.StatusConfirmed))
-	return err
-}
-func (acceptCard) Update(context.Context, actions.ConfirmState) error { return nil }
-
-func TestActionAnchorAndDetail(t *testing.T) {
-	f := fixture(t)
-	id := f.run("检查", chat.RunSucceeded)
-	f.message(id, 1, agent.RoleAssistant, `{"content":[{"type":"toolCall","id":"a","name":"one"},{"type":"toolCall","id":"b","name":"two"}]}`)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	hub := notify.New(f.pool)
-	go hub.Run(ctx)
-	svc := actions.New(f.pool, hub)
-	for _, call := range []string{"", "b"} {
-		action, status, err := svc.Request(agent.WithToolCallID(ctx, "a"), actions.Request{ToolCallID: call, RunID: id, UserID: f.user, Kind: "test", Shown: actions.Shown{Title: "允许"}, Present: acceptCard{svc, f.user}})
-		if err != nil || status != actions.StatusConfirmed {
-			t.Fatal(err, status)
-		}
-		action.Finish(ctx, actions.StatusDone, "已完成"+call)
-	}
-	snap := f.page(20, nil)
-	if len(snap.Items) != 5 {
-		t.Fatal(snap)
-	}
-	for i, call := range []string{"a", "b"} {
-		tool := snap.Items[1+2*i].(*timeline.Tool)
-		card := snap.Items[2+2*i].(*timeline.Confirm)
-		want := []string{"已完成", "已完成b"}[i]
-		if !strings.HasSuffix(tool.Key, "-"+call) || card.Status != actions.StatusDone || card.Detail != want {
-			t.Fatal(tool, card)
 		}
 	}
 }

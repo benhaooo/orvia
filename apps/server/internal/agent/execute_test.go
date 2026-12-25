@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -65,11 +66,11 @@ func TestExecuteSplitsBatchAtSequentialTools(t *testing.T) {
 		{Type: "toolCall", ID: "d", Name: "par", Arguments: map[string]any{"group": "after"}},
 	}
 	started := ""
-	out := execute(t.Context(), calls, map[string]*Tool{"par": par, "seq": seq}, func(e Event) {
+	out, _ := execute(t.Context(), calls, map[string]*Tool{"par": par, "seq": seq}, func(e Event) {
 		if e.Type == "tool_start" {
 			started += e.ToolCallID
 		}
-	})
+	}, nil)
 	if started != "abscd" {
 		t.Fatalf("started in order %s", started)
 	}
@@ -83,9 +84,218 @@ func TestExecuteSplitsBatchAtSequentialTools(t *testing.T) {
 
 func TestUnknownToolListsTheAvailableOnes(t *testing.T) {
 	tools := map[string]*Tool{"search": {}, "bash": {}}
-	out := execute(t.Context(), []Block{{Type: "toolCall", ID: "1", Name: "ui"}}, tools, func(Event) {})
+	out, _ := execute(t.Context(), []Block{{Type: "toolCall", ID: "1", Name: "ui"}}, tools, func(Event) {}, nil)
 	const want = "Tool ui not found. Available tools: bash, search"
 	if got := out[0].Content[0].Text; !out[0].IsError || got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// ledger 按发生的先后记下一批调用里的每件事。
+type ledger struct {
+	mu   sync.Mutex
+	list []string
+}
+
+func (l *ledger) add(what string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.list = append(l.list, what)
+}
+
+func (l *ledger) take() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := strings.Join(l.list, " ")
+	l.list = nil
+	return out
+}
+
+func block(id, name string) Block {
+	return Block{Type: "toolCall", ID: id, Name: name, Arguments: map[string]any{"id": id}}
+}
+
+func outputs(list []Message) string {
+	out := make([]string, len(list))
+	for i, m := range list {
+		out[i] = m.ToolCallID + "=" + m.Text()
+		if m.IsError {
+			out[i] += "!"
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// batchTools 是各种工具：read 可以并发，write 单独执行，send 要确认。
+// send 的 ID 以 x 开头时准备出错，以 f 开头时执行失败，以 p 开头时执行到一半崩溃。
+func batchTools(l *ledger) map[string]*Tool {
+	id := func(args json.RawMessage) string {
+		var p struct{ ID string }
+		_ = json.Unmarshal(args, &p)
+		return p.ID
+	}
+	plain := func(_ context.Context, args json.RawMessage) (Result, error) {
+		l.add(id(args))
+		return Text("ok", nil)
+	}
+	return map[string]*Tool{
+		"read":  {Name: "read", Execute: plain},
+		"write": {Name: "write", Sequential: true, Execute: plain},
+		"send": {Name: "send", Sequential: true, Prepare: func(_ context.Context, args json.RawMessage) (*Proposal, error) {
+			id := id(args)
+			if strings.HasPrefix(id, "x") {
+				return nil, errors.New("找不到收件人")
+			}
+			return &Proposal{Title: "发送", Body: id, Run: func(context.Context) (Result, string, error) {
+				l.add("发" + id)
+				switch id[0] {
+				case 'f':
+					return Result{}, "群已解散", errors.New("发送失败")
+				case 'p':
+					panic("boom")
+				}
+				return Result{Text: "已发送"}, "已发给" + id, nil
+			}}, nil
+		}},
+		"locked": {Name: "locked", Execute: func(context.Context, json.RawMessage) (Result, error) {
+			return Result{}, fmt.Errorf("读取：%w", &Unauthorized{Target: "wiki", System: "知识库"})
+		}},
+		"locked_send": {Name: "locked_send", Prepare: func(context.Context, json.RawMessage) (*Proposal, error) {
+			return nil, &Unauthorized{Target: "feishu", System: "飞书"}
+		}},
+	}
+}
+
+func TestOneConfirmationForASegment(t *testing.T) {
+	l := &ledger{}
+	reads := make(chan struct{})
+	tools := batchTools(l)
+	tools["read"].Execute = func(_ context.Context, args json.RawMessage) (Result, error) {
+		reads <- struct{}{}
+		return Text("ok", nil)
+	}
+	confirm := func(_ context.Context, c Confirmation) (func(int, bool, string), string, error) {
+		what := "问"
+		for _, call := range c.Calls {
+			what += call.ID + call.Title + call.Body
+		}
+		l.add(what + "<" + c.AfterCallID)
+		if c.AfterCallID == "r2" {
+			// 只读的调用不等确认：员工还没答复，它们就已经在执行。
+			<-reads
+			<-reads
+		}
+		return func(i int, ok bool, shown string) { l.add(fmt.Sprintf("报告%d%v%s", i, ok, shown)) }, "", nil
+	}
+	// 两段：写之前的一起问，准备出错的不进卡片；写之后只剩一个，单独问。
+	calls := []Block{
+		block("r1", "read"), block("a", "send"), block("x", "send"), block("f", "send"), block("p", "send"), block("b", "send"), block("r2", "read"),
+		block("w", "write"), block("c", "send"),
+	}
+	results, missing := execute(t.Context(), calls, tools, func(e Event) { l.add("开始" + e.ToolCallID) }, confirm)
+	const want = "开始r1 开始a 开始x 开始f 开始p 开始b 开始r2 问a发送af发送fp发送pb发送b<r2 " +
+		"发a 报告0true已发给a 发f 报告1false群已解散 发p 报告2false 发b 报告3true已发给b 开始w w 开始c 问c发送c<c 发c 报告0true已发给c"
+	if got := l.take(); got != want {
+		t.Errorf("happened:\n%s\nwant:\n%s", got, want)
+	}
+	if got := outputs(results); got != "r1=ok a=已发送 x=找不到收件人! f=发送失败! p=tool crashed: boom! b=已发送 r2=ok w=ok c=已发送" || len(missing) != 0 {
+		t.Errorf("results: %s, missing %v", got, missing)
+	}
+}
+
+func TestWithoutConsentNothingRuns(t *testing.T) {
+	l := &ledger{}
+	calls := []Block{block("a", "send"), block("r", "read"), block("b", "send")}
+	results, _ := execute(t.Context(), calls, batchTools(l), func(Event) {}, func(context.Context, Confirmation) (func(int, bool, string), string, error) {
+		return nil, "员工没有同意", nil
+	})
+	if got := outputs(results) + " | " + l.take(); got != "a=员工没有同意 r=ok b=员工没有同意 | r" {
+		t.Error(got)
+	}
+	results, _ = execute(t.Context(), calls[:1], batchTools(l), func(Event) {}, func(context.Context, Confirmation) (func(int, bool, string), string, error) {
+		return nil, "", errors.New("写不进数据库")
+	})
+	if got := outputs(results) + l.take(); got != "a=写不进数据库!" {
+		t.Error(got)
+	}
+	// 全部准备出错时不用问。
+	results, _ = execute(t.Context(), []Block{block("x", "send")}, batchTools(l), func(Event) {}, nil)
+	if got := outputs(results); got != "x=找不到收件人!" {
+		t.Error(got)
+	}
+}
+
+// 同意之后、执行完之前停止：剩下的不再执行，卡片上写明。
+func TestStopBetweenConfirmedCalls(t *testing.T) {
+	l := &ledger{}
+	ctx, stop := context.WithCancel(t.Context())
+	results, _ := execute(ctx, []Block{block("a", "send"), block("b", "send")}, batchTools(l), func(Event) {}, func(context.Context, Confirmation) (func(int, bool, string), string, error) {
+		return func(i int, ok bool, shown string) {
+			l.add(fmt.Sprintf("%d%v%s", i, ok, shown))
+			stop()
+		}, "", nil
+	})
+	if got := outputs(results) + " | " + l.take(); got != "a=已发送 b=aborted! | 发a 0true已发给a 1false已停止，没有执行" {
+		t.Error(got)
+	}
+}
+
+// 缺少授权时，这一批照样做完，但不再调用模型，由系统写最后一段文字。
+func TestMissingAuthorizationEndsTheRun(t *testing.T) {
+	l := &ledger{}
+	var list []*Tool
+	for _, tool := range batchTools(l) {
+		list = append(list, tool)
+	}
+	m := &scripted{turn: func(int, Request) Message {
+		return Message{Role: RoleAssistant, StopReason: StopToolUse, Content: Content{block("1", "locked"), block("2", "locked_send"), block("3", "locked"), block("a", "send"), block("r", "read")}}
+	}}
+	asked := 0
+	rec := &recorder{}
+	o := rec.opts(m, list...)
+	o.Inbox = func() []string { t.Error("took more messages"); return nil }
+	o.Confirm = func(context.Context, Confirmation) (func(int, bool, string), string, error) {
+		return func(int, bool, string) {}, "", nil
+	}
+	o.OnUnauthorized = func(missing []*Unauthorized) string {
+		asked++
+		if len(missing) != 2 || missing[0].Target != "wiki" || missing[1].System != "飞书" {
+			t.Errorf("missing %+v", missing)
+		}
+		return "需要先授权"
+	}
+	res := Run(t.Context(), o)
+	if m.n != 1 || asked != 1 || res.Text != "需要先授权" || res.Error != "" || len(res.Unauthorized) != 2 {
+		t.Fatalf("%d model calls, asked %d times, %+v", m.n, asked, res)
+	}
+	if got := outputs(rec.messages[2:7]); got != "1=读取：没有执行：员工还没有授权使用「知识库」。! 2=没有执行：员工还没有授权使用「飞书」。! 3=读取：没有执行：员工还没有授权使用「知识库」。! a=已发送 r=ok" {
+		t.Error(got)
+	}
+	last := rec.messages[len(rec.messages)-1]
+	e := rec.events[len(rec.events)-1]
+	if last.Role != RoleAssistant || last.StopReason != StopDone || e.Type != "text" || e.Text != "需要先授权" || e.Seq != last.Seq {
+		t.Fatalf("last message %+v, last event %+v", last, e)
+	}
+	if got := PrepareHistory(rec.messages); len(got) != len(rec.messages) {
+		t.Fatalf("history drops %d messages", len(rec.messages)-len(got))
+	}
+}
+
+// 员工在这一批执行期间停止时，按停止收尾，不再请他授权。
+func TestStoppedRunDoesNotAskForAuthorization(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	locked := &Tool{Name: "locked", Execute: func(context.Context, json.RawMessage) (Result, error) {
+		stop()
+		return Result{}, &Unauthorized{Target: "wiki", System: "知识库"}
+	}}
+	m := &scripted{turn: func(int, Request) Message {
+		return Message{Role: RoleAssistant, StopReason: StopToolUse, Content: Content{block("1", "locked")}}
+	}}
+	res := Run(ctx, RunOptions{Model: m, Tools: []*Tool{locked}, OnUnauthorized: func([]*Unauthorized) string {
+		t.Error("asked")
+		return ""
+	}})
+	if !res.Aborted || len(res.Unauthorized) != 0 {
+		t.Fatalf("%+v", res)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"orvia/internal/chat"
+	"orvia/internal/confirmations"
 	"orvia/internal/connectors"
 	"orvia/internal/feishu"
 	"orvia/internal/models"
@@ -58,7 +59,8 @@ func queued(t *testing.T) (*Worker, query.UserMessage) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &Worker{Pool: pool, Notify: notify.New(pool), Models: models.New(pool, nil), Connectors: connectors.New(pool, box, fs, ""), Sandbox: &sandbox.Service{}, Feishu: fs, Tasks: tasks.New(pool), Jobs: jobs.Client}
+	hub := notify.New(pool)
+	w := &Worker{Pool: pool, Notify: hub, Confirmations: confirmations.New(pool, hub), Models: models.New(pool, nil), Connectors: connectors.New(pool, box, ""), Sandbox: &sandbox.Service{}, Feishu: fs, Tasks: tasks.New(pool), Jobs: jobs.Client}
 	w.Listen()
 	return w, ask(t, w, conv, user, "你好")
 }

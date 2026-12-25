@@ -1,13 +1,14 @@
 [
   {
-    "name": "没有同键的项时放到末尾，有时原地替换",
+    "name": "没有同键的项时放到末尾，有时原地替换；确认卡片逐项填上结果",
     "pushes": [
-      { "type": "put", "data": { "item": { "kind": "confirm", "key": "confirm-1", "runId": "r", "actionId": "1", "title": "发送", "body": "你好", "status": "pending" } } },
+      { "type": "put", "data": { "item": { "kind": "confirm", "key": "confirm-1", "runId": "r", "id": "1", "status": "pending", "items": [{ "callId": "a", "title": "发送", "body": "你好" }, { "callId": "b", "title": "下单", "body": "一箱" }] } } },
       { "type": "put", "data": { "item": { "kind": "notice", "key": "notice-r", "runId": "r", "level": "info", "text": "已停止" } } },
-      { "type": "put", "data": { "item": { "kind": "confirm", "key": "confirm-1", "runId": "r", "actionId": "1", "title": "发送", "body": "你好", "status": "done", "detail": "已发送" } } }
+      { "type": "put", "data": { "item": { "kind": "confirm", "key": "confirm-1", "runId": "r", "id": "1", "status": "confirmed", "items": [{ "callId": "a", "title": "发送", "body": "你好", "status": "done", "detail": "已发送" }, { "callId": "b", "title": "下单", "body": "一箱" }] } } },
+      { "type": "put", "data": { "item": { "kind": "confirm", "key": "confirm-1", "runId": "r", "id": "1", "status": "failed", "items": [{ "callId": "a", "title": "发送", "body": "你好", "status": "done", "detail": "已发送" }, { "callId": "b", "title": "下单", "body": "一箱", "status": "failed", "detail": "没有库存" }] } } }
     ],
     "items": [
-      { "kind": "confirm", "key": "confirm-1", "runId": "r", "actionId": "1", "title": "发送", "body": "你好", "status": "done", "detail": "已发送" },
+      { "kind": "confirm", "key": "confirm-1", "runId": "r", "id": "1", "status": "failed", "items": [{ "callId": "a", "title": "发送", "body": "你好", "status": "done", "detail": "已发送" }, { "callId": "b", "title": "下单", "body": "一箱", "status": "failed", "detail": "没有库存" }] },
       { "kind": "notice", "key": "notice-r", "runId": "r", "level": "info", "text": "已停止" }
     ]
   },

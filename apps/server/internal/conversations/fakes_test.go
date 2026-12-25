@@ -68,6 +68,8 @@ type fakeModel struct {
 	// 最近一次请求里的系统提示词和工具。
 	system string
 	tools  []string
+	// 最近一次请求里的对话，JSON。
+	messages string
 }
 
 func (f *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +78,7 @@ func (f *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Tools  []struct {
 			Name string `json:"name"`
 		} `json:"tools"`
+		Messages json.RawMessage `json:"messages"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	var t turn
@@ -88,7 +91,7 @@ func (f *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		f.mu.Lock()
 		t, f.turns = f.turns[0], f.turns[1:]
-		f.system, f.tools = req.System, nil
+		f.system, f.tools, f.messages = req.System, nil, string(req.Messages)
 		for _, x := range req.Tools {
 			f.tools = append(f.tools, x.Name)
 		}
@@ -119,7 +122,7 @@ func (f *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	send(map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": stop}, "usage": map[string]any{"output_tokens": 10}})
 }
 
-// fakeTools 是一个 MCP 服务：look 只读，可以并发，查「财务」时返回很长的内容；order 有副作用，要员工确认。onOrder 在 order 执行时调用。
+// fakeTools 是一个 MCP 服务：look 只读，可以并发，查「财务」时返回很长的内容；order 和 refund 有副作用，要员工确认，refund 总是失败。onOrder 在 order 执行时调用。
 func fakeTools(t *testing.T, onOrder func()) string {
 	t.Helper()
 	s := mcp.NewServer(&mcp.Implementation{Name: "demo", Version: "1"}, nil)
@@ -138,6 +141,9 @@ func fakeTools(t *testing.T, onOrder func()) string {
 	mcp.AddTool(s, &mcp.Tool{Name: "order"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		onOrder()
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "已下单"}}}, nil, nil
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "refund"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "超过期限"}}}, nil, nil
 	})
 	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil))
 	t.Cleanup(srv.Close)

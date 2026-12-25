@@ -42,6 +42,7 @@ type liveConnector struct {
 	header    func(context.Context) (http.Header, error)
 	needsAuth *atomic.Bool
 
+	// 保护 sess，和 c 里的 Status、StatusDetail。
 	mu   sync.Mutex
 	sess *session
 }
@@ -213,7 +214,7 @@ func (s *Service) call(ctx context.Context, l *liveConnector, name string, args 
 		if err != nil {
 			l.mu.Unlock()
 			if !errors.Is(err, errUnauthorized) && !l.needsAuth.Load() && ctx.Err() == nil {
-				s.health(ctx, c, false, "连接失败："+cleanError(err, c.Url))
+				s.health(ctx, l, false, "连接失败："+cleanError(err, c.Url))
 			}
 			return nil, err
 		}
@@ -234,19 +235,24 @@ func (s *Service) call(ctx context.Context, l *liveConnector, name string, args 
 		}
 		return nil, err
 	}
-	s.health(ctx, c, true, "")
+	s.health(ctx, l, true, "")
 	return res, nil
 }
 
-func (s *Service) health(ctx context.Context, c *query.Connector, ok bool, detail string) {
+// health 记下连接器是否正常，没有变化时不写库。同一个连接器的几次调用可能同时进行。
+func (s *Service) health(ctx context.Context, l *liveConnector, ok bool, detail string) {
 	status, d := "ok", (*string)(nil)
 	if !ok {
 		status, d = "error", &detail
 	}
-	if c.Status == status && (ok || (c.StatusDetail != nil && *c.StatusDetail == detail)) {
+	l.mu.Lock()
+	c := &l.c
+	same := c.Status == status && (ok || (c.StatusDetail != nil && *c.StatusDetail == detail))
+	c.Status, c.StatusDetail = status, d
+	l.mu.Unlock()
+	if same {
 		return
 	}
-	c.Status, c.StatusDetail = status, d
 	if err := s.q.SetConnectorHealth(context.WithoutCancel(ctx), query.SetConnectorHealthParams{ID: c.ID, Status: status, Detail: d}); err != nil {
 		slog.Warn("connector health", "err", err)
 	}
