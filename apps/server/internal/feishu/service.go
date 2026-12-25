@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -28,8 +27,6 @@ type App struct {
 const (
 	memberCacheTTL = 5 * time.Minute
 	probeTTL       = time.Minute
-	// 同样的授权卡片隔这么久才再发一次，避免短时间内反复打扰员工。
-	authCardCooldown = 10 * time.Minute
 )
 
 type Chat struct {
@@ -396,30 +393,4 @@ func (s *Service) UserName(ctx context.Context, openID string) string {
 		return ""
 	}
 	return out.Data.User.Name
-}
-
-// SendAuthCard 私聊给员工发授权卡片。刚发过同样的卡片时不重复发，也返回 nil。
-func (s *Service) SendAuthCard(ctx context.Context, openID string, links []AuthLink) error {
-	st, err := s.current()
-	if err != nil {
-		return err
-	}
-	names := []string{openID}
-	for _, l := range links {
-		names = append(names, l.Target)
-	}
-	key := strings.Join(names, " ")
-	st.mu.Lock()
-	recent := time.Since(st.authCardSent[key]) < authCardCooldown
-	st.mu.Unlock()
-	if recent {
-		return nil
-	}
-	if _, err := s.Send(ctx, "open_id", openID, "interactive", AuthCard(links), ""); err != nil {
-		return err
-	}
-	st.mu.Lock()
-	st.authCardSent[key] = time.Now()
-	st.mu.Unlock()
-	return nil
 }

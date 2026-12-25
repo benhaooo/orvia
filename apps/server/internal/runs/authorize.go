@@ -85,6 +85,8 @@ func systems(missing []*agent.UnauthorizedError) string {
 // Authorized 在成员授权了 target 之后，让因此停下的对话接着回答。返回有没有对话接着回答。
 // 只针对 userID 自己的 run；还缺其他系统时等全部授权。
 func (e *Enqueuer) Authorized(ctx context.Context, userID, target string) bool {
+	// 令牌已经存好，员工这时关掉页面也要接着回答。
+	ctx = context.WithoutCancel(ctx)
 	blocked, err := e.q.BlockedRuns(ctx, query.BlockedRunsParams{UserID: userID, Target: target})
 	if err != nil {
 		slog.Error("find runs waiting for authorization", "user", userID, "target", target, "err", err)

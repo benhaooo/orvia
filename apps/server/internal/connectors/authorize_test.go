@@ -32,9 +32,8 @@ func TestToolsReportMissingAuthorization(t *testing.T) {
 	defer srv.Close()
 	me := scalar(`insert into users (name) values ('甲') returning id`)
 	id := scalar(`insert into connectors (slug, name, url, transport, auth) values ('wiki', '知识库', $1, 'streamable', 'user_oauth') returning id`, srv.URL)
-	for name, confirm := range map[string]bool{"echo": false, "echo2": true} {
-		scalar(`insert into connector_tools (connector_id, name, key, label, enabled, read_only, confirm) values ($1, $2, 'wiki__' || $2, '回声', true, true, $3) returning key`, id, name, confirm)
-	}
+	scalar(`insert into connector_tools (connector_id, name, key, label, enabled, read_only, confirm)
+ values ($1, 'echo', 'wiki__echo', '回声', true, true, false), ($1, 'echo2', 'wiki__echo2', '回声', true, true, true) returning key`, id)
 	authorize := func(token string) {
 		scalar(`insert into connector_tokens (connector_id, user_id, access_token) values ($1, $2, $3) on conflict (connector_id, user_id) do update set access_token = excluded.access_token returning scope`, id, me, box.Encrypt(token))
 	}

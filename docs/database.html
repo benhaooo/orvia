@@ -260,13 +260,13 @@ const TABLES = [
     ["image_pruned_before_seq", "integer", "", "图片水位线：seq 小于它的消息，图片发给模型前换成文字说明；只前移，0 表示没有清理过"]] },
   { id: "user_messages", d: "conv", cn: "员工消息", desc: "员工说的每一句话。先等待（pending），再由 worker 交给一个 run 处理（accepted）；处理之前点了停止就是 cancelled。看不懂的飞书消息记为 unsupported，只用来去重，不处理也不显示。run_id 和 after_seq 只在 accepted 时有值，由约束保证。随会话长期保留。", cols: [
     ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["user_id", "uuid", "fk", "谁说的；定时任务触发时是创建人", "users"], ["user_name", "text", "", "发言时的姓名，改名后不变"],
-    ["text", "text", "", "员工写的原文；只发了附件时为空字符串"], ["via", "text", "", "从哪里发来：web / feishu / schedule"], ["feishu_message_id", "text", "uq null", "飞书里这条消息的 ID：机器人回复它，重复投递时靠它去重"],
+    ["text", "text", "", "员工写的原文；只发了附件时为空字符串"], ["via", "text", "", "从哪里发来：web / feishu / schedule / authorization（授权之后系统替他说的「请继续」）"], ["feishu_message_id", "text", "uq null", "飞书里这条消息的 ID：机器人回复它，重复投递时靠它去重"],
     ["attachments", "jsonb", "", "附件：[{fileId, name, size, feishu}]；飞书附件下载后才有 fileId 和 size，feishu 是下载位置", "~files"], ["ui", "jsonb", "", "员工在图形控件上改过的值，只给模型看"],
     ["status", "text", "", "pending / accepted / cancelled / unsupported"], ["run_id", "uuid", "fk null", "处理它的 run", "runs"], ["after_seq", "integer", "null", "交给 run 时，messages 已写到的 seq，时间线按它排位置"], ["created_at", "timestamptz", "", "发送时间"]] },
   { id: "runs", d: "conv", cn: "run", desc: "智能体处理消息的一次过程：接到一名成员的一条或几条消息，到给出回复为止。部分唯一索引 runs_one_running_per_conversation 限制同一会话最多有一条 running 记录。概览、全景、审计的次数都数这张表，入口看会话的 kind。", cols: [
     ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
     ["user_id", "uuid", "fk", "提问的人", "users"], ["status", "text", "", "running / succeeded / failed / aborted"],
-    ["error", "text", "null", "内部错误"], ["user_error", "text", "null", "员工看到的失败提示"], ["delivery_error", "text", "null", "回复或结果没能送到飞书的原因，写给员工看；定时任务列表据此显示「没送达」"], ["usage", "jsonb", "null", "token 用量和费用"], ["started_at", "timestamptz", "", ""], ["finished_at", "timestamptz", "null", ""]] },
+    ["error", "text", "null", "内部错误"], ["user_error", "text", "null", "员工看到的失败提示"], ["delivery_error", "text", "null", "回复或结果没能送到飞书的原因，写给员工看；定时任务列表据此显示「没送达」"], ["blocked_on", "text[]", "null", "因为缺少本人授权而停下时，还缺哪些：连接器的 ID，或 feishu；授权一个去掉一个，都授权后为空", "~connectors.id"], ["usage", "jsonb", "null", "token 用量和费用"], ["started_at", "timestamptz", "", ""], ["finished_at", "timestamptz", "null", ""]] },
   { id: "messages", d: "conv", cn: "对话记录", desc: "发给模型的对话记录，按 seq 排序；员工的原话在 user_messages。含交给模型的提问、模型回复、工具结果及整理上下文摘要（role = compaction）。只追加不改写；清理旧图片只前移会话的 image_pruned_before_seq，原图保留在 data 中。", cols: [
     ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "成员消息的发言人", "users"],
@@ -274,11 +274,11 @@ const TABLES = [
   { id: "live_events", d: "conv", cn: "推送缓冲", desc: "发给网页的时间线变化，使用 UNLOGGED 表。worker 每小时删除 1 小时前的记录。缓冲丢失时，网页重新加载时间线。", cols: [
     ["id", "bigserial", "pk", "自增序号，网页从这里续读"], ["conversation_id", "uuid", "fk", "", "conversations"],
     ["run_id", "uuid", "null", "属于哪次 run（没有外键），生成快照时按它读取；消息等待或取消、改标题时为空", "~runs"], ["type", "text", "", "put / text / run / outputs / title"], ["data", "jsonb", "", "内容，结构见 internal/timeline/push.go"], ["created_at", "timestamptz", "", ""]] },
-  { id: "pending_actions", d: "conv", cn: "待确认操作", desc: "有副作用的操作执行前等待发起人确认（发飞书消息、建定时任务、需确认的连接器工具），最多等 10 分钟。", cols: [
-    ["id", "uuid", "pk", ""], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk", "谁来确认", "users"],
-    ["kind", "text", "", "send_message / create_scheduled_task / connector_tool"], ["payload", "jsonb", "", "操作参数和卡片文案"], ["tool_call_id", "text", "null", "归属的工具调用 ID"], ["detail", "text", "null", "执行结果详情"],
-    ["status", "text", "", "pending / confirmed / cancelled / expired / done / failed"], ["card_message_id", "text", "null", "飞书确认卡片的消息 ID"],
-    ["created_at", "timestamptz", "", ""], ["decided_at", "timestamptz", "null", ""]] },
+  { id: "confirmations", d: "conv", cn: "确认卡片", desc: "有副作用的操作（发飞书消息、建定时任务、需确认的连接器工具）执行前，请 run 的发起人同意，最多等 10 分钟。一行是一张卡片，模型同时要做的几件事合在一张里，一起同意或拒绝。随会话长期保留。", cols: [
+    ["id", "uuid", "pk", ""], ["run_id", "uuid", "fk", "只有它的发起人能决定", "runs"], ["after_call_id", "text", "", "展示卡片时最后一个已经开始的工具调用，时间线把卡片排在它后面"],
+    ["items", "jsonb", "", "每个调用一项：[{callId, title, body, status, detail}]；执行之后才有 status（done / failed）和 detail"],
+    ["status", "text", "", "pending / confirmed / cancelled / expired；同意后全部执行完变成 done，有一项失败就是 failed"],
+    ["created_at", "timestamptz", "", ""], ["decided_at", "timestamptz", "null", "员工决定、超时或取消的时间"]] },
   { id: "audit_logs", d: "conv", cn: "审计日志", desc: "每次工具调用一条：谁发起、哪个智能体、调了什么、参数、结果、耗时。名称和摘要在调用时存下，工具以后改名或删除也不变。管理后台的审计日志、概览和全景都从这里统计。", cols: [
     ["id", "uuid", "pk", ""], ["run_id", "uuid", "fk null", "", "runs"], ["user_id", "uuid", "fk null", "发起人", "users"], ["agent_id", "uuid", "fk null", "", "agents"],
     ["tool", "text", "", "工具名；连接器工具是「标识__工具名」", "~connector_tools.key"], ["label", "text", "", "工具的名称"], ["summary", "text", "", "参数的摘要；没有时为空字符串"],
@@ -340,7 +340,7 @@ const LAYOUT = [
   ["deployment", "users", "feishu_accounts", "feishu_tokens", "oidc_accounts", "oidc_provider", "web_sessions", "sign_in_failures"],
   ["agents", "agent_tools", "models", "model_services", "feishu_app", "tool_settings", "feishu_connection"],
   ["conversations", "user_messages", "messages", "live_events"],
-  ["runs", "pending_actions", "audit_logs"],
+  ["runs", "confirmations", "audit_logs"],
   ["scheduled_tasks"],
   ["connectors", "connector_tools", "connector_tokens"],
   ["sandbox_settings", "sandboxes", "sandbox_ephemeral", "files", "file_previews", "skills"],
@@ -352,7 +352,7 @@ const FLOW = [
   ["runs", "worker 开始一个 run，把等待的消息交给它"],
   ["messages", "读历史给模型，写入新的消息"],
   ["live_events", "把过程实时推给网页"],
-  ["pending_actions", "有副作用的操作等发起人确认"],
+  ["confirmations", "有副作用的操作等发起人确认"],
   ["audit_logs", "每次工具调用记一条审计"],
 ];
 

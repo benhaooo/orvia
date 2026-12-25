@@ -24,6 +24,9 @@ import (
 // AuthTarget 是飞书在 runs.blocked_on 里的取值；连接器用它的 ID。
 const AuthTarget = "feishu"
 
+// 同样的授权卡片隔这么久才再发一次，避免短时间内反复打扰员工。
+const authCardCooldown = 10 * time.Minute
+
 // ErrScopeMissing 表示员工授权过，但缺少这次要用的权限。它也是一种 tokens.ErrUnauthorized：补授权一次就行。
 var ErrScopeMissing = fmt.Errorf("a scope is missing: %w", tokens.ErrUnauthorized)
 
@@ -288,6 +291,32 @@ func (g grant) Save(ctx context.Context, q *query.Queries, r tokens.Row) error {
 
 func (g grant) Delete(ctx context.Context, q *query.Queries) error {
 	return q.DeleteFeishuToken(ctx, g.userID)
+}
+
+// SendAuthCard 私聊给员工发授权卡片。刚发过同样的卡片时不重复发，也返回 nil。
+func (s *Service) SendAuthCard(ctx context.Context, openID string, links []AuthLink) error {
+	st, err := s.current()
+	if err != nil {
+		return err
+	}
+	names := []string{openID}
+	for _, l := range links {
+		names = append(names, l.Target)
+	}
+	key := strings.Join(names, " ")
+	st.mu.Lock()
+	recent := time.Since(st.authCardSent[key]) < authCardCooldown
+	st.mu.Unlock()
+	if recent {
+		return nil
+	}
+	if _, err := s.Send(ctx, "open_id", openID, "interactive", AuthCard(links), ""); err != nil {
+		return err
+	}
+	st.mu.Lock()
+	st.authCardSent[key] = time.Now()
+	st.mu.Unlock()
+	return nil
 }
 
 func (a *UserAuth) tokenRequest(ctx context.Context, params url.Values) (*tokens.Issued, error) {
