@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { KIND_LABEL } from "@/features/chat";
 import { fmtNum, pct } from "@/lib/format";
 import { Card, Empty } from "@/ui";
 import { Spinner } from "@/ui/icons";
@@ -9,7 +10,6 @@ import { Page } from "../Page";
 import type { Overview as Data } from "../types";
 
 const RANGES = [7, 30, 90];
-const SOURCE_LABEL: Record<string, string> = { feishu: "飞书", web: "网页", scheduled: "定时任务" };
 
 export function Overview() {
   const [days, setDays] = useState(30);
@@ -120,10 +120,10 @@ export function Overview() {
             />
           )}
 
-          {data.bySource.length > 0 && (
+          {data.byEntry.length > 0 && (
             <Card className="p-5">
               <h2 className="mb-3 text-sm font-medium">入口</h2>
-              <SourceSplit rows={data.bySource} />
+              <EntrySplit rows={data.byEntry} />
             </Card>
           )}
         </div>
@@ -294,16 +294,16 @@ function Breakdown({
   );
 }
 
-function SourceSplit({ rows }: { rows: Data["bySource"] }) {
+function EntrySplit({ rows }: { rows: Data["byEntry"] }) {
   const total = rows.reduce((a, r) => a + r.runs, 0);
   return (
     <div className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
       {rows.map((r) => (
         <div
-          key={r.source}
+          key={r.entry}
           className="flex items-baseline justify-between border-b border-line/70 py-2 text-sm last:border-0"
         >
-          <span>{SOURCE_LABEL[r.source] ?? r.source}</span>
+          <span>{KIND_LABEL[r.entry]}</span>
           <span className="text-muted tabular-nums">
             {fmtNum(r.runs)} 次 · {pct(r.runs, total)}
           </span>

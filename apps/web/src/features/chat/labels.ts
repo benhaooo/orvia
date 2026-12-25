@@ -6,6 +6,7 @@ export function convTitle(c: ConversationSummary): string {
   return c.title || (c.kind === "feishu_group" ? "飞书群聊" : "新对话");
 }
 
+/** 会话入口的名称，管理后台的统计也用它。 */
 export const KIND_LABEL: Record<ConversationKind, string> = {
   web: "网页",
   feishu_p2p: "飞书私聊",

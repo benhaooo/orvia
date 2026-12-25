@@ -22,18 +22,16 @@ func (q *Queries) ActiveMembers(ctx context.Context) (int32, error) {
 }
 
 const atlasFlows = `-- name: AtlasFlows :many
-select r.user_id, (case when r.source->>'type' = 'scheduled' then 'scheduled' when r.source->>'type' = 'web' then 'web'
-         when c.kind = 'feishu_group' then 'feishu_group' else 'feishu_p2p' end)::text as entry,
-       count(*)::int as runs
+select r.user_id, c.kind as entry, count(*)::int as runs
 from runs r join conversations c on c.id = r.conversation_id
-where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
+where r.started_at > now() - make_interval(days => $1::int)
 group by 1, 2
 `
 
 type AtlasFlowsRow struct {
-	UserID *string `json:"userId"`
-	Entry  string  `json:"entry"`
-	Runs   int32   `json:"runs"`
+	UserID string `json:"userId"`
+	Entry  string `json:"entry"`
+	Runs   int32  `json:"runs"`
 }
 
 func (q *Queries) AtlasFlows(ctx context.Context, days int32) ([]AtlasFlowsRow, error) {
@@ -58,7 +56,7 @@ func (q *Queries) AtlasFlows(ctx context.Context, days int32) ([]AtlasFlowsRow, 
 
 const atlasNames = `-- name: AtlasNames :many
 select distinct u.id, u.name from runs r join users u on u.id = r.user_id
-where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
+where r.started_at > now() - make_interval(days => $1::int)
 `
 
 type AtlasNamesRow struct {
@@ -89,10 +87,10 @@ func (q *Queries) AtlasNames(ctx context.Context, days int32) ([]AtlasNamesRow, 
 
 const atlasPeople = `-- name: AtlasPeople :one
 select coalesce(json_agg(d order by d.runs desc, d.last desc), '[]')::json from (
-  select u.id, u.name, u.avatar_url as "avatarUrl", count(*)::int as runs, max(r.created_at) as last
+  select u.id, u.name, u.avatar_url as "avatarUrl", count(*)::int as runs, max(r.started_at) as last
   from runs r join users u on u.id = r.user_id
-  where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
-  group by u.id order by runs desc, max(r.created_at) desc limit 12
+  where r.started_at > now() - make_interval(days => $1::int)
+  group by u.id order by runs desc, max(r.started_at) desc limit 12
 ) d
 `
 
@@ -105,13 +103,10 @@ func (q *Queries) AtlasPeople(ctx context.Context, days int32) (json.RawMessage,
 
 const atlasReplayRuns = `-- name: AtlasReplayRuns :one
 select coalesce(json_agg(d order by d.at), '[]')::json from (
-  select r.id, r.user_id as "userId",
-         case when r.source->>'type' = 'scheduled' then 'scheduled' when r.source->>'type' = 'web' then 'web'
-              when c.kind = 'feishu_group' then 'feishu_group' else 'feishu_p2p' end as entry,
-         r.status, r.created_at as at, r.finished_at as "finishedAt"
+  select r.id, r.user_id as "userId", c.kind as entry, r.status, r.started_at as at, r.finished_at as "finishedAt"
   from runs r join conversations c on c.id = r.conversation_id
-  where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
-  order by r.created_at desc limit 400
+  where r.started_at > now() - make_interval(days => $1::int)
+  order by r.started_at desc limit 400
 ) d
 `
 
@@ -126,8 +121,8 @@ const atlasReplayTools = `-- name: AtlasReplayTools :one
 select coalesce(json_agg(d order by d.at), '[]')::json from (
   select l.run_id as "runId", l.tool, not l.is_error as ok, l.created_at as at, l.duration_ms as ms
   from audit_logs l
-  where l.run_id in (select r.id from runs r where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
-                     order by r.created_at desc limit 400)
+  where l.run_id in (select r.id from runs r where r.started_at > now() - make_interval(days => $1::int)
+                     order by r.started_at desc limit 400)
 ) d
 `
 
@@ -142,7 +137,7 @@ const atlasTotals = `-- name: AtlasTotals :one
 
 select count(*)::int as runs, count(distinct r.user_id)::int as users,
        coalesce(sum((r.usage->>'totalTokens')::bigint), 0)::bigint as tokens
-from runs r where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
+from runs r where r.started_at > now() - make_interval(days => $1::int)
 `
 
 type AtlasTotalsRow struct {
@@ -152,8 +147,6 @@ type AtlasTotalsRow struct {
 }
 
 // 管理后台全景图（Atlas）：统计一段时间内各入口的成员活跃情况及 Agent 访问的资源。
-// 入口类型（entry）的判定逻辑需与 runs.EntryOf 保持一致。
-// 已合并到其他回复中的消息（status = 'merged'）不计入统计，因为它们没有单独的回复。
 func (q *Queries) AtlasTotals(ctx context.Context, days int32) (AtlasTotalsRow, error) {
 	row := q.db.QueryRow(ctx, atlasTotals, days)
 	var i AtlasTotalsRow

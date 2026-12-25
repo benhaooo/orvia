@@ -3,6 +3,7 @@ package conversations
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/riverqueue/river"
@@ -72,7 +73,8 @@ func TestTitleWorkerReplacesOnlyTheDraft(t *testing.T) {
 	ctx := t.Context()
 	q := query.New(f.pool)
 	f.exec("update conversations set kind='web', title=$2 where id=$1", f.conv, draft)
-	f.run("帮我在你的电脑里查一下环境：系统版本、磁盘空间、Python 版本", runs.StatusSucceeded, "{}")
+	f.run("帮我在你的电脑里查一下环境：系统版本、磁盘空间、Python 版本", runs.StatusSucceeded)
+	f.run("第二句", runs.StatusSucceeded)
 	title := func() string {
 		var s string
 		if err := f.pool.QueryRow(ctx, "select title from conversations where id=$1", f.conv).Scan(&s); err != nil {
@@ -108,7 +110,15 @@ func TestTitleWorkerReplacesOnlyTheDraft(t *testing.T) {
 		t.Fatal(got, titlePushes())
 	}
 
+	// 第一条消息只有附件时，按附件名起标题。
 	f.exec("update conversations set title=$2 where id=$1", f.conv, draft)
+	f.exec(`update user_messages set text='', attachments='[{"name":"预算.xlsx"},{"name":"说明.pdf"}]' where text<>'第二句'`)
+	asked := ""
+	w.Complete = func(_ context.Context, _, prompt string) (string, error) { asked = prompt; return "", nil }
+	if err := w.Work(ctx, titleJob(f.conv)); err != nil || !strings.Contains(asked, "预算.xlsx、说明.pdf") {
+		t.Fatal(asked, err)
+	}
+
 	w.Complete = answer("", &models.UnavailableError{Msg: "没有默认模型"})
 	var cancel *rivertype.JobCancelError
 	if err := w.Work(ctx, titleJob(f.conv)); !errors.As(err, &cancel) {

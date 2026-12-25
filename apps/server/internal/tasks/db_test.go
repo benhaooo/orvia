@@ -23,8 +23,9 @@ func TestDisabledOwnersTasksDoNotRun(t *testing.T) {
 	}
 	agent := scalar(`insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
 	user := scalar(`insert into users (name, role, status) values ('甲', 'member', 'disabled') returning id`)
-	task := scalar(`insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, next_run_at)
-		values ($1, $2, 'n', 'p', '0 9 * * *', '{}', now() - interval '1 minute') returning id`, user, agent)
+	conv := scalar(`insert into conversations (agent_id, kind, user_id) values ($1, 'scheduled', $2) returning id`, agent, user)
+	task := scalar(`insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, conversation_id, next_run_at)
+		values ($1, $2, 'n', 'p', '0 9 * * *', '{}', $3, now() - interval '1 minute') returning id`, user, agent, conv)
 
 	due := func() (string, error) {
 		var id string

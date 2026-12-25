@@ -43,6 +43,8 @@ type company struct {
 	mu sync.Mutex
 	// 执行途中读到的全部快照。
 	snaps []Snapshot
+	// 收到了几条飞书消息。
+	received int
 }
 
 func newCompany(t *testing.T, model *fakeModel, onOrder func()) *company {
@@ -61,6 +63,10 @@ func newCompany(t *testing.T, model *fakeModel, onOrder func()) *company {
 
 	box := crypto.New("test")
 	fs := feishu.NewService(f.pool, box)
+	f.exec("insert into feishu_app(app_id,secret,edition,agent_id) values('cli_test',$1,'feishu',$2)", box.Encrypt("secret"), f.agent)
+	if err := fs.Reload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	hub := notify.New(f.pool)
 	go hub.Run(t.Context())
 	jobs, err := queue.New(f.pool, queue.Options{})
@@ -82,13 +88,12 @@ func newCompany(t *testing.T, model *fakeModel, onOrder func()) *company {
 	}
 }
 
-func (c *company) send(text string) string {
+func (c *company) send(text string) {
 	c.t.Helper()
 	id, err := c.enqueue.EnqueueWeb(context.WithoutCancel(c.t.Context()), c.me, c.conv, runs.WebMessage{Text: text})
 	if err != nil || id == "" {
 		c.t.Error(id, err)
 	}
-	return id
 }
 
 // read 读一张快照并记下来。
@@ -126,8 +131,8 @@ func (c *company) confirm() {
 	})
 }
 
-// work 执行一个 run，同时不停地读快照。
-func (c *company) work(runID string) {
+// work 处理会话里等待的消息，同时不停地读快照。
+func (c *company) work() {
 	c.t.Helper()
 	done := make(chan struct{})
 	var readers sync.WaitGroup
@@ -144,7 +149,7 @@ func (c *company) work(runID string) {
 			}
 		})
 	}
-	err := c.worker.Work(c.t.Context(), &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: runID}})
+	err := c.worker.Work(c.t.Context(), &river.Job[queue.MessagesArgs]{Args: queue.MessagesArgs{ConversationID: c.conv}})
 	close(done)
 	readers.Wait()
 	if err != nil {
@@ -263,14 +268,13 @@ func TestPushesAndSnapshotsAgree(t *testing.T) {
 			return ok && u.Text == "加上结论" && u.Status == timeline.UserWaiting
 		})
 	})
-	id := c.send("做一份报告")
+	c.send("做一份报告")
 	c.send("用中文写")
 	c.read()
 	go c.confirm()
-	c.work(id)
+	c.work()
 
-	last := c.page(20, nil)
-	want := []string{
+	c.agree(
 		"员工：做一份报告", "员工：用中文写",
 		"回复：我先上网查一下。", "工具：联网搜索报告", "回复：再看两个系统。",
 		"工具：示例 · 查看财务", "工具：示例 · 查看销售", "工具：示例 · 下单", "确认：done", "工具：示例 · 查看✗",
@@ -278,24 +282,100 @@ func TestPushesAndSnapshotsAgree(t *testing.T) {
 		"回复：开始写。", "工具：写文件", "工具：写文件", "工具：交付文件", "工具：整理上下文",
 		"工具：示例 · 查看复核",
 		"回复：写好了，一共两个文件，请查收。", "成品：报告.txt附录.txt",
+	)
+}
+
+// 群聊里，回复途中有人取消了等待的消息，有人还在等；飞书的附件在回复时才下载。
+func TestPushesAndSnapshotsAgreeInAGroup(t *testing.T) {
+	t.Parallel()
+	var c *company
+	status := func(text string, status timeline.UserStatus) func(timeline.Item) bool {
+		return func(it timeline.Item) bool {
+			u, ok := it.(*timeline.User)
+			return ok && u.Text == text && u.Status == status
+		}
 	}
+	var others []*auth.User
+	c = newCompany(t, &fakeModel{turns: []turn{
+		{blocks: []block{textBlock("先", "看"), look("a", "财务", 5)}, midway: func() {
+			c.receive("ou_1", "别管我了", "")
+			c.until("a waiting message", status("别管我了", timeline.UserWaiting))
+			c.receive("ou_0", "", "补充.txt")
+			if ok, err := c.enqueue.Stop(context.WithoutCancel(t.Context()), others[0], c.conv); err != nil || !ok {
+				t.Error(ok, err)
+			}
+			c.until("a cancelled message", status("别管我了", timeline.UserCancelled))
+		}},
+		{blocks: []block{textBlock("好", "了")}, midway: func() {
+			c.receive("ou_2", "轮到我了", "")
+			c.until("a waiting message", status("轮到我了", timeline.UserWaiting))
+		}},
+		{blocks: []block{textBlock("在", "的")}},
+	}}, nil)
+	c.exec("update conversations set kind='feishu_group', external_id='oc', user_id=null where id=$1", c.conv)
+	c.exec("insert into feishu_accounts(user_id,app_id,open_id) values($1,'cli_test','ou_0')", c.user)
+	for _, openID := range []string{"ou_1", "ou_2"} {
+		id := c.id("insert into users(name) values($1) returning id", openID)
+		c.exec("insert into feishu_accounts(user_id,app_id,open_id) values($1,'cli_test',$2)", id, openID)
+		others = append(others, &auth.User{ID: id, Name: openID})
+	}
+
+	c.receive("ou_0", "看看这个", "报告.txt")
+	c.work()
+	if !slices.ContainsFunc(c.snaps, func(s Snapshot) bool {
+		u, ok := s.Items[0].(*timeline.User)
+		return ok && len(u.Files) == 1 && u.Files[0].FileID == ""
+	}) {
+		t.Fatal("no snapshot was taken before the download")
+	}
+	asked := []string{"员工：看看这个", "回复：先看", "工具：示例 · 查看财务", "员工：", "回复：好了", "员工：别管我了cancelled"}
+	last := c.agree(append(asked, "员工：轮到我了waiting")...)
+	for i, name := range map[int]string{0: "报告.txt", 3: "补充.txt"} {
+		if f := last.Items[i].(*timeline.User).Files; len(f) != 1 || f[0].Name != name || f[0].FileID == "" || f[0].Size == 0 {
+			t.Fatalf("files = %+v", f)
+		}
+	}
+	c.work()
+	c.agree(append(asked, "员工：轮到我了", "回复：在的")...)
+}
+
+// receive 收到群里 openID 的一条消息，file 不为空时带一个文件。
+func (c *company) receive(openID, text, file string) {
+	c.t.Helper()
+	c.received++
+	m := feishu.Inbound{AppID: "cli_test", ChatID: "oc", ChatType: "group", MessageID: fmt.Sprintf("om_%d", c.received), OpenID: openID, Text: text}
+	if file != "" {
+		m.Attachments = []feishu.Attachment{{Name: file, Kind: "file", Key: "key", MessageID: m.MessageID}}
+	}
+	if err := c.enqueue.EnqueueFeishu(context.WithoutCancel(c.t.Context()), m); err != nil {
+		c.t.Error(err)
+	}
+}
+
+// agree 检查现在的快照，并从途中的每张快照开始应用之后的推送，结果都要和现在的快照逐项相同。
+func (c *company) agree(want ...string) Snapshot {
+	c.t.Helper()
+	last := c.page(20, nil)
 	if got := outline(last.Items); !slices.Equal(got, want) {
-		t.Fatalf("items = %q", got)
+		c.t.Fatalf("items = %q", got)
 	}
 	final := shown(last.Items, last.Runs, last.Outputs)
-	pushes, err := query.New(c.pool).PushesAfter(t.Context(), query.PushesAfterParams{ConversationID: c.conv})
+	pushes, err := query.New(c.pool).PushesAfter(c.t.Context(), query.PushesAfterParams{ConversationID: c.conv})
 	if err != nil {
-		t.Fatal(err)
+		c.t.Fatal(err)
 	}
-	if got := replay(t, Snapshot{Runs: map[string]timeline.Run{}}, pushes); got != final {
-		t.Fatalf("pushes:\n%s\n\nsnapshot:\n%s", got, final)
+	if got := replay(c.t, Snapshot{Runs: map[string]timeline.Run{}}, pushes); got != final {
+		c.t.Fatalf("pushes:\n%s\n\nsnapshot:\n%s", got, final)
 	}
 	for _, snap := range c.snaps {
 		before := outline(snap.Items)
-		if got := replay(t, snap, pushes); got != final {
-			t.Fatalf("snapshot at %d %q, then pushes:\n%s\n\nwant:\n%s", snap.Cursor, before, got, final)
+		if got := replay(c.t, snap, pushes); got != final {
+			c.t.Fatalf("snapshot at %d %q, then pushes:\n%s\n\nwant:\n%s", snap.Cursor, before, got, final)
 		}
 	}
+	// 应用推送会改动快照，检查过的不能再用。
+	c.snaps = nil
+	return last
 }
 
 // 整理上下文失败时不存消息：正在看的网页能看到它失败，中途刷新也还在原来的位置，结束后刷新就没有了。
@@ -314,7 +394,8 @@ func TestFailedCompactionIsOnlyPushed(t *testing.T) {
 			}
 		}},
 	}}, nil)
-	c.work(c.send("继续"))
+	c.send("继续")
+	c.work()
 	if got := outline(c.page(20, nil).Items); slices.Contains(got, failed) {
 		t.Fatalf("items = %q", got)
 	}

@@ -13,16 +13,13 @@ import (
 	"orvia/internal/platform/db"
 )
 
-// RunArgs 对应一次已落库的执行任务。worker 每次处理该会话最早的待回复消息（即使不是本 job 触发的那条，每条消息也都有对应 job 兜底），会话忙碌时让出 worker 并发槽位等待。
-// 任务本身失败不自动重试（agent 可能已发消息或建过子任务）；MaxAttempts=2 仅用于兜底中途崩溃的 worker，二次接手后会将其标记为中断。
-type RunArgs struct {
-	RunID string `json:"runId"`
+// MessagesArgs 让 worker 处理一个会话里等待的员工消息。每条消息投递一个，和消息在同一个事务里提交；
+// 多出来的任务发现没有等待的消息就结束。重试是安全的：已经开始的 run 不会再执行一次，只会被标为中断。
+type MessagesArgs struct {
+	ConversationID string `json:"conversationId"`
 }
 
-func (RunArgs) Kind() string { return "run" }
-func (RunArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: 2}
-}
+func (MessagesArgs) Kind() string { return "user_messages" }
 
 type TickArgs struct{}
 
@@ -43,7 +40,7 @@ func (TitleArgs) InsertOpts() river.InsertOpts {
 }
 
 type Enqueuer interface {
-	EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error
+	EnqueueMessages(ctx context.Context, tx pgx.Tx, conversationID string) error
 	EnqueueTitle(ctx context.Context, tx pgx.Tx, conversationID, draft string) error
 }
 
@@ -116,8 +113,8 @@ func (q *Queue) Stop() {
 	}
 }
 
-func (q *Queue) EnqueueRun(ctx context.Context, tx pgx.Tx, runID string) error {
-	_, err := q.Client.InsertTx(ctx, tx, RunArgs{RunID: runID}, nil)
+func (q *Queue) EnqueueMessages(ctx context.Context, tx pgx.Tx, conversationID string) error {
+	_, err := q.Client.InsertTx(ctx, tx, MessagesArgs{ConversationID: conversationID}, nil)
 	return err
 }
 

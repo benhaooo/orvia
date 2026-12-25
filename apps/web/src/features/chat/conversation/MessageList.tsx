@@ -26,11 +26,7 @@ export function MessageList({
         {blocks.map((b, i) => (
           <div key={b.key} data-message-block>
             {b.kind === "user" ? (
-              <UserMessage
-                item={b.item}
-                mine={!b.item.userId || b.item.userId === me?.id}
-                waiting={b.waiting}
-              />
+              <UserMessage item={b.item} mine={b.item.userId === me?.id} waiting={b.waiting} />
             ) : (
               <Reply
                 block={b}

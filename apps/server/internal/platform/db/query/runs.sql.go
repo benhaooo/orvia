@@ -29,54 +29,6 @@ func (q *Queries) AdvanceImagePrunedBefore(ctx context.Context, arg AdvanceImage
 	return result.RowsAffected(), nil
 }
 
-const cancelQueuedRuns = `-- name: CancelQueuedRuns :many
-update runs set status = 'aborted', finished_at = now()
-where conversation_id = $1 and user_id = $2 and status = 'queued'
-returning id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error
-`
-
-type CancelQueuedRunsParams struct {
-	ConversationID string  `json:"conversationId"`
-	UserID         *string `json:"userId"`
-}
-
-func (q *Queries) CancelQueuedRuns(ctx context.Context, arg CancelQueuedRunsParams) ([]Run, error) {
-	rows, err := q.db.Query(ctx, cancelQueuedRuns, arg.ConversationID, arg.UserID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Run{}
-	for rows.Next() {
-		var i Run
-		if err := rows.Scan(
-			&i.ID,
-			&i.ConversationID,
-			&i.AgentID,
-			&i.UserID,
-			&i.Status,
-			&i.Prompt,
-			&i.Source,
-			&i.ExternalMessageID,
-			&i.Error,
-			&i.Usage,
-			&i.CreatedAt,
-			&i.StartedAt,
-			&i.FinishedAt,
-			&i.MergedInto,
-			&i.MergedAfterSeq,
-			&i.UserError,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const conversationMessagesFrom = `-- name: ConversationMessagesFrom :many
 select seq, data from messages where conversation_id = $1 and seq >= $2::int order by seq
 `
@@ -154,7 +106,7 @@ func (q *Queries) DecidePendingAction(ctx context.Context, arg DecidePendingActi
 }
 
 const failRun = `-- name: FailRun :one
-update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status in ('queued', 'running') returning id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error
+update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, usage, started_at, finished_at
 `
 
 type FailRunParams struct {
@@ -172,23 +124,17 @@ func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) (Run, error) {
 		&i.AgentID,
 		&i.UserID,
 		&i.Status,
-		&i.Prompt,
-		&i.Source,
-		&i.ExternalMessageID,
 		&i.Error,
+		&i.UserError,
 		&i.Usage,
-		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
-		&i.MergedInto,
-		&i.MergedAfterSeq,
-		&i.UserError,
 	)
 	return i, err
 }
 
 const finishRun = `-- name: FinishRun :one
-update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error
+update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, usage, started_at, finished_at
 `
 
 type FinishRunParams struct {
@@ -214,17 +160,11 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (Run, erro
 		&i.AgentID,
 		&i.UserID,
 		&i.Status,
-		&i.Prompt,
-		&i.Source,
-		&i.ExternalMessageID,
 		&i.Error,
+		&i.UserError,
 		&i.Usage,
-		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
-		&i.MergedInto,
-		&i.MergedAfterSeq,
-		&i.UserError,
 	)
 	return i, err
 }
@@ -259,58 +199,6 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 	return err
 }
 
-const insertFeishuRun = `-- name: InsertFeishuRun :one
-insert into runs (conversation_id, agent_id, user_id, prompt, source, external_message_id, status, error)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
-on conflict (external_message_id) do nothing
-returning id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error
-`
-
-type InsertFeishuRunParams struct {
-	ConversationID    string          `json:"conversationId"`
-	AgentID           string          `json:"agentId"`
-	UserID            *string         `json:"userId"`
-	Prompt            string          `json:"prompt"`
-	Source            json.RawMessage `json:"source"`
-	ExternalMessageID *string         `json:"externalMessageId"`
-	Status            string          `json:"status"`
-	Error             *string         `json:"error"`
-}
-
-// 飞书事件重投会携带相同的 message_id，此时忽略冲突不重复插入。
-func (q *Queries) InsertFeishuRun(ctx context.Context, arg InsertFeishuRunParams) (Run, error) {
-	row := q.db.QueryRow(ctx, insertFeishuRun,
-		arg.ConversationID,
-		arg.AgentID,
-		arg.UserID,
-		arg.Prompt,
-		arg.Source,
-		arg.ExternalMessageID,
-		arg.Status,
-		arg.Error,
-	)
-	var i Run
-	err := row.Scan(
-		&i.ID,
-		&i.ConversationID,
-		&i.AgentID,
-		&i.UserID,
-		&i.Status,
-		&i.Prompt,
-		&i.Source,
-		&i.ExternalMessageID,
-		&i.Error,
-		&i.Usage,
-		&i.CreatedAt,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.MergedInto,
-		&i.MergedAfterSeq,
-		&i.UserError,
-	)
-	return i, err
-}
-
 const insertMessage = `-- name: InsertMessage :exec
 insert into messages (conversation_id, run_id, seq, role, user_id, data) values ($1, $2, $3, $4, $5, $6)
 `
@@ -336,51 +224,6 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 	return err
 }
 
-const insertRun = `-- name: InsertRun :one
-insert into runs (conversation_id, agent_id, user_id, prompt, source, external_message_id)
-values ($1, $2, $3, $4, $5, $6) returning id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error
-`
-
-type InsertRunParams struct {
-	ConversationID    string          `json:"conversationId"`
-	AgentID           string          `json:"agentId"`
-	UserID            *string         `json:"userId"`
-	Prompt            string          `json:"prompt"`
-	Source            json.RawMessage `json:"source"`
-	ExternalMessageID *string         `json:"externalMessageId"`
-}
-
-func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, error) {
-	row := q.db.QueryRow(ctx, insertRun,
-		arg.ConversationID,
-		arg.AgentID,
-		arg.UserID,
-		arg.Prompt,
-		arg.Source,
-		arg.ExternalMessageID,
-	)
-	var i Run
-	err := row.Scan(
-		&i.ID,
-		&i.ConversationID,
-		&i.AgentID,
-		&i.UserID,
-		&i.Status,
-		&i.Prompt,
-		&i.Source,
-		&i.ExternalMessageID,
-		&i.Error,
-		&i.Usage,
-		&i.CreatedAt,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.MergedInto,
-		&i.MergedAfterSeq,
-		&i.UserError,
-	)
-	return i, err
-}
-
 const latestCompaction = `-- name: LatestCompaction :one
 select seq, data from messages where conversation_id = $1 and role = 'compaction' order by seq desc limit 1
 `
@@ -397,86 +240,28 @@ func (q *Queries) LatestCompaction(ctx context.Context, conversationID string) (
 	return i, err
 }
 
-const lockConversationRow = `-- name: LockConversationRow :exec
-select 1 from conversations where id = $1 for no key update
+const lockConversation = `-- name: LockConversation :one
+select id, agent_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1 for no key update
 `
 
-// 开始执行、并入新消息和停止都先锁住会话这一行，三者一个接一个进行。
+// 开始执行、接收追加的消息和停止都先锁住会话这一行，三者一个接一个进行。
 // 用 no key update：for update 会挡住引用这一行的插入（消息、推送），和推送的咨询锁互相等待。
-func (q *Queries) LockConversationRow(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, lockConversationRow, id)
-	return err
-}
-
-const mergeQueuedRuns = `-- name: MergeQueuedRuns :many
-update runs set status = 'merged', merged_into = $1, merged_after_seq = $2::int, started_at = now(), finished_at = now()
-where conversation_id = $3 and status = 'queued' and user_id = $4 and id <> $1
-  and source ->> 'type' <> 'scheduled'
-returning id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error
-`
-
-type MergeQueuedRunsParams struct {
-	LeadID         *string `json:"leadId"`
-	AfterSeq       int32   `json:"afterSeq"`
-	ConversationID string  `json:"conversationId"`
-	UserID         *string `json:"userId"`
-}
-
-// 将同一用户在当前对话中排队的消息合并进正在执行的 run（定时任务触发的 run 不参与合并）。
-func (q *Queries) MergeQueuedRuns(ctx context.Context, arg MergeQueuedRunsParams) ([]Run, error) {
-	rows, err := q.db.Query(ctx, mergeQueuedRuns,
-		arg.LeadID,
-		arg.AfterSeq,
-		arg.ConversationID,
-		arg.UserID,
+func (q *Queries) LockConversation(ctx context.Context, id string) (Conversation, error) {
+	row := q.db.QueryRow(ctx, lockConversation, id)
+	var i Conversation
+	err := row.Scan(
+		&i.ID,
+		&i.AgentID,
+		&i.Kind,
+		&i.ExternalID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.UserID,
+		&i.DeletedAt,
+		&i.ImagePrunedBeforeSeq,
 	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Run{}
-	for rows.Next() {
-		var i Run
-		if err := rows.Scan(
-			&i.ID,
-			&i.ConversationID,
-			&i.AgentID,
-			&i.UserID,
-			&i.Status,
-			&i.Prompt,
-			&i.Source,
-			&i.ExternalMessageID,
-			&i.Error,
-			&i.Usage,
-			&i.CreatedAt,
-			&i.StartedAt,
-			&i.FinishedAt,
-			&i.MergedInto,
-			&i.MergedAfterSeq,
-			&i.UserError,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const nextConversationRun = `-- name: NextConversationRun :one
-select id from runs where conversation_id = $1 and status in ('queued', 'running')
-order by status = 'running' desc, created_at
-limit 1
-`
-
-// 持有对话锁的 worker 下一步要处理的 run：优先接管异常退出 worker 遗留的 running 状态记录（无锁状态下不可能有存活 worker 在跑它），其次取最早入队的记录。
-func (q *Queries) NextConversationRun(ctx context.Context, conversationID string) (string, error) {
-	row := q.db.QueryRow(ctx, nextConversationRun, conversationID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	return i, err
 }
 
 const pendingAction = `-- name: PendingAction :one
@@ -496,36 +281,8 @@ func (q *Queries) PendingAction(ctx context.Context, id string) (PendingActionRo
 	return i, err
 }
 
-const run = `-- name: Run :one
-select id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error from runs where id = $1
-`
-
-func (q *Queries) Run(ctx context.Context, id string) (Run, error) {
-	row := q.db.QueryRow(ctx, run, id)
-	var i Run
-	err := row.Scan(
-		&i.ID,
-		&i.ConversationID,
-		&i.AgentID,
-		&i.UserID,
-		&i.Status,
-		&i.Prompt,
-		&i.Source,
-		&i.ExternalMessageID,
-		&i.Error,
-		&i.Usage,
-		&i.CreatedAt,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.MergedInto,
-		&i.MergedAfterSeq,
-		&i.UserError,
-	)
-	return i, err
-}
-
 const runningRun = `-- name: RunningRun :one
-select id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error from runs where conversation_id = $1 and status = 'running'
+select id, conversation_id, agent_id, user_id, status, error, user_error, usage, started_at, finished_at from runs where conversation_id = $1 and status = 'running'
 `
 
 func (q *Queries) RunningRun(ctx context.Context, conversationID string) (Run, error) {
@@ -537,43 +294,13 @@ func (q *Queries) RunningRun(ctx context.Context, conversationID string) (Run, e
 		&i.AgentID,
 		&i.UserID,
 		&i.Status,
-		&i.Prompt,
-		&i.Source,
-		&i.ExternalMessageID,
 		&i.Error,
+		&i.UserError,
 		&i.Usage,
-		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
-		&i.MergedInto,
-		&i.MergedAfterSeq,
-		&i.UserError,
 	)
 	return i, err
-}
-
-const runningRuns = `-- name: RunningRuns :many
-select id from runs where status = 'running'
-`
-
-func (q *Queries) RunningRuns(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, runningRuns)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const setPendingActionStatus = `-- name: SetPendingActionStatus :execrows
@@ -595,12 +322,23 @@ func (q *Queries) SetPendingActionStatus(ctx context.Context, arg SetPendingActi
 }
 
 const startRun = `-- name: StartRun :one
-update runs set status = 'running', started_at = now() where id = $1 and status = 'queued' returning id, conversation_id, agent_id, user_id, status, prompt, source, external_message_id, error, usage, created_at, started_at, finished_at, merged_into, merged_after_seq, user_error
+insert into runs (id, conversation_id, agent_id, user_id, status) values ($1, $2, $3, $4, 'running') returning id, conversation_id, agent_id, user_id, status, error, user_error, usage, started_at, finished_at
 `
 
-// 只启动仍在排队的 run：取到它之后、启动之前，用户可能已经停止了它。
-func (q *Queries) StartRun(ctx context.Context, id string) (Run, error) {
-	row := q.db.QueryRow(ctx, startRun, id)
+type StartRunParams struct {
+	ID             string `json:"id"`
+	ConversationID string `json:"conversationId"`
+	AgentID        string `json:"agentId"`
+	UserID         string `json:"userId"`
+}
+
+func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) (Run, error) {
+	row := q.db.QueryRow(ctx, startRun,
+		arg.ID,
+		arg.ConversationID,
+		arg.AgentID,
+		arg.UserID,
+	)
 	var i Run
 	err := row.Scan(
 		&i.ID,
@@ -608,17 +346,11 @@ func (q *Queries) StartRun(ctx context.Context, id string) (Run, error) {
 		&i.AgentID,
 		&i.UserID,
 		&i.Status,
-		&i.Prompt,
-		&i.Source,
-		&i.ExternalMessageID,
 		&i.Error,
+		&i.UserError,
 		&i.Usage,
-		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
-		&i.MergedInto,
-		&i.MergedAfterSeq,
-		&i.UserError,
 	)
 	return i, err
 }
@@ -627,12 +359,38 @@ const tryLockConversation = `-- name: TryLockConversation :one
 select pg_try_advisory_lock(hashtextextended($1::text, 0))
 `
 
-// 会话级咨询锁：确保同一对话的 run 串行执行。若已被其他 worker 持有则返回 false，需在同一数据库连接上调用 UnlockConversation 释放。
+// 会话级咨询锁：同一会话同时只有一个任务在处理。已被别的任务持有时返回 false。要在同一数据库连接上调用 UnlockConversation 释放。
 func (q *Queries) TryLockConversation(ctx context.Context, conversationID string) (bool, error) {
 	row := q.db.QueryRow(ctx, tryLockConversation, conversationID)
 	var pg_try_advisory_lock bool
 	err := row.Scan(&pg_try_advisory_lock)
 	return pg_try_advisory_lock, err
+}
+
+const unfinishedConversations = `-- name: UnfinishedConversations :many
+select conversation_id from runs where status = 'running'
+union
+select conversation_id from user_messages where status = 'pending'
+`
+
+func (q *Queries) UnfinishedConversations(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, unfinishedConversations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var conversation_id string
+		if err := rows.Scan(&conversation_id); err != nil {
+			return nil, err
+		}
+		items = append(items, conversation_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unlockConversation = `-- name: UnlockConversation :exec

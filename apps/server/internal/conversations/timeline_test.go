@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/notify"
@@ -51,9 +53,18 @@ func (f *timelineFixture) exec(sql string, args ...any) {
 	}
 }
 
-func (f *timelineFixture) run(prompt string, status runs.Status, src string) string {
+// run 存一个 run，和开始时交给它的一条消息。
+func (f *timelineFixture) run(text string, status runs.Status) string {
 	f.t.Helper()
-	return f.id(`insert into runs(conversation_id,agent_id,user_id,prompt,status,source) values($1,$2,$3,$4,$5,$6) returning id`, f.conv, f.agent, f.user, prompt, status, src)
+	id := f.id(`insert into runs(conversation_id,agent_id,user_id,status) values($1,$2,$3,$4) returning id`, f.conv, f.agent, f.user, status)
+	f.exec(`update user_messages set status='accepted', run_id=$2, after_seq=(select coalesce(max(seq),0) from messages) where id=$1`, f.say(text, chat.MessagePending), id)
+	return id
+}
+
+// say 存一条没有 run 处理的消息。
+func (f *timelineFixture) say(text string, status chat.MessageStatus) string {
+	f.t.Helper()
+	return f.id(`insert into user_messages(conversation_id,user_id,user_name,text,via,status) values($1,$2,'小王',$3,'feishu',$4) returning id`, f.conv, f.user, text, status)
 }
 
 func (f *timelineFixture) message(id string, seq int, role, data string) {
@@ -72,14 +83,14 @@ func (f *timelineFixture) page(limit int, before *string) Snapshot {
 
 func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	f := fixture(t)
-	const feishu = `{"type":"feishu","userName":"小王"}`
-	first := f.run("你好", runs.StatusSucceeded, feishu)
+	f.say("最早就取消了", chat.MessageCancelled)
+	first := f.run("你好", runs.StatusSucceeded)
 	f.message(first, 1, "user", `{"content":[{"type":"text","text":"internal prompt"}]}`)
 	f.message(first, 2, "assistant", `{"content":[{"type":"text","text":"你好！"}]}`)
-	lead := f.run("附件占位", runs.StatusSucceeded, `{"type":"feishu","via":"web","displayText":"","userName":"小李","files":[{"id":"file","name":"memo.pdf","size":9}]}`)
-	for i, prompt := range []string{"一开始", "中途补充"} {
-		id := f.run(prompt, runs.StatusMerged, feishu)
-		f.exec("update runs set merged_into=$1, merged_after_seq=$2 where id=$3", lead, i*5, id)
+	lead := f.run("", runs.StatusSucceeded)
+	f.exec(`update user_messages set user_name='小李', via='web', attachments='[{"fileId":"file","name":"memo.pdf","size":9},{"name":"图片","feishu":{"kind":"image","key":"secret","messageId":"om"}}]' where run_id=$1`, lead)
+	for i, text := range []string{"一起处理", "中途补充"} {
+		f.exec("update user_messages set status='accepted', run_id=$2, after_seq=$3 where id=$1", f.say(text, chat.MessagePending), lead, 2+i*4)
 	}
 	f.message(lead, 3, "user", `{"content":[{"type":"text","text":"model input"}]}`)
 	f.message(lead, 4, "assistant", `{"content":[{"type":"text","text":"检查"},{"type":"toolCall","id":"call","name":"removed_connector","arguments":{"q":"文档"},"meta":{"label":"旧名字","kind":"search","summary":"文档"}}]}`)
@@ -90,61 +101,111 @@ func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	f.message(lead, 8, "assistant", `{"content":[{"type":"text","text":"完成"}]}`)
 	f.exec(`insert into pending_actions(run_id,user_id,kind,payload,status,tool_call_id,detail) values($1,$2,'send','{"shown":{"title":"发送","body":"内容"}}','done','call','已发送')`, lead, f.user)
 	f.exec(`insert into files(conversation_id,run_id,source,path,version,name,mime_type,size,sha256,delivered,content) values($1,$2,'output','outputs/m.pdf',1,'m.pdf','application/pdf',1,'x',true,'x')`, f.conv, lead)
-	stopped := f.run("停止", runs.StatusAborted, feishu)
-	f.exec("update runs set started_at=now(), finished_at=now() where id=$1", stopped)
-	f.run("没开始就停了", runs.StatusAborted, feishu)
-	failed := f.run("失败", runs.StatusFailed, feishu)
+	stopped := f.run("停止", runs.StatusAborted)
+	f.exec("update runs set finished_at=now() where id=$1", stopped)
+	f.say("没开始就取消了", chat.MessageCancelled)
+	failed := f.run("失败", runs.StatusFailed)
 	f.exec("update runs set error='internal secret', user_error='模型忙，请再试一次。', finished_at=now() where id=$1", failed)
-	unsupported := f.run("表情", runs.StatusFailed, feishu)
-	f.exec("update runs set error='unsupported message' where id=$1", unsupported)
-	f.run("排队", runs.StatusQueued, feishu)
+	f.say("表情", chat.MessageUnsupported)
+	f.say("排队", chat.MessagePending)
 	all := f.page(100, nil)
-	if all.Cursor != 0 || all.HasMore || len(all.Runs) != 1 || all.Runs[stopped].End == nil {
+	if all.Cursor != 0 || all.HasMore || len(all.Runs) != 4 || all.Runs[stopped].End == nil {
 		t.Fatal(all)
 	}
 	want := []string{
-		"员工：你好", "回复：你好！",
-		"员工：", "员工：一开始", "回复：检查", "工具：旧名字文档", "确认：done", "员工：中途补充", "工具：整理上下文", "回复：完成", "成品：m.pdf",
-		"员工：停止", "提示：已停止", "员工：没开始就停了cancelled", "员工：失败", "提示：模型忙，请再试一次。", "员工：表情", "员工：排队waiting",
+		"员工：最早就取消了cancelled", "员工：你好", "回复：你好！",
+		"员工：", "员工：一起处理", "回复：检查", "工具：旧名字文档", "确认：done", "员工：中途补充", "工具：整理上下文", "回复：完成", "成品：m.pdf",
+		"员工：停止", "提示：已停止", "员工：没开始就取消了cancelled", "员工：失败", "提示：模型忙，请再试一次。", "员工：排队waiting",
 	}
 	if got := outline(all.Items); !slices.Equal(got, want) {
 		t.Fatalf("items = %q", got)
 	}
-	user := all.Items[2].(*timeline.User)
-	if user.Name != "小李" || user.Via != "web" || *user.RunID != lead || len(user.Files) != 1 || user.Files[0].Size != 9 {
+	user := all.Items[3].(*timeline.User)
+	if user.Name != "小李" || user.Via != chat.ViaWeb || *user.RunID != lead {
 		t.Fatal(user)
 	}
-	if merged := all.Items[3].(*timeline.User); *merged.RunID != lead {
-		t.Fatal(merged)
+	// 还没下载的附件只有名字，飞书的下载位置不发给网页。
+	if raw, _ := json.Marshal(user.Files); string(raw) != `[{"fileId":"file","name":"memo.pdf","size":9},{"name":"图片"}]` {
+		t.Fatalf("files = %s", raw)
+	}
+	if later := all.Items[8].(*timeline.User); *later.RunID != lead {
+		t.Fatal(later)
 	}
 	if waiting := all.Items[len(all.Items)-1].(*timeline.User); waiting.RunID != nil {
 		t.Fatal(waiting)
 	}
-	if x := all.Items[5].(*timeline.Tool); x.MS != 42 || len([]rune(x.Output)) != 4000 || x.ToolKind != "search" {
+	if x := all.Items[6].(*timeline.Tool); x.MS != 42 || len([]rune(x.Output)) != 4000 || x.ToolKind != "search" {
 		t.Fatal(x)
 	}
-	if x := all.Items[6].(*timeline.Confirm); x.Title != "发送" || x.Detail != "已发送" {
+	if x := all.Items[7].(*timeline.Confirm); x.Title != "发送" || x.Detail != "已发送" {
 		t.Fatal(x)
 	}
+	for size := 1; size <= 4; size++ {
+		f.samePages(size, all.Items)
+	}
+}
+
+// samePages 每页取 size 个 run，一直翻到最早，拼起来要和 all 一样：不重复，也不遗漏。
+func (f *timelineFixture) samePages(size int, all []timeline.Item) {
+	f.t.Helper()
 	var items []timeline.Item
 	var before *string
-	for i := range 7 {
-		page := f.page(1, before)
-		items = slices.Concat(page.Items, items)
-		if page.HasMore != (i < 6) || (page.NextBefore != nil) != page.HasMore {
-			t.Fatalf("page %d: %+v", i, page)
+	for more := true; more; {
+		page := f.page(size, before)
+		if (page.NextBefore != nil) != page.HasMore || len(page.Runs) > size || (page.HasMore && len(page.Runs) != size) {
+			f.t.Fatalf("page of %d: %+v", size, page)
 		}
-		before = page.NextBefore
+		items = slices.Concat(page.Items, items)
+		before, more = page.NextBefore, page.HasMore
 	}
-	if !reflect.DeepEqual(items, all.Items) {
-		t.Fatal("pages differ from full projection")
+	if !reflect.DeepEqual(items, all) {
+		f.t.Fatalf("pages of %d: %q, want %q", size, outline(items), outline(all))
+	}
+}
+
+func TestTimelineOfMessagesWithoutRuns(t *testing.T) {
+	f := fixture(t)
+	f.say("表情", chat.MessageUnsupported)
+	if got := f.page(20, nil); len(got.Items) != 0 || got.HasMore {
+		t.Fatalf("%+v", got)
+	}
+	f.say("取消了", chat.MessageCancelled)
+	f.say("在等", chat.MessagePending)
+	if got := f.page(20, nil); !slices.Equal(outline(got.Items), []string{"员工：取消了cancelled", "员工：在等waiting"}) || got.HasMore {
+		t.Fatalf("%q", outline(got.Items))
+	}
+}
+
+// 没有 run 处理的消息正好和 run 同一时刻，或者好几条挤在两页之间，都只出现在一页里。
+func TestPagesSplitMessagesWithoutRuns(t *testing.T) {
+	f := fixture(t)
+	at := func(table, id string, second int) {
+		column := map[string]string{"runs": "started_at", "user_messages": "created_at"}[table]
+		f.exec("update "+table+" set "+column+"=timestamptz '2026-12-26 09:00:00+08' + make_interval(secs => $2) where id=$1", id, second)
+	}
+	for i, text := range []string{"一", "二", "三"} {
+		at("runs", f.run(text, runs.StatusSucceeded), 10*(i+1))
+	}
+	for _, second := range []int{1, 2, 10, 15, 20, 21, 29, 30, 40} {
+		at("user_messages", f.say(strconv.Itoa(second), chat.MessageCancelled), second)
+	}
+	all := f.page(100, nil)
+	var got []string
+	for _, it := range all.Items {
+		got = append(got, it.(*timeline.User).Text)
+	}
+	if strings.Join(got, " ") != "1 2 一 10 15 二 20 21 29 三 30 40" {
+		t.Fatal(got)
+	}
+	for size := 1; size <= 3; size++ {
+		f.samePages(size, all.Items)
 	}
 }
 
 // 回归：时间线查询只取 text 和 toolCall 块，模型服务端做的联网搜索在网页上看不到。
 func TestTimelineShowsServerSearch(t *testing.T) {
 	f := fixture(t)
-	r := f.run("查天气", runs.StatusSucceeded, `{"type":"web"}`)
+	r := f.run("查天气", runs.StatusSucceeded)
 	f.message(r, 1, "user", `{"content":[{"type":"text","text":"查天气"}]}`)
 	f.message(r, 2, "assistant", `{"content":[`+
 		`{"type":"serverToolCall","id":"srv","name":"web_search","arguments":{"query":"北京天气"},"meta":{"label":"联网搜索","kind":"read","summary":"北京天气"}},`+
@@ -195,13 +256,13 @@ func TestConversationAccessAndStreamResync(t *testing.T) {
 	if res := request(f.user, "GET", "/timeline"); res.Code != 200 || !strings.Contains(res.Body.String(), `"items":[]`) {
 		t.Fatal(res.Body.String())
 	}
-	waiting := f.run("排队", runs.StatusQueued, "{}")
+	waiting := f.say("排队", chat.MessagePending)
 	for _, c := range []struct {
 		user string
 		code int
-		want runs.Status
-	}{{other, 404, runs.StatusQueued}, {f.user, 200, runs.StatusAborted}} {
-		if res := request(c.user, "POST", "/stop"); res.Code != c.code || f.id("select status from runs where id=$1", waiting) != string(c.want) {
+		want chat.MessageStatus
+	}{{other, 404, chat.MessagePending}, {f.user, 200, chat.MessageCancelled}} {
+		if res := request(c.user, "POST", "/stop"); res.Code != c.code || f.id("select status from user_messages where id=$1", waiting) != string(c.want) {
 			t.Fatal(res.Code, res.Body.String())
 		}
 	}

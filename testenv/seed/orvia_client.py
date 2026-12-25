@@ -71,15 +71,20 @@ class Member:
         return f"unknown auth redirect {loc[:120]}"
 
 
-def wait_run(run_id, member=None, confirms=None, timeout=900):
-    """等回复结束。遇到执行前确认时记下来并替员工点「取消」：员工没有要求过这些有副作用的操作。"""
-    t0 = time.time()
+def run_of(message_id):
+    """SQL 片段：处理这条员工消息的 run。消息还在等待时是 null，查不到任何行。"""
+    return f"(select run_id from user_messages where id = '{message_id}')"
+
+
+def wait_reply(message_id, member=None, confirms=None, timeout=900):
+    """等这条员工消息的回复结束。遇到执行前确认时记下来并替员工点「取消」：员工没有要求过这些有副作用的操作。"""
+    handled_by, t0 = run_of(message_id), time.time()
     while time.time() - t0 < timeout:
-        st = psql(f"select status from runs where id = '{run_id}'")
-        if st not in ("queued", "running", ""):
+        st = psql(f"select status from runs where id = {handled_by}")
+        if st not in ("running", ""):
             return st, round(time.time() - t0)
         if member is not None:
-            for row in psql(f"select json_build_object('id', id, 'kind', kind, 'payload', left(payload::text, 400)) from pending_actions where run_id = '{run_id}' and status = 'pending'").splitlines():
+            for row in psql(f"select json_build_object('id', id, 'kind', kind, 'payload', left(payload::text, 400)) from pending_actions where run_id = {handled_by} and status = 'pending'").splitlines():
                 a = json.loads(row)
                 confirms.append(a)
                 member.api("POST", f"/api/actions/{a['id']}", json={"decision": "cancelled"})
@@ -87,11 +92,13 @@ def wait_run(run_id, member=None, confirms=None, timeout=900):
     return "timeout", timeout
 
 
-def collect(run_id):
-    msgs = [json.loads(x) for x in psql(f"select json_build_object('role', role, 'data', data) from messages where run_id = '{run_id}' order by seq").splitlines() if x]
+def collect(message_id):
+    """这条员工消息得到的回复：最后的回答、全部文字、工具调用和用量。"""
+    handled_by = run_of(message_id)
+    msgs = [json.loads(x) for x in psql(f"select json_build_object('role', role, 'data', data) from messages where run_id = {handled_by} order by seq").splitlines() if x]
     tools = [json.loads(x) for x in psql(
-        f"select json_build_object('tool', tool, 'args', left(args::text, 600), 'out', left(output::text, 900), 'err', is_error, 'ms', duration_ms) from audit_logs where run_id = '{run_id}' order by created_at").splitlines() if x]
-    run = json.loads(psql(f"select json_build_object('status', status, 'error', error, 'user_error', user_error, 'usage', usage) from runs where id = '{run_id}'") or "{}")
+        f"select json_build_object('tool', tool, 'args', left(args::text, 600), 'out', left(output::text, 900), 'err', is_error, 'ms', duration_ms) from audit_logs where run_id = {handled_by} order by created_at").splitlines() if x]
+    run = json.loads(psql(f"select json_build_object('id', id, 'status', status, 'error', error, 'user_error', user_error, 'usage', usage) from runs where id = {handled_by}") or "{}")
     texts = []
     for m in msgs:
         if m["role"] == "assistant":

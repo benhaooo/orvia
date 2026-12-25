@@ -1,7 +1,9 @@
 package conversations
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 	"unicode"
@@ -9,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"orvia/internal/chat"
 	"orvia/internal/models"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -38,15 +41,19 @@ func (w *TitleWorker) Timeout(*river.Job[queue.TitleArgs]) time.Duration {
 
 func (w *TitleWorker) Work(ctx context.Context, job *river.Job[queue.TitleArgs]) error {
 	q := query.New(w.Pool)
-	prompt, err := q.FirstRunPrompt(ctx, job.Args.ConversationID)
+	first, err := q.FirstUserMessage(ctx, job.Args.ConversationID)
 	if db.NoRows(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	var files []chat.Attachment
+	if err := json.Unmarshal(first.Attachments, &files); err != nil {
+		return err
+	}
 	callCtx, cancel := context.WithTimeout(ctx, titleTimeout)
-	out, err := w.Complete(callCtx, titleSystem, "员工的第一条消息：\n\n"+clipTitleInput(prompt)+"\n\n只输出标题。")
+	out, err := w.Complete(callCtx, titleSystem, "员工的第一条消息：\n\n"+clipTitleInput(cmp.Or(first.Text, chat.Names(files)))+"\n\n只输出标题。")
 	cancel()
 	if _, ok := models.IsUnavailable(err); ok {
 		return river.JobCancel(err)

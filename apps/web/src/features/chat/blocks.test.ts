@@ -80,8 +80,7 @@ describe("消息和回复的先后", () => {
     expect(replies([ask("问")], running)[0]).toMatchObject({ runId: "r1", startedAt: "s" });
   });
 
-  it("没有 run 处理的消息后面不显示思考中", () => {
-    expect(shown([ask("问", { runId: null })])).toEqual(["问"]);
+  it("run 已经结束时不显示思考中", () => {
     expect(shown([ask("问")], ended)).toEqual(["问"]);
   });
 
@@ -98,19 +97,13 @@ describe("消息和回复的先后", () => {
     ]);
   });
 
-  it("取消的消息后面显示已停止，不隔开当时那次回复", () => {
+  it("取消的消息后面显示已停止", () => {
     const cancelled = ask("二", { status: "cancelled" });
     const other: Run = { id: "r3", userId: "u1", start: "s" };
     const late = [ask("三", { runId: "r3" }), text("三的回复", "r3")];
-    const want = ["一", "回复 前 后 已停止", "二", "回复 已停止", "三", "进行中 三的回复"];
-    const stop = notice("已停止", "info");
-    // 推送时取消的消息夹在中间，刷新后排在回复后面，两种顺序显示的一样。
     expect(
-      shown([ask("一"), text("前"), cancelled, text("后"), stop, ...late], ended, other),
-    ).toEqual(want);
-    expect(
-      shown([ask("一"), text("前"), text("后"), stop, cancelled, ...late], ended, other),
-    ).toEqual(want);
+      shown([ask("一"), text("前"), notice("已停止", "info"), cancelled, ...late], ended, other),
+    ).toEqual(["一", "回复 前 已停止", "二", "回复 已停止", "三", "进行中 三的回复"]);
     expect(shown([cancelled])).toEqual(["二", "回复 已停止"]);
     expect(shown([ask("一"), cancelled], running)).toEqual(["一", "进行中", "二", "回复 已停止"]);
   });

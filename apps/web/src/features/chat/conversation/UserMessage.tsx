@@ -6,21 +6,37 @@ import { Paperclip } from "@/ui/icons";
 import type { UserItem } from "../blocks";
 import { fileSize } from "./Files";
 
+const CHIP =
+  "flex max-w-[260px] items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-[13px]";
+
 function Attached({ files, end }: { files: NonNullable<UserItem["files"]>; end?: boolean }) {
   return (
     <div className={`mt-1.5 flex flex-wrap gap-1.5 ${end ? "justify-end" : ""}`}>
-      {files.map((f) => (
-        <a
-          key={f.id}
-          href={fileUrl(f.id)}
-          download={f.name}
-          className="flex max-w-[260px] items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-[13px] hover:bg-hover"
-        >
-          <Paperclip className="h-3.5 w-3.5 shrink-0 text-faint" />
-          <span className="truncate">{f.name}</span>
-          <span className="shrink-0 text-faint">{fileSize(f.size)}</span>
-        </a>
-      ))}
+      {files.map((f) => {
+        const name = (
+          <>
+            <Paperclip className="h-3.5 w-3.5 shrink-0 text-faint" />
+            <span className="truncate">{f.name}</span>
+          </>
+        );
+        if (!f.fileId)
+          return (
+            <span key={f.name} className={CHIP}>
+              {name}
+            </span>
+          );
+        return (
+          <a
+            key={f.fileId}
+            href={fileUrl(f.fileId)}
+            download={f.name}
+            className={`${CHIP} hover:bg-hover`}
+          >
+            {name}
+            <span className="shrink-0 text-faint">{fileSize(f.size ?? 0)}</span>
+          </a>
+        );
+      })}
     </div>
   );
 }
@@ -61,7 +77,7 @@ export function UserMessage({
     ? WAITING
     : item.via === "feishu"
       ? "在飞书里发送"
-      : item.via === "scheduled"
+      : item.via === "schedule"
         ? `定时运行 · ${fmtTime(item.at)}`
         : null;
   return (

@@ -12,11 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/robfig/cron/v3"
 
+	"orvia/internal/chat"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
 	"orvia/internal/platform/queue"
-	"orvia/internal/runs/source"
 	"orvia/internal/timeline"
 )
 
@@ -159,7 +159,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 	err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
 		conv, err := q.CreateConversation(ctx, query.CreateConversationParams{
-			AgentID: in.AgentID, Kind: "scheduled",
+			AgentID: in.AgentID, Kind: string(chat.KindScheduled),
 			UserID: &in.UserID, Title: &in.Name,
 		})
 		if err != nil {
@@ -167,7 +167,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 		}
 		row, err := q.CreateTask(ctx, query.CreateTaskParams{
 			UserID: in.UserID, AgentID: in.AgentID, Name: in.Name,
-			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone, Target: target, ConversationID: &conv.ID, NextRunAt: nextRun,
+			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone, Target: target, ConversationID: conv.ID, NextRunAt: nextRun,
 		})
 		t = taskOf(row)
 		return err
@@ -211,8 +211,9 @@ func (s *Service) Get(ctx context.Context, id, userID string, admin bool) (*Task
 	return taskOf(row), nil
 }
 
-func (s *Service) ByID(ctx context.Context, id string) (*Task, error) {
-	row, err := s.q.TaskByID(ctx, id)
+// OfConversation 返回会话所属的任务，包括已经删除的。
+func (s *Service) OfConversation(ctx context.Context, conversationID string) (*Task, error) {
+	row, err := s.q.TaskOfConversation(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -231,34 +232,27 @@ func (s *Service) Remove(ctx context.Context, t *Task) error {
 }
 
 func (s *Service) RunNow(ctx context.Context, t *Task) error {
-	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
-		_, err := s.startRun(ctx, tx, t)
-		return err
-	})
+	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error { return s.trigger(ctx, tx, t) })
 }
 
-func (s *Service) startRun(ctx context.Context, tx pgx.Tx, t *Task) (string, error) {
-	if t.ConversationID == nil {
-		return "", fmt.Errorf("task %s has no conversation", t.ID)
-	}
+// trigger 替创建人在任务的会话里写一条消息，内容是任务说明，由 worker 处理。
+func (s *Service) trigger(ctx context.Context, tx pgx.Tx, t *Task) error {
 	q := query.New(tx)
 	name, err := q.ActiveMemberName(ctx, t.UserID)
 	if err != nil {
-		return "", err
+		return err
 	}
-	src := source.Source{Type: source.SourceScheduled, TaskID: t.ID, UserName: name}
-	raw, _ := json.Marshal(src)
-	run, err := q.InsertRun(ctx, query.InsertRunParams{
-		ConversationID: *t.ConversationID, AgentID: t.AgentID,
-		UserID: &t.UserID, Prompt: t.Prompt, Source: raw,
+	m, err := q.AddUserMessage(ctx, query.AddUserMessageParams{
+		ConversationID: t.ConversationID, UserID: t.UserID, UserName: name,
+		Text: t.Prompt, Via: string(chat.ViaSchedule), Status: string(chat.MessagePending),
 	})
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := timeline.EmitUser(ctx, tx, run, timeline.UserWaiting, nil); err != nil {
-		return "", err
+	if err := timeline.EmitUser(ctx, tx, m, false); err != nil {
+		return err
 	}
-	return run.ID, s.Queue.EnqueueRun(ctx, tx, run.ID)
+	return s.Queue.EnqueueMessages(ctx, tx, t.ConversationID)
 }
 
 func (s *Service) RecordResult(ctx context.Context, taskID string, ok bool) error {
@@ -288,11 +282,8 @@ func (s *Service) Tick(ctx context.Context) error {
 			if err := q.SetTaskNextRun(ctx, query.SetTaskNextRunParams{ID: t.ID, NextRunAt: n}); err != nil {
 				return err
 			}
-			runID, err := s.startRun(ctx, tx, t)
-			if err == nil {
-				slog.Info("task due", "task", t.ID, "name", t.Name, "run", runID)
-			}
-			return err
+			slog.Info("task due", "task", t.ID, "name", t.Name)
+			return s.trigger(ctx, tx, t)
 		})
 		if err != nil || !started {
 			return err
@@ -311,7 +302,7 @@ type View struct {
 	NextRunAt      *httpx.Time `json:"nextRunAt"`
 	LastRunAt      *httpx.Time `json:"lastRunAt"`
 	LastStatus     *string     `json:"lastStatus"`
-	ConversationID *string     `json:"conversationId"`
+	ConversationID string      `json:"conversationId"`
 	CreatedAt      httpx.Time  `json:"createdAt"`
 	OwnerName      string      `json:"ownerName,omitempty"`
 }

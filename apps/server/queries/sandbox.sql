@@ -58,7 +58,7 @@ select ((select count(*) from sandboxes s
 -- name: LiveSandboxes :many
 select s.*, c.kind, c.title, c.deleted_at as conversation_deleted_at,
   coalesce((select u.name from runs r join users u on u.id = r.user_id where r.conversation_id = s.conversation_id
-   order by r.created_at desc limit 1), '')::text as last_user
+   order by r.started_at desc limit 1), '')::text as last_user
 from sandboxes s join conversations c on c.id = s.conversation_id
 where s.killed_at is null and s.sandbox_id <> '' order by s.last_used_at desc;
 

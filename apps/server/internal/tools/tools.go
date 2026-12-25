@@ -7,6 +7,7 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db"
 	"orvia/internal/tasks"
@@ -16,8 +17,8 @@ type Context struct {
 	RunID          string
 	AgentID        string
 	ConversationID string
-	// 会话来源类型：feishu_p2p | feishu_group | web | scheduled
-	Kind     string
+	// 会话的入口。
+	Kind     chat.Kind
 	UserID   string
 	UserName string
 	// 提问成员在当前飞书应用下的 open_id；空表示他没有关联飞书。

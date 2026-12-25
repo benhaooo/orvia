@@ -17,6 +17,7 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/tooldesc"
@@ -285,13 +286,13 @@ func (s *Service) askAuthorization(ctx context.Context, c *query.Connector, tc *
 	switch {
 	case unattended:
 		return fmt.Errorf("%s，这次没法执行。已经私聊提醒创建人去授权。如实说明情况，不要编造结果。", why)
-	case tc.Kind == "web":
+	case tc.Kind == chat.KindWeb:
 		return fmt.Errorf("%s。请把这个授权链接原样发给用户：[授权「%s」](%s) 。用户授权完成后再问一次就可以了。不要编造结果。", why, c.Name, link)
 	case sendErr != nil || tc.FeishuOpenID == "":
 		return fmt.Errorf("%s，给他发授权卡片失败。请告诉用户到网页端再问一次，按提示完成授权。不要编造结果。", why)
 	}
 	where := "已经发给他一张授权卡片"
-	if tc.Kind == "feishu_group" {
+	if tc.Kind == chat.KindFeishuGroup {
 		where = "已经私聊发给他一张授权卡片"
 	}
 	if !sent {

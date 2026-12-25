@@ -282,12 +282,8 @@ func (l *Listener) onMessage(ctx context.Context, appID string, e *larkim.P2Mess
 		chatType = "group"
 	}
 	var attachments []Attachment
-	if a, isFile := attachmentOf(str(m.MessageType), str(m.Content)); isFile {
+	if a, isFile := attachmentOf(str(m.MessageId), str(m.MessageType), str(m.Content)); isFile {
 		attachments, ok = []Attachment{a}, true
-		text = "（发来了文件：" + a.Name + "）"
-		if a.Kind == "image" {
-			text = "（发来了一张图片）"
-		}
 	} else if ok && str(m.ParentId) != "" {
 		// 群成员常通过「引用文件/图片消息并 @ 机器人」来投喂附件，这里回溯读取被回复消息中的附件。
 		a, isFile, err := l.Feishu.RepliedAttachment(ctx, str(m.ParentId))
@@ -296,9 +292,6 @@ func (l *Listener) onMessage(ctx context.Context, appID string, e *larkim.P2Mess
 		}
 		if isFile {
 			attachments = []Attachment{a}
-			if text == "" {
-				text = "（请看我回复的这个文件）"
-			}
 		}
 	}
 	return l.Messages.EnqueueFeishu(ctx, Inbound{

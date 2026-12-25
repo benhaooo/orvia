@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 
+import { KIND_LABEL } from "@/features/chat";
 import { fmtTime } from "@/lib/format";
 import { Card, Empty, Select } from "@/ui";
 import { Chevron, Spinner } from "@/ui/icons";
@@ -7,8 +8,6 @@ import { Chevron, Spinner } from "@/ui/icons";
 import { useAudit, useTools } from "../api";
 import { Page } from "../Page";
 import type { AuditRow } from "../types";
-
-const SOURCE: Record<string, string> = { feishu: "飞书", web: "网页", scheduled: "定时任务" };
 
 export function Audit() {
   // 取值为具体工具名，或用 "c:<slug>" 筛选指定连接器下的全部工具。
@@ -81,7 +80,7 @@ export function Audit() {
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         {r.userName ?? "—"}
                         <span className="ml-1.5 text-xs text-faint">
-                          {SOURCE[r.source ?? ""] ?? ""}
+                          {r.entry && KIND_LABEL[r.entry]}
                         </span>
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap">{r.toolLabel}</td>

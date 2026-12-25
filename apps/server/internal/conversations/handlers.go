@@ -11,6 +11,7 @@ import (
 	"orvia/internal/access"
 	"orvia/internal/actions"
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/httpx"
 	"orvia/internal/platform/notify"
@@ -105,7 +106,7 @@ const (
 	maxUIStateBytes = 32 << 10
 )
 
-func validUIStates(states []runs.UIState) bool {
+func validUIStates(states []chat.UIState) bool {
 	size := 0
 	for _, s := range states {
 		size += len(s.Values) + len(s.Shown)
@@ -124,7 +125,7 @@ func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	var body struct {
 		Text  string         `json:"text"`
 		Files []string       `json:"files"`
-		UI    []runs.UIState `json:"ui"`
+		UI    []chat.UIState `json:"ui"`
 	}
 	if err := httpx.Decode(r, &body); err != nil {
 		return err
@@ -154,17 +155,17 @@ func (h *Handlers) send(w http.ResponseWriter, r *http.Request, u *auth.User) er
 	if !validUIStates(body.UI) {
 		return httpx.BadRequest("图形里填的内容太多了，请直接写在消息里")
 	}
-	runID, err := h.Runs.EnqueueWeb(r.Context(), u, id, runs.WebMessage{Text: text, Files: body.Files, UI: body.UI})
+	messageID, err := h.Runs.EnqueueWeb(r.Context(), u, id, runs.WebMessage{Text: text, Files: body.Files, UI: body.UI})
 	if err != nil {
 		if _, ok := apperr.As(err); ok && !errors.Is(err, runs.ErrScheduled) {
 			return err
 		}
 		return httpx.BadRequest("没能发到飞书：" + err.Error())
 	}
-	if runID == "" {
+	if messageID == "" {
 		return httpx.NotFound()
 	}
-	return httpx.JSON(w, http.StatusCreated, map[string]string{"runId": runID})
+	return httpx.JSON(w, http.StatusCreated, map[string]string{"messageId": messageID})
 }
 
 func (h *Handlers) stop(w http.ResponseWriter, r *http.Request, u *auth.User) error {

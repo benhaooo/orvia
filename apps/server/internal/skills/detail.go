@@ -117,7 +117,7 @@ func (s *Service) Detail(ctx context.Context, name string) (*Detail, error) {
 	for _, u := range uses {
 		d.Recent = append(d.Recent, Use{
 			RunID: u.RunID, ConversationID: u.ConversationID, Title: u.Title, User: u.UserName,
-			Agent: u.AgentName, At: u.CreatedAt,
+			Agent: u.AgentName, At: u.StartedAt,
 		})
 	}
 	return d, nil

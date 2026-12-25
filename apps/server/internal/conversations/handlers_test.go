@@ -4,24 +4,24 @@ import (
 	"strings"
 	"testing"
 
-	"orvia/internal/runs"
+	"orvia/internal/chat"
 )
 
 func TestValidUIStates(t *testing.T) {
-	many := make([]runs.UIState, maxUIStates+1)
+	many := make([]chat.UIState, maxUIStates+1)
 	for i := range many {
 		many[i].Values = []byte(`{}`)
 	}
 	for name, tc := range map[string]struct {
-		states []runs.UIState
+		states []chat.UIState
 		want   bool
 	}{
 		"none":     {nil, true},
 		"objects":  {many[:maxUIStates], true},
 		"too many": {many, false},
-		"missing":  {[]runs.UIState{{Shown: "x"}}, false},
-		"null":     {[]runs.UIState{{Values: []byte(`null`)}}, false},
-		"too big":  {[]runs.UIState{{Values: []byte(`{}`), Shown: strings.Repeat("x", maxUIStateBytes)}}, false},
+		"missing":  {[]chat.UIState{{Shown: "x"}}, false},
+		"null":     {[]chat.UIState{{Values: []byte(`null`)}}, false},
+		"too big":  {[]chat.UIState{{Values: []byte(`{}`), Shown: strings.Repeat("x", maxUIStateBytes)}}, false},
 	} {
 		if got := validUIStates(tc.states); got != tc.want {
 			t.Errorf("%s: got %v", name, got)

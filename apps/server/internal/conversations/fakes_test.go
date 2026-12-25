@@ -183,3 +183,25 @@ func fakeSandbox(t *testing.T) string {
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
+
+// 飞书的地址写在代码里，所以在这里拦下发往飞书的请求，其余请求照常发出。各个测试并行，只在启动时换一次。
+func init() { http.DefaultTransport = fakeFeishu{http.DefaultTransport} }
+
+// fakeFeishu 接受所有请求。每个群都有 ou_0 到 ou_2 三个人，每个文件的内容都一样。
+type fakeFeishu struct{ next http.RoundTripper }
+
+func (f fakeFeishu) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != "open.feishu.cn" {
+		return f.next.RoundTrip(r)
+	}
+	body := `{"code":0,"data":{}}`
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/tenant_access_token/internal"):
+		body = `{"code":0,"tenant_access_token":"t","expire":7200}`
+	case strings.HasSuffix(r.URL.Path, "/members"):
+		body = `{"code":0,"data":{"items":[{"member_id":"ou_0"},{"member_id":"ou_1"},{"member_id":"ou_2"}]}}`
+	case strings.Contains(r.URL.Path, "/resources/"):
+		body = "文件内容"
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}

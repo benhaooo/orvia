@@ -60,7 +60,8 @@ func TestDisableWithoutPasswordAdmins(t *testing.T) {
 	if err := pool.QueryRow(ctx, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`).Scan(&agent); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, next_run_at) values ($1, $2, 'n', 'p', '0 9 * * *', '{}', now())`,
+	if _, err := pool.Exec(ctx, `with c as (insert into conversations (agent_id, kind, user_id) values ($2, 'scheduled', $1) returning id)
+ insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, conversation_id, next_run_at) select $1, $2, 'n', 'p', '0 9 * * *', '{}', id, now() from c`,
 		someone, agent); err != nil {
 		t.Fatal(err)
 	}

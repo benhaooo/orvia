@@ -16,10 +16,10 @@ import (
 // Push 是推送给网页的一次变化，只有 Put、Text、Run、Outputs、Title 五种。
 type Push interface{ pushType() string }
 
-// Put 放入一项。已有同键的项时替换它，否则放到末尾。
+// Put 放入一项。已有同键的项时替换它，否则作为新的一项放进去，位置见 insert。
 type Put struct {
 	Item Item `json:"item"`
-	// 已有同键的项时，把它移到末尾，例如等待的消息开始处理。
+	// 已有同键的项时，先拿掉它，再当作新的一项放进去，例如等待的消息开始处理。
 	Move bool `json:"move,omitempty"`
 }
 
@@ -30,16 +30,16 @@ type Text struct {
 	Delta string `json:"delta"`
 }
 
-// Run 是一个 run 的状态。有 Start 没有 End 表示正在执行。
+// Run 是一个 run 的状态。没有 End 表示正在执行。
 type Run struct {
 	ID     string      `json:"id"`
-	UserID *string     `json:"userId"`
-	Start  *httpx.Time `json:"start,omitempty"`
+	UserID string      `json:"userId"`
+	Start  httpx.Time  `json:"start"`
 	End    *httpx.Time `json:"end,omitempty"`
 }
 
 func NewRun(r query.Run) Run {
-	return Run{r.ID, r.UserID, httpx.TimePtr(r.StartedAt), httpx.TimePtr(r.FinishedAt)}
+	return Run{r.ID, r.UserID, httpx.Time{Time: r.StartedAt}, httpx.TimePtr(r.FinishedAt)}
 }
 
 // Outputs 是正在制作的成品。同一会话同时只有一个 run，所以不用指明属于谁；run 结束时网页清空它。
@@ -76,13 +76,13 @@ func Emit(ctx context.Context, tx pgx.Tx, conversationID string, runID *string, 
 	return q.Notify(ctx, query.NotifyParams{Channel: notify.Conv, Payload: conversationID})
 }
 
-// EmitUser 推送一条员工消息的新状态，参数同 NewUser。交给 run 处理时把它移到末尾，因为回复接在它后面。
-func EmitUser(ctx context.Context, tx pgx.Tx, m query.Run, status UserStatus, runID *string) error {
-	item, err := NewUser(m, status, runID)
+// EmitUser 推送一条员工消息的当前内容。move 表示它刚交给 run：要换到新的位置，因为回复接在它后面。
+func EmitUser(ctx context.Context, tx pgx.Tx, m query.UserMessage, move bool) error {
+	item, err := NewUser(m)
 	if err != nil {
 		return err
 	}
-	return Emit(ctx, tx, m.ConversationID, runID, Put{Item: item, Move: runID != nil})
+	return Emit(ctx, tx, m.ConversationID, m.RunID, Put{Item: item, Move: move})
 }
 
 // Parse 还原实时缓冲里的一次推送。

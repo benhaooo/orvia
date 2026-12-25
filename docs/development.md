@@ -4,24 +4,30 @@
 
 ## 消息与并发
 
-- **同会话串行、跨会话并行**：worker 用 Postgres 会话级 advisory lock 锁住会话，处理该会话最早一条排队消息；拿不到锁的任务由 River 推迟 3 秒重试（等待不占 worker 槽位）。
-- **合并消息**：回复进行中，同一成员再发消息时，worker 在回复开始及每步工具调用后将其并入当前 run（状态记为 `merged`，`merged_into` 指向当前 run）。飞书端可加「OK」表情回应（需可选权限 `im:message.reactions:write_only`）。群聊中他人的消息不合并，因为工具须用提问人本人的身份。
+三张表各记一件事：`user_messages` 是员工说的话，`runs` 是智能体处理这些话的一次过程，`messages` 是发给模型的对话记录。
+
+- **收到消息**：接入层在一个事务里写入 `user_messages`（状态 `pending`）、推送和一个 `user_messages` 任务。定时任务触发时，替创建人写一条同样的消息。任务只带会话 ID，意思是「处理这个会话里等待的消息」。
+- **处理消息**（`Worker.Work`）：先拿会话锁，再结束上次异常退出留下的 run，然后取最早的等待消息，连同同一成员等待的其他消息一起交给一个新的 run。建 run 和接收消息在同一个事务。一个任务最多开始一个 run，因为超时（30 分钟）按任务计算。
+- **同会话串行、跨会话并行**：会话锁是 Postgres 会话级 advisory lock。拿不到锁的任务由 River 推迟 3 秒重试，等待不占 worker 槽位。
+- **消息不会漏**：等待的消息有几条，没结束的任务就至少有几个。因为消息和任务一起提交，而任务结束之前，要么交出去至少一条消息，要么看到已经没有等待的。多出来的任务直接结束。
+- **合并消息**：回复进行中，同一成员再发消息时，worker 在每步工具调用后把它交给当前 run（`run_id` 直接指向当前 run）。飞书端可加「OK」表情回应（需可选权限 `im:message.reactions:write_only`）。群聊中他人的消息不合并，因为工具须用提问人本人的身份。定时任务每次触发单独执行，也不合并。
+- **附件**：`attachments` 存附件的名字和文件库 ID。飞书附件在 run 准备提问时才下载，下载后补上 ID，网页上的这条消息随之能打开它们。智能体没开「电脑」时不下载，网页只显示名字。给模型看的「（发来了文件：…）」在拼提问时生成，不存进 `text`。
 - **确认与停止**：有副作用的工具先在入口弹确认，接入层写入 `pending_actions` 并在同一事务发送 `orvia_action` NOTIFY 唤醒 worker（最多等 10 分钟）。网页点停止时（`POST /api/conversations/{id}/stop`），接入层在一个事务里取消该成员在这个会话里等待的消息；正在执行的 run 如果是他的，再发 `orvia_abort` NOTIFY 中断它。群聊里别人的消息和 run 不受影响。
-- **停止不会漏**：开始执行、并入新消息和停止都先锁住会话那一行，所以停止要么取消了消息，要么看到了处理它的 run。锁用 `for no key update`，不用 `for update`：后者会挡住消息和推送的插入，和推送用的咨询锁互相等待。
+- **停止不会漏**：开始执行、接收追加的消息和停止都先锁住会话那一行，所以停止要么取消了消息，要么看到了处理它的 run。锁用 `for no key update`，不用 `for update`：后者会挡住消息和推送的插入，和推送用的咨询锁互相等待。run 的取消函数在 run 提交之前就登记好，否则停止的通知可能先到。
 - **实时推送**：飞书入口流式更新卡片；网页从快照游标开始接收 SSE 增量。服务端约 60 毫秒推一批文字。网页再把它平缓地放出来（`steadyText.ts`），只影响显示。
 
-消息或图片水位线写入失败时，agent 立即停止。worker 将 run 标记为 `failed`。启动失败或 worker 中断时，worker 在同一事务写入失败状态、推送和通知。
+对话记录或图片水位线写入失败时，agent 立即停止。worker 将 run 标记为 `failed`。准备失败或 worker 中断时，worker 在同一事务写入失败状态、推送和通知。
 
 ### 停止与重启
 
 收到停止信号后，进程按这个顺序退出：
 
-1. 不再开始新的 run，也不再把新消息并入执行中的 run。新消息留在队列里，重启后处理。
+1. 不再开始新的 run，也不再把新消息交给执行中的 run。新消息继续等待，重启后处理。
 2. 等执行中的 run 自己结束，最多 1 分钟（`queue.StopWait`）。这期间网页、飞书长连接和通知照常工作，因为员工可能正要确认操作或停止回复。
 3. 超时的 run 标为 `failed`，告诉员工「处理到一半服务重启了，请再发一次」。不续跑，因为有副作用的工具可能重复执行。
 4. 停止监听数据库通知，实时推送随之结束；断开飞书长连接，并等已收到的飞书消息写完数据库，因为飞书已经收到确认，不会重发。最后关闭网页接口。
 
-进程被强制结束时（断电、内存不足），run 会停在 `running`。worker 启动时由 `Worker.Recover` 为每个这样的 run 投递一个任务，拿到会话锁后按第 3 步的提示结束它。
+进程被强制结束时（断电、内存不足），run 会停在 `running`。worker 启动时由 `Worker.Recover` 给每个没处理完的会话投递一个任务。任务拿到会话锁后，按第 3 步的提示结束这个 run，再接着处理等待的消息。
 
 单独部署的 worker 启动时，由 `setup.Wait` 等接入层完成迁移和初始化。表结构比程序新，或 `SECRET_KEY` 不对时，两种角色都拒绝启动。
 
@@ -49,7 +55,7 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 | 条目 | 内容 | 键 |
 | --- | --- | --- |
-| `user` | 员工消息。`status` 为 `waiting`（等待）或 `cancelled`（已取消）时，`runId` 为 null | `user-<run>` |
+| `user` | 员工消息。`status` 为 `waiting`（等待）或 `cancelled`（已取消）时，`runId` 为 null。没有 `fileId` 的附件只显示名字 | `user-<消息 ID>` |
 | `assistant` | 模型写的一段文字。`n` 是同一条模型消息里它前面有几次联网搜索，`n` 相同的文字合成一项 | `text-<run>-<seq>-<n>` |
 | `tool` | 一次工具调用，包括联网搜索和整理上下文 | `tool-<run>-<调用 ID>` |
 | `confirm` | 确认卡片，排在发起它的工具后面 | `confirm-<ID>` |
@@ -59,20 +65,22 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 | 推送 | 网页怎么做 |
 | --- | --- |
-| `put` | 已有同键的项就替换，没有就放到末尾。带 `move` 时移到末尾，用于消息开始处理。已完成的项（`done`）不接受未完成的替换 |
+| `put` | 已有同键的项就替换，没有就作为新的一项放进去。带 `move` 时，先拿掉原来的，再当作新的一项放进去，用于消息开始处理。已完成的项（`done`）不接受未完成的替换 |
 | `text` | 给这个键的文字追加一段，没有就新建。已完成的项忽略它 |
 | `run` | 更新 run 的发起人、开始和结束时间 |
 | `outputs` | 更新正在制作的成品，run 结束时清空 |
 | `title` | 刷新侧栏的标题 |
 
-**顺序**：历史按 `messages.seq` 排列，推送按写入的先后排列，两者一致靠这几点：
+新的一项放在它那个 run 的最后一项后面；这个 run 还没有内容，或者它不属于任何 run 时，放到末尾。这样群聊里别人等待或取消的消息，不会夹在正在写的回复中间。
+
+**顺序**：一个 run 之内，历史按 `messages.seq` 排列，员工消息按 `after_seq` 插在中间；推送按写入的先后排列，两者一致靠这几点：
 
 - worker 的推送经同一个队列依次写入。
 - 模型一次要用几个工具时，开始事件按调用顺序发出，再并发执行。
-- 并入的消息在自己的事务里推送，worker 先等队列写完再并入。
+- 途中接收的消息在自己的事务里推送，worker 先等队列写完再接收。
 - 文字存库后再推送一次完整内容，标为已完成。之前的增量有丢失时，由它补全。
 
-**快照**：`GET /api/conversations/{id}/timeline` 返回某一刻的时间线，每页默认含 20 个顶层 run，最多 100 个，网页用 `nextBefore` 加载上一页。并入的消息跟随主 run 分页，按 `merged_after_seq` 排位置。接入层在同一可重复读事务中读取业务表和实时缓冲（`live_events`）：
+**快照**：`GET /api/conversations/{id}/timeline` 返回某一刻的时间线，每页默认含 20 个 run，最多 100 个，网页用 `nextBefore` 加载上一页。没有 run 处理的消息（等待的和已取消的）按发送时间插在 run 之间，更早的都放在最早一页。接入层在同一可重复读事务中读取业务表和实时缓冲（`live_events`）：
 
 - 数据库里已有的项以数据库为准。缓冲只补没有的项，例如正在写的文字、失败的整理上下文，放回推送时的位置（`timeline.Fill`）。
 - 还没开始的工具不放进快照，因为网页也还没收到它们。
@@ -81,9 +89,9 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 **续传**：网页从快照的 `cursor` 连接 `/stream?after=…`。同一会话的推送按事务提交顺序分配 ID。游标已清理或缓冲丢失时，接入层发送 `resync`，网页重新读取快照。
 
-**测试**：`internal/conversations` 的 `TestPushesAndSnapshotsAgree` 真实执行一个 run，一边执行一边读取快照，再应用快照之后的推送，结果必须和结束后的快照逐项相同。推送规则有 Go 和网页两份实现，用同一份用例测试（`internal/timeline/testdata/apply.json`）。
+**测试**：`internal/conversations` 的 `TestPushesAndSnapshotsAgree` 真实执行一个 run，一边执行一边读取快照，再应用快照之后的推送，结果必须和结束后的快照逐项相同。`TestPushesAndSnapshotsAgreeInAGroup` 用同样的办法检查群聊里的等待、取消和飞书附件。推送规则有 Go 和网页两份实现，用同一份用例测试（`internal/timeline/testdata/apply.json`）。
 
-网页显示时再做三件事（`features/chat/blocks.ts`）：等待的消息排在最后，已取消的消息排在当时那次回复后面并显示「已停止」，两次工具调用之间的文字收进处理过程。
+网页显示时再做三件事（`features/chat/blocks.ts`）：等待的消息排在最后，已取消的消息后面显示「已停止」，两次工具调用之间的文字收进处理过程。
 
 ## 接入层与 worker 协作
 
@@ -91,7 +99,7 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 | 机制 | 内容 |
 | --- | --- |
-| River 队列 | `default`：`run`、`scheduled_tick`（每分钟）、`connectors_check` 和 `live_events_cleanup`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`、`conversation_title`；`preview`（每 worker 串行）：`file_preview`；`delivery`（`DELIVERY_CONCURRENCY`）：`feishu_reply`、`task_result` |
+| River 队列 | `default`：`user_messages`、`scheduled_tick`（每分钟）、`connectors_check` 和 `live_events_cleanup`（每小时）、`sandbox_cleanup`（每 10 分钟）；`background`（串行）：`skill_profile`、`skill_profile_backfill`、`conversation_title`；`preview`（每 worker 串行）：`file_preview`；`delivery`（`DELIVERY_CONCURRENCY`）：`feishu_reply`、`task_result` |
 | 定时调度 | `scheduled_tasks.next_run_at`，由 `scheduled_tick` 触发 |
 | LISTEN / NOTIFY | `orvia_conv`（推送）、`orvia_abort`（停止）、`orvia_activity`（全景）、`orvia_feishu_app`（飞书应用配置变更）、`orvia_action`（确认结果） |
 | 长连接状态 | `feishu_connection` 表（30 秒心跳，超 90 秒视为断开） |
@@ -101,7 +109,7 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 ### 模型管理
 
 - **默认模型**：恰好一个（`models.is_default` 部分唯一索引保证），首个模型自动设为默认；未选模型的智能体、整理上下文、技能名片和对话标题生成均使用默认模型。
-- **对话标题**：网页对话发出第一条消息时，标题先取消息前 40 个字，同事务投递 `conversation_title` 任务；默认模型据第一条消息起不超过 12 个字的短标题，仅在标题仍是这段截取文字时写回（不覆盖员工改名），并在同一事务推送 `title` 让侧栏刷新。没有默认模型或调用失败时保留截取标题。
+- **对话标题**：网页对话发出第一条消息时，标题先取消息前 40 个字（只有附件时用附件名），同事务投递 `conversation_title` 任务；默认模型据第一条消息起不超过 12 个字的短标题，仅在标题仍是这段截取文字时写回（不覆盖员工改名），并在同一事务推送 `title` 让侧栏刷新。没有默认模型或调用失败时保留截取标题。
 - **地址与密钥绑定**：运行时由 `models.Resolve` 从同一服务行组装地址与密钥；修改服务地址时必须重填密钥，防止旧密钥发往新地址（「测试连接」同此规则）。
 - **不可用即失败**：默认模型及被智能体引用的模型（及其所属服务）不可停用或删除；运行时若模型不可用直接报错，不静默降级到其他模型。
 - **费用统计**：填了单价的模型按服务商返回的 token 数计费并汇总到概览页，未填记为 0。

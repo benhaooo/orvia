@@ -30,7 +30,7 @@ import report  # noqa: E402
 import truth  # noqa: E402
 from common import OUT  # noqa: E402
 from grade import grade  # noqa: E402
-from orvia_client import Member, auth_links, collect, psql, wait_run  # noqa: E402
+from orvia_client import Member, auth_links, collect, psql, wait_reply  # noqa: E402
 
 RETRY = "授权好了，请继续回答刚才的问题。"
 
@@ -65,12 +65,12 @@ def ask(case, m):
            "seconds": 0, "tokens": 0, "cost": 0.0, "authorized": []}
     text = case["ask"].strip()
     for _ in range(3):
-        rid = m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": text})["runId"]
+        message = m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": text})["messageId"]
         confirms = []
-        status, secs = wait_run(rid, m, confirms, timeout=case.get("timeout", 600))
-        res = collect(rid)
+        status, secs = wait_reply(message, m, confirms, timeout=case.get("timeout", 600))
+        res = collect(message)
         usage = res["run"].get("usage") or {}
-        out["runs"].append(rid)
+        out["runs"] += [res["run"]["id"]] if res["run"] else []
         out["all_tools"] += res["tools"]
         out["texts"] += res["texts"]
         out["confirmations"] += confirms
