@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 
 	"orvia/internal/auth"
@@ -19,7 +20,6 @@ import (
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/platform/httpx"
 )
 
 const (
@@ -53,7 +53,7 @@ func (s *Service) discover(ctx context.Context, issuer string) (*oidcProvider, e
 	return p, nil
 }
 
-func (s *Service) oauthConfig(p query.IdentityProvider, op *oidcProvider) (*oauth2.Config, error) {
+func (s *Service) oauthConfig(p query.OidcProvider, op *oidcProvider) (*oauth2.Config, error) {
 	secret := ""
 	if p.ClientSecret != nil {
 		var err error
@@ -70,7 +70,6 @@ func (s *Service) oauthConfig(p query.IdentityProvider, op *oidcProvider) (*oaut
 // flow 保存从 OIDC 发起到回调期间的浏览器状态，加密存放在限定于 OIDC 路径的 Cookie 中：
 // 通过 state 将回调绑定到发起登录的同一浏览器，同时避免将 PKCE verifier 和 nonce 暴露在 URL 里。
 type flow struct {
-	Provider string    `json:"p"`
 	State    string    `json:"s"`
 	Nonce    string    `json:"n"`
 	Verifier string    `json:"v"`
@@ -78,28 +77,31 @@ type flow struct {
 	Expires  time.Time `json:"e"`
 }
 
-func (s *Service) Start(w http.ResponseWriter, r *http.Request, providerID, next string) (string, error) {
-	if !httpx.IsUUID(providerID) {
-		return "", apperr.Invalidf("这个登录方式没有启用。")
-	}
-	p, err := s.q.IdentityProvider(r.Context(), providerID)
+// provider 返回已启用的身份源，以及从它的 issuer 读到的端点和客户端配置。
+func (s *Service) provider(ctx context.Context) (*query.OidcProvider, *oidcProvider, *oauth2.Config, error) {
+	p, err := s.q.OIDCProvider(ctx)
 	if db.NoRows(err) || (err == nil && !p.Enabled) {
-		return "", apperr.Invalidf("这个登录方式没有启用。")
+		return nil, nil, nil, apperr.Invalidf("这个登录方式没有启用。")
 	}
 	if err != nil {
-		return "", err
+		return nil, nil, nil, err
 	}
-	op, err := s.discover(r.Context(), p.Issuer)
+	op, err := s.discover(ctx, p.Issuer)
 	if err != nil {
 		slog.Warn("oidc discovery", "issuer", p.Issuer, "err", err)
-		return "", apperr.Invalidf("连不上身份源，请稍后重试或联系管理员。")
+		return nil, nil, nil, apperr.Invalidf("连不上身份源，请稍后重试或联系管理员。")
 	}
 	cfg, err := s.oauthConfig(p, op)
+	return &p, op, cfg, err
+}
+
+func (s *Service) Start(w http.ResponseWriter, r *http.Request, next string) (string, error) {
+	_, _, cfg, err := s.provider(r.Context())
 	if err != nil {
 		return "", err
 	}
 	f := flow{
-		Provider: p.ID, State: crypto.RandomToken(), Nonce: crypto.RandomToken(), Verifier: oauth2.GenerateVerifier(),
+		State: crypto.RandomToken(), Nonce: crypto.RandomToken(), Verifier: oauth2.GenerateVerifier(),
 		Next: auth.SafeNext(next), Expires: time.Now().Add(flowTTL),
 	}
 	raw, _ := json.Marshal(f)
@@ -157,28 +159,16 @@ func (s *Service) Callback(w http.ResponseWriter, r *http.Request) (*Account, st
 		}
 		return nil, "", apperr.Invalidf("身份源没有通过这次登录：%s", msg)
 	}
-	p, err := s.q.IdentityProvider(r.Context(), f.Provider)
-	if db.NoRows(err) || (err == nil && !p.Enabled) {
-		return nil, "", apperr.Invalidf("这个登录方式没有启用。")
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	op, err := s.discover(r.Context(), p.Issuer)
-	if err != nil {
-		slog.Warn("oidc discovery", "issuer", p.Issuer, "err", err)
-		return nil, "", apperr.Invalidf("连不上身份源，请稍后重试或联系管理员。")
-	}
-	cfg, err := s.oauthConfig(p, op)
+	p, op, cfg, err := s.provider(r.Context())
 	if err != nil {
 		return nil, "", err
 	}
 	c, err := Exchange(r.Context(), op, cfg, q.Get("code"), f.Verifier, f.Nonce)
 	if err != nil {
-		slog.Warn("oidc sign-in", "provider", p.ID, "err", err)
+		slog.Warn("oidc sign-in", "issuer", p.Issuer, "err", err)
 		return nil, "", apperr.Invalidf("身份源没有通过这次登录，请重试。")
 	}
-	acc, err := s.memberFor(r.Context(), p, c)
+	acc, err := s.memberFor(r.Context(), *p, c)
 	if err != nil {
 		return nil, "", err
 	}
@@ -252,12 +242,12 @@ func Exchange(ctx context.Context, op *oidcProvider, cfg *oauth2.Config, code, v
 	return &c, nil
 }
 
-// memberFor 按以下优先级定位登录成员：先按身份源 subject 匹配，其次按已验证邮箱匹配并自动绑定，最后在允许自动建号时创建新成员。
+// memberFor 按以下优先级定位登录成员：先按 issuer 和 subject 匹配已关联的账号，其次按已验证邮箱匹配并自动关联，最后在允许自动建号时创建新成员。
 // 绝不基于未验证邮箱关联已有账号，防止用户在身份源侧任意修改邮箱后接管他人账号。
-func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Claims) (*Account, error) {
+func (s *Service) memberFor(ctx context.Context, p query.OidcProvider, c *Claims) (*Account, error) {
 	disabled := apperr.Invalidf("你的账号已被停用，请联系管理员。")
 	for attempt := 0; ; attempt++ {
-		found, err := s.q.IdentityByExternal(ctx, query.IdentityByExternalParams{Provider: "oidc", AppID: p.ID, ExternalID: c.Subject})
+		found, err := s.q.OIDCMember(ctx, query.OIDCMemberParams{Issuer: p.Issuer, Subject: c.Subject})
 		if err == nil {
 			if found.Status != "active" {
 				return nil, disabled
@@ -289,22 +279,20 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 			if err := mayCreate(p, email); err != nil {
 				return nil, err
 			}
-			var emailPtr *string
-			if email != "" {
-				emailPtr = &email
-			}
-			userID, err = s.q.CreateAccount(ctx, query.CreateAccountParams{Name: displayName(c), Role: "member", Email: emailPtr})
-			if err != nil {
-				// 并发请求恰好同时创建了同邮箱成员，重查一次即可。
-				if db.UniqueViolation(err) && attempt == 0 {
-					continue
-				}
-				return nil, err
-			}
 		}
-		err = s.q.LinkIdentity(ctx, query.LinkIdentityParams{UserID: userID, Provider: "oidc", AppID: p.ID, ExternalID: c.Subject})
+		err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
+			q := query.New(tx)
+			if userID == "" {
+				var err error
+				if userID, err = q.CreateAccount(ctx, query.CreateAccountParams{Name: displayName(c), Role: "member", Email: db.NilIfEmpty(email)}); err != nil {
+					return err
+				}
+			}
+			return q.SaveOIDCAccount(ctx, query.SaveOIDCAccountParams{UserID: userID, Issuer: p.Issuer, Subject: c.Subject})
+		})
+		// 同一个人的另一次登录刚好先建好或关联了成员，重查一次就能找到。
 		if db.UniqueViolation(err) && attempt == 0 {
-			continue // 同一用户并发登录时已被另一请求抢先绑定，重试以直接命中已有绑定
+			continue
 		}
 		if err != nil {
 			return nil, err
@@ -314,7 +302,7 @@ func (s *Service) memberFor(ctx context.Context, p query.IdentityProvider, c *Cl
 	}
 }
 
-func mayCreate(p query.IdentityProvider, email string) error {
+func mayCreate(p query.OidcProvider, email string) error {
 	if !p.AutoCreate {
 		return apperr.Invalidf("你还不是这个企业的成员，请联系管理员开通。")
 	}

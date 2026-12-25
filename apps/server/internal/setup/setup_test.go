@@ -35,7 +35,7 @@ func TestFreshInstall(t *testing.T) {
 		}
 	}
 	for table, want := range map[string]int{
-		"deployment": 1, "agents": 1, "sandbox_settings": 1, "model_services": 0, "models": 0, "channels": 0,
+		"deployment": 1, "agents": 1, "sandbox_settings": 1, "model_services": 0, "models": 0, "feishu_app": 0, "oidc_provider": 0,
 	} {
 		var n int
 		if err := pool.QueryRow(t.Context(), "select count(*) from "+table).Scan(&n); err != nil || n != want {

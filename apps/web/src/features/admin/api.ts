@@ -201,18 +201,19 @@ export function useSaveSignInSettings() {
 export function useSaveProvider() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: ProviderInput & { id?: string }) =>
-      id
-        ? api<Provider>(`/api/admin/sign-in/providers/${id}`, { method: "PUT", body })
-        : api<Provider>("/api/admin/sign-in/providers", { body }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.signIn }),
+    mutationFn: (body: ProviderInput) =>
+      api<Provider>("/api/admin/sign-in/oidc", { method: "PUT", body }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminKeys.signIn });
+      void qc.invalidateQueries({ queryKey: adminKeys.members });
+    },
   });
 }
 
 export function useDeleteProvider() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api(`/api/admin/sign-in/providers/${id}`, { method: "DELETE" }),
+    mutationFn: () => api("/api/admin/sign-in/oidc", { method: "DELETE" }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminKeys.signIn });
       void qc.invalidateQueries({ queryKey: adminKeys.members });

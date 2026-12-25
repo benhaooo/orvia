@@ -44,7 +44,12 @@ func Pool(t testing.TB) *db.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := admin.Exec(ctx, "drop database if exists "+ident(name)+" with (force)"); err != nil {
+		_, err := admin.Exec(ctx, "drop database if exists "+ident(name)+" with (force)")
+		if err != nil {
+			// 库里正有自动清理进程时，非超级用户不能强制断开它；不带 force 时 Postgres 会自己让清理进程退出。
+			_, err = admin.Exec(ctx, "drop database if exists "+ident(name))
+		}
+		if err != nil {
 			t.Errorf("drop test database %s: %v", name, err)
 		}
 	})

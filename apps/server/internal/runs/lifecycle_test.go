@@ -154,13 +154,13 @@ func TestFailureBeforeModel(t *testing.T) {
 func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
 	w, r := queuedRun(t)
 	ctx := t.Context()
-	r.Source = Source{Type: SourceFeishu, AppID: "cli_test", MessageID: "om_ask"}
+	r.Source = Source{Type: SourceFeishu, MessageID: "om_ask"}
 	if ok, err := w.start(ctx, r); err != nil || !ok {
 		t.Fatalf("start: %v %v", ok, err)
 	}
 	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
 	web.Event(agent.Event{Type: "text", Delta: "完成"}, nil)
-	card := NewFeishuSink(newFakeFeishu(), w.Jobs, r.ID, "cli_test", "om_ask")
+	card := NewFeishuSink(newFakeFeishu(), w.Jobs, r.ID, "om_ask")
 	card.cardID = "om_card"
 	sink := TeeSink{card, web}
 	fileID := scalar(t, w.Pool, `insert into files (conversation_id,run_id,source,path,version,name,mime_type,size,sha256,content)

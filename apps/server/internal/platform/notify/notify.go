@@ -20,13 +20,13 @@ const (
 	Abort = "orvia_abort"
 	// Activity：实时动态，供管理后台全景展示；载荷为 JSON。
 	Activity = "orvia_activity"
-	// Channels：接入渠道配置变更，通知所有进程重载；载荷为平台标识。
-	Channels = "orvia_channels"
+	// FeishuApp：飞书应用配置变更，各进程重新读取 feishu_app 表；载荷固定为 Resync。
+	FeishuApp = "orvia_feishu_app"
 	// Action：待确认操作已被确认或取消；载荷为 action ID，等待中的 worker 收到后重读 pending_actions 表。
 	Action = "orvia_action"
 )
 
-var all = []string{Conv, Abort, Activity, Channels, Action}
+var all = []string{Conv, Abort, Activity, FeishuApp, Action}
 
 // Resync 在监听连接断线重连后派发给所有订阅方：断线期间的通知会丢失，订阅方应据此主动回源同步最新状态。
 const Resync = ""

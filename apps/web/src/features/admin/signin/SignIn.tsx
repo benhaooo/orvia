@@ -30,9 +30,8 @@ function Body({ data }: { data: SignInSettings }) {
     setSheetKey((k) => k + 1);
     setSheet(true);
   };
-  // 前端暂只展示和配置单个 OIDC 提供方（服务端已支持多条）。
-  const oidc = data.providers[0];
-  const sso = data.providers.filter((p) => p.enabled).length + (data.feishu ? 1 : 0);
+  const { oidc } = data;
+  const sso = (oidc?.enabled ? 1 : 0) + (data.feishu ? 1 : 0);
 
   function update(
     patch: Partial<Pick<SignInSettings, "company" | "memberPassword" | "autoRedirect">>,
@@ -50,9 +49,9 @@ function Body({ data }: { data: SignInSettings }) {
   }
 
   function setOIDCEnabled(p: Provider, enabled: boolean) {
-    const { id, name, issuer, clientId, scopes, autoCreate, allowedDomains } = p;
+    const { name, issuer, clientId, scopes, autoCreate, allowedDomains } = p;
     saveProvider.mutate(
-      { id, name, issuer, clientId, scopes, autoCreate, allowedDomains, enabled },
+      { name, issuer, clientId, scopes, autoCreate, allowedDomains, enabled },
       { onError: (e) => toast(e.message, "error") },
     );
   }

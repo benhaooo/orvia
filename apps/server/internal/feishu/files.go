@@ -43,8 +43,8 @@ func attachmentOf(msgType, content string) (Attachment, bool) {
 
 const maxDownload = 50 << 20
 
-func (s *Service) Download(ctx context.Context, appID, messageID string, a Attachment) (name string, data []byte, err error) {
-	c, err := s.Client(appID)
+func (s *Service) Download(ctx context.Context, messageID string, a Attachment) (name string, data []byte, err error) {
+	c, err := s.Client()
 	if err != nil {
 		return "", nil, err
 	}
@@ -112,8 +112,8 @@ func fileType(name string) string {
 	return "stream"
 }
 
-func (s *Service) UploadFile(ctx context.Context, appID, name string, data []byte) (string, error) {
-	c, err := s.Client(appID)
+func (s *Service) UploadFile(ctx context.Context, name string, data []byte) (string, error) {
+	c, err := s.Client()
 	if err != nil {
 		return "", err
 	}
@@ -153,21 +153,21 @@ func FileContent(fileKey string) string {
 }
 
 // 重试时会重新上传：上传不去重，只多出一个用不到的 file_key；发送那一步靠 uuid 去重。
-func (s *Service) ReplyFile(ctx context.Context, appID, messageID, name string, data []byte, uuid string) error {
-	key, err := s.UploadFile(ctx, appID, name, data)
+func (s *Service) ReplyFile(ctx context.Context, messageID, name string, data []byte, uuid string) error {
+	key, err := s.UploadFile(ctx, name, data)
 	if err != nil {
 		return err
 	}
-	_, err = s.reply(ctx, appID, messageID, "file", FileContent(key), uuid)
+	_, err = s.reply(ctx, messageID, "file", FileContent(key), uuid)
 	return err
 }
 
-func (s *Service) SendFile(ctx context.Context, appID, toType, toID, name string, data []byte, uuid string) error {
-	key, err := s.UploadFile(ctx, appID, name, data)
+func (s *Service) SendFile(ctx context.Context, toType, toID, name string, data []byte, uuid string) error {
+	key, err := s.UploadFile(ctx, name, data)
 	if err != nil {
 		return err
 	}
-	_, err = s.Send(ctx, appID, toType, toID, "file", FileContent(key), uuid)
+	_, err = s.Send(ctx, toType, toID, "file", FileContent(key), uuid)
 	return err
 }
 
@@ -195,8 +195,8 @@ func (c *Client) rawAs(ctx context.Context, token, method, p string, query url.V
 	return httpClient.Do(req)
 }
 
-func (s *Service) RepliedAttachment(ctx context.Context, appID, parentID string) (Attachment, bool, error) {
-	c, err := s.Client(appID)
+func (s *Service) RepliedAttachment(ctx context.Context, parentID string) (Attachment, bool, error) {
+	c, err := s.Client()
 	if err != nil {
 		return Attachment{}, false, err
 	}
@@ -226,11 +226,11 @@ func (s *Service) RepliedAttachment(ctx context.Context, appID, parentID string)
 // 飞书云空间单次上传请求的体积上限。
 const maxDriveUpload = 20 << 20
 
-func (s *Service) SaveToDrive(ctx context.Context, appID, userToken, name string, data []byte) (string, error) {
+func (s *Service) SaveToDrive(ctx context.Context, userToken, name string, data []byte) (string, error) {
 	if len(data) > maxDriveUpload {
 		return "", fmt.Errorf("文件超过 %d MB，飞书一次只能上传这么大，请下载后自己上传", maxDriveUpload>>20)
 	}
-	c, err := s.Client(appID)
+	c, err := s.Client()
 	if err != nil {
 		return "", err
 	}

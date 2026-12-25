@@ -125,19 +125,14 @@ from connector_tokens k join connectors c on c.id = k.connector_id
 where k.user_id = $1 order by c.name;
 
 -- name: PersonExtras :one
--- 身份透传时除飞书 ID 外额外提供给连接器的信息：邮箱以及企业单点登录账号 ID（取最早绑定的 OIDC 身份），便于内部系统匹配自有账号。
+-- 身份透传时除成员 ID 和名字外，额外提供给连接器的信息，便于内部系统匹配自有账号：邮箱、当前身份源和当前飞书应用下的账号。没有时为空。
 select u.email,
-  coalesce(e.external_id, '')::text as sso_subject, coalesce(p.issuer, '')::text as sso_issuer
+  coalesce(o.issuer, '')::text as sso_issuer, coalesce(o.subject, '')::text as sso_subject,
+  coalesce(f.app_id, '')::text as feishu_app_id, coalesce(f.open_id, '')::text as feishu_open_id, coalesce(f.union_id, '')::text as feishu_union_id
 from users u
-left join lateral (select x.external_id, x.app_id from external_identities x where x.user_id = u.id and x.provider = 'oidc'
-  order by x.created_at limit 1) e on true
-left join identity_providers p on p.id::text = e.app_id
+left join (select a.* from oidc_accounts a join oidc_provider p on p.issuer = a.issuer) o on o.user_id = u.id
+left join (select a.* from feishu_accounts a join feishu_app p on p.app_id = a.app_id and p.enabled) f on f.user_id = u.id
 where u.id = $1;
-
--- name: IdentityForConnector :one
--- 取成员在当前飞书应用下的身份（open_id 按应用区分）。
-select e.external_id, e.union_id from external_identities e
-where e.user_id = @user_id and e.provider = 'feishu' and e.app_id = @app_id;
 
 -- name: SetConnectorInstructions :exec
 update connectors set instructions = @instructions where id = @id and instructions = '';
@@ -146,9 +141,6 @@ update connectors set instructions = @instructions where id = @id and instructio
 delete from connector_tokens where connector_id = $1;
 
 -- 内置工具包（kind <> 'mcp'）：每个工具包对应一条 connectors 记录，工具定义由 Orvia 代码维护。
-
--- name: PackChannel :one
-select id, agent_id from channels where type = @channel_type;
 
 -- name: PackConnectorRow :one
 select * from connectors where kind = @kind;

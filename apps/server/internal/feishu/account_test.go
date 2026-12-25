@@ -1,0 +1,379 @@
+package feishu
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"orvia/internal/platform/db"
+	"orvia/internal/platform/db/query"
+)
+
+// account 返回成员的账号行，写成 app/open/union。
+func (f *fixture) account(userID string) string {
+	f.t.Helper()
+	return f.scalar(`select coalesce((select concat_ws('/', app_id, open_id, union_id) from feishu_accounts where user_id = $1), '')`, userID)
+}
+
+func (f *fixture) member(a Account, name string) (string, error) {
+	f.t.Helper()
+	return MemberFor(f.t.Context(), f.pool, a, func() string { return name })
+}
+
+func TestMemberFollowsThePersonToANewApp(t *testing.T) {
+	f := newFixture(t)
+	id, err := f.member(Account{"cli_old", "ou_1", "on_1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.scalar(`select name from users where id = $1`, id); got != UnknownName {
+		t.Fatalf("name=%s", got)
+	}
+	// 再来时能查到姓名了，补上。
+	if again, err := f.member(Account{"cli_old", "ou_1", "on_1"}, "小王"); err != nil || again != id {
+		t.Fatal(again, err)
+	}
+	if got := f.scalar(`select name from users where id = $1`, id); got != "小王" {
+		t.Fatalf("name=%s", got)
+	}
+
+	f.use("cli_new")
+	moved, err := f.member(Account{"cli_new", "ou_1_new", "on_1"}, "小王")
+	if err != nil || moved != id {
+		t.Fatalf("same person under the new app: %s %v, want %s", moved, err, id)
+	}
+	if got := f.account(id); got != "cli_new/ou_1_new/on_1" {
+		t.Fatalf("account=%s", got)
+	}
+	// 新应用里的陌生人还是新成员，哪怕 open_id 和别人在旧应用里的一样。
+	if other, err := f.member(Account{"cli_new", "ou_1", "on_2"}, "小李"); err != nil || other == id {
+		t.Fatal(other, err)
+	}
+}
+
+func TestConcurrentFirstMessagesMakeOneMember(t *testing.T) {
+	f := newFixture(t)
+	type result struct {
+		id  string
+		err error
+	}
+	results := make(chan result)
+	for range 8 {
+		go func() {
+			id, err := MemberFor(t.Context(), f.pool, Account{"cli_old", "ou_1", "on_1"}, func() string { return "小王" })
+			results <- result{id, err}
+		}()
+	}
+	ids := map[string]bool{}
+	for range 8 {
+		r := <-results
+		if r.err != nil {
+			t.Error(r.err)
+		}
+		ids[r.id] = true
+	}
+	if n := f.scalar(`select count(*)::text from users`); n != "1" || len(ids) != 1 {
+		t.Fatalf("%s members, ids %v", n, ids)
+	}
+}
+
+func TestDisabledMemberCannotComeInThroughFeishu(t *testing.T) {
+	f := newFixture(t)
+	id, err := f.member(Account{"cli_old", "ou_1", "on_1"}, "小王")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`update users set status = 'disabled' where id = $1`, id)
+	if _, err := f.member(Account{"cli_old", "ou_1", "on_1"}, "小王"); !errors.Is(err, ErrDisabled) {
+		t.Fatalf("by open_id: %v", err)
+	}
+	f.use("cli_new")
+	if _, err := f.member(Account{"cli_new", "ou_new", "on_1"}, "小王"); !errors.Is(err, ErrDisabled) {
+		t.Fatalf("by union_id: %v", err)
+	}
+	if got := f.account(id); got != "cli_old/ou_1/on_1" {
+		t.Fatalf("a refused request changed the account to %s", got)
+	}
+	if n := f.scalar(`select count(*)::text from users`); n != "1" {
+		t.Fatalf("a disabled member got a second account: %s members", n)
+	}
+}
+
+func TestLink(t *testing.T) {
+	mine := Account{"cli_new", "ou_1", "on_1"}
+	for _, tc := range []struct {
+		name string
+		// 关联前的情况。me 是正在关联的成员。
+		setup func(f *fixture, me string)
+		// 拒绝时提示里要有的文字；为空表示应当成功。
+		refuse string
+	}{
+		{name: "new account", setup: func(*fixture, string) {}},
+		{name: "already linked to it", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_new', 'ou_1', 'on_1')`, me)
+		}},
+		{name: "linked to another account", refuse: "已经关联了另一个飞书账号", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_new', 'ou_other', 'on_other')`, me)
+		}},
+		// 换应用后老成员的旧行还在，重新关联要覆盖它，不能撞主键。
+		{name: "same person under the old app", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_old', 'on_1')`, me)
+		}},
+		{name: "another account under the old app", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_old', 'on_other')`, me)
+		}},
+		{name: "belongs to a bot-made member", setup: func(f *fixture, _ string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_new', 'ou_1', 'on_1')`, f.user("机器人建的"))
+		}},
+		{name: "belongs to a bot-made member of the old app", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_old', 'on_1')`, f.user("机器人建的"))
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_mine', 'on_mine')`, me)
+		}},
+		{name: "belongs to a formal member", refuse: "已经属于成员「正式成员」", setup: func(f *fixture, _ string) {
+			other := f.user("正式成员")
+			f.exec(`update users set email = 'a@example.com' where id = $1`, other)
+			f.exec(`insert into feishu_accounts values ($1, 'cli_new', 'ou_1', 'on_1')`, other)
+		}},
+		{name: "belongs to a formal member of the old app", refuse: "已经属于成员「正式成员」", setup: func(f *fixture, _ string) {
+			other := f.user("正式成员")
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_old', 'on_1')`, other)
+			f.exec(`insert into oidc_accounts values ($1, 'https://id.example.com', 's')`, other)
+		}},
+		{name: "belongs to a disabled member", refuse: "已被停用", setup: func(f *fixture, _ string) {
+			other := f.user("机器人建的")
+			f.exec(`update users set status = 'disabled' where id = $1`, other)
+			f.exec(`insert into feishu_accounts values ($1, 'cli_new', 'ou_1', 'on_1')`, other)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.use("cli_new")
+			me := f.user("我")
+			tc.setup(f, me)
+			const snapshot = `select coalesce(json_agg(a order by user_id), '[]')::text || (select count(*) from users) from feishu_accounts a`
+			before := f.scalar(snapshot)
+			err := inApp(t.Context(), f.pool, mine.AppID, func(q *query.Queries) error { return link(t.Context(), q, me, mine) })
+			if tc.refuse != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refuse) {
+					t.Fatalf("err=%v", err)
+				}
+				if after := f.scalar(snapshot); after != before {
+					t.Fatalf("a refused link changed accounts and members from %s to %s", before, after)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.account(me); got != "cli_new/ou_1/on_1" {
+				t.Fatalf("account=%s", got)
+			}
+			if n := f.scalar(`select count(*)::text from users`); n != "1" {
+				t.Fatalf("%s members left", n)
+			}
+		})
+	}
+}
+
+func TestStateFromAReplacedAppIsRefused(t *testing.T) {
+	f := newFixture(t)
+	fakeFeishu(t, func(r *http.Request) (int, any) {
+		t.Errorf("asked Feishu: %s", r.URL)
+		return http.StatusInternalServerError, nil
+	})
+	auth := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+	me := f.user("我")
+	ctx := t.Context()
+	stateOf := func(link string) string {
+		u, err := url.Parse(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.Query().Get("state") + u.Query().Get("s")
+	}
+	states := map[string]string{
+		"login":       stateOf(auth.LoginURL(ctx, "/")),
+		"link":        stateOf(auth.LinkURL(ctx, me)),
+		"tool access": stateOf(auth.Link(me)),
+	}
+	for name, state := range states {
+		if auth.AuthorizeURL(ctx, state) == "" {
+			t.Fatalf("%s: refused before the app changed", name)
+		}
+	}
+	f.use("cli_new")
+	for name, state := range states {
+		if u := auth.AuthorizeURL(ctx, state); u != "" {
+			t.Errorf("%s: still leads to %s", name, u)
+		}
+		if _, err := auth.Complete(ctx, "code", state, me); !errors.Is(err, errAppChanged) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if n := f.scalar(`select (select count(*) from users) || '/' || (select count(*) from feishu_accounts)`); n != "1/0" {
+		t.Errorf("members/accounts: %s", n)
+	}
+}
+
+func TestLoginThroughFeishu(t *testing.T) {
+	f := newFixture(t)
+	auth := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+	appID := "cli_old"
+	fakeFeishu(t, func(r *http.Request) (int, any) {
+		if r.URL.Path == "/oauth/v3/token" {
+			_ = r.ParseForm()
+			if r.Form.Get("client_id") != appID || r.Form.Get("client_secret") != "secret-of-"+appID {
+				t.Errorf("token request for %s signed as %s", appID, r.Form.Get("client_id"))
+			}
+			return http.StatusOK, map[string]any{"access_token": "token-of-" + appID, "expires_in": 7200}
+		}
+		return http.StatusOK, map[string]any{"data": map[string]string{"open_id": "ou_" + appID, "union_id": "on_1", "name": "小王"}}
+	})
+	login := func() (*AuthResult, error) {
+		u, err := url.Parse(auth.LoginURL(t.Context(), "/"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return auth.Complete(t.Context(), "code", u.Query().Get("state"), "")
+	}
+	first, err := login()
+	if err != nil {
+		t.Fatal(err)
+	}
+	appID = "cli_new"
+	f.use(appID)
+	f.exec(`delete from feishu_tokens`)
+	second, err := login()
+	if err != nil || second.UserID != first.UserID {
+		t.Fatalf("the same person under the new app: %+v %v", second, err)
+	}
+	if token, err := auth.AccessToken(t.Context(), first.UserID); err != nil || token != "token-of-cli_new" {
+		t.Fatalf("token=%s %v", token, err)
+	}
+	f.exec(`update users set status = 'disabled'`)
+	if _, err := login(); err == nil || !strings.Contains(err.Error(), "已被停用") {
+		t.Fatalf("disabled member signed in: %v", err)
+	}
+}
+
+// 应用在回调请求飞书的途中换掉：建号、合并、存令牌要么都生效，要么都不生效，也不能把已换到新应用的账号写回旧应用。
+func TestAppReplacedDuringTheCallback(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(f *fixture, me string)
+		link  func(a *UserAuth, me string) string
+	}{
+		{name: "login of a new person", setup: func(*fixture, string) {}, link: func(a *UserAuth, _ string) string { return a.LoginURL(t.Context(), "/") }},
+		{name: "login of a member already under the new app", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_new', 'ou_new', 'on_1')`, me)
+		}, link: func(a *UserAuth, _ string) string { return a.LoginURL(t.Context(), "/") }},
+		{name: "link that merges", setup: func(f *fixture, _ string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_1', 'on_1')`, f.user("机器人建的"))
+		}, link: func(a *UserAuth, me string) string { return a.LinkURL(t.Context(), me) }},
+		{name: "tool access", setup: func(f *fixture, me string) {
+			f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_1', 'on_1')`, me)
+		}, link: func(a *UserAuth, me string) string { return a.Link(me) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			auth := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+			me := f.user("我")
+			tc.setup(f, me)
+			fakeFeishu(t, func(r *http.Request) (int, any) {
+				if r.URL.Path == "/oauth/v3/token" {
+					return http.StatusOK, map[string]any{"access_token": "at", "expires_in": 7200}
+				}
+				// 别的进程换掉了应用，这个进程还没有收到通知。
+				f.exec(`update feishu_app set app_id = 'cli_new'`)
+				return http.StatusOK, map[string]any{"data": map[string]string{"open_id": "ou_1", "union_id": "on_1", "name": "新名字"}}
+			})
+			u, err := url.Parse(tc.link(auth, me))
+			if err != nil {
+				t.Fatal(err)
+			}
+			const snapshot = `select (select json_agg(u order by id)::text from users u) || coalesce((select json_agg(a order by user_id)::text from feishu_accounts a), '') || (select count(*) from feishu_tokens)`
+			before := f.scalar(snapshot)
+			if _, err := auth.Complete(t.Context(), "code", u.Query().Get("state")+u.Query().Get("s"), me); !errors.Is(err, errAppChanged) {
+				t.Fatalf("err=%v", err)
+			}
+			if after := f.scalar(snapshot); after != before {
+				t.Fatalf("changed from\n%s\nto\n%s", before, after)
+			}
+		})
+	}
+}
+
+// 令牌表不记应用，靠「写入时锁住当前应用、换应用时清空」保证令牌都属于当前应用。
+func TestWritesWaitForTheAppBeingReplaced(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `update feishu_app set app_id = 'cli_new'`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := MemberFor(ctx, f.pool, Account{"cli_old", "ou_1", "on_1"}, func() string { return "小王" })
+		done <- err
+	}()
+	waitForLock(t, f.pool)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, ErrAppChanged) {
+		t.Fatalf("wrote for the replaced app: %v", err)
+	}
+	if n := f.scalar(`select (select count(*) from users) || '/' || (select count(*) from feishu_accounts)`); n != "0/0" {
+		t.Fatalf("members/accounts: %s", n)
+	}
+}
+
+// waitForLock 等到这个库里有语句在等行锁。
+func waitForLock(t *testing.T, pool *db.Pool) {
+	t.Helper()
+	for {
+		var waiting bool
+		err := pool.QueryRow(t.Context(), `select exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')`).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestOnlyTheCurrentAppCountsAsLinked(t *testing.T) {
+	f := newFixture(t)
+	me := f.user("我")
+	f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_1', 'on_1')`, me)
+	q := query.New(f.pool)
+	linked := func() (string, bool) {
+		id, err := q.FeishuOpenID(t.Context(), me)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal(err)
+		}
+		all, err := q.LinkedAccounts(t.Context(), me)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, all.Feishu
+	}
+	if id, ok := linked(); id != "ou_1" || !ok {
+		t.Fatalf("under the current app: %q %v", id, ok)
+	}
+	f.use("cli_new")
+	if id, ok := linked(); id != "" || ok {
+		t.Fatalf("under a replaced app: %q %v", id, ok)
+	}
+}

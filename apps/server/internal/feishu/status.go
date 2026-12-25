@@ -8,7 +8,7 @@ import (
 	"orvia/internal/platform/db/query"
 )
 
-// 长连接的健康状态由持有连接的 gateway 写入 integration_status，供管理后台跨进程读取；
+// 长连接的健康状态由持有连接的 gateway 写入 feishu_connection，供管理后台跨进程读取；
 // 超过 90 秒未刷新即视为当前没有活跃连接的 gateway。
 
 const statusStale = 90 * time.Second
@@ -20,8 +20,9 @@ type ConnectionStatus struct {
 	At    time.Time
 }
 
+// ReadStatus 返回应用 appID 的连接状态；表里记的是换掉的应用时，视为没有连接过。
 func ReadStatus(ctx context.Context, q *query.Queries, appID string) (*ConnectionStatus, *time.Time, error) {
-	row, err := q.ConnectionStatus(ctx, appID)
+	row, err := q.FeishuConnection(ctx, appID)
 	if db.NoRows(err) {
 		return nil, nil, nil
 	}

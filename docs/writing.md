@@ -60,11 +60,11 @@
 | 术语 | 含义 | 代码 | 不用 |
 | --- | --- | --- | --- |
 | 登录会话 | 网页登录状态 | `web_sessions`、`orvia_sid` | 网页会话、session |
-| 身份源 | OIDC 单点登录提供方 | `identity_providers` | IdP |
-| 关联 | 把飞书账号连到成员 | `external_identities` | 绑定 |
+| 身份源 | 企业的 OIDC 单点登录提供方，最多一个 | `oidc_provider` | IdP |
+| 关联 | 把飞书账号或单点登录账号连到成员 | `feishu_accounts`、`oidc_accounts` | 绑定 |
 | 合并成员 | 关联时把机器人自动建的成员并入当前成员 | `signin.MergeMember` | 账号合并 |
-| 令牌 | OAuth 访问令牌和刷新令牌 | `user_tokens`、`connector_tokens` | token（中文句中） |
-| 密钥 | 模型 API key、应用 secret | `model_services.credential`、`channels.secret` | — |
+| 令牌 | OAuth 访问令牌和刷新令牌 | `feishu_tokens`、`connector_tokens` | token（中文句中） |
+| 密钥 | 模型 API key、应用 secret | `model_services.credential`、`feishu_app.secret` | — |
 | 凭据 | 令牌、密钥、密码的统称 | `crypto.Box` 加密字段 | 凭证 |
 
 ### 智能体和对话
@@ -77,7 +77,7 @@
 | 模型 | 模型服务下的具体模型 | `models` | — |
 | 默认模型 | 未选模型的智能体与后台任务使用的模型（只有一个） | `models.is_default` | 全局模型 |
 | 形象 | 智能体的像素角色 | `agents.persona` | 头像 |
-| 渠道 | 接入的飞书应用及回复它的智能体 | `channels` | — |
+| 飞书应用 | 企业在飞书开放平台建的应用，最多接入一个；同时指定回复飞书消息的智能体 | `feishu_app` | 渠道 |
 | 入口 | 消息来源：网页、飞书私聊、飞书群聊、定时任务 | `runs.EntryOf`、`source.type` | 来源、渠道 |
 | 会话 | 一段对话及其历史 | `conversations` | 聊天 |
 | 私聊、群聊 | 飞书两种会话 | `feishu_p2p`、`feishu_group` | 单聊（飞书权限原文除外） |

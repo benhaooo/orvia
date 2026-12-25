@@ -68,52 +68,6 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (s
 	return id, err
 }
 
-const createIdentityProvider = `-- name: CreateIdentityProvider :one
-insert into identity_providers (type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
-values ('oidc', $1, $2, $3, $4, $5, $6, $7, $8::text[])
-returning id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at
-`
-
-type CreateIdentityProviderParams struct {
-	Name           string   `json:"name"`
-	Issuer         string   `json:"issuer"`
-	ClientID       string   `json:"clientId"`
-	ClientSecret   *string  `json:"clientSecret"`
-	Scopes         string   `json:"scopes"`
-	Enabled        bool     `json:"enabled"`
-	AutoCreate     bool     `json:"autoCreate"`
-	AllowedDomains []string `json:"allowedDomains"`
-}
-
-func (q *Queries) CreateIdentityProvider(ctx context.Context, arg CreateIdentityProviderParams) (IdentityProvider, error) {
-	row := q.db.QueryRow(ctx, createIdentityProvider,
-		arg.Name,
-		arg.Issuer,
-		arg.ClientID,
-		arg.ClientSecret,
-		arg.Scopes,
-		arg.Enabled,
-		arg.AutoCreate,
-		arg.AllowedDomains,
-	)
-	var i IdentityProvider
-	err := row.Scan(
-		&i.ID,
-		&i.Type,
-		&i.Name,
-		&i.Issuer,
-		&i.ClientID,
-		&i.ClientSecret,
-		&i.Scopes,
-		&i.Enabled,
-		&i.AutoCreate,
-		&i.AllowedDomains,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const deleteAllSessions = `-- name: DeleteAllSessions :exec
 delete from web_sessions where user_id = $1
 `
@@ -123,34 +77,13 @@ func (q *Queries) DeleteAllSessions(ctx context.Context, userID string) error {
 	return err
 }
 
-const deleteFeishuIdentities = `-- name: DeleteFeishuIdentities :exec
-delete from external_identities where user_id = $1 and provider = 'feishu'
+const deleteFeishuAccount = `-- name: DeleteFeishuAccount :exec
+delete from feishu_accounts where user_id = $1
 `
 
-func (q *Queries) DeleteFeishuIdentities(ctx context.Context, userID string) error {
-	_, err := q.db.Exec(ctx, deleteFeishuIdentities, userID)
+func (q *Queries) DeleteFeishuAccount(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteFeishuAccount, userID)
 	return err
-}
-
-const deleteFeishuTokens = `-- name: DeleteFeishuTokens :exec
-delete from user_tokens where user_id = $1 and provider = 'feishu'
-`
-
-func (q *Queries) DeleteFeishuTokens(ctx context.Context, userID string) error {
-	_, err := q.db.Exec(ctx, deleteFeishuTokens, userID)
-	return err
-}
-
-const deleteIdentityProvider = `-- name: DeleteIdentityProvider :execrows
-delete from identity_providers where id = $1
-`
-
-func (q *Queries) DeleteIdentityProvider(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteIdentityProvider, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const deleteMergedUser = `-- name: DeleteMergedUser :exec
@@ -162,13 +95,25 @@ func (q *Queries) DeleteMergedUser(ctx context.Context, id string) error {
 	return err
 }
 
-const deleteProviderIdentities = `-- name: DeleteProviderIdentities :exec
-delete from external_identities where provider = 'oidc' and app_id = $1::text
+const deleteOIDCAccounts = `-- name: DeleteOIDCAccounts :exec
+delete from oidc_accounts
 `
 
-func (q *Queries) DeleteProviderIdentities(ctx context.Context, providerID string) error {
-	_, err := q.db.Exec(ctx, deleteProviderIdentities, providerID)
+func (q *Queries) DeleteOIDCAccounts(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteOIDCAccounts)
 	return err
+}
+
+const deleteOIDCProvider = `-- name: DeleteOIDCProvider :execrows
+delete from oidc_provider
+`
+
+func (q *Queries) DeleteOIDCProvider(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOIDCProvider)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deployment = `-- name: Deployment :one
@@ -201,97 +146,13 @@ func (q *Queries) HasAdmin(ctx context.Context) (bool, error) {
 	return column_1, err
 }
 
-const identityByExternal = `-- name: IdentityByExternal :one
-select e.user_id, u.status from external_identities e join users u on u.id = e.user_id
-where e.provider = $1 and e.app_id = $2 and e.external_id = $3
-`
-
-type IdentityByExternalParams struct {
-	Provider   string `json:"provider"`
-	AppID      string `json:"appId"`
-	ExternalID string `json:"externalId"`
-}
-
-type IdentityByExternalRow struct {
-	UserID string `json:"userId"`
-	Status string `json:"status"`
-}
-
-func (q *Queries) IdentityByExternal(ctx context.Context, arg IdentityByExternalParams) (IdentityByExternalRow, error) {
-	row := q.db.QueryRow(ctx, identityByExternal, arg.Provider, arg.AppID, arg.ExternalID)
-	var i IdentityByExternalRow
-	err := row.Scan(&i.UserID, &i.Status)
-	return i, err
-}
-
-const identityProvider = `-- name: IdentityProvider :one
-select id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at from identity_providers where id = $1
-`
-
-func (q *Queries) IdentityProvider(ctx context.Context, id string) (IdentityProvider, error) {
-	row := q.db.QueryRow(ctx, identityProvider, id)
-	var i IdentityProvider
-	err := row.Scan(
-		&i.ID,
-		&i.Type,
-		&i.Name,
-		&i.Issuer,
-		&i.ClientID,
-		&i.ClientSecret,
-		&i.Scopes,
-		&i.Enabled,
-		&i.AutoCreate,
-		&i.AllowedDomains,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const identityProviders = `-- name: IdentityProviders :many
-select id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at from identity_providers order by created_at
-`
-
-func (q *Queries) IdentityProviders(ctx context.Context) ([]IdentityProvider, error) {
-	rows, err := q.db.Query(ctx, identityProviders)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []IdentityProvider{}
-	for rows.Next() {
-		var i IdentityProvider
-		if err := rows.Scan(
-			&i.ID,
-			&i.Type,
-			&i.Name,
-			&i.Issuer,
-			&i.ClientID,
-			&i.ClientSecret,
-			&i.Scopes,
-			&i.Enabled,
-			&i.AutoCreate,
-			&i.AllowedDomains,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const isBotMadeMember = `-- name: IsBotMadeMember :one
 select (u.role = 'member' and u.password_hash is null and u.email is null
-  and not exists (select 1 from external_identities e where e.user_id = u.id and e.provider <> 'feishu'))::bool
+  and not exists (select 1 from oidc_accounts a where a.user_id = u.id))::bool
 from users u where u.id = $1
 `
 
-// 判断是否是由飞书机器人自动创建的成员（用户在登录 Web 端前先私聊机器人触发）：仅有飞书身份、无其他登录方式且未经管理员配置。从 Web 端绑定该飞书账号时会将其合并并删除。
+// 判断是否是由飞书机器人自动创建的成员（用户在登录 Web 端前先私聊机器人触发）：仅有飞书账号、无其他登录方式且未经管理员配置。从 Web 端关联该飞书账号时会将其合并并删除。
 func (q *Queries) IsBotMadeMember(ctx context.Context, id string) (bool, error) {
 	row := q.db.QueryRow(ctx, isBotMadeMember, id)
 	var column_1 bool
@@ -299,25 +160,22 @@ func (q *Queries) IsBotMadeMember(ctx context.Context, id string) (bool, error) 
 	return column_1, err
 }
 
-const linkIdentity = `-- name: LinkIdentity :exec
-insert into external_identities (user_id, provider, app_id, external_id) values ($1, $2, $3, $4)
+const linkedAccounts = `-- name: LinkedAccounts :one
+select exists (select 1 from feishu_accounts a join feishu_app f on f.app_id = a.app_id where a.user_id = $1)::bool as feishu,
+  coalesce((select p.name from oidc_accounts a join oidc_provider p on p.issuer = a.issuer where a.user_id = $1), '')::text as sso
 `
 
-type LinkIdentityParams struct {
-	UserID     string `json:"userId"`
-	Provider   string `json:"provider"`
-	AppID      string `json:"appId"`
-	ExternalID string `json:"externalId"`
+type LinkedAccountsRow struct {
+	Feishu bool   `json:"feishu"`
+	Sso    string `json:"sso"`
 }
 
-func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) error {
-	_, err := q.db.Exec(ctx, linkIdentity,
-		arg.UserID,
-		arg.Provider,
-		arg.AppID,
-		arg.ExternalID,
-	)
-	return err
+// 成员现在能用的外部账号：当前飞书应用下的，和当前身份源下的。sso 是登录按钮上的文字，没有关联单点登录时为空。
+func (q *Queries) LinkedAccounts(ctx context.Context, userID string) (LinkedAccountsRow, error) {
+	row := q.db.QueryRow(ctx, linkedAccounts, userID)
+	var i LinkedAccountsRow
+	err := row.Scan(&i.Feishu, &i.Sso)
+	return i, err
 }
 
 const mergeConnectorTokens = `-- name: MergeConnectorTokens :exec
@@ -330,25 +188,9 @@ type MergeConnectorTokensParams struct {
 	ToID   string `json:"toId"`
 }
 
+// 两个成员都授权过的连接器，保留目标成员的令牌。
 func (q *Queries) MergeConnectorTokens(ctx context.Context, arg MergeConnectorTokensParams) error {
 	_, err := q.db.Exec(ctx, mergeConnectorTokens, arg.FromID, arg.ToID)
-	return err
-}
-
-const mergeUserTokens = `-- name: MergeUserTokens :exec
-
-delete from user_tokens t where t.user_id = $1
-  and exists (select 1 from user_tokens k where k.user_id = $2 and k.provider = t.provider and k.app_id = t.app_id)
-`
-
-type MergeUserTokensParams struct {
-	FromID string `json:"fromId"`
-	ToID   string `json:"toId"`
-}
-
-// 将一个成员名下的所有资产迁移至另一个成员（MergeMember 在同一事务中按此顺序执行）。与目标成员冲突的令牌记录（每个 provider/app 或 connector 仅保留一份）保留目标成员原有的。
-func (q *Queries) MergeUserTokens(ctx context.Context, arg MergeUserTokensParams) error {
-	_, err := q.db.Exec(ctx, mergeUserTokens, arg.FromID, arg.ToID)
 	return err
 }
 
@@ -408,6 +250,36 @@ func (q *Queries) MoveConversations(ctx context.Context, arg MoveConversationsPa
 	return err
 }
 
+const moveFeishuAccount = `-- name: MoveFeishuAccount :exec
+
+update feishu_accounts set user_id = $1 where user_id = $2
+`
+
+type MoveFeishuAccountParams struct {
+	ToID   string `json:"toId"`
+	FromID string `json:"fromId"`
+}
+
+// 将一个成员名下的所有资产迁移至另一个成员（MergeMember 在同一事务中按此顺序执行）。
+func (q *Queries) MoveFeishuAccount(ctx context.Context, arg MoveFeishuAccountParams) error {
+	_, err := q.db.Exec(ctx, moveFeishuAccount, arg.ToID, arg.FromID)
+	return err
+}
+
+const moveFeishuToken = `-- name: MoveFeishuToken :exec
+update feishu_tokens set user_id = $1 where user_id = $2
+`
+
+type MoveFeishuTokenParams struct {
+	ToID   string `json:"toId"`
+	FromID string `json:"fromId"`
+}
+
+func (q *Queries) MoveFeishuToken(ctx context.Context, arg MoveFeishuTokenParams) error {
+	_, err := q.db.Exec(ctx, moveFeishuToken, arg.ToID, arg.FromID)
+	return err
+}
+
 const moveFiles = `-- name: MoveFiles :exec
 update files set user_id = $1 where user_id = $2
 `
@@ -422,20 +294,6 @@ func (q *Queries) MoveFiles(ctx context.Context, arg MoveFilesParams) error {
 	return err
 }
 
-const moveIdentities = `-- name: MoveIdentities :exec
-update external_identities set user_id = $1 where user_id = $2
-`
-
-type MoveIdentitiesParams struct {
-	ToID   string `json:"toId"`
-	FromID string `json:"fromId"`
-}
-
-func (q *Queries) MoveIdentities(ctx context.Context, arg MoveIdentitiesParams) error {
-	_, err := q.db.Exec(ctx, moveIdentities, arg.ToID, arg.FromID)
-	return err
-}
-
 const moveMessages = `-- name: MoveMessages :exec
 update messages set user_id = $1 where user_id = $2
 `
@@ -447,6 +305,20 @@ type MoveMessagesParams struct {
 
 func (q *Queries) MoveMessages(ctx context.Context, arg MoveMessagesParams) error {
 	_, err := q.db.Exec(ctx, moveMessages, arg.ToID, arg.FromID)
+	return err
+}
+
+const moveOIDCAccount = `-- name: MoveOIDCAccount :exec
+update oidc_accounts set user_id = $1 where user_id = $2
+`
+
+type MoveOIDCAccountParams struct {
+	ToID   string `json:"toId"`
+	FromID string `json:"fromId"`
+}
+
+func (q *Queries) MoveOIDCAccount(ctx context.Context, arg MoveOIDCAccountParams) error {
+	_, err := q.db.Exec(ctx, moveOIDCAccount, arg.ToID, arg.FromID)
 	return err
 }
 
@@ -506,18 +378,47 @@ func (q *Queries) MoveSkillAuthors(ctx context.Context, arg MoveSkillAuthorsPara
 	return err
 }
 
-const moveUserTokens = `-- name: MoveUserTokens :exec
-update user_tokens set user_id = $1 where user_id = $2
+const oIDCMember = `-- name: OIDCMember :one
+select a.user_id, u.status from oidc_accounts a join users u on u.id = a.user_id where a.issuer = $1 and a.subject = $2
 `
 
-type MoveUserTokensParams struct {
-	ToID   string `json:"toId"`
-	FromID string `json:"fromId"`
+type OIDCMemberParams struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
 }
 
-func (q *Queries) MoveUserTokens(ctx context.Context, arg MoveUserTokensParams) error {
-	_, err := q.db.Exec(ctx, moveUserTokens, arg.ToID, arg.FromID)
-	return err
+type OIDCMemberRow struct {
+	UserID string `json:"userId"`
+	Status string `json:"status"`
+}
+
+func (q *Queries) OIDCMember(ctx context.Context, arg OIDCMemberParams) (OIDCMemberRow, error) {
+	row := q.db.QueryRow(ctx, oIDCMember, arg.Issuer, arg.Subject)
+	var i OIDCMemberRow
+	err := row.Scan(&i.UserID, &i.Status)
+	return i, err
+}
+
+const oIDCProvider = `-- name: OIDCProvider :one
+select id, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, updated_at from oidc_provider
+`
+
+func (q *Queries) OIDCProvider(ctx context.Context) (OidcProvider, error) {
+	row := q.db.QueryRow(ctx, oIDCProvider)
+	var i OidcProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Issuer,
+		&i.ClientID,
+		&i.ClientSecret,
+		&i.Scopes,
+		&i.Enabled,
+		&i.AutoCreate,
+		&i.AllowedDomains,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const passwordAdmins = `-- name: PasswordAdmins :one
@@ -564,6 +465,72 @@ type RefreshProfileParams struct {
 func (q *Queries) RefreshProfile(ctx context.Context, arg RefreshProfileParams) error {
 	_, err := q.db.Exec(ctx, refreshProfile, arg.Name, arg.AvatarUrl, arg.ID)
 	return err
+}
+
+const saveOIDCAccount = `-- name: SaveOIDCAccount :exec
+insert into oidc_accounts (user_id, issuer, subject) values ($1, $2, $3)
+on conflict (user_id) do update set issuer = excluded.issuer, subject = excluded.subject
+`
+
+type SaveOIDCAccountParams struct {
+	UserID  string `json:"userId"`
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
+func (q *Queries) SaveOIDCAccount(ctx context.Context, arg SaveOIDCAccountParams) error {
+	_, err := q.db.Exec(ctx, saveOIDCAccount, arg.UserID, arg.Issuer, arg.Subject)
+	return err
+}
+
+const saveOIDCProvider = `-- name: SaveOIDCProvider :one
+insert into oidc_provider (name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
+values ($1, $2, $3, $4, $5, $6, $7, $8::text[])
+on conflict (id) do update set name = excluded.name, issuer = excluded.issuer, client_id = excluded.client_id,
+  client_secret = coalesce(excluded.client_secret, oidc_provider.client_secret), scopes = excluded.scopes, enabled = excluded.enabled,
+  auto_create = excluded.auto_create, allowed_domains = excluded.allowed_domains, updated_at = now()
+where excluded.client_secret is not null or oidc_provider.client_secret is null or oidc_provider.issuer = excluded.issuer
+returning id, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, updated_at
+`
+
+type SaveOIDCProviderParams struct {
+	Name           string   `json:"name"`
+	Issuer         string   `json:"issuer"`
+	ClientID       string   `json:"clientId"`
+	ClientSecret   *string  `json:"clientSecret"`
+	Scopes         string   `json:"scopes"`
+	Enabled        bool     `json:"enabled"`
+	AutoCreate     bool     `json:"autoCreate"`
+	AllowedDomains []string `json:"allowedDomains"`
+}
+
+// client_secret 为 null 时保留库中原有密钥：管理后台前端不会回显或回传该密钥。
+// 密钥只能发给它所属的身份源：已有密钥、改了 issuer 又没有带新密钥时不修改，也不返回行。
+func (q *Queries) SaveOIDCProvider(ctx context.Context, arg SaveOIDCProviderParams) (OidcProvider, error) {
+	row := q.db.QueryRow(ctx, saveOIDCProvider,
+		arg.Name,
+		arg.Issuer,
+		arg.ClientID,
+		arg.ClientSecret,
+		arg.Scopes,
+		arg.Enabled,
+		arg.AutoCreate,
+		arg.AllowedDomains,
+	)
+	var i OidcProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Issuer,
+		&i.ClientID,
+		&i.ClientSecret,
+		&i.Scopes,
+		&i.Enabled,
+		&i.AutoCreate,
+		&i.AllowedDomains,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const setAvatarIfEmpty = `-- name: SetAvatarIfEmpty :exec
@@ -637,57 +604,6 @@ func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams
 	return result.RowsAffected(), nil
 }
 
-const updateIdentityProvider = `-- name: UpdateIdentityProvider :one
-update identity_providers set name = $1, issuer = $2, client_id = $3,
-  client_secret = coalesce($4, client_secret), scopes = $5, enabled = $6,
-  auto_create = $7, allowed_domains = $8::text[], updated_at = now()
-where id = $9
-returning id, type, name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains, created_at, updated_at
-`
-
-type UpdateIdentityProviderParams struct {
-	Name           string   `json:"name"`
-	Issuer         string   `json:"issuer"`
-	ClientID       string   `json:"clientId"`
-	ClientSecret   *string  `json:"clientSecret"`
-	Scopes         string   `json:"scopes"`
-	Enabled        bool     `json:"enabled"`
-	AutoCreate     bool     `json:"autoCreate"`
-	AllowedDomains []string `json:"allowedDomains"`
-	ID             string   `json:"id"`
-}
-
-// client_secret 为 null 时保留库中原有密钥：管理后台前端不会回显或回传该密钥。
-func (q *Queries) UpdateIdentityProvider(ctx context.Context, arg UpdateIdentityProviderParams) (IdentityProvider, error) {
-	row := q.db.QueryRow(ctx, updateIdentityProvider,
-		arg.Name,
-		arg.Issuer,
-		arg.ClientID,
-		arg.ClientSecret,
-		arg.Scopes,
-		arg.Enabled,
-		arg.AutoCreate,
-		arg.AllowedDomains,
-		arg.ID,
-	)
-	var i IdentityProvider
-	err := row.Scan(
-		&i.ID,
-		&i.Type,
-		&i.Name,
-		&i.Issuer,
-		&i.ClientID,
-		&i.ClientSecret,
-		&i.Scopes,
-		&i.Enabled,
-		&i.AutoCreate,
-		&i.AllowedDomains,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const userByEmail = `-- name: UserByEmail :one
 select id, role, status, password_hash from users where lower(email) = lower($1::text)
 `
@@ -711,17 +627,6 @@ func (q *Queries) UserByEmail(ctx context.Context, email string) (UserByEmailRow
 	return i, err
 }
 
-const userFeishuLinked = `-- name: UserFeishuLinked :one
-select exists (select 1 from external_identities where user_id = $1 and provider = 'feishu')::bool
-`
-
-func (q *Queries) UserFeishuLinked(ctx context.Context, userID string) (bool, error) {
-	row := q.db.QueryRow(ctx, userFeishuLinked, userID)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const userPassword = `-- name: UserPassword :one
 select password_hash from users where id = $1
 `
@@ -731,29 +636,4 @@ func (q *Queries) UserPassword(ctx context.Context, id string) (*string, error) 
 	var password_hash *string
 	err := row.Scan(&password_hash)
 	return password_hash, err
-}
-
-const userSSOProviders = `-- name: UserSSOProviders :many
-select p.name from external_identities e join identity_providers p on p.id::text = e.app_id
-where e.user_id = $1 and e.provider = 'oidc' order by e.created_at
-`
-
-func (q *Queries) UserSSOProviders(ctx context.Context, userID string) ([]string, error) {
-	rows, err := q.db.Query(ctx, userSSOProviders, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		items = append(items, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

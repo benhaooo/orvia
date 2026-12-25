@@ -148,18 +148,17 @@ export function AccountPage({ me }: { me: Me }) {
                     </Button>
                   )}
                 </Row>
-                {data.sso.map((name) => (
+                {data.sso && (
                   <Row
-                    key={name}
                     mark={
                       <Mark className="bg-sunken text-muted">
                         <Building className="h-5 w-5" />
                       </Mark>
                     }
                     title="单点登录"
-                    status={`已关联 · 登录页上的「${name}」`}
+                    status={`已关联 · 登录页上的「${data.sso}」`}
                   />
-                ))}
+                )}
               </Section>
             </>
           )}

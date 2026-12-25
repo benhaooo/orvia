@@ -41,7 +41,7 @@ export function Members({ me }: { me: Me }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
   // 仅当存在飞书登录成员时，才需要展示「飞书授权」列。
-  const feishu = rows?.some((u) => u.signIns.some((s) => s.type === "feishu")) ?? false;
+  const feishu = rows?.some((u) => u.feishu) ?? false;
 
   async function update(u: Member, body: { role?: string; status?: string }) {
     try {
@@ -208,13 +208,14 @@ export function Members({ me }: { me: Me }) {
 
 function SignIns({ u }: { u: Member }) {
   const list = [
-    ...u.signIns.map((s) => (s.type === "feishu" ? "飞书" : "单点登录")),
+    ...(u.feishu ? ["飞书"] : []),
+    ...(u.sso ? ["单点登录"] : []),
     ...(u.hasPassword ? ["账号密码"] : []),
   ];
   if (list.length === 0) return <span className="text-faint">—</span>;
   return (
     <div className="flex flex-wrap gap-1">
-      {[...new Set(list)].map((s) => (
+      {list.map((s) => (
         <Badge key={s}>{s}</Badge>
       ))}
     </div>

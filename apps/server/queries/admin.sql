@@ -69,13 +69,11 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
 select coalesce(json_agg(d order by d."lastActiveAt" desc nulls last, d."createdAt"), '[]')::json from (
   select u.id, u.name, u.avatar_url as "avatarUrl", u.role, u.status, u.created_at as "createdAt", u.email,
          u.password_hash is not null as "hasPassword",
-         -- [{ type: feishu | oidc, name: OIDC 提供方的按钮名称，或为 null }]
-         coalesce((select json_agg(distinct jsonb_build_object('type', e.provider, 'name', p.name)) from external_identities e
-                   left join identity_providers p on e.provider = 'oidc' and p.id::text = e.app_id
-                   where e.user_id = u.id), '[]') as "signIns",
+         exists (select 1 from feishu_accounts a join feishu_app f on f.app_id = a.app_id where a.user_id = u.id) as feishu,
+         exists (select 1 from oidc_accounts a join oidc_provider p on p.issuer = a.issuer where a.user_id = u.id) as sso,
          (select max(r.created_at) from runs r where r.user_id = u.id) as "lastActiveAt",
          (select count(*)::int from runs r where r.user_id = u.id) as runs,
-         exists (select 1 from user_tokens t where t.user_id = u.id) as authorized
+         exists (select 1 from feishu_tokens t where t.user_id = u.id) as authorized
   from users u
 ) d;
 

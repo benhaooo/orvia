@@ -12,7 +12,7 @@ import (
 )
 
 const activeConversation = `-- name: ActiveConversation :one
-select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1 and deleted_at is null
+select id, agent_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1 and deleted_at is null
 `
 
 func (q *Queries) ActiveConversation(ctx context.Context, id string) (Conversation, error) {
@@ -21,7 +21,6 @@ func (q *Queries) ActiveConversation(ctx context.Context, id string) (Conversati
 	err := row.Scan(
 		&i.ID,
 		&i.AgentID,
-		&i.ChannelID,
 		&i.Kind,
 		&i.ExternalID,
 		&i.Title,
@@ -59,7 +58,7 @@ func (q *Queries) BusyConversations(ctx context.Context, ids []string) ([]string
 }
 
 const conversation = `-- name: Conversation :one
-select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1
+select id, agent_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where id = $1
 `
 
 func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, error) {
@@ -68,7 +67,6 @@ func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, er
 	err := row.Scan(
 		&i.ID,
 		&i.AgentID,
-		&i.ChannelID,
 		&i.Kind,
 		&i.ExternalID,
 		&i.Title,
@@ -82,7 +80,7 @@ func (q *Queries) Conversation(ctx context.Context, id string) (Conversation, er
 }
 
 const createConversation = `-- name: CreateConversation :one
-insert into conversations (agent_id, kind, user_id, title) values ($1, $2, $3, $4) returning id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq
+insert into conversations (agent_id, kind, user_id, title) values ($1, $2, $3, $4) returning id, agent_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq
 `
 
 type CreateConversationParams struct {
@@ -103,7 +101,6 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 	err := row.Scan(
 		&i.ID,
 		&i.AgentID,
-		&i.ChannelID,
 		&i.Kind,
 		&i.ExternalID,
 		&i.Title,
@@ -137,57 +134,21 @@ func (q *Queries) DeleteExpiredLiveEvents(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-const enabledFeishuChannels = `-- name: EnabledFeishuChannels :many
-select id, agent_id, app_id from channels where type = 'feishu' and enabled
-`
-
-type EnabledFeishuChannelsRow struct {
-	ID      string `json:"id"`
-	AgentID string `json:"agentId"`
-	AppID   string `json:"appId"`
-}
-
-func (q *Queries) EnabledFeishuChannels(ctx context.Context) ([]EnabledFeishuChannelsRow, error) {
-	rows, err := q.db.Query(ctx, enabledFeishuChannels)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []EnabledFeishuChannelsRow{}
-	for rows.Next() {
-		var i EnabledFeishuChannelsRow
-		if err := rows.Scan(&i.ID, &i.AgentID, &i.AppID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const ensureGroupConversation = `-- name: EnsureGroupConversation :exec
-insert into conversations (agent_id, channel_id, kind, external_id, title, updated_at)
-values ($1, $2, 'feishu_group', $3, $4, to_timestamp(0))
-on conflict (channel_id, external_id) do nothing
+insert into conversations (agent_id, kind, external_id, title, updated_at)
+values ($1, 'feishu_group', $2, $3, to_timestamp(0))
+on conflict (external_id) do nothing
 `
 
 type EnsureGroupConversationParams struct {
 	AgentID    string  `json:"agentId"`
-	ChannelID  *string `json:"channelId"`
 	ExternalID *string `json:"externalId"`
 	Title      *string `json:"title"`
 }
 
 // 将 updated_at 设为 epoch（1970-01-01），使尚未产生对话的群排在有活跃记录的群之后。
 func (q *Queries) EnsureGroupConversation(ctx context.Context, arg EnsureGroupConversationParams) error {
-	_, err := q.db.Exec(ctx, ensureGroupConversation,
-		arg.AgentID,
-		arg.ChannelID,
-		arg.ExternalID,
-		arg.Title,
-	)
+	_, err := q.db.Exec(ctx, ensureGroupConversation, arg.AgentID, arg.ExternalID, arg.Title)
 	return err
 }
 
@@ -246,7 +207,7 @@ func (q *Queries) FirstRunPrompt(ctx context.Context, conversationID string) (st
 }
 
 const groupConversations = `-- name: GroupConversations :many
-select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where kind = 'feishu_group' and deleted_at is null
+select id, agent_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations where kind = 'feishu_group' and deleted_at is null
 `
 
 func (q *Queries) GroupConversations(ctx context.Context) ([]Conversation, error) {
@@ -261,7 +222,6 @@ func (q *Queries) GroupConversations(ctx context.Context) ([]Conversation, error
 		if err := rows.Scan(
 			&i.ID,
 			&i.AgentID,
-			&i.ChannelID,
 			&i.Kind,
 			&i.ExternalID,
 			&i.Title,
@@ -279,29 +239,6 @@ func (q *Queries) GroupConversations(ctx context.Context) ([]Conversation, error
 		return nil, err
 	}
 	return items, nil
-}
-
-const groupMember = `-- name: GroupMember :one
-select ch.app_id, e.external_id
-from channels ch join external_identities e on e.provider = 'feishu' and e.app_id = ch.app_id and e.user_id = $1
-where ch.id = $2
-`
-
-type GroupMemberParams struct {
-	UserID    string `json:"userId"`
-	ChannelID string `json:"channelId"`
-}
-
-type GroupMemberRow struct {
-	AppID      string `json:"appId"`
-	ExternalID string `json:"externalId"`
-}
-
-func (q *Queries) GroupMember(ctx context.Context, arg GroupMemberParams) (GroupMemberRow, error) {
-	row := q.db.QueryRow(ctx, groupMember, arg.UserID, arg.ChannelID)
-	var i GroupMemberRow
-	err := row.Scan(&i.AppID, &i.ExternalID)
-	return i, err
 }
 
 const hasLiveCursor = `-- name: HasLiveCursor :one
@@ -437,7 +374,7 @@ func (q *Queries) Notify(ctx context.Context, arg NotifyParams) error {
 }
 
 const ownConversations = `-- name: OwnConversations :many
-select id, agent_id, channel_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations
+select id, agent_id, kind, external_id, title, created_at, updated_at, user_id, deleted_at, image_pruned_before_seq from conversations
 where user_id = $1 and kind in ('web', 'feishu_p2p', 'scheduled') and deleted_at is null
 order by updated_at desc limit 200
 `
@@ -454,7 +391,6 @@ func (q *Queries) OwnConversations(ctx context.Context, userID *string) ([]Conve
 		if err := rows.Scan(
 			&i.ID,
 			&i.AgentID,
-			&i.ChannelID,
 			&i.Kind,
 			&i.ExternalID,
 			&i.Title,
@@ -534,14 +470,13 @@ func (q *Queries) TouchConversation(ctx context.Context, id string) error {
 }
 
 const upsertFeishuConversation = `-- name: UpsertFeishuConversation :one
-insert into conversations (agent_id, channel_id, kind, external_id, user_id) values ($1, $2, $3, $4, $5)
-on conflict (channel_id, external_id) do update set updated_at = now()
+insert into conversations (agent_id, kind, external_id, user_id) values ($1, $2, $3, $4)
+on conflict (external_id) do update set updated_at = now()
 returning id, agent_id, title
 `
 
 type UpsertFeishuConversationParams struct {
 	AgentID    string  `json:"agentId"`
-	ChannelID  *string `json:"channelId"`
 	Kind       string  `json:"kind"`
 	ExternalID *string `json:"externalId"`
 	UserID     *string `json:"userId"`
@@ -556,7 +491,6 @@ type UpsertFeishuConversationRow struct {
 func (q *Queries) UpsertFeishuConversation(ctx context.Context, arg UpsertFeishuConversationParams) (UpsertFeishuConversationRow, error) {
 	row := q.db.QueryRow(ctx, upsertFeishuConversation,
 		arg.AgentID,
-		arg.ChannelID,
 		arg.Kind,
 		arg.ExternalID,
 		arg.UserID,

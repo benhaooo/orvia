@@ -22,6 +22,7 @@ import (
 )
 
 type Inbound struct {
+	// 收到这条消息的应用，入队时核对它是不是当前应用。
 	AppID    string
 	ChatID   string
 	ChatType string // 取值：p2p | group
@@ -39,7 +40,7 @@ type MessageHandler interface {
 }
 
 type ActionHandler interface {
-	DecideFromFeishu(ctx context.Context, appID, actionID, operatorOpenID string, decision actions.Status) actions.DecisionResult
+	DecideFromFeishu(ctx context.Context, actionID, operatorOpenID string, decision actions.Status) actions.DecisionResult
 }
 
 // 通过飞书长连接接收事件（无需公网回调地址，可在客户内网运行），并将机器人消息入队执行。
@@ -50,24 +51,28 @@ type Listener struct {
 	Messages MessageHandler
 	Actions  ActionHandler
 
-	mu      sync.Mutex
-	sockets map[string]*socket
-	syncMu  sync.Mutex
+	mu     sync.Mutex
+	socket *socket
+	syncMu sync.Mutex
 	// handling 跟踪正在入队的消息：飞书已收到确认、不会重发，退出前要等它们写完数据库。
 	handling sync.WaitGroup
 }
 
 type socket struct {
-	ws      *larkws.Client
-	secret  string
-	edition string
-	state   string
-	cancel  context.CancelFunc
+	app    App
+	ws     *larkws.Client
+	cancel context.CancelFunc
+	// 由 Listener.mu 保护。
+	state, err string
+}
+
+func (s *socket) close() {
+	s.cancel()
+	s.ws.Close()
 }
 
 // 维持长连接直至 ctx 结束，并每 30 秒上报一次连接状态。
 func (l *Listener) Run(ctx context.Context) {
-	l.sockets = map[string]*socket{}
 	l.Feishu.OnChange(func() { go l.sync(ctx) })
 	l.sync(ctx)
 	t := time.NewTicker(30 * time.Second)
@@ -76,11 +81,11 @@ func (l *Listener) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			l.mu.Lock()
-			for _, s := range l.sockets {
-				s.cancel()
-				s.ws.Close()
-			}
+			s := l.socket
 			l.mu.Unlock()
+			if s != nil {
+				s.close()
+			}
 			l.handling.Wait()
 			return
 		case <-t.C:
@@ -89,48 +94,44 @@ func (l *Listener) Run(ctx context.Context) {
 	}
 }
 
-// 根据当前启用的应用配置同步长连接状态；加锁串行化以防配置变更连续到达时发生竞态。
+// 让长连接跟上当前的应用配置：换了应用、密钥或版本时重连，停用时断开；加锁串行化以防配置变更连续到达时发生竞态。
 func (l *Listener) sync(ctx context.Context) {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
-	want := map[string]*App{}
-	if a, err := l.Feishu.Current(); err == nil {
-		want[a.AppID] = a
-	}
+	want, err := l.Feishu.Current()
 	l.mu.Lock()
-	for appID, s := range l.sockets {
-		if a := want[appID]; a != nil && a.AppSecret == s.secret && a.Edition == s.edition {
-			continue
-		}
-		s.cancel()
-		s.ws.Close()
-		delete(l.sockets, appID)
-		l.status(ctx, appID, "idle", "")
-		slog.Info("long connection closed", "app", appID)
-	}
-	l.mu.Unlock()
-	for _, a := range want {
-		l.mu.Lock()
-		_, has := l.sockets[a.AppID]
+	old := l.socket
+	if old != nil && err == nil && old.app == *want {
 		l.mu.Unlock()
-		if !has {
-			l.connect(ctx, a)
-		}
+		return
 	}
-	if len(want) == 0 {
+	l.socket = nil
+	l.mu.Unlock()
+	if old != nil {
+		old.close()
+		l.write(ctx, old.app.AppID, "idle", "")
+		slog.Info("long connection closed", "app", old.app.AppID)
+	}
+	if err != nil {
 		slog.Warn("no Feishu app is configured and switched on; the bot is off")
+		return
 	}
+	l.connect(ctx, *want)
 }
 
-func (l *Listener) connect(parent context.Context, app *App) {
+func (l *Listener) connect(parent context.Context, app App) {
 	appID := app.AppID
 	ctx, cancel := context.WithCancel(parent)
-	s := &socket{secret: app.AppSecret, edition: app.Edition, state: "connecting", cancel: cancel}
+	s := &socket{app: app, cancel: cancel}
+	// 断开后晚到的回调不再写状态，否则会盖掉新连接的。
 	set := func(state, errMsg string) {
 		l.mu.Lock()
-		s.state = state
+		live := l.socket == s
+		s.state, s.err = state, errMsg
 		l.mu.Unlock()
-		l.status(parent, appID, state, errMsg)
+		if live {
+			l.write(parent, appID, state, errMsg)
+		}
 	}
 
 	d := dispatcher.NewEventDispatcher("", "").
@@ -171,7 +172,7 @@ func (l *Listener) connect(parent context.Context, app *App) {
 		larkws.WithOnError(func(err error) { set("failed", err.Error()) }),
 	)
 	l.mu.Lock()
-	l.sockets[appID] = s
+	l.socket = s
 	l.mu.Unlock()
 	set("connecting", "")
 	go func() {
@@ -182,7 +183,7 @@ func (l *Listener) connect(parent context.Context, app *App) {
 	}()
 	slog.Info("long connection started", "app", appID)
 	go func() {
-		if _, err := l.Feishu.BotOpenID(parent, appID); err != nil {
+		if _, err := l.Feishu.BotOpenID(parent); err != nil {
 			slog.Warn("bot info", "app", appID, "err", err)
 		}
 	}()
@@ -190,30 +191,25 @@ func (l *Listener) connect(parent context.Context, app *App) {
 
 func (l *Listener) report(ctx context.Context) {
 	l.mu.Lock()
-	states := map[string]string{}
-	for appID, s := range l.sockets {
-		states[appID] = s.state
+	s := l.socket
+	if s == nil {
+		l.mu.Unlock()
+		return
 	}
+	state, errMsg := s.state, s.err
 	l.mu.Unlock()
-	for appID, st := range states {
-		if st == "idle" {
-			st = "connecting"
-		}
-		if err := query.New(l.Pool).RefreshConnectionStatus(ctx, query.RefreshConnectionStatusParams{AppID: appID, State: st}); err != nil {
-			slog.Warn("connection status", "err", err)
-		}
-	}
+	l.write(ctx, s.app.AppID, state, errMsg)
 }
 
-func (l *Listener) status(ctx context.Context, appID, state, errMsg string) {
-	err := query.New(l.Pool).WriteConnectionStatus(ctx, query.WriteConnectionStatusParams{AppID: appID, State: state, Error: db.NilIfEmpty(errMsg)})
+func (l *Listener) write(ctx context.Context, appID, state, errMsg string) {
+	err := query.New(l.Pool).WriteFeishuConnection(ctx, query.WriteFeishuConnectionParams{AppID: appID, State: state, Error: db.NilIfEmpty(errMsg)})
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("connection status", "err", err)
 	}
 }
 
 func (l *Listener) mark(ctx context.Context, appID string) {
-	if err := query.New(l.Pool).MarkConnectionEvent(ctx, appID); err != nil && ctx.Err() == nil {
+	if err := query.New(l.Pool).MarkFeishuEvent(ctx, appID); err != nil && ctx.Err() == nil {
 		slog.Warn("event status", "err", err)
 	}
 }
@@ -230,12 +226,16 @@ func (l *Listener) onCardAction(ctx context.Context, appID string, e *callback.C
 	if id == "" || openID == "" || (kind != "confirm" && kind != "cancel") {
 		return resp
 	}
+	if appID != l.Feishu.AppID() {
+		resp.Toast = &callback.Toast{Type: "warning", Content: "企业换了新的飞书应用，请到网页的对话里处理"}
+		return resp
+	}
 	slog.Info("card action", "kind", kind, "action", id, "by", openID)
 	decision := actions.StatusCancelled
 	if kind == "confirm" {
 		decision = actions.StatusConfirmed
 	}
-	r := l.Actions.DecideFromFeishu(ctx, appID, id, openID, decision)
+	r := l.Actions.DecideFromFeishu(ctx, id, openID, decision)
 	resp.Toast = &callback.Toast{Type: r.ToastType, Content: r.ToastContent}
 	if r.State != nil {
 		resp.Card = &callback.Card{Type: "raw", Data: ConfirmCardObject(ConfirmState(*r.State))}
@@ -256,7 +256,7 @@ func (l *Listener) onMessage(ctx context.Context, appID string, e *larkim.P2Mess
 	if str(sender.SenderType) != "user" || openID == "" {
 		return nil
 	}
-	botID, err := l.Feishu.BotOpenID(ctx, appID)
+	botID, err := l.Feishu.BotOpenID(ctx)
 	if err != nil {
 		return err
 	}
@@ -290,7 +290,7 @@ func (l *Listener) onMessage(ctx context.Context, appID string, e *larkim.P2Mess
 		}
 	} else if ok && str(m.ParentId) != "" {
 		// 群成员常通过「引用文件/图片消息并 @ 机器人」来投喂附件，这里回溯读取被回复消息中的附件。
-		a, isFile, err := l.Feishu.RepliedAttachment(ctx, appID, str(m.ParentId))
+		a, isFile, err := l.Feishu.RepliedAttachment(ctx, str(m.ParentId))
 		if err != nil {
 			slog.Warn("replied message", "parent", str(m.ParentId), "err", err)
 		}

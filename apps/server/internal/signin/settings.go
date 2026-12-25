@@ -16,8 +16,6 @@ import (
 )
 
 type ProviderView struct {
-	ID             string   `json:"id"`
-	Type           string   `json:"type"`
 	Name           string   `json:"name"`
 	Issuer         string   `json:"issuer"`
 	ClientID       string   `json:"clientId"`
@@ -29,12 +27,13 @@ type ProviderView struct {
 }
 
 type Settings struct {
-	Company        string         `json:"company"`
-	MemberPassword bool           `json:"memberPassword"`
-	AutoRedirect   bool           `json:"autoRedirect"`
-	RedirectURL    string         `json:"redirectUrl"`
-	Feishu         bool           `json:"feishu"`
-	Providers      []ProviderView `json:"providers"`
+	Company        string `json:"company"`
+	MemberPassword bool   `json:"memberPassword"`
+	AutoRedirect   bool   `json:"autoRedirect"`
+	RedirectURL    string `json:"redirectUrl"`
+	Feishu         bool   `json:"feishu"`
+	// 没有配置身份源时为 null。
+	OIDC *ProviderView `json:"oidc"`
 }
 
 func (s *Service) Settings(ctx context.Context) (*Settings, error) {
@@ -42,23 +41,24 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.IdentityProviders(ctx)
+	out := &Settings{
+		Company: t.Name, MemberPassword: t.MemberPasswordLogin, AutoRedirect: t.SsoAutoRedirect, RedirectURL: s.RedirectURL(),
+		Feishu: s.Feishu(),
+	}
+	p, err := s.q.OIDCProvider(ctx)
+	if db.NoRows(err) {
+		return out, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	out := &Settings{
-		Company: t.Name, MemberPassword: t.MemberPasswordLogin, AutoRedirect: t.SsoAutoRedirect, RedirectURL: s.RedirectURL(),
-		Feishu: s.Feishu(), Providers: []ProviderView{},
-	}
-	for _, p := range rows {
-		out.Providers = append(out.Providers, view(p))
-	}
+	out.OIDC = view(p)
 	return out, nil
 }
 
-func view(p query.IdentityProvider) ProviderView {
-	return ProviderView{
-		ID: p.ID, Type: p.Type, Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, HasSecret: p.ClientSecret != nil,
+func view(p query.OidcProvider) *ProviderView {
+	return &ProviderView{
+		Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, HasSecret: p.ClientSecret != nil,
 		Scopes: p.Scopes, Enabled: p.Enabled, AutoCreate: p.AutoCreate, AllowedDomains: p.AllowedDomains,
 	}
 }
@@ -163,7 +163,8 @@ func (s *Service) secret(in *string) *string {
 	return &sealed
 }
 
-func (s *Service) CreateProvider(ctx context.Context, in ProviderInput) (*ProviderView, error) {
+// SaveProvider 配置或修改企业的身份源。
+func (s *Service) SaveProvider(ctx context.Context, in ProviderInput) (*ProviderView, error) {
 	p, err := validateProvider(in)
 	if err != nil {
 		return nil, err
@@ -173,52 +174,30 @@ func (s *Service) CreateProvider(ctx context.Context, in ProviderInput) (*Provid
 			return nil, err
 		}
 	}
-	row, err := s.q.CreateIdentityProvider(ctx, query.CreateIdentityProviderParams{
+	row, err := s.q.SaveOIDCProvider(ctx, query.SaveOIDCProviderParams{
 		Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
 		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
 	})
-	if err != nil {
-		return nil, err
-	}
-	v := view(row)
-	return &v, nil
-}
-
-func (s *Service) UpdateProvider(ctx context.Context, id string, in ProviderInput) (*ProviderView, error) {
-	p, err := validateProvider(in)
-	if err != nil {
-		return nil, err
-	}
-	if in.Enabled {
-		if err := s.checkIssuer(ctx, p.issuer); err != nil {
-			return nil, err
-		}
-	}
-	row, err := s.q.UpdateIdentityProvider(ctx, query.UpdateIdentityProviderParams{
-		ID: id, Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
-		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
-	})
 	if db.NoRows(err) {
-		return nil, apperr.ErrNotFound
+		return nil, apperr.Invalidf("改了 Issuer，需要重新填写 Client Secret")
 	}
 	if err != nil {
 		return nil, err
 	}
-	v := view(row)
-	return &v, nil
+	return view(row), nil
 }
 
-// DeleteProvider 同时清理通过该身份源绑定的外部身份记录，避免后续新建同 subject 身份源时误关联旧用户。
-func (s *Service) DeleteProvider(ctx context.Context, id string) error {
+// DeleteProvider 同时删除成员关联的单点登录账号：以后重新配置同一个身份源时，不沿用以前的关联。
+func (s *Service) DeleteProvider(ctx context.Context) error {
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		n, err := q.DeleteIdentityProvider(ctx, id)
+		n, err := q.DeleteOIDCProvider(ctx)
 		if err != nil {
 			return err
 		}
 		if n == 0 {
 			return apperr.ErrNotFound
 		}
-		return q.DeleteProviderIdentities(ctx, id)
+		return q.DeleteOIDCAccounts(ctx)
 	})
 }
