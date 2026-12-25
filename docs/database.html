@@ -192,7 +192,7 @@ const DOMAINS = {
 const TABLES = [
   { id: "deployment", d: "org", cn: "企业设置", desc: "一个部署对应一家企业，这张表只有一行（id 恒为 true），初始化时写入。业务表不带企业字段。", cols: [
     ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["name", "text", "", "企业名称（首次创建管理员时填，显示在登录页）"],
-    ["member_password_login", "boolean", "", "成员能否用账号密码登录（管理员始终可以）"], ["sso_auto_redirect", "boolean", "", "只有一种单点登录时，登录页直接跳过去"], ["created_at", "timestamptz", "", ""]] },
+    ["member_password_login", "boolean", "", "成员能否用账号密码登录（管理员始终可以）"], ["sso_auto_redirect", "boolean", "", "只有一种单点登录时，登录页直接跳过去"], ["secret_key_check", "text", "null", "由 SECRET_KEY 算出的校验值，启动时用来发现换错的密钥；首次启动时写入"], ["created_at", "timestamptz", "", ""]] },
   { id: "users", d: "org", cn: "成员", desc: "企业里的人。首次部署时创建初始管理员；之后由管理员添加，或第一次用飞书 / 单点登录、给机器人发消息时作为成员创建。", cols: [
     ["id", "uuid", "pk", ""], ["name", "text", "", "姓名（飞书、单点登录时读取）"], ["avatar_url", "text", "null", "头像"],
     ["email", "text", "null", "登录邮箱，小写；唯一"], ["password_hash", "text", "null", "argon2id；为空表示不能用密码登录"],

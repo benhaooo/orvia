@@ -1,0 +1,94 @@
+# Orvia 正式部署，由 ./orvia.sh 使用，说明见 https://github.com/benhaooo/orvia/blob/main/docs/deployment.md
+# caddy 和 postgres 可以换成企业已有的：从 .env 的 COMPOSE_PROFILES 里去掉即可。
+# 不叫 orvia：仓库根目录的开发用 Postgres 已经用了这个项目名，重名会共用数据卷。
+name: orvia-server
+
+# Docker 默认不限制日志大小，会一直占用磁盘。
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 50m, max-file: "5" }
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    profiles: [caddy]
+    restart: unless-stopped
+    logging: *logging
+    # 直接使用主机网络：经过 Docker 的端口映射时，Caddy 可能只看到 Docker 网关的地址，Orvia 就无法按访问者的 IP 限制登录失败次数。
+    network_mode: host
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?}
+      CADDY_TLS: ${CADDY_TLS:-}
+      HTTP_PORT: ${HTTP_PORT:-80}
+      ORVIA_PORT: ${ORVIA_PORT:-8790}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy-data:/data
+
+  orvia:
+    image: ghcr.io/benhaooo/orvia:${ORVIA_VERSION:?}
+    restart: unless-stopped
+    logging: *logging
+    # 停止时先等执行中的 run 结束（最多 1 分钟）。Docker 默认只等 10 秒就强制结束进程。
+    stop_grace_period: 2m
+    env_file: .env
+    environment:
+      PORT: 8790
+      DATABASE_URL: ${DATABASE_URL:-postgres://orvia:${POSTGRES_PASSWORD:-}@postgres:5432/orvia}
+      # 端口默认只对本机开放，能连上的只有代理，所以信任所有内网地址段。
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+    # 沙箱服务装在同一台机器时，后台地址填 http://host.docker.internal:<端口>。
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports:
+      - "${ORVIA_BIND:-127.0.0.1}:${ORVIA_PORT:-8790}:8790"
+    depends_on:
+      postgres: { condition: service_healthy, required: false }
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:8790/healthz
+      interval: 10s
+      start_period: 1m
+      start_interval: 1s
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: [postgres]
+    restart: unless-stopped
+    logging: *logging
+    stop_grace_period: 1m
+    environment:
+      POSTGRES_USER: orvia
+      POSTGRES_DB: orvia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      # 指定地址：首次建库期间 Postgres 只监听本地套接字，不指定会过早报告就绪。
+      test: pg_isready -U orvia -h 127.0.0.1
+      interval: 10s
+      start_period: 1m
+      start_interval: 1s
+
+  # 每天 3:00 备份一次，保留 14 天。
+  backup:
+    image: postgres:16-alpine
+    profiles: [postgres]
+    restart: unless-stopped
+    logging: *logging
+    init: true
+    command: sh -c 'echo "0 3 * * * sh /backup.sh > /proc/1/fd/1 2>&1" | crontab - && exec crond -f'
+    environment:
+      TZ: Asia/Shanghai
+      ORVIA_VERSION: ${ORVIA_VERSION:?}
+      PGHOST: postgres
+      PGUSER: orvia
+      PGPASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  pg-data:
+  caddy-data:

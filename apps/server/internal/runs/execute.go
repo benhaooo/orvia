@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -28,7 +29,8 @@ import (
 var unattendedExcluded = map[string]bool{"send_message": true, "create_scheduled_task": true, "manage_scheduled_task": true}
 
 func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
-	if lead.UserID == nil || lead.Source.Type == SourceScheduled {
+	// 停止期间不再合并：run 可能马上被打断，留在队列里的消息重启后照常处理。
+	if w.stopping.Load() || lead.UserID == nil || lead.Source.Type == SourceScheduled {
 		return nil
 	}
 	var rows []query.MergeQueuedRunsRow
@@ -227,6 +229,10 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		},
 		OnImagePrune: func(beforeSeq int) error { return w.pruneImages(bg, r, beforeSeq) },
 	})
+	// run 只会因为三件事中断：员工点停止、超时、服务停止。前两种照常收尾，服务停止时没有时间回收成品。
+	if errors.Is(ctx.Err(), context.Canceled) && !errors.Is(context.Cause(ctx), errStopped) {
+		return agent.RunResult{}, nil, errInterrupted
+	}
 	fctx, cancel := context.WithTimeout(bg, 2*time.Minute)
 	defer cancel()
 	return res, box.Finish(fctx), nil

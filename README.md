@@ -92,7 +92,7 @@
 
 前置依赖：Go（最新稳定版）、golangci-lint v2（CI 用 v2.16.0）、Node.js ≥ 22.12、pnpm、Docker。
 
-1. 启动本地 Postgres 并准备配置（在 `.env` 填入 `LLM_API_KEY`、`LLM_PROVIDER`、`LLM_MODEL`）：
+1. 启动本地 Postgres 并准备配置（在 `.env` 填入 `SECRET_KEY`、`LLM_API_KEY`、`LLM_PROVIDER`、`LLM_MODEL`；`SECRET_KEY` 用 `openssl rand -hex 32` 生成）：
 
    ```bash
    docker compose up -d

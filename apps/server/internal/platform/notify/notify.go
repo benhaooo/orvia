@@ -44,10 +44,11 @@ type Hub struct {
 	next  int
 	ready chan struct{}
 	once  sync.Once
+	done  chan struct{}
 }
 
 func New(pool *db.Pool) *Hub {
-	return &Hub{cfg: pool.Config().ConnConfig.Copy(), subs: map[string]map[string]map[int]func(string){}, ready: make(chan struct{})}
+	return &Hub{cfg: pool.Config().ConnConfig.Copy(), subs: map[string]map[string]map[int]func(string){}, ready: make(chan struct{}), done: make(chan struct{})}
 }
 
 // Publish 发送通知；若传入事务 tx，则仅在事务提交后才会实际投递给监听方。
@@ -97,7 +98,11 @@ func (h *Hub) Ready(ctx context.Context) error {
 	}
 }
 
+// Done 在 Run 结束后关闭。此后不会再有通知，长期等待通知的一方（如网页的推送连接）应当退出。
+func (h *Hub) Done() <-chan struct{} { return h.done }
+
 func (h *Hub) Run(ctx context.Context) {
+	defer close(h.done)
 	backoff := time.Second
 	first := true
 	for ctx.Err() == nil {

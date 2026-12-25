@@ -9,6 +9,18 @@ import (
 	"context"
 )
 
+const secretKeyCheck = `-- name: SecretKeyCheck :one
+update deployment set secret_key_check = coalesce(secret_key_check, $1::text) returning secret_key_check::text
+`
+
+// 首次启动时记下校验值；已经记过时返回原来的值，由调用方比较。
+func (q *Queries) SecretKeyCheck(ctx context.Context, value string) (string, error) {
+	row := q.db.QueryRow(ctx, secretKeyCheck, value)
+	var secret_key_check string
+	err := row.Scan(&secret_key_check)
+	return secret_key_check, err
+}
+
 const setupLock = `-- name: SetupLock :exec
 select pg_advisory_xact_lock(hashtext('orvia:setup'))
 `

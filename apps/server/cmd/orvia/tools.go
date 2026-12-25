@@ -60,7 +60,7 @@ func ask(ctx context.Context, cfg *config.Config, prompt string) error {
 }
 
 func devSession(ctx context.Context, cfg *config.Config, args []string) error {
-	if os.Getenv("NODE_ENV") == "production" || os.Getenv("APP_ENV") == "production" {
+	if os.Getenv("APP_ENV") == "production" {
 		return errors.New("refusing to run in production")
 	}
 	name, role := "测试用户", "admin"

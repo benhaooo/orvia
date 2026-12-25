@@ -7,6 +7,7 @@ import { unsentStates, useVisualStates } from "@/features/visuals";
 import { asideFits } from "@/layout/AppFrame";
 import { api, ApiError } from "@/lib/api";
 import { queryClient } from "@/lib/query";
+import { reconnectDelay } from "@/lib/retry";
 import { toast } from "@/ui";
 
 import { fetchTimeline } from "./history/api";
@@ -97,6 +98,10 @@ export const useChat = create<ChatState>((set, get) => ({
     });
     if (!id) return;
     const conversationId = id;
+    function retry() {
+      set({ connected: false });
+      retryTimer = window.setTimeout(() => void connect(), reconnectDelay());
+    }
     async function connect() {
       let snapshot;
       try {
@@ -107,8 +112,7 @@ export const useChat = create<ChatState>((set, get) => ({
           navigate("/", { replace: true });
           return;
         }
-        set({ connected: false });
-        retryTimer = window.setTimeout(() => void connect(), 3000);
+        retry();
         return;
       }
       if (version !== generation) return;
@@ -141,9 +145,10 @@ export const useChat = create<ChatState>((set, get) => ({
       es.addEventListener("error", () => {
         if (source !== es) return;
         set({ connected: false });
+        // 服务重启时代理返回 502，浏览器就不再自己重连。重新读取快照：会话已不存在或无权访问时，由 connect 回首页。
         if (es.readyState === EventSource.CLOSED) {
           source = null;
-          navigate("/", { replace: true });
+          retry();
         }
       });
     }

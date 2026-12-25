@@ -1,0 +1,17 @@
+{
+	admin off
+	http_port {$HTTP_PORT}
+}
+
+{$PUBLIC_URL} {
+	{$CADDY_TLS}
+
+	# 实时推送不压缩：省不了多少流量，每条连接却要多占约 1 MB 内存。
+	@page not header Accept text/event-stream
+	encode @page zstd gzip
+
+	reverse_proxy 127.0.0.1:{$ORVIA_PORT} {
+		# Orvia 重启的几秒内，让请求等一等，不直接报错。
+		lb_try_duration 10s
+	}
+}

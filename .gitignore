@@ -9,3 +9,5 @@ dist/
 apps/server/bin/
 apps/server/web/static/*
 !apps/server/web/static/.gitkeep
+deploy/backups/
+deploy/certs/

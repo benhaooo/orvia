@@ -26,6 +26,8 @@ type userError struct{ msg string }
 
 func (e *userError) Error() string { return e.msg }
 
+var errInterrupted = &userError{msg: "处理到一半服务重启了，请再发一次。"}
+
 func (w *Worker) history(ctx context.Context, convID string) ([]agent.Message, int, error) {
 	// 只加载续接运行所需的最小历史：最新一条压缩记录、它保留的消息及之后的新消息。
 	from := 0
@@ -201,18 +203,12 @@ func (w *Worker) failEarly(ctx context.Context, r *run, sink Sink, cause error) 
 }
 
 func (w *Worker) interrupted(ctx context.Context, r *run) error {
-	const msg = "处理到一半服务重启了，请再发一次。"
 	var task *taskInfo
 	if r.Source.Type == SourceScheduled {
 		task = w.taskInfo(ctx, r.Source.TaskID)
 	}
 	// 原执行的占位卡片 id 只在内存里，随进程丢了：飞书来源会另回一张卡片。
-	changed, err := w.fail(ctx, r, w.platformSink(r, task), "interrupted", msg)
-	if err != nil || !changed {
-		return err
-	}
-	w.done(ctx, r, StatusFailed)
-	return nil
+	return w.failEarly(ctx, r, w.platformSink(r, task), errInterrupted)
 }
 
 func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunResult, delivered []files.File) error {

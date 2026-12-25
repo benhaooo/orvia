@@ -8,6 +8,7 @@
 #   make check        提交前全套检查（Go lint/sqlc/单测 + 前端格式/lint/单测/构建）
 #   make build        构建内嵌前端的本机二进制（apps/server/bin/orvia）
 #   make build-linux  构建 Linux amd64 二进制（apps/server/bin/orvia-linux-amd64）
+#   make image        构建正式部署用的镜像（可传 VERSION=v1.2.0，默认 dev）
 
 ifndef ORVIA_TEST_DATABASE_URL
 -include .env.test
@@ -16,9 +17,10 @@ endif
 SERVER := apps/server
 WEB := pnpm --filter @orvia/web
 PKG ?= ./...
+VERSION ?= dev
 TEST_FLAGS := $(if $(RUN),-v -run '$(RUN)',)
 
-.PHONY: help dev dev-web generate fmt test test-db check check-go check-web web-embed build build-linux
+.PHONY: help dev dev-web generate fmt test test-db check check-go check-web web-embed build build-linux image
 
 help:
 	@sed -n 's/^#   //p' $(MAKEFILE_LIST)
@@ -68,4 +70,7 @@ build: web-embed
 	cd $(SERVER) && go build -trimpath -o bin/orvia ./cmd/orvia
 
 build-linux: web-embed
-	cd $(SERVER) && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/orvia-linux-amd64 ./cmd/orvia
+	cd $(SERVER) && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o bin/orvia-linux-amd64 ./cmd/orvia
+
+image: build-linux
+	docker build --platform linux/amd64 -t ghcr.io/benhaooo/orvia:$(VERSION) -f deploy/Dockerfile $(SERVER)/bin
