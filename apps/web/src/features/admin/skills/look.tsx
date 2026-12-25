@@ -16,7 +16,7 @@ import {
   Translate,
 } from "@/ui/icons";
 
-import type { Skill, SkillProfile } from "../sandbox/types";
+import type { Skill, SkillProfile } from "./types";
 
 export const CATEGORIES: { value: string; label: string }[] = [
   { value: "docs", label: "办公文档" },

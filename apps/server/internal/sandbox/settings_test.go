@@ -7,26 +7,25 @@ import (
 	"time"
 
 	"orvia/internal/files"
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db/dbtest"
-	"orvia/internal/platform/db/query"
 )
 
-var deploymentSandbox = config.Sandbox{
-	APIURL: "https://cube.example.com/", APIKey: "deploy-key", ProxyURL: "https://proxy.example.com",
-	Domain: "sbx.example.com", Template: "tpl-default",
-}
-
-// newService 返回一个已按 env 完成首次启动导入的沙箱服务。
-func newService(t *testing.T, env config.Sandbox) *Service {
+// newService 返回一个已填好沙箱服务地址和密钥的沙箱服务。
+func newService(t *testing.T) *Service {
 	t.Helper()
-	pool := dbtest.Pool(t)
-	box := crypto.New("test")
-	if err := ImportEnv(context.Background(), query.New(pool), box, env); err != nil {
+	s := New(dbtest.Pool(t), crypto.New("test"))
+	st, err := s.Settings(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	return New(pool, box)
+	in := formOf(st)
+	in.Enabled, in.APIURL, in.APIKey = true, "https://cube.example.com/", "first-key"
+	in.ProxyURL, in.Domain = "https://proxy.example.com", "sbx.example.com"
+	if _, err := s.Save(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // formOf 模拟管理后台：把读到的配置原样回填表单，API Key 留空。
@@ -38,16 +37,25 @@ func formOf(st Settings) Input {
 	}
 }
 
-func TestEnvImportedOnceThenSavedAsIs(t *testing.T) {
-	ctx := context.Background()
-	s := newService(t, deploymentSandbox)
+func TestFreshInstallHasDisabledSettings(t *testing.T) {
+	st, err := New(dbtest.Pool(t), crypto.New("test")).Settings(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Enabled || st.Ready() || st.HasKey || st.Template != "orvia-sandbox" || st.MaxRunning != 2 {
+		t.Fatalf("settings of a fresh install = %+v", st)
+	}
+}
 
+func TestSavingTheFormKeepsTheKey(t *testing.T) {
+	ctx := t.Context()
+	s := newService(t)
 	st, err := s.Settings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.APIURL != "https://cube.example.com" || st.apiKey != "deploy-key" || st.Template != "tpl-default" || !st.Ready() {
-		t.Fatalf("imported = %+v key=%q", st, st.apiKey)
+	if st.APIURL != "https://cube.example.com" || st.apiKey != "first-key" || !st.Ready() {
+		t.Fatalf("settings = %+v key=%q", st, st.apiKey)
 	}
 
 	in := formOf(st)
@@ -56,24 +64,11 @@ func TestEnvImportedOnceThenSavedAsIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.apiKey != "deploy-key" || saved.Template != "tpl-default" || saved.MaxRunning != 5 {
+	if saved.apiKey != "first-key" || saved.Template != "orvia-sandbox" || saved.MaxRunning != 5 {
 		t.Fatalf("saving the form as shown lost settings: %+v key=%q", saved, saved.apiKey)
 	}
 
-	// 再次启动（环境变量变了）不覆盖后台改过的配置。
-	if err := ImportEnv(ctx, s.q, s.box, config.Sandbox{APIURL: "https://changed.example.com", APIKey: "other"}); err != nil {
-		t.Fatal(err)
-	}
-	again, err := s.Settings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again.APIURL != "https://cube.example.com" || again.apiKey != "deploy-key" || again.MaxRunning != 5 {
-		t.Fatalf("restart overwrote settings: %+v key=%q", again, again.apiKey)
-	}
-
 	// 改了服务地址又没填新密钥时，不把旧密钥发给新地址。
-	in = formOf(again)
 	in.APIURL = "https://other.example.com"
 	moved, err := s.Save(ctx, in)
 	if err != nil {
@@ -81,16 +76,6 @@ func TestEnvImportedOnceThenSavedAsIs(t *testing.T) {
 	}
 	if moved.HasKey {
 		t.Fatal("the stored key went to a different sandbox address")
-	}
-}
-
-func TestNoSandboxEnvImportsDisabledRow(t *testing.T) {
-	st, err := newService(t, config.Sandbox{}).Settings(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.Enabled || st.Ready() || st.MaxRunning != 2 {
-		t.Fatalf("settings without SANDBOX_* = %+v, want a disabled row with defaults", st)
 	}
 }
 
@@ -107,7 +92,7 @@ func fillRoom(t *testing.T, s *Service) {
 }
 
 func TestConvertDoesNotWaitForRoom(t *testing.T) {
-	s := newService(t, deploymentSandbox)
+	s := newService(t)
 	fillRoom(t, s)
 
 	start := time.Now()
@@ -122,7 +107,7 @@ func TestConvertDoesNotWaitForRoom(t *testing.T) {
 
 func TestWaitingSeesRaisedLimit(t *testing.T) {
 	ctx := context.Background()
-	s := newService(t, deploymentSandbox)
+	s := newService(t)
 	fillRoom(t, s)
 	roomPoll = 50 * time.Millisecond
 	t.Cleanup(func() { roomPoll = 5 * time.Second })

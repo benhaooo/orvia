@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"orvia/internal/files"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/skills"
 )
 
 const (
@@ -49,7 +51,7 @@ type Run struct {
 	s      *Service
 	st     Settings
 	info   RunInfo
-	skills []runSkill
+	skills []skills.Usable
 
 	mu          sync.Mutex
 	sbx         *Sandbox
@@ -60,8 +62,8 @@ type Run struct {
 }
 
 // ForRun 在智能体开启了电脑能力且沙箱配置就绪时，准备本次运行的工具集与提示词。
-// allowed 为智能体可用的技能名列表（nil 表示可用全部已启用技能）；comp 为智能体自身的规格与网络覆盖配置。
-func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, allowed []string, comp Computer) *Run {
+// agentSkills 是 agents.skills 的原值；comp 为智能体自身的规格与网络覆盖配置。
+func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, agentSkills json.RawMessage, comp Computer) *Run {
 	r := &Run{s: s, info: info}
 	if !enabled {
 		return r
@@ -73,7 +75,9 @@ func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, allowe
 	m := st.machine(comp)
 	st.Template, st.Network, st.AllowDomains = m.Template, m.Network, m.AllowDomains
 	r.st = st
-	r.skills = s.runSkills(ctx, allowed)
+	if r.skills, err = s.Skills.ForAgent(ctx, agentSkills); err != nil {
+		slog.Warn("skills for run", "err", err)
+	}
 	r.Tools = r.tools()
 	r.Prompt = prompt(st, info.Vision, r.skills)
 	return r

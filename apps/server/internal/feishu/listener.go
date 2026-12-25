@@ -158,7 +158,7 @@ func (l *Listener) connect(parent context.Context, app *App) {
 		})
 
 	domain := lark.FeishuBaseUrl
-	if app.Edition == "lark" {
+	if app.Edition == EditionLark {
 		domain = lark.LarkBaseUrl
 	}
 	s.ws = larkws.NewClient(app.AppID, app.AppSecret,

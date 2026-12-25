@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"orvia/internal/feishu"
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
@@ -33,7 +32,7 @@ func TestFeishuPack(t *testing.T) {
 	must(pool.QueryRow(ctx, `insert into users (name) values ('乙') returning id`).Scan(&other))
 
 	box := crypto.New("test")
-	s := New(pool, box, feishu.NewService(pool, box, &config.Config{}), "http://orvia.test")
+	s := New(pool, box, feishu.NewService(pool, box), "http://orvia.test")
 	must(s.syncFeishuPack(ctx))
 	must(s.syncFeishuPack(ctx)) // 验证重复同步的幂等性
 	q := query.New(pool)

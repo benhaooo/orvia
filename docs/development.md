@@ -152,6 +152,7 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 
 ### 技能
 
+- **代码分工**：`internal/skills` 负责安装、更新、名片、推荐清单和「智能体能用哪些技能」。`sandbox` 依赖 `skills`，只把智能体能用的技能写进 `/skills/`。
 - **通用格式**：采用 Agent Skills（含 `SKILL.md` 的文件夹），无内置技能，管理员可一键安装推荐技能（`recommended.go`）、从 GitHub / skills.sh 安装或内网上传 zip（打包存 `skills` 表）。GitHub 下载走 `codeload.github.com` 以避开 API 60 次/小时限制。
 - **中文名片**（`skills.profile`）：仅用于界面展示，模型仍读 `SKILL.md`。非推荐技能在安装同事务投递 `skill_profile` 任务，由默认模型异步生成（仅在名片为空时写入，不覆盖人工编辑）。
 - **跨生态兼容**：沙箱软链 `/mnt/skills/public`、`/mnt/user-data/uploads`、`/mnt/user-data/outputs`、`~/.claude/skills`，且工具参数兼容 `file_path`/`content`/`old_string`/`new_string` 等别名。审计通过检测 `view` 或 `bash` 引用 `/skills/<名>/` 统计技能使用。
@@ -195,7 +196,7 @@ run 的最终结果由独立的交付任务发到飞书，不由执行 run 的 w
 | --- | --- |
 | 连接器模板 | `apps/server/internal/connectors/catalog.go` |
 | 预设模型与默认参数 | `apps/server/internal/models/catalog.go` |
-| 后台推荐技能 | `apps/server/internal/sandbox/recommended.go` |
+| 后台推荐技能 | `apps/server/internal/skills/recommended.go` |
 | 全景资源清单 | `apps/server/internal/atlas/catalog.go` |
 | 飞书平台权限与技能分组 | `apps/server/internal/integrations/catalog.go` |
 | 飞书工具包与动态 scope | `apps/server/internal/feishu/pack.go` |

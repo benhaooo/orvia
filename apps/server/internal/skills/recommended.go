@@ -1,4 +1,4 @@
-package sandbox
+package skills
 
 import "context"
 
@@ -66,7 +66,7 @@ var recommended = []Recommended{
 	}},
 }
 
-func (s *Service) RecommendedSkills(ctx context.Context) ([]Recommended, error) {
+func (s *Service) Recommended(ctx context.Context) ([]Recommended, error) {
 	rows, err := s.q.Skills(ctx)
 	if err != nil {
 		return nil, err

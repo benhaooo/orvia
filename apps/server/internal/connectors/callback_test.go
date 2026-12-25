@@ -11,7 +11,6 @@ import (
 
 	"orvia/internal/auth"
 	"orvia/internal/feishu"
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db/dbtest"
 )
@@ -43,7 +42,7 @@ func TestCallbackOnlyForInitiator(t *testing.T) {
 		srv.URL+"/mcp", oauth).Scan(&connector))
 
 	box := crypto.New("test")
-	s := New(pool, box, feishu.NewService(pool, box, &config.Config{}), "http://orvia.test")
+	s := New(pool, box, feishu.NewService(pool, box), "http://orvia.test")
 	state := box.Sign(map[string]any{"c": connector, "u": owner, "v": box.Encrypt("verifier")}, time.Minute)
 	saved := func() int {
 		var n int

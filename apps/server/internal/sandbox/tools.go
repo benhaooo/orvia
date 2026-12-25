@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"orvia/internal/agent"
+	"orvia/internal/skills"
 )
 
 var Labels = map[string]string{
@@ -441,7 +442,7 @@ const chineseDocs = "- 给员工做的文档默认用中文习惯：A4 纸，日
 	"沙箱里用思源黑体、思源宋体代替这些中文字体渲染预览，字宽相同，排版检查可以信。\n" +
 	"- 员工说的页数、字数是大概的，内容合适、版面整齐就行，不要为了凑准页数反复调字号和行距。\n"
 
-func prompt(st Settings, vision bool, list []runSkill) string {
+func prompt(st Settings, vision bool, list []skills.Usable) string {
 	var b strings.Builder
 	b.WriteString("\n\n## 电脑\n\n你有一台 Linux 电脑（沙箱），用 bash、view、create_file、str_replace 在里面工作，工作目录 /workspace。\n\n")
 	b.WriteString("- 员工发来的文件在 /workspace/inputs/。\n")

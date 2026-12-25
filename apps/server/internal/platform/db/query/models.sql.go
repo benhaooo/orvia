@@ -111,17 +111,6 @@ func (q *Queries) DeleteServiceModels(ctx context.Context, serviceID string) err
 	return err
 }
 
-const hasModelServices = `-- name: HasModelServices :one
-select exists (select 1 from model_services)::bool
-`
-
-func (q *Queries) HasModelServices(ctx context.Context) (bool, error) {
-	row := q.db.QueryRow(ctx, hasModelServices)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const modelByID = `-- name: ModelByID :one
 select id, service_id, name, model, vision, context_window, compact_limit, max_output, price, is_default, enabled, created_at, updated_at from models where id = $1
 `

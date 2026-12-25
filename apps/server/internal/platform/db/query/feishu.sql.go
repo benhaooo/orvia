@@ -7,7 +7,6 @@ package query
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 )
 
@@ -138,23 +137,6 @@ func (q *Queries) EnabledPackTools(ctx context.Context, kind string) ([]string, 
 		return nil, err
 	}
 	return items, nil
-}
-
-const feishuChannelByApp = `-- name: FeishuChannelByApp :one
-select id, secret, settings from channels where type = 'feishu' and app_id = $1
-`
-
-type FeishuChannelByAppRow struct {
-	ID       string          `json:"id"`
-	Secret   *string         `json:"secret"`
-	Settings json.RawMessage `json:"settings"`
-}
-
-func (q *Queries) FeishuChannelByApp(ctx context.Context, appID string) (FeishuChannelByAppRow, error) {
-	row := q.db.QueryRow(ctx, feishuChannelByApp, appID)
-	var i FeishuChannelByAppRow
-	err := row.Scan(&i.ID, &i.Secret, &i.Settings)
-	return i, err
 }
 
 const hasUserToken = `-- name: HasUserToken :one
