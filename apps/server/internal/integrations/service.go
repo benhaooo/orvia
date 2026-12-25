@@ -3,7 +3,6 @@ package integrations
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
 	"orvia/internal/platform/notify"
+	"orvia/internal/tools"
 )
 
 type Service struct {
@@ -66,17 +66,13 @@ type Detail struct {
 	Bot        *feishu.Bot      `json:"bot"`
 	Checks     []check          `json:"checks"`
 	Stats      any              `json:"stats"`
-	Skills     []map[string]any `json:"skills"`
 	Setup      map[string]any   `json:"setup"`
 	Agents     []map[string]any `json:"agents"`
-	// Pack 为飞书内置工具包对应的连接器摘要（{id, enabled}；接入飞书前 id 为 null）。
-	Pack map[string]any `json:"pack"`
-}
-
-type agentRow struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name"`
-	Tools []string `json:"tools"`
+	// 飞书工具，按分组排列；没有接入飞书时为空。
+	ToolGroups []toolGroup `json:"toolGroups"`
+	// 给模型的飞书工具使用说明，和它的默认内容。
+	Instructions        string `json:"instructions"`
+	DefaultInstructions string `json:"defaultInstructions"`
 }
 
 func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
@@ -85,42 +81,23 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 	if err != nil && configured {
 		return nil, err
 	}
-	rows, err := h.q.Agents(ctx)
+	agents, err := h.q.Agents(ctx)
 	if err != nil {
 		return nil, err
-	}
-	agents := make([]agentRow, len(rows))
-	for i, a := range rows {
-		agents[i] = agentRow{ID: a.ID, Name: a.Name}
-		_ = json.Unmarshal(a.Tools, &agents[i].Tools)
 	}
 	agentList := make([]map[string]any, len(agents))
 	for i, a := range agents {
 		agentList[i] = map[string]any{"id": a.ID, "name": a.Name}
 	}
-	enabled, err := h.q.EnabledPackTools(ctx, feishu.PackKind)
+	toolScopes, err := tools.FeishuScopes(ctx, h.q)
 	if err != nil {
 		return nil, err
 	}
-	pack := map[string]any{"id": nil, "enabled": false}
-	if pc, err := h.q.PackConnector(ctx, feishu.PackKind); err == nil {
-		pack = map[string]any{"id": pc.ID, "enabled": pc.Enabled}
-	} else {
-		// 工具包尚未创建时默认视为全部工具开启，与首次同步后的初始状态保持一致。
-		for _, t := range feishu.Pack {
-			enabled = append(enabled, t.Name)
-		}
-	}
-	scopes := feishu.ScopesFor(enabled)
-	userScopes := make([]Scope, len(scopes))
-	for i, sc := range scopes {
-		userScopes[i] = Scope{Scope: sc, Label: feishu.ScopeLabels[sc], Required: true}
-	}
-	setup := map[string]any{"redirectUrl": h.publicURL + "/api/feishu/oauth/callback", "appScopes": AppScopes, "userScopes": userScopes, "events": Events}
+	scopes := slices.Concat(feishu.BaseScopes, toolScopes)
+	setup := map[string]any{"redirectUrl": h.publicURL + "/api/feishu/oauth/callback", "appScopes": AppScopes, "userScopes": scopes, "events": Events}
 	if !configured {
-		return &Detail{Configured: false, Checks: []check{}, Skills: skills(agents, enabled, nil), Setup: setup, Agents: agentList, Pack: pack}, nil
+		return &Detail{Configured: false, Checks: []check{}, Setup: setup, Agents: agentList, ToolGroups: []toolGroup{}}, nil
 	}
-
 	bot, probeErr := h.feishu.Bot(ctx)
 	conn, lastEvent, err := feishu.ReadStatus(ctx, h.q, app.AppID)
 	if err != nil {
@@ -134,15 +111,10 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 	if app.Enabled && bot != nil {
 		stats["groups"] = len(h.feishu.BotChats(ctx))
 	}
-	usages, err := h.q.ToolStats(ctx, 30)
+	groups, err := h.toolGroups(ctx)
 	if err != nil {
 		return nil, err
 	}
-	byTool := map[string][2]int{}
-	for _, x := range usages {
-		byTool[x.Tool] = [2]int{int(x.Calls), int(x.Errors)}
-	}
-	sk := skills(agents, enabled, byTool)
 
 	checks := []check{}
 	if bot != nil {
@@ -172,7 +144,8 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 			"appId": app.AppID, "edition": app.Edition, "agentId": app.AgentID,
 			"enabled": app.Enabled, "updatedAt": httpx.Time{Time: app.UpdatedAt},
 		},
-		Bot: bot, Checks: checks, Stats: stats, Skills: sk, Setup: setup, Agents: agentList, Pack: pack,
+		Bot: bot, Checks: checks, Stats: stats, Setup: setup, Agents: agentList,
+		ToolGroups: groups, Instructions: tools.InstructionsOf(app), DefaultInstructions: tools.FeishuInstructions,
 	}, nil
 }
 
@@ -182,33 +155,6 @@ var shanghai = func() *time.Location {
 	}
 	return time.FixedZone("CST", 8*3600)
 }()
-
-func skills(agents []agentRow, enabled []string, usage map[string][2]int) []map[string]any {
-	out := make([]map[string]any, len(Skills))
-	for i, g := range Skills {
-		ts := []map[string]any{}
-		for _, name := range g.Tools {
-			t := feishu.PackToolByName(name)
-			if t == nil {
-				continue
-			}
-			as := make([]map[string]any, len(agents))
-			for k, a := range agents {
-				as[k] = map[string]any{"id": a.ID, "name": a.Name, "enabled": slices.Contains(a.Tools, t.Name)}
-			}
-			identity := "员工本人"
-			if t.Name == "send_message" {
-				identity = "机器人"
-			}
-			ts = append(ts, map[string]any{
-				"name": t.Name, "label": t.Label, "description": t.Description, "identity": identity, "sideEffect": t.Confirms,
-				"userScopes": t.Scopes, "on": slices.Contains(enabled, t.Name), "agents": as, "calls": usage[t.Name][0], "errors": usage[t.Name][1],
-			})
-		}
-		out[i] = map[string]any{"id": g.ID, "name": g.Name, "description": g.Description, "tools": ts}
-	}
-	return out
-}
 
 func connectionCheck(c *feishu.ConnectionStatus) check {
 	if c == nil {
@@ -364,7 +310,8 @@ func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
 		q := query.New(tx)
 		// 检查凭据期间，别的管理员可能改了配置：锁住最新的一行，重新补全没填的部分。
 		cur, err := q.LockFeishuApp(ctx)
-		if err != nil && !db.NoRows(err) {
+		first := db.NoRows(err)
+		if err != nil && !first {
 			return err
 		}
 		next := fill(form, cur)
@@ -374,6 +321,11 @@ func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
 		}
 		if err := q.SaveFeishuApp(ctx, next); err != nil {
 			return err
+		}
+		if first {
+			if err := giveReadingTools(ctx, q, next.AgentID); err != nil {
+				return err
+			}
 		}
 		if next.AppID != cur.AppID {
 			// 成员的令牌是旧应用发的，新应用用不了。

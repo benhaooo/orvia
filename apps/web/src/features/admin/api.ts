@@ -41,7 +41,7 @@ export const adminKeys = {
   agents: ["admin", "agents"] as const,
   models: ["admin", "models"] as const,
   audit: (filter: AuditFilter) =>
-    ["admin", "audit", filter.tool ?? "", filter.connector ?? ""] as const,
+    ["admin", "audit", filter.tool ?? "", filter.feishu ?? "", filter.connector ?? ""] as const,
   members: ["admin", "members"] as const,
   signIn: ["admin", "sign-in"] as const,
   tasks: ["admin", "tasks"] as const,
@@ -59,8 +59,11 @@ export const adminKeys = {
   sandboxTemplates: ["admin", "sandbox-templates"] as const,
 };
 
+/** 最多用一种。 */
 interface AuditFilter {
   tool?: string;
+  /** 全部飞书工具。 */
+  feishu?: "1";
   connector?: string;
 }
 
@@ -130,6 +133,7 @@ export const useAudit = (filter: AuditFilter) =>
       const q = new URLSearchParams({
         limit: String(AUDIT_PAGE),
         ...(filter.tool ? { tool: filter.tool } : {}),
+        ...(filter.feishu ? { feishu: filter.feishu } : {}),
         ...(filter.connector ? { connector: filter.connector } : {}),
         ...(pageParam ? { before: pageParam } : {}),
       });
@@ -264,21 +268,40 @@ interface FeishuConfig {
   appSecret?: string;
   edition?: Edition;
   agentId?: string;
-  userScopes?: string[];
   enabled?: boolean;
 }
 
-export function useSaveFeishu() {
+function useFeishuChange<T>(save: (v: T) => Promise<FeishuDetail>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: FeishuConfig) =>
-      api<FeishuDetail>("/api/admin/integrations/feishu", { method: "PUT", body }),
+    mutationFn: save,
     onSuccess: (d) => {
       qc.setQueryData(adminKeys.feishu, d);
       void qc.invalidateQueries({ queryKey: adminKeys.integrations });
+      void qc.invalidateQueries({ queryKey: adminKeys.tools });
+      // 首次接入时，回复飞书消息的智能体会加上只读的飞书工具。
+      void qc.invalidateQueries({ queryKey: adminKeys.agents });
     },
   });
 }
+
+export const useSaveFeishu = () =>
+  useFeishuChange((body: FeishuConfig) =>
+    api<FeishuDetail>("/api/admin/integrations/feishu", { method: "PUT", body }),
+  );
+
+export const useSaveFeishuTool = () =>
+  useFeishuChange(({ name, ...body }: { name: string; enabled: boolean; note: string }) =>
+    api<FeishuDetail>(`/api/admin/integrations/feishu/tools/${name}`, { method: "PUT", body }),
+  );
+
+export const useSaveFeishuInstructions = () =>
+  useFeishuChange((instructions: string) =>
+    api<FeishuDetail>("/api/admin/integrations/feishu/instructions", {
+      method: "PUT",
+      body: { instructions },
+    }),
+  );
 
 interface FeishuTest {
   ok: boolean;

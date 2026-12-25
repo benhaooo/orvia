@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -67,10 +68,12 @@ type UserAuth struct {
 	box       *crypto.Box
 	feishu    *Service
 	publicURL string
+	// 开着的飞书工具需要的权限；工具在 internal/tools 里定义，它依赖本包，所以由外面传进来。
+	toolScopes func(context.Context) ([]Scope, error)
 }
 
-func NewUserAuth(pool *db.Pool, box *crypto.Box, feishu *Service, publicURL string) *UserAuth {
-	return &UserAuth{pool: pool, q: query.New(pool), box: box, feishu: feishu, publicURL: publicURL}
+func NewUserAuth(pool *db.Pool, box *crypto.Box, feishu *Service, publicURL string, toolScopes func(context.Context) ([]Scope, error)) *UserAuth {
+	return &UserAuth{pool: pool, q: query.New(pool), box: box, feishu: feishu, publicURL: publicURL, toolScopes: toolScopes}
 }
 
 // 返回员工用于关联飞书账号的个人页面 URL。
@@ -119,11 +122,23 @@ func (a *UserAuth) AuthorizeURL(ctx context.Context, state string) string {
 	if err != nil || app.AppID != s.A {
 		return ""
 	}
-	scopes := strings.Join(BaseScopes, " ")
+	scopes := BaseScopes
 	if s.K != "login" && s.K != "link" {
-		scopes = strings.Join(a.feishu.userScopes(ctx), " ")
+		more, err := a.toolScopes(ctx)
+		if err != nil {
+			slog.Error("scopes of the Feishu tools", "err", err)
+			return ""
+		}
+		scopes = slices.Concat(scopes, more)
 	}
-	q := url.Values{"client_id": {app.AppID}, "response_type": {"code"}, "redirect_uri": {a.RedirectURI()}, "scope": {scopes}, "state": {state}}
+	names := make([]string, len(scopes))
+	for i, x := range scopes {
+		names[i] = x.Scope
+	}
+	q := url.Values{
+		"client_id": {app.AppID}, "response_type": {"code"}, "redirect_uri": {a.RedirectURI()},
+		"scope": {strings.Join(names, " ")}, "state": {state},
+	}
 	return HostsFor(app.Edition).Accounts + "/open-apis/authen/v1/authorize?" + q.Encode()
 }
 

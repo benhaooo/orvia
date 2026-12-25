@@ -62,10 +62,10 @@ export function ConnectorPage({ id }: { id: string }) {
     });
   }
 
-  // 刚添加且尚未测试过的 MCP 连接器打开详情时自动触发一次连通性测试。
+  // 刚添加且尚未测试过的连接器打开详情时自动触发一次连通性测试。
   const autoTested = useRef(false);
   const startTest = useEffectEvent(runTest);
-  const untested = d?.kind === "mcp" && d.status === "unknown";
+  const untested = d?.status === "unknown";
   useEffect(() => {
     if (untested && !autoTested.current) {
       autoTested.current = true;
@@ -121,16 +121,14 @@ export function ConnectorPage({ id }: { id: string }) {
         actions={
           d && (
             <div className="flex items-center gap-3">
-              {d.kind === "mcp" && (
-                <Button
-                  size="sm"
-                  icon={<Refresh className="h-3.5 w-3.5" />}
-                  loading={test.isPending}
-                  onClick={runTest}
-                >
-                  测试连接
-                </Button>
-              )}
+              <Button
+                size="sm"
+                icon={<Refresh className="h-3.5 w-3.5" />}
+                loading={test.isPending}
+                onClick={runTest}
+              >
+                测试连接
+              </Button>
               <label className="flex items-center gap-2 pr-1 text-[13px] text-muted">
                 启用
                 <Switch
@@ -301,9 +299,6 @@ function ToolsTab({
     );
   }
 
-  // 内置工具包随 Orvia 版本提供，不支持手动刷新，且需确认的工具强制不可取消确认。
-  const pack = d.kind !== "mcp";
-
   if (d.tools.length === 0)
     return (
       <Card className="px-6 py-10 text-center">
@@ -327,31 +322,24 @@ function ToolsTab({
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-[13px] text-muted">
           共 {active.length} 个工具，已启用 {active.filter((t) => draft[t.name]?.enabled).length}{" "}
-          个。
-          {pack
-            ? "这些工具由 Orvia 提供，随版本更新；员工授权要哪些飞书权限，跟着这里开着的工具走。"
-            : "新拉到的工具默认不启用；有副作用的默认要发起人确认。"}
+          个。新拉到的工具默认不启用；有副作用的默认要发起人确认。
         </p>
-        {!pack && (
-          <>
-            <Button
-              size="sm"
-              onClick={() =>
-                active.filter((t) => t.readOnly).forEach((t) => set(t.name, { enabled: true }))
-              }
-            >
-              启用全部只读工具
-            </Button>
-            <Button
-              size="sm"
-              icon={<Refresh className="h-3.5 w-3.5" />}
-              loading={refreshing}
-              onClick={onRefresh}
-            >
-              刷新工具
-            </Button>
-          </>
-        )}
+        <Button
+          size="sm"
+          onClick={() =>
+            active.filter((t) => t.readOnly).forEach((t) => set(t.name, { enabled: true }))
+          }
+        >
+          启用全部只读工具
+        </Button>
+        <Button
+          size="sm"
+          icon={<Refresh className="h-3.5 w-3.5" />}
+          loading={refreshing}
+          onClick={onRefresh}
+        >
+          刷新工具
+        </Button>
       </div>
 
       <Card className="divide-y divide-line overflow-hidden">
@@ -360,7 +348,6 @@ function ToolsTab({
             key={t.name}
             t={t}
             x={draft[t.name]}
-            pack={pack}
             open={open === t.name}
             onToggle={() => setOpen(open === t.name ? null : t.name)}
             onChange={(p) => set(t.name, p)}
@@ -414,14 +401,12 @@ function ToolsTab({
 function ToolRow({
   t,
   x,
-  pack,
   open,
   onToggle,
   onChange,
 }: {
   t: ConnectorTool;
   x: ToolChange;
-  pack: boolean;
   open: boolean;
   onToggle: () => void;
   onChange: (p: Partial<ToolChange>) => void;
@@ -453,16 +438,10 @@ function ToolRow({
         ) : (
           <Badge tone="warn">有副作用</Badge>
         )}
-        {pack ? (
-          <span className="ml-auto text-[13px] text-muted">
-            {t.confirm ? "始终先让发起人确认" : ""}
-          </span>
-        ) : (
-          <label className="ml-auto flex items-center gap-1.5 text-[13px] text-muted">
-            <Checkbox checked={x.confirm} onChange={(v) => onChange({ confirm: v })} />
-            执行前确认
-          </label>
-        )}
+        <label className="ml-auto flex items-center gap-1.5 text-[13px] text-muted">
+          <Checkbox checked={x.confirm} onChange={(v) => onChange({ confirm: v })} />
+          执行前确认
+        </label>
         <button
           type="button"
           onClick={onToggle}
@@ -553,16 +532,7 @@ function SettingsTab({ d }: { d: ConnectorDetail }) {
   }
   const set = (p: Partial<Settings>) => setS((x) => ({ ...x, ...p }));
 
-  const pack = d.kind !== "mcp";
-
   function submit() {
-    if (pack) {
-      update.mutate(
-        { instructions: s.instructions, iconUrl: s.iconUrl },
-        { onSuccess: () => toast("已保存"), onError: (e) => toast(e.message, "error") },
-      );
-      return;
-    }
     update.mutate(
       {
         name: s.name,
@@ -635,97 +605,80 @@ function SettingsTab({ d }: { d: ConnectorDetail }) {
             </Field>
           </div>
         </div>
-        {!pack && (
-          <>
-            <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
-              <Field label="名称">
-                <Input
-                  value={s.name}
-                  onChange={(e) => set({ name: e.target.value })}
-                  maxLength={40}
-                />
-              </Field>
-              <Field label="标识" hint="工具名前缀，不能修改">
-                <Input value={d.slug} disabled className="font-mono text-[13px]" />
-              </Field>
-            </div>
-            <Field label="服务地址">
-              <Input
-                value={s.url}
-                onChange={(e) => set({ url: e.target.value })}
-                className="font-mono text-[13px]"
-              />
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="协议">
-                <TransportSelect value={s.transport} onChange={(transport) => set({ transport })} />
-              </Field>
-              <Field label="超时（秒）" hint="单次调用最长等待时间">
-                <Input
-                  type="number"
-                  min={5}
-                  max={300}
-                  value={s.timeoutSeconds}
-                  onChange={(e) => set({ timeoutSeconds: Number(e.target.value) })}
-                />
-              </Field>
-            </div>
-            <Field label="备注">
-              <Input
-                value={s.description}
-                onChange={(e) => set({ description: e.target.value })}
-                maxLength={200}
-              />
-            </Field>
-          </>
-        )}
+        <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
+          <Field label="名称">
+            <Input value={s.name} onChange={(e) => set({ name: e.target.value })} maxLength={40} />
+          </Field>
+          <Field label="标识" hint="工具名前缀，不能修改">
+            <Input value={d.slug} disabled className="font-mono text-[13px]" />
+          </Field>
+        </div>
+        <Field label="服务地址">
+          <Input
+            value={s.url}
+            onChange={(e) => set({ url: e.target.value })}
+            className="font-mono text-[13px]"
+          />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="协议">
+            <TransportSelect value={s.transport} onChange={(transport) => set({ transport })} />
+          </Field>
+          <Field label="超时（秒）" hint="单次调用最长等待时间">
+            <Input
+              type="number"
+              min={5}
+              max={300}
+              value={s.timeoutSeconds}
+              onChange={(e) => set({ timeoutSeconds: Number(e.target.value) })}
+            />
+          </Field>
+        </div>
+        <Field label="备注">
+          <Input
+            value={s.description}
+            onChange={(e) => set({ description: e.target.value })}
+            maxLength={200}
+          />
+        </Field>
       </Card>
 
-      {pack ? (
-        <Card className="space-y-1 p-5">
+      <Card className="space-y-4 p-5">
+        <div>
           <h3 className="text-[14px] font-medium">身份方式</h3>
-          <p className="text-[13px] leading-relaxed text-muted">
-            用员工自己关联的飞书账号，只能看到他本来有权限的内容。员工在个人页面关联飞书；缺权限时会请他补授权一次。
-          </p>
-        </Card>
-      ) : (
-        <Card className="space-y-4 p-5">
-          <div>
-            <h3 className="text-[14px] font-medium">身份方式</h3>
-            <p className="mt-0.5 text-xs text-faint">换一种方式后，原来的凭据和员工授权都会清除</p>
-          </div>
-          <AuthPicker value={s.auth} onChange={(auth) => set({ auth })} />
-          {s.auth === d.auth && (
-            <CredentialFields
-              auth={s.auth}
-              header={s.header}
-              value={s.value}
-              valueHint={d.credential.valueHint}
-              clientId={s.clientId}
-              clientSecret={s.clientSecret}
-              hasClientSecret={d.credential.hasClientSecret}
-              redirectUri={d.redirectUri}
-              onChange={(p) => set(p)}
-            />
-          )}
-          {s.auth !== d.auth && s.auth === "shared" && (
-            <CredentialFields
-              auth="shared"
-              header={s.header}
-              value={s.value}
-              clientId=""
-              clientSecret=""
-              onChange={(p) => set(p)}
-            />
-          )}
-          {s.auth === "identity" && d.auth === "identity" && d.credential.identityKey && (
-            <IdentityKey d={d} onRegenerate={() => void regenerate()} />
-          )}
-          {s.auth === "identity" && d.auth !== "identity" && (
-            <p className="text-xs text-muted">保存后生成签名密钥。</p>
-          )}
-        </Card>
-      )}
+          <p className="mt-0.5 text-xs text-faint">换一种方式后，原来的凭据和员工授权都会清除</p>
+        </div>
+        <AuthPicker value={s.auth} onChange={(auth) => set({ auth })} />
+        {s.auth === d.auth && (
+          <CredentialFields
+            auth={s.auth}
+            header={s.header}
+            value={s.value}
+            valueHint={d.credential.valueHint}
+            clientId={s.clientId}
+            clientSecret={s.clientSecret}
+            hasClientSecret={d.credential.hasClientSecret}
+            redirectUri={d.redirectUri}
+            onChange={(p) => set(p)}
+          />
+        )}
+        {s.auth !== d.auth && s.auth === "shared" && (
+          <CredentialFields
+            auth="shared"
+            header={s.header}
+            value={s.value}
+            clientId=""
+            clientSecret=""
+            onChange={(p) => set(p)}
+          />
+        )}
+        {s.auth === "identity" && d.auth === "identity" && d.credential.identityKey && (
+          <IdentityKey d={d} onRegenerate={() => void regenerate()} />
+        )}
+        {s.auth === "identity" && d.auth !== "identity" && (
+          <p className="text-xs text-muted">保存后生成签名密钥。</p>
+        )}
+      </Card>
 
       <Card className="space-y-3 p-5">
         <div>
@@ -747,20 +700,14 @@ function SettingsTab({ d }: { d: ConnectorDetail }) {
         <Button variant="primary" loading={update.isPending} onClick={submit}>
           保存设置
         </Button>
-        {pack ? (
-          <span className="ml-auto text-xs text-faint">
-            跟着「接入」走，不能单独删除；不想用可以在右上角停用
-          </span>
-        ) : (
-          <Button
-            variant="ghost"
-            className="ml-auto text-bad"
-            loading={remove.isPending}
-            onClick={() => void del()}
-          >
-            删除连接器
-          </Button>
-        )}
+        <Button
+          variant="ghost"
+          className="ml-auto text-bad"
+          loading={remove.isPending}
+          onClick={() => void del()}
+        >
+          删除连接器
+        </Button>
       </div>
     </div>
   );

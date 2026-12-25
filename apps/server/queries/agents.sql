@@ -32,3 +32,8 @@ returning *;
 
 -- name: HasAgents :one
 select exists (select 1 from agents)::bool;
+
+-- name: GiveToolsUnlessAny :exec
+-- 智能体一个 @any_of 里的工具都没有时，给它加上 @names。
+update agents set tools = tools || to_jsonb(@names::text[]), updated_at = now()
+where id = @id and not (tools ?| @any_of::text[]);

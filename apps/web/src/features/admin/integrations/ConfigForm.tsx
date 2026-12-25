@@ -121,8 +121,7 @@ export function ConfigForm({ detail }: { detail: FeishuDetail }) {
         <Card className="p-5">
           <div className="text-[15px] font-semibold">员工授权范围</div>
           <p className="mt-1 mb-3 text-[12.5px] leading-relaxed text-muted">
-            跟着开着的飞书工具自动决定，在「连接器 →
-            飞书」里开关工具。开放平台「用户身份权限」要开通下面这些。
+            跟着开着的飞书工具自动决定，接入后可以在「工具」里开关。开放平台「用户身份权限」要开通下面这些。
           </p>
           <ul className="space-y-2">
             {detail.setup.userScopes.map((s) => (

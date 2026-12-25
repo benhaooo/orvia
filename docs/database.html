@@ -151,7 +151,7 @@ button, input { font: inherit; color: inherit; }
   <header class="bar">
     <div>
       <h1>Orvia 数据表关系图</h1>
-      <p>30 张业务表、6 个领域。点一张表看字段和关系；拖空白平移，Ctrl+滚轮或右下角缩放，拖表头挪位置。</p>
+      <p>31 张业务表、6 个领域。点一张表看字段和关系；拖空白平移，Ctrl+滚轮或右下角缩放，拖表头挪位置。</p>
     </div>
     <div class="controls">
       <input id="q" type="search" placeholder="搜表名或字段，如 user_id" aria-label="搜索表名或字段">
@@ -181,7 +181,7 @@ button, input { font: inherit; color: inherit; }
 // changes a table, a column or a reference, update TABLES (and LAYOUT for a new table) below to match.
 const DOMAINS = {
   org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书 / 单点登录账号，以及网页登录、登录方式和飞书授权。" },
-  agent: { name: "智能体与飞书接入", color: "--d-agent", desc: "谁来回答、从哪里进来：智能体配置、模型服务和模型、飞书应用和长连接状态。" },
+  agent: { name: "智能体与飞书接入", color: "--d-agent", desc: "谁来回答、从哪里进来：智能体配置、模型服务和模型、飞书应用、飞书工具的设置和长连接状态。" },
   conv:  { name: "对话与 run", color: "--d-conv",  desc: "每次提问发生了什么：会话、员工消息、run、对话记录、推送、确认和审计。" },
   task:  { name: "定时任务", color: "--d-task",  desc: "按计划自动运行，以创建人的身份执行，结果留在网页，也可以发到飞书。" },
   conn:  { name: "连接器", color: "--d-conn",  desc: "接入的 MCP 服务、它们的工具快照，以及员工本人的授权。" },
@@ -220,7 +220,7 @@ const TABLES = [
 
   { id: "agents", d: "agent", cn: "智能体", desc: "一份智能体配置：提示词、用哪个模型、启用哪些工具。工具名存在 tools 数组里，连接器工具的名字是「标识__工具名」。", cols: [
     ["id", "uuid", "pk", ""], ["name", "text", "", ""], ["description", "text", "", "员工选智能体时看到"],
-    ["system_prompt", "text", "", "提示词"], ["model_id", "uuid", "fk null", "用哪个模型；为空用默认模型", "models"], ["tools", "jsonb", "", "启用的工具名数组；computer 表示开启电脑", "~connector_tools.key"],
+    ["system_prompt", "text", "", "提示词"], ["model_id", "uuid", "fk null", "用哪个模型；为空用默认模型", "models"], ["tools", "jsonb", "", "勾选的工具名数组：通用工具、飞书工具和连接器工具；computer 表示开启电脑", "~connector_tools.key"],
     ["skills", "jsonb", "null", "电脑上能用的技能名；为空表示所有已启用的技能", "~skills.name"],
     ["computer", "jsonb", "null", "电脑的规格和网络（spec、network、allowDomains）；为空或缺的项用沙箱设置里的默认值"],
     ["max_turns", "integer", "", "每次回复最多调用几次模型（5–200，新建默认 60）"],
@@ -240,7 +240,10 @@ const TABLES = [
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
   { id: "feishu_app", d: "agent", cn: "飞书应用", desc: "企业接入的飞书应用，只有一行；没有行表示还没接入。存凭据、版本，以及由哪个智能体回答飞书消息。", cols: [
     ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["app_id", "text", "", "飞书 App ID"], ["secret", "text", "", "App Secret（加密）"], ["edition", "text", "", "feishu 国内版 / lark 国际版"],
-    ["agent_id", "uuid", "fk", "回复飞书消息的智能体（接入时必选）", "agents"], ["enabled", "boolean", "", "停用后断开长连接，不再收消息"], ["updated_at", "timestamptz", "", ""]] },
+    ["agent_id", "uuid", "fk", "回复飞书消息的智能体（接入时必选）", "agents"], ["enabled", "boolean", "", "停用后断开长连接，不再收消息"],
+    ["instructions", "text", "null", "给模型的飞书工具使用说明，附在提示词后；为空用默认说明"], ["updated_at", "timestamptz", "", ""]] },
+  { id: "tool_settings", d: "agent", cn: "飞书工具设置", desc: "管理员对飞书工具的设置，一个工具一行；没有行时用默认值（启用，没有补充说明）。工具本身在代码里定义（internal/tools）。", cols: [
+    ["tool", "text", "pk", "工具名，如 search_docs"], ["enabled", "boolean", "", "关掉后所有智能体都用不了，员工授权时也不再申请它的权限"], ["note", "text", "", "补充说明，接在工具说明后面给模型看"]] },
   { id: "feishu_connection", d: "agent", cn: "长连接状态", desc: "飞书长连接的健康状况，只有一行。持有连接的进程每 30 秒刷新一次，管理后台从这里读，超过 90 秒没刷新就算断开。", cols: [
     ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["app_id", "text", "", "状态属于哪个飞书应用；和当前应用不同时，视为还没有连接", "~feishu_app.app_id"], ["state", "text", "", "idle / connecting / connected / reconnecting / failed"],
     ["error", "text", "null", "最近的错误"], ["updated_at", "timestamptz", "", "心跳时间"], ["last_event_at", "timestamptz", "null", "当前应用最近收到事件的时间；换应用时清空"]] },
@@ -284,15 +287,15 @@ const TABLES = [
     ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk uq", "任务自己的会话，触发记录都在里面", "conversations"],
     ["next_run_at", "timestamptz", "", "下次运行时间，调度器每分钟查一次"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""], ["deleted_at", "timestamptz", "null", "软删除"]] },
 
-  { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务，或 Orvia 自带的一个工具包（飞书）：地址、身份方式、凭据和健康状况。slug 是 MCP 连接器的工具名前缀，创建后不能改。", cols: [
-    ["id", "uuid", "pk", ""], ["kind", "text", "", "mcp，或工具包的名字 feishu（没有地址和凭据，不能删除）"], ["slug", "text", "uq", "标识"], ["name", "text", "", ""], ["description", "text", "", "备注"],
-    ["template", "text", "null", "从哪个模板添加"], ["url", "text", "", "MCP 服务地址"], ["transport", "text", "", "auto / streamable / sse"], ["auth", "text", "", "none / shared / user_oauth / identity；工具包是 platform（员工关联的平台账号）"],
+  { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务：地址、身份方式、凭据和健康状况。slug 是工具名的前缀，创建后不能改。", cols: [
+    ["id", "uuid", "pk", ""], ["slug", "text", "uq", "标识"], ["name", "text", "", ""], ["description", "text", "", "备注"],
+    ["template", "text", "null", "从哪个模板添加"], ["url", "text", "", "MCP 服务地址"], ["transport", "text", "", "auto / streamable / sse"], ["auth", "text", "", "none / shared / user_oauth / identity"],
     ["credential", "text", "null", "加密：共享凭据、OAuth 密钥或签名密钥"], ["oauth", "jsonb", "null", "发现到的授权服务器和注册的客户端"], ["instructions", "text", "", "连接器说明，附在提示词后"],
     ["timeout_seconds", "integer", "", "单次调用超时"], ["enabled", "boolean", "", ""], ["status", "text", "", "unknown / ok / error"],
     ["status_detail", "text", "null", "失败原因"], ["checked_at", "timestamptz", "null", "最近检查时间"], ["checked_by", "uuid", "fk null", "每日检查用谁的授权", "users"],
     ["tools_changed", "boolean", "", "服务端工具有增减"], ["icon_url", "text", "null", "管理员填的图标链接"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
-  { id: "connector_tools", d: "conn", cn: "连接器工具", desc: "连接器提供的每个工具：服务端（或工具包代码）的描述，加上管理员的设置（启用、中文名、补充说明、是否确认）。删除连接器时一并删除。", cols: [
-    ["connector_id", "uuid", "pk fk", "", "connectors"], ["name", "text", "pk", "服务端的工具名"], ["key", "text", "", "模型看到的名字：标识__工具名；工具包的工具就是工具名"],
+  { id: "connector_tools", d: "conn", cn: "连接器工具", desc: "连接器提供的每个工具：服务端的描述，加上管理员的设置（启用、中文名、补充说明、是否确认）。删除连接器时一并删除。", cols: [
+    ["connector_id", "uuid", "pk fk", "", "connectors"], ["name", "text", "pk", "服务端的工具名"], ["key", "text", "", "模型看到的名字：标识__工具名"],
     ["meta", "jsonb", "", "工具描述：类型、活动摘要用的参数、确认卡片列的参数（tooldesc）"],
     ["title", "text", "", ""], ["description", "text", "", ""], ["input_schema", "jsonb", "", "参数的 JSON Schema"], ["read_only", "boolean", "", "服务声明只读"], ["destructive", "boolean", "", "服务声明有破坏性"],
     ["label", "text", "", "中文名"], ["note", "text", "", "补充说明，接在工具说明后面"], ["enabled", "boolean", "", "管理员是否启用"], ["confirm", "boolean", "", "执行前是否要确认"],
@@ -330,7 +333,7 @@ const TABLES = [
 
 const LAYOUT = [
   ["deployment", "users", "feishu_accounts", "feishu_tokens", "oidc_accounts", "oidc_provider", "web_sessions", "sign_in_failures"],
-  ["agents", "models", "model_services", "feishu_app", "feishu_connection"],
+  ["agents", "models", "model_services", "feishu_app", "tool_settings", "feishu_connection"],
   ["conversations", "user_messages", "messages", "live_events"],
   ["runs", "pending_actions", "audit_logs"],
   ["scheduled_tasks"],

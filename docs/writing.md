@@ -99,7 +99,9 @@
 | 术语 | 含义 | 代码 | 不用 |
 | --- | --- | --- | --- |
 | 工具 | 模型可调用的函数 | `agent.Tool` | — |
-| 原生工具包 | Orvia 实现、以成员关联平台账号调用的工具组（目前仅飞书） | `connectors.kind = 'feishu'` | — |
+| 工具定义 | 一个通用工具或飞书工具的名称、说明、执行规则和构建方法 | `tools.Definition` | — |
+| 通用工具 | Orvia 自带、不依赖其他系统的工具 | `tools.General` | 内置工具 |
+| 飞书工具 | Orvia 自带、用员工关联的飞书账号或机器人访问飞书的工具 | `tools.Feishu`、`tool_settings` | 工具包 |
 | 连接器 | 管理员接入的 MCP 服务 | `connectors` | 插件、集成 |
 | 确认 | 有副作用工具执行前请发起人同意 | `pending_actions` | 审批 |
 | 技能 | 带 `SKILL.md` 的文件夹（Agent Skills 格式） | `skills` | — |

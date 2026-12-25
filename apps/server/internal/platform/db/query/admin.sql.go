@@ -21,7 +21,7 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   left join runs r on r.id = l.run_id
   left join conversations c on c.id = r.conversation_id
   where ($1::timestamptz is null or l.created_at < $1::timestamptz)
-    and ($2::text is null or l.tool = $2::text)
+    and ($2::text[] is null or l.tool = any($2::text[]))
     and ($3::text is null or left(l.tool, length($3::text)) = $3::text)
   order by l.created_at desc
   limit $4::int
@@ -30,7 +30,7 @@ select coalesce(json_agg(d order by d.at desc), '[]')::json from (
 
 type AuditLogParams struct {
 	Before   *time.Time `json:"before"`
-	Tool     *string    `json:"tool"`
+	Tools    []string   `json:"tools"`
 	Prefix   *string    `json:"prefix"`
 	RowLimit int32      `json:"rowLimit"`
 }
@@ -38,7 +38,7 @@ type AuditLogParams struct {
 func (q *Queries) AuditLog(ctx context.Context, arg AuditLogParams) (json.RawMessage, error) {
 	row := q.db.QueryRow(ctx, auditLog,
 		arg.Before,
-		arg.Tool,
+		arg.Tools,
 		arg.Prefix,
 		arg.RowLimit,
 	)

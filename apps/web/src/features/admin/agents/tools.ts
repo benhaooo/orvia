@@ -15,38 +15,44 @@ export interface ToolGroup {
   id: string;
   title: string;
   note?: string;
-  connector?: boolean;
+  /** 接入的系统才有图标；通用工具没有。 */
   mark?: { template: string | null; iconUrl: string | null };
   tools: ToolRow[];
 }
 
-const row = (t: ToolCatalog["builtin"][number]): ToolRow => ({
-  name: t.name,
-  label: t.label,
-  description: t.description,
-  confirm: t.sideEffect,
-  identity: t.identity !== "—" ? `以${t.identity}身份` : undefined,
+const row = ({ name, label, description, confirm }: ToolRow): ToolRow => ({
+  name,
+  label,
+  description,
+  confirm,
 });
 
 export function groupsOf(catalog: ToolCatalog | undefined): ToolGroup[] {
   if (!catalog) return [];
   return [
-    { id: "general", title: "通用", tools: catalog.builtin.map(row) },
-    // 统一汇总 MCP 连接器与平台内置工具包（如飞书）。
+    {
+      id: "general",
+      title: "通用",
+      tools: catalog.general.map((t) => ({
+        ...row(t),
+        identity: t.identity && `以${t.identity}身份`,
+      })),
+    },
+    {
+      id: "feishu",
+      title: "飞书",
+      mark: { template: "feishu", iconUrl: null },
+      note: "员工本人",
+      tools: (catalog.feishu ?? []).filter((t) => t.enabled).map(row),
+    },
     ...catalog.connectors.map((g) => ({
       id: g.id,
       title: g.name,
-      connector: true,
       mark: { template: g.template, iconUrl: g.iconUrl },
       note: [AUTH_SHORT[g.auth], !g.enabled ? "已停用" : g.status === "error" ? "连接异常" : ""]
         .filter(Boolean)
         .join(" · "),
-      tools: g.tools.map((t) => ({
-        name: t.name,
-        label: t.label,
-        description: t.description,
-        confirm: t.confirm,
-      })),
+      tools: g.tools.map(row),
     })),
   ].filter((g) => g.tools.length > 0);
 }

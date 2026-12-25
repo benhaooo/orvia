@@ -49,6 +49,7 @@ import (
 	"orvia/internal/skills"
 	"orvia/internal/tasks"
 	"orvia/internal/timeline"
+	"orvia/internal/tools"
 	"orvia/web"
 )
 
@@ -128,7 +129,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	go hub.Run(live)
 
 	fs := feishu.NewService(pool, box)
-	userAuth := feishu.NewUserAuth(pool, box, fs, cfg.PublicURL)
+	userAuth := feishu.NewUserAuth(pool, box, fs, cfg.PublicURL, func(ctx context.Context) ([]feishu.Scope, error) {
+		return tools.FeishuScopes(ctx, query.New(pool))
+	})
 	acts := actions.New(pool, hub)
 	ts := tasks.New(pool)
 	cs := connectors.New(pool, box, fs, cfg.PublicURL)
@@ -172,11 +175,6 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	if cfg.Gateway {
-		cs.SyncPacks(ctx)
-		// 接入或修改飞书配置时会同步创建对应的工具包；OnChange 会在每个进程触发，但工具包仅由 gateway 同步。
-		fs.OnChange(func() { cs.SyncPacks(context.WithoutCancel(ctx)) })
-	}
 
 	if worker != nil {
 		worker.Listen()
@@ -201,9 +199,13 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		return nil
 	}
 
+	saveToFeishu := func(ctx context.Context) (bool, error) {
+		return tools.FeishuToolOn(ctx, query.New(pool), tools.SaveToFeishu)
+	}
 	sessions := auth.New(pool, cfg.PublicURL)
 	signIn := signin.New(pool, box, sessions, cfg.PublicURL)
 	signIn.Feishu = func() bool { _, err := fs.Current(); return err == nil }
+	signIn.SaveToFeishu = saveToFeishu
 	signIn.Announce(ctx)
 	acc := access.New(pool, fs)
 	enq := runs.NewEnqueuer(pool, q, hub, fs, acc, cfg.PublicURL)
@@ -230,7 +232,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
 	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions}).Register(mux)
 	(&skills.Handlers{Skills: sk, Sessions: sessions}).Register(mux)
-	(&files.Handlers{Files: fl, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth}).Register(mux)
+	(&files.Handlers{Files: fl, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth, SaveToFeishu: saveToFeishu}).Register(mux)
 	(&integrations.Handlers{Integrations: integrations.New(pool, fs, box, hub, cfg.PublicURL), Sessions: sessions}).Register(mux)
 	(&persona.Handlers{Sessions: sessions}).Register(mux)
 	mux.Handle("/api/", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {

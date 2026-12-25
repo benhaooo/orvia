@@ -1,15 +1,18 @@
+// Package tools 提供可以单独勾选的工具：通用工具和飞书工具。每个工具只在 definitions.go 里定义一次。
 package tools
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db"
+	"orvia/internal/platform/tooldesc"
 	"orvia/internal/tasks"
 )
 
@@ -25,6 +28,16 @@ type Context struct {
 	FeishuOpenID string
 	FeishuChatID string
 	Confirm      actions.Presenter
+	// 智能体在「电脑」里做好的成品；没有「电脑」时为 nil。
+	Outputs Outputs
+}
+
+// Unattended 表示没有人在对话：定时任务里不能提问，也等不到确认。
+func (c *Context) Unattended() bool { return c.Kind == chat.KindScheduled }
+
+type Outputs interface {
+	// ReadOutput 读取 outputs/ 里的一个文件，返回文件名和内容。
+	ReadOutput(ctx context.Context, path string) (name string, data []byte, err error)
 }
 
 type Deps struct {
@@ -35,97 +48,81 @@ type Deps struct {
 	Tasks   *tasks.Service
 }
 
-type Info struct {
-	Name        string `json:"name"`
-	Label       string `json:"label"`
+type Definition struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	// 给管理员看的说明；给模型看的在 build 里。
 	Description string `json:"description"`
-	Identity    string `json:"identity"`
-	SideEffect  bool   `json:"sideEffect"`
+	// 以谁的身份执行；空表示和身份无关。
+	Identity string `json:"identity"`
+	// 执行前请发起人确认。由代码决定，管理员不能关。
+	Confirm  bool `json:"confirm"`
+	ReadOnly bool `json:"-"`
+	// 需要有人在对话，定时任务里不提供。
+	Attended bool `json:"-"`
+	// 要读「电脑」里的文件，沙箱可用时才提供。
+	Computer bool `json:"-"`
+	// 飞书工具在接入页上的分组；通用工具为零值。
+	Group Group `json:"-"`
+	// 要员工授权的飞书权限。
+	Scopes []feishu.Scope `json:"scopes,omitempty"`
+	Desc   tooldesc.Desc  `json:"-"`
+	// 名称由定义填，不在这里写。nil 表示它只是一个开关，不是模型调用的工具。
+	build func(c *Context, d *Deps) *agent.Tool
 }
 
-// Catalog 为通用内置工具目录；飞书工具属于内置工具包（feishu.Pack），由连接器统一管理并通过 BuildPack 构建。
-var Catalog = []Info{
-	{"current_time", "当前时间", "获取当前日期和时间", "—", false},
-	{"create_scheduled_task", "创建定时任务", "按计划自动运行，结果留在网页，也可以发到飞书，创建前需要确认", "员工本人", true},
-	{"list_scheduled_tasks", "查看定时任务", "列出员工自己的定时任务", "—", false},
-	{"manage_scheduled_task", "管理定时任务", "暂停、恢复、删除或立即运行自己的定时任务", "—", false},
-	{Computer, "电脑", "一台临时电脑（沙箱）：执行命令、读写文件，做 PPT、Word、Excel 并交付给员工", "—", false},
-	{WebSearch, "联网搜索", "用模型服务自带的搜索查公开信息，回答附出处", "—", false},
-	{Visuals, "可视化表达", "在网页对话的回复里用流程图、步骤、图表、关键数字等帮助理解，需要时加上能操作的控件", "—", false},
+// FullLabel 是单独出现时的名字，飞书工具带上「飞书」。
+func (d *Definition) FullLabel() string {
+	if d.Group != (Group{}) {
+		return feishuName + " · " + d.Label
+	}
+	return d.Label
 }
 
-// Computer 为沙箱能力总开关（对应 bash、view、create_file、str_replace、present_files 等），实际工具由 sandbox 包构建。
-const Computer = "computer"
+func (d *Definition) usable(names []string, c *Context) bool {
+	return slices.Contains(names, d.Name) && d.build != nil &&
+		(!d.Attended || !c.Unattended()) && (!d.Computer || c.Outputs != nil)
+}
 
-// WebSearch 打开模型服务自带的联网搜索：搜索在模型服务端执行，不是本地工具，各协议的写法见 agent 包。
-const WebSearch = "web_search"
+func (d *Definition) tool(c *Context, deps *Deps) *agent.Tool {
+	t := d.build(c, deps)
+	t.Name, t.Label = d.Name, d.FullLabel()
+	return t
+}
 
-// WebSearchPrompt 在打开联网搜索时拼到 system prompt 末尾。
-const WebSearchPrompt = "\n\n## 联网搜索\n\n公开信息（新闻、价格、政策、行业数据、产品资料等）优先联网搜索；公司内部的资料、流程、文档用接入系统的工具查。" +
-	"分不清时先查内部，再联网补充。回答里附上出处。\n"
-
-func Label(name string) string {
-	for _, t := range Catalog {
-		if t.Name == name {
-			return t.Label
+// Find 按名称查定义，不是通用工具或飞书工具时返回 nil。
+func Find(name string) *Definition {
+	for _, list := range [][]Definition{General, Feishu} {
+		for i := range list {
+			if list[i].Name == name {
+				return &list[i]
+			}
 		}
-	}
-	if t := feishu.PackToolByName(name); t != nil {
-		return feishu.PackName + " · " + t.Label
-	}
-	return name
-}
-
-// Known 判断是否为已知通用工具或工具包工具；工具包关闭时智能体上保留的对应工具名仍算合法，运行时再跳过。
-func Known(name string) bool {
-	for _, t := range Catalog {
-		if t.Name == name {
-			return true
-		}
-	}
-	return feishu.PackToolByName(name) != nil
-}
-
-type factory func(c *Context, d *Deps) *agent.Tool
-
-var factories = map[string]factory{
-	"current_time":          currentTime,
-	"create_scheduled_task": createScheduledTask,
-	"list_scheduled_tasks":  listScheduledTasks,
-	"manage_scheduled_task": manageScheduledTask,
-}
-
-// packFactories 实现 feishu.Pack 中的飞书工具（save_to_feishu 需操作沙箱文件，在 internal/sandbox 中实现）。
-var packFactories = map[string]factory{
-	"search_docs":   searchDocs,
-	"read_doc":      readDoc,
-	"list_my_chats": listMyChats,
-	"read_chat":     readChat,
-	"send_message":  sendMessage,
-}
-
-// BuildPack 构建飞书工具包中的单个工具，未在此实现的工具返回 nil；工具的启用校验、权限过滤与展示标签由 connectors 包负责。
-func BuildPack(name string, c *Context, d *Deps) *agent.Tool {
-	if f := packFactories[name]; f != nil {
-		return f(c, d)
 	}
 	return nil
 }
 
-// Build 构建智能体已启用的通用工具并忽略未知名称（防止工具下线导致历史配置失效）；工具包和外部连接器工具由 connectors 包提供。
+// Label 返回工具单独出现时的名字；不认识的原样返回。
+func Label(name string) string {
+	if d := Find(name); d != nil {
+		return d.FullLabel()
+	}
+	return name
+}
+
+// Guide 是一个接入的系统给模型的使用说明；没有写说明时 Text 为空。
+type Guide struct{ System, Text string }
+
+// Build 构建智能体勾选的通用工具，按定义的顺序排列，同一会话里顺序不变。
 func Build(names []string, c *Context, d *Deps) []*agent.Tool {
 	var out []*agent.Tool
-	for _, n := range names {
-		if f := factories[n]; f != nil {
-			t := f(c, d)
-			t.Label = Label(n)
-			out = append(out, t)
+	for i := range General {
+		if def := &General[i]; def.usable(names, c) {
+			out = append(out, def.tool(c, d))
 		}
 	}
 	return out
 }
-
-func CurrentTime() *agent.Tool { return currentTime(nil, nil) }
 
 func parse(args json.RawMessage, v any) error {
 	if err := json.Unmarshal(args, v); err != nil {

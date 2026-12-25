@@ -46,9 +46,8 @@ update connectors set tools_changed = @changed where id = @id;
 delete from connectors where id = $1 returning slug;
 
 -- name: ConnectorsToCheck :many
--- 仅检查 MCP 服务：内置工具包无需建立外部连接。
 select * from connectors
-where enabled and kind = 'mcp' and (checked_at is null or checked_at < now() - interval '24 hours')
+where enabled and (checked_at is null or checked_at < now() - interval '24 hours')
   and (auth <> 'user_oauth' or checked_by is not null);
 
 -- name: ConnectorTools :many
@@ -76,7 +75,7 @@ update connector_tools set is_new = false where connector_id = $1;
 
 -- name: AllConnectorTools :many
 select t.connector_id, t.name, t.key, t.label, t.description, t.title, t.enabled, t.confirm, t.read_only, t.removed_at, t.meta,
-  c.name as connector_name, c.slug, c.auth, c.kind, c.enabled as connector_enabled, c.status, c.template, c.icon_url
+  c.name as connector_name, c.slug, c.auth, c.enabled as connector_enabled, c.status, c.template, c.icon_url
 from connector_tools t join connectors c on c.id = t.connector_id
 order by c.created_at, t.created_at, t.name;
 
@@ -139,27 +138,3 @@ update connectors set instructions = @instructions where id = @id and instructio
 
 -- name: DeleteConnectorTokens :exec
 delete from connector_tokens where connector_id = $1;
-
--- 内置工具包（kind <> 'mcp'）：每个工具包对应一条 connectors 记录，工具定义由 Orvia 代码维护。
-
--- name: PackConnectorRow :one
-select * from connectors where kind = @kind;
-
--- name: CreatePackConnector :one
-insert into connectors (slug, name, description, template, url, transport, auth, instructions, kind)
-values (@slug, @name, @description, @template, '', 'auto', 'platform', @instructions, @kind)
-on conflict (slug) do nothing
-returning *;
-
--- name: UpsertPackTool :exec
--- 新增工具默认启用（Orvia 内置即开箱可用）；confirm 始终跟随代码定义（要求二次确认的工具不可关闭）。管理员设置的 enabled、label 和 note 保持不变。
-insert into connector_tools (connector_id, name, key, title, description, input_schema, read_only, label, confirm, meta, enabled, is_new)
-values (@connector_id, @name, @name, @label, @description, @input_schema, @read_only, @label, @confirm, @meta, true, false)
-on conflict (connector_id, name) do update set key = excluded.key, title = excluded.title, description = excluded.description,
-  input_schema = excluded.input_schema, read_only = excluded.read_only, confirm = excluded.confirm, meta = excluded.meta,
-  removed_at = null, updated_at = now();
-
--- name: AddToolsToAgent :exec
-update agents set tools = (select coalesce(jsonb_agg(distinct x), '[]'::jsonb) from jsonb_array_elements_text(tools || to_jsonb(@names::text[])) x),
-  updated_at = now()
-where id = @id;
