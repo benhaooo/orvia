@@ -260,12 +260,12 @@ func TestMissingAuthorizationEndsTheRun(t *testing.T) {
 	o.Confirm = func(context.Context, Confirmation) (func(int, bool, string), string, error) {
 		return func(int, bool, string) {}, "", nil
 	}
-	o.OnUnauthorized = func(missing []*UnauthorizedError) string {
+	o.OnUnauthorized = func(missing []*UnauthorizedError) (string, error) {
 		asked++
 		if len(missing) != 2 || missing[0].Target != "wiki" || missing[1].System != "飞书" {
 			t.Errorf("missing %+v", missing)
 		}
-		return "需要先授权"
+		return "需要先授权", nil
 	}
 	res := Run(t.Context(), o)
 	if m.n != 1 || asked != 1 || res.Text != "需要先授权" || res.Error != "" || len(res.Unauthorized) != 2 {
@@ -284,6 +284,20 @@ func TestMissingAuthorizationEndsTheRun(t *testing.T) {
 	}
 }
 
+// 没能记下在等哪些授权时，这次运行失败，不能当作正常停下。
+func TestFailingToAskForAuthorizationFailsTheRun(t *testing.T) {
+	m := &scripted{turn: func(int, Request) Message {
+		return Message{Role: RoleAssistant, StopReason: StopToolUse, Content: Content{block("1", "locked")}}
+	}}
+	rec := &recorder{}
+	o := rec.opts(m, batchTools(&ledger{})["locked"])
+	o.OnUnauthorized = func([]*UnauthorizedError) (string, error) { return "", errors.New("写不进数据库") }
+	res := Run(t.Context(), o)
+	if res.Error != "写不进数据库" || len(res.Unauthorized) != 0 || res.Text != "" || m.n != 1 || rec.messages[len(rec.messages)-1].Role != RoleToolResult {
+		t.Fatalf("%d model calls, %+v", m.n, res)
+	}
+}
+
 // 员工在这一批执行期间停止时，按停止收尾，不再请他授权。
 func TestStoppedRunDoesNotAskForAuthorization(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
@@ -294,9 +308,9 @@ func TestStoppedRunDoesNotAskForAuthorization(t *testing.T) {
 	m := &scripted{turn: func(int, Request) Message {
 		return Message{Role: RoleAssistant, StopReason: StopToolUse, Content: Content{block("1", "locked")}}
 	}}
-	res := Run(ctx, RunOptions{Model: m, Tools: []*Tool{locked}, OnUnauthorized: func([]*UnauthorizedError) string {
+	res := Run(ctx, RunOptions{Model: m, Tools: []*Tool{locked}, OnUnauthorized: func([]*UnauthorizedError) (string, error) {
 		t.Error("asked")
-		return ""
+		return "", nil
 	}})
 	if !res.Aborted || len(res.Unauthorized) != 0 {
 		t.Fatalf("%+v", res)

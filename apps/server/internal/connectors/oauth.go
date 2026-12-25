@@ -267,7 +267,10 @@ func tokenRequest(ctx context.Context, cfg *oauthConfig, clientSecret string, fo
 		if t.ErrorDescription != "" {
 			why += "：" + t.ErrorDescription
 		}
-		return nil, fmt.Errorf("token: %s: %w", why, tokens.ErrRefused)
+		if tokens.Refused(res.StatusCode, t.Error) {
+			return nil, fmt.Errorf("token: %s: %w", why, tokens.ErrRefused)
+		}
+		return nil, fmt.Errorf("token: %s", why)
 	}
 	if t.AccessToken == "" {
 		return nil, fmt.Errorf("token: HTTP %d", res.StatusCode)
@@ -400,7 +403,7 @@ type grant struct {
 
 func (g grant) Lock(ctx context.Context, q *query.Queries) (tokens.Row, error) {
 	r, err := q.LockConnectorToken(ctx, query.LockConnectorTokenParams{ConnectorID: g.c.ID, UserID: g.userID})
-	return tokens.Row{Access: r.AccessToken, Refresh: r.RefreshToken, ExpiresAt: r.ExpiresAt}, err
+	return tokens.Row{Access: r.AccessToken, Refresh: r.RefreshToken, ExpiresAt: r.ExpiresAt, Scope: r.Scope}, err
 }
 
 func (g grant) Refresh(ctx context.Context, refreshToken string) (*tokens.Issued, error) {

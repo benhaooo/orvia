@@ -140,7 +140,7 @@ func (q *Queries) KnownNames(ctx context.Context, arg KnownNamesParams) ([]Known
 }
 
 const lockFeishuToken = `-- name: LockFeishuToken :one
-select access_token, refresh_token, expires_at, refresh_expires_at from feishu_tokens where user_id = $1 for update
+select access_token, refresh_token, expires_at, refresh_expires_at, scope from feishu_tokens where user_id = $1 for update
 `
 
 type LockFeishuTokenRow struct {
@@ -148,6 +148,7 @@ type LockFeishuTokenRow struct {
 	RefreshToken     *string    `json:"refreshToken"`
 	ExpiresAt        time.Time  `json:"expiresAt"`
 	RefreshExpiresAt *time.Time `json:"refreshExpiresAt"`
+	Scope            string     `json:"scope"`
 }
 
 func (q *Queries) LockFeishuToken(ctx context.Context, userID string) (LockFeishuTokenRow, error) {
@@ -158,6 +159,7 @@ func (q *Queries) LockFeishuToken(ctx context.Context, userID string) (LockFeish
 		&i.RefreshToken,
 		&i.ExpiresAt,
 		&i.RefreshExpiresAt,
+		&i.Scope,
 	)
 	return i, err
 }

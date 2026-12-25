@@ -2,9 +2,11 @@
 package tokens
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,9 +19,21 @@ import (
 var (
 	// ErrUnauthorized 表示员工还没有授权，或授权已经失效，要请他本人授权。
 	ErrUnauthorized = errors.New("not authorized by the member")
-	// ErrRefused 表示授权服务器拒绝了刷新令牌。Grant.Refresh 返回它时，这份授权作废；返回其他错误（例如网络不通）时保留。
+	// ErrRefused 表示授权服务器明确说刷新令牌不能用了。Grant.Refresh 返回它时，这份授权作废；
+	// 返回其他错误时保留，例如网络不通、对方临时故障、限流，或应用配置不对。
 	ErrRefused = errors.New("refused by the authorization server")
 )
+
+// 表示刷新令牌不能用的错误码。invalid_grant 是 OAuth 标准（RFC 6749 5.2 节），另外两个是 GitHub 和 Slack 自己的。
+var refusals = map[string]bool{"invalid_grant": true, "bad_refresh_token": true, "invalid_refresh_token": true}
+
+// Refused 从授权服务器的 HTTP 状态和 OAuth 错误码（响应里的 error）判断，是不是明确拒绝了刷新令牌。
+func Refused(status int, code string) bool { return !Temporary(status) && refusals[code] }
+
+// Temporary 表示对方临时故障或限流，这时响应的内容不能说明令牌有没有效。
+func Temporary(status int) bool {
+	return status >= http.StatusInternalServerError || status == http.StatusTooManyRequests
+}
 
 // 离过期不到这么久就刷新，防止令牌在调用途中过期。
 const refreshMargin = 2 * time.Minute
@@ -46,10 +60,10 @@ type Row struct {
 }
 
 func Seal(box *crypto.Box, t *Issued) Row {
-	r := Row{Access: box.Encrypt(t.AccessToken), ExpiresAt: after(t.ExpiresIn), Scope: t.Scope}
+	r := Row{Access: box.Encrypt(t.AccessToken), ExpiresAt: after(t.ExpiresIn), RefreshExpiresAt: after(t.RefreshTokenExpiresIn), Scope: t.Scope}
 	if t.RefreshToken != "" {
 		sealed := box.Encrypt(t.RefreshToken)
-		r.Refresh, r.RefreshExpiresAt = &sealed, after(t.RefreshTokenExpiresIn)
+		r.Refresh = &sealed
 	}
 	return r
 }
@@ -102,11 +116,17 @@ func Access(ctx context.Context, pool *db.Pool, box *crypto.Box, g Grant) (strin
 		if err != nil {
 			return err
 		}
-		if fresh.RefreshToken == "" {
-			fresh.RefreshToken = old
+		next := Seal(box, fresh)
+		// 响应里没有的，表示沿用原来的。
+		if next.Refresh == nil {
+			next.Refresh = row.Refresh
 		}
+		if next.RefreshExpiresAt == nil {
+			next.RefreshExpiresAt = row.RefreshExpiresAt
+		}
+		next.Scope = cmp.Or(next.Scope, row.Scope)
 		token = fresh.AccessToken
-		return g.Save(ctx, q, Seal(box, fresh))
+		return g.Save(ctx, q, next)
 	})
 	if err != nil {
 		return "", err

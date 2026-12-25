@@ -226,7 +226,10 @@ func TestWhereTheAuthorizationLinkGoes(t *testing.T) {
 				}
 			}
 			r.conv.Kind = string(c.kind)
-			text := w.askAuthorization(t.Context(), r, c.openID, c.missing)
+			text, err := w.askAuthorization(t.Context(), r, c.openID, c.missing)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !strings.HasPrefix(text, c.starts) || !strings.HasSuffix(text, c.ends) || strings.Count(text, "[去授权]") != c.links {
 				t.Errorf("text = %s", text)
 			}
@@ -296,5 +299,42 @@ func TestLeftoverRunCancelsItsCard(t *testing.T) {
 	}
 	if ok, err := w.Confirmations.DecideFromWeb(t.Context(), r.UserID, id, "confirmed"); err != nil || ok {
 		t.Fatal(ok, err)
+	}
+}
+
+// 回归：没记下在等哪些授权时，以前只写日志，照样给出链接。结束时没有要等的，就当作都授权了，立刻接着回答，又停在同一处。
+func TestNoLinkWithoutRecordingWhatTheRunWaitsFor(t *testing.T) {
+	w, r := started(t)
+	w.Connectors = connectors.New(w.Pool, crypto.New("test"), "https://orvia.test")
+	r.conv.Kind = string(chat.KindFeishuGroup)
+	execSQL(t, w.Pool, `alter table runs add constraint reject_block check (blocked_on is null)`)
+	// 测试没有接入飞书，发卡片会先报 ErrNotConfigured；这里要在发卡片之前就停下。
+	if text, err := w.askAuthorization(t.Context(), r, "ou_1", []*agent.UnauthorizedError{wiki}); err == nil || !strings.Contains(err.Error(), "reject_block") || text != "" {
+		t.Fatalf("%q %v", text, err)
+	}
+	execSQL(t, w.Pool, `alter table runs drop constraint reject_block`)
+	execSQL(t, w.Pool, `update runs set status='aborted'`)
+	if text, err := w.askAuthorization(t.Context(), r, "ou_1", []*agent.UnauthorizedError{wiki}); err == nil || !strings.Contains(err.Error(), "affected 0 rows") || text != "" {
+		t.Fatalf("%q %v", text, err)
+	}
+}
+
+// 回归：补消息的事务没能提交时，以前仍告诉员工「会接着回答」。
+func TestRolledBackContinuationIsNotPromised(t *testing.T) {
+	w, r := started(t)
+	stopForAuthorization(t, w, r, wiki)
+	// 约束触发器推迟到提交时才执行，所以事务里的每一步都成功，只有提交失败。
+	execSQL(t, w.Pool, `create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused at commit'; end $$`)
+	execSQL(t, w.Pool, `create constraint trigger refuse after insert on user_messages deferrable initially deferred for each row execute function refuse()`)
+	e := stopFixture(t, w)
+	if e.Authorized(t.Context(), r.UserID, "wiki") {
+		t.Fatal("promised to continue")
+	}
+	if got := scalar(t, w.Pool, `select blocked_on::text || (select count(*) from user_messages where via='authorization') from runs`); got != "{wiki}0" {
+		t.Fatal(got)
+	}
+	execSQL(t, w.Pool, `drop trigger refuse on user_messages`)
+	if !e.Authorized(t.Context(), r.UserID, "wiki") {
+		t.Fatal("did not continue")
 	}
 }
