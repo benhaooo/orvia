@@ -16,7 +16,7 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 
-	"orvia/internal/actions"
+	"orvia/internal/confirmations"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
@@ -39,17 +39,17 @@ type MessageHandler interface {
 	EnqueueFeishu(ctx context.Context, m Inbound) error
 }
 
-type ActionHandler interface {
-	DecideFromFeishu(ctx context.Context, actionID, operatorOpenID string, decision actions.Status) actions.DecisionResult
+type ConfirmationHandler interface {
+	DecideFromFeishu(ctx context.Context, id, operatorOpenID string, decision confirmations.Status) confirmations.FeishuReply
 }
 
 // 通过飞书长连接接收事件（无需公网回调地址，可在客户内网运行），并将机器人消息入队执行。
 // 事件处理器必须快速返回，实际处理交由后台 worker 完成；同时会跟随应用配置变化动态建连、断开或重连。
 type Listener struct {
-	Feishu   *Service
-	Pool     *db.Pool
-	Messages MessageHandler
-	Actions  ActionHandler
+	Feishu        *Service
+	Pool          *db.Pool
+	Messages      MessageHandler
+	Confirmations ConfirmationHandler
 
 	mu     sync.Mutex
 	socket *socket
@@ -230,15 +230,15 @@ func (l *Listener) onCardAction(ctx context.Context, appID string, e *callback.C
 		resp.Toast = &callback.Toast{Type: "warning", Content: "企业换了新的飞书应用，请到网页的对话里处理"}
 		return resp
 	}
-	slog.Info("card action", "kind", kind, "action", id, "by", openID)
-	decision := actions.StatusCancelled
+	slog.Info("card action", "kind", kind, "confirmation", id, "by", openID)
+	decision := confirmations.StatusCancelled
 	if kind == "confirm" {
-		decision = actions.StatusConfirmed
+		decision = confirmations.StatusConfirmed
 	}
-	r := l.Actions.DecideFromFeishu(ctx, id, openID, decision)
+	r := l.Confirmations.DecideFromFeishu(ctx, id, openID, decision)
 	resp.Toast = &callback.Toast{Type: r.ToastType, Content: r.ToastContent}
-	if r.State != nil {
-		resp.Card = &callback.Card{Type: "raw", Data: ConfirmCardObject(ConfirmState(*r.State))}
+	if r.Card != nil {
+		resp.Card = &callback.Card{Type: "raw", Data: ConfirmCardObject(*r.Card)}
 	}
 	return resp
 }

@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -21,11 +20,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"orvia/internal/feishu"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tokens"
 	"orvia/internal/platform/tooldesc"
 )
 
@@ -33,15 +32,11 @@ type Service struct {
 	pool      *db.Pool
 	q         *query.Queries
 	box       *crypto.Box
-	feishu    *feishu.Service
 	publicURL string
-
-	mu         sync.Mutex
-	cardSentAt map[string]time.Time
 }
 
-func New(pool *db.Pool, box *crypto.Box, fs *feishu.Service, publicURL string) *Service {
-	return &Service{pool: pool, q: query.New(pool), box: box, feishu: fs, publicURL: publicURL, cardSentAt: map[string]time.Time{}}
+func New(pool *db.Pool, box *crypto.Box, publicURL string) *Service {
+	return &Service{pool: pool, q: query.New(pool), box: box, publicURL: publicURL}
 }
 
 type credential struct {
@@ -611,7 +606,7 @@ func (s *Service) check(ctx context.Context, c *query.Connector, p Person, byPer
 		}
 	}
 	if c.Auth == AuthUserOAuth {
-		if _, err := s.accessToken(ctx, c, p.UserID); errors.Is(err, ErrNeedsAuthorization) {
+		if _, err := s.accessToken(ctx, c, p.UserID); errors.Is(err, tokens.ErrUnauthorized) {
 			res.NeedsAuth, res.AuthURL = true, s.StartLink(c.ID, p.UserID)
 			return res, nil
 		} else if err != nil {
@@ -627,7 +622,7 @@ func (s *Service) check(ctx context.Context, c *query.Connector, p Person, byPer
 	})
 	if err != nil {
 		if c.Auth == AuthUserOAuth && (errors.Is(err, errUnauthorized) || needsAuth.Load()) {
-			_, _ = s.q.DeleteConnectorToken(ctx, query.DeleteConnectorTokenParams{ConnectorID: c.ID, UserID: p.UserID})
+			_ = (grant{s, c, p.UserID}).Delete(ctx, s.q)
 			res.NeedsAuth, res.AuthURL = true, s.StartLink(c.ID, p.UserID)
 			return res, nil
 		}
@@ -767,7 +762,7 @@ func (s *Service) headerFunc(c *query.Connector, p Person, needsAuth *atomic.Boo
 		return func(ctx context.Context) (http.Header, error) {
 			tok, err := s.accessToken(ctx, c, p.UserID)
 			if err != nil {
-				if errors.Is(err, ErrNeedsAuthorization) && needsAuth != nil {
+				if errors.Is(err, tokens.ErrUnauthorized) && needsAuth != nil {
 					needsAuth.Store(true)
 				}
 				return nil, err

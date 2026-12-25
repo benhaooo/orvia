@@ -53,10 +53,22 @@ export interface LiveOutput {
   modified: string;
 }
 
-// 对应后端 actions.Status、chat.Via 和 timeline.UserStatus。
+// 对应后端 confirmations.Status、chat.Via 和 timeline.UserStatus。
 export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
-export type Via = "web" | "feishu" | "schedule";
+/** authorization 是员工授权之后，系统替他说的「请继续」。 */
+export type Via = "web" | "feishu" | "schedule" | "authorization";
 export type UserStatus = "waiting" | "cancelled";
+
+/** 对应后端 confirmations.Item。 */
+export interface ConfirmAction {
+  callId: string;
+  title: string;
+  /** Markdown。 */
+  body: string;
+  /** 执行之后才有。 */
+  status?: "done" | "failed";
+  detail?: string;
+}
 
 /** 工具的类别，对应后端 tooldesc.Kind。连接器可以声明这里没有的取值，按普通工具显示。 */
 export type ToolKind = "search" | "read" | "send" | "write" | "run" | "schedule" | "deliver";
@@ -92,11 +104,10 @@ export type Item = { key: string; runId: string | null } & (
     }
   | {
       kind: "confirm";
-      actionId: string;
-      title: string;
-      body: string;
+      id: string;
       status: ConfirmStatus;
-      detail?: string;
+      /** 一起同意或拒绝的几项操作，至少一项。 */
+      items: ConfirmAction[];
     }
   | { kind: "files"; files: DeliveredFile[] }
   | { kind: "notice"; level: "info" | "error"; text: string }

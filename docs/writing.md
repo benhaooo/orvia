@@ -63,6 +63,7 @@
 | 身份源 | 企业的 OIDC 单点登录提供方，最多一个 | `oidc_provider` | IdP |
 | 关联 | 把飞书账号或单点登录账号连到成员 | `feishu_accounts`、`oidc_accounts` | 绑定 |
 | 合并成员 | 关联时把机器人自动建的成员并入当前成员 | `signin.MergeMember` | 账号合并 |
+| 授权 | 员工允许 Orvia 用他本人的账号访问一个系统（飞书或连接器），得到令牌 | `agent.UnauthorizedError`、`runs.blocked_on` | 登录、关联（指授权时） |
 | 令牌 | OAuth 访问令牌和刷新令牌 | `feishu_tokens`、`connector_tokens` | token（中文句中） |
 | 密钥 | 模型 API key、应用 secret | `model_services.credential`、`feishu_app.secret` | — |
 | 凭据 | 令牌、密钥、密码的统称 | `crypto.Box` 加密字段 | 凭证 |
@@ -105,7 +106,7 @@
 | 通用工具 | Orvia 自带、不依赖其他系统的工具 | `tools.General` | 内置工具 |
 | 飞书工具 | Orvia 自带、用员工关联的飞书账号或机器人访问飞书的工具 | `tools.Feishu`、`tool_settings` | 工具包 |
 | 连接器 | 管理员接入的 MCP 服务 | `connectors` | 插件、集成 |
-| 确认 | 有副作用工具执行前请发起人同意 | `pending_actions` | 审批 |
+| 确认 | 有副作用工具执行前请发起人同意；模型同时要做的几件事合成一张确认卡片，一起同意或拒绝 | `confirmations` | 审批 |
 | 技能 | 带 `SKILL.md` 的文件夹（Agent Skills 格式） | `skills` | — |
 | 名片 | 技能的中文介绍 | `skills.profile` | 画像 |
 | 电脑 | 智能体使用沙箱的能力（产品文字） | `agents.computer_enabled` | — |

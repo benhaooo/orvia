@@ -31,20 +31,20 @@ func TestSubscribeKeyGetsOnlyItsPayloadAndResync(t *testing.T) {
 func TestUnsubscribeDropsEmptiedKeys(t *testing.T) {
 	h := newTestHub()
 	calls := 0
-	off1 := h.SubscribeKey(Action, "a1", func(string) { calls++ })
-	off2 := h.SubscribeKey(Action, "a1", func(string) { calls++ })
+	off1 := h.SubscribeKey(Confirmation, "a1", func(string) { calls++ })
+	off2 := h.SubscribeKey(Confirmation, "a1", func(string) { calls++ })
 
 	off1()
-	h.deliver(Action, "a1")
+	h.deliver(Confirmation, "a1")
 	if calls != 1 {
 		t.Fatalf("calls = %d after one unsubscribe, want 1", calls)
 	}
 	off2()
-	h.deliver(Action, "a1")
+	h.deliver(Confirmation, "a1")
 	if calls != 1 {
 		t.Errorf("calls = %d after both unsubscribed, want 1", calls)
 	}
-	if n := len(h.subs[Action]); n != 0 {
+	if n := len(h.subs[Confirmation]); n != 0 {
 		t.Errorf("%d keys left for the channel, want 0", n)
 	}
 }

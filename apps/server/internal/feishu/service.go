@@ -58,7 +58,8 @@ type appState struct {
 	chats         cached[[]Chat]
 	members       map[string]cached[map[string]bool]
 	contactDenied time.Time
-	cardSentAt    map[string]time.Time
+	// 授权卡片上次发出的时间：员工的 open_id 和要授权的系统 → 时间。
+	authCardSent map[string]time.Time
 }
 
 type cached[T any] struct {
@@ -124,7 +125,7 @@ func (s *Service) reload(ctx context.Context) error {
 	if app != nil {
 		next = &appState{
 			app: *app, client: NewClient(app.AppID, app.AppSecret, app.Edition),
-			members: map[string]cached[map[string]bool]{}, cardSentAt: map[string]time.Time{},
+			members: map[string]cached[map[string]bool]{}, authCardSent: map[string]time.Time{},
 		}
 	}
 	s.mu.Lock()

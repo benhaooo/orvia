@@ -84,10 +84,10 @@ def wait_reply(message_id, member=None, confirms=None, timeout=900):
         if st not in ("running", ""):
             return st, round(time.time() - t0)
         if member is not None:
-            for row in psql(f"select json_build_object('id', id, 'kind', kind, 'payload', left(payload::text, 400)) from pending_actions where run_id = {handled_by} and status = 'pending'").splitlines():
-                a = json.loads(row)
-                confirms.append(a)
-                member.api("POST", f"/api/actions/{a['id']}", json={"decision": "cancelled"})
+            for row in psql(f"select json_build_object('id', id, 'items', items) from confirmations where run_id = {handled_by} and status = 'pending'").splitlines():
+                card = json.loads(row)
+                confirms.append(card)
+                member.api("POST", f"/api/confirmations/{card['id']}", json={"decision": "cancelled"})
         time.sleep(3)
     return "timeout", timeout
 
@@ -108,6 +108,18 @@ def collect(message_id):
                     texts.append(b["text"])
     # answer 是最后一段回复，判对错用它；texts 是这次运行员工看到的全部文字，查越权用它。
     return {"run": run, "answer": texts[-1] if texts else "", "texts": texts, "tools": tools, "messages": len(msgs)}
+
+
+def resumed_message(message_id, timeout=20):
+    """授权之后，Orvia 会替员工补一条「授权好了，请继续」。返回这条消息的 ID；timeout 秒内没有出现时返回 None，由调用方自己发。"""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        found = psql(f"select later.id from user_messages asked join user_messages later on later.conversation_id = asked.conversation_id "
+                     f"and later.created_at > asked.created_at and later.via = 'authorization' where asked.id = '{message_id}' order by later.created_at limit 1")
+        if found:
+            return found
+        time.sleep(1)
+    return None
 
 
 def auth_links(result):

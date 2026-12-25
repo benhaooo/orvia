@@ -9,11 +9,11 @@ import (
 	"orvia/internal/platform/tooldesc"
 )
 
-func TestToolContextAndProviderPayloads(t *testing.T) {
-	tool := &Tool{Name: "echo", Execute: func(ctx context.Context, _ json.RawMessage) (Result, error) { return Text(ToolCallID(ctx), nil) }}
+func TestProviderPayloads(t *testing.T) {
+	tool := &Tool{Name: "echo", Execute: func(context.Context, json.RawMessage) (Result, error) { return Text("ok", nil) }}
 	msg := Message{Role: RoleAssistant, Content: Content{{Type: "toolCall", ID: "call-1", Name: "echo", Meta: ToolMeta{Label: "private-label"}, Arguments: map[string]any{}}}}
-	results := execute(t.Context(), msg.Content, map[string]*Tool{"echo": tool}, func(Event) {})
-	if results[0].Text() != "call-1" {
+	results, _ := execute(t.Context(), msg.Content, map[string]*Tool{"echo": tool}, func(Event) {}, nil)
+	if results[0].ToolCallID != "call-1" {
 		t.Fatal(results)
 	}
 	msgs := []Message{UserMessage("hello"), msg, results[0]}

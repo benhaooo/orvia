@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"math"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/chat"
+	"orvia/internal/confirmations"
 	"orvia/internal/files"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/timeline"
@@ -18,7 +18,7 @@ type record struct {
 	// 交给它的员工消息。
 	asked    []query.UserMessage
 	messages []query.TimelineMessagesRow
-	cards    []query.TimelineActionsRow
+	cards    []query.TimelineConfirmationsRow
 	files    []files.File
 }
 
@@ -63,20 +63,11 @@ func (r *record) items() ([]timeline.Item, error) {
 	}
 
 	for _, row := range r.cards {
-		c := actions.ConfirmState{ActionID: row.ID, Status: actions.Status(row.Status)}
-		var shown actions.Shown
-		if err := json.Unmarshal(row.Shown, &shown); err != nil {
+		c, err := confirmations.CardOf(row.ID, row.Status, row.Items)
+		if err != nil {
 			return nil, err
 		}
-		c.Title, c.Body = shown.Title, shown.Body
-		if row.Detail != nil {
-			c.Detail = *row.Detail
-		}
-		callID := ""
-		if row.ToolCallID != nil {
-			callID = *row.ToolCallID
-		}
-		out = timeline.AnchorConfirm(out, callID, timeline.NewConfirm(id, c))
+		out = timeline.AnchorConfirm(out, row.AfterCallID, timeline.NewConfirm(id, c))
 	}
 	if len(r.files) > 0 {
 		out = append(out, timeline.NewFiles(id, r.files))

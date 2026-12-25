@@ -1,7 +1,7 @@
 """以员工身份经统一登录进 Orvia，向部门智能体提真实问题，记录回答和工具调用，用来发现 Orvia 的不足。
 
 uv run --with requests python seed/scenarios.py [场景编号...]
-结果写到 out/scenarios/<编号>.json。员工第一次用到「本人授权」的连接器时，脚本替他走一遍授权，然后重问。
+结果写到 out/scenarios/<编号>.json。员工第一次用到「本人授权」的连接器时，脚本替他走一遍授权，Orvia 随后自动接着回答；没有接上时，脚本替他说一句「授权好了」。
 """
 
 import json
@@ -9,7 +9,7 @@ import sys
 from datetime import datetime
 
 from common import OUT
-from orvia_client import Member, auth_links, collect, wait_reply
+from orvia_client import Member, auth_links, collect, resumed_message, wait_reply
 from people import who
 
 RES = OUT / "scenarios"
@@ -51,8 +51,12 @@ def run(key):
     agents = {a["name"]: a for a in m.api("GET", "/api/agents")}
     conv = m.api("POST", "/api/conversations", json={"agentId": agents[agent_name]["id"]})
     tries = []
-    for attempt in range(3):
-        message = m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": question})["messageId"]
+
+    def say(text):
+        return m.api("POST", f"/api/conversations/{conv['id']}/messages", json={"text": text})["messageId"]
+
+    message = say(question)
+    for left in (2, 1, 0):
         confirms = []
         status, secs = wait_reply(message, m, confirms)
         res = collect(message)
@@ -62,7 +66,8 @@ def run(key):
         if not links:
             break
         res["authorized"] = [m.authorize(u) for u in links]
-        question = "授权好了，请继续回答刚才的问题。"
+        if left:
+            message = resumed_message(message) or say("授权好了，请继续回答刚才的问题。")
     out["tries"] = tries
     (RES / f"{key}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
     last = tries[-1]

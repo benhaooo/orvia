@@ -33,9 +33,6 @@ func MergeMember(ctx context.Context, q *query.Queries, fromID, toID string) err
 			return q.MoveUserMessages(ctx, query.MoveUserMessagesParams{FromID: fromID, ToID: toID})
 		},
 		func() error { return q.MoveMessages(ctx, query.MoveMessagesParams{FromID: &fromID, ToID: &toID}) },
-		func() error {
-			return q.MovePendingActions(ctx, query.MovePendingActionsParams{FromID: fromID, ToID: toID})
-		},
 		func() error { return q.MoveAuditLogs(ctx, query.MoveAuditLogsParams{FromID: &fromID, ToID: &toID}) },
 		func() error {
 			return q.MoveScheduledTasks(ctx, query.MoveScheduledTasksParams{FromID: fromID, ToID: toID})

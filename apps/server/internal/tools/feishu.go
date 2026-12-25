@@ -11,11 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
-	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/clock"
+	"orvia/internal/platform/tokens"
 	"orvia/internal/platform/tooldesc"
 )
 
@@ -51,45 +50,22 @@ func currentTime(_ *Context, _ *Deps) *agent.Tool {
 	}
 }
 
-// asUser 使用员工本人令牌执行 fn；若无可用令牌或已失效，则私聊发送授权卡片并返回明确错误提示，避免模型自行编造结果。
+// asUser 用员工本人的身份执行 fn。
 func asUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token string) (T, error)) (T, error) {
-	var zero T
+	var out T
 	if c.FeishuOpenID == "" || c.UserID == "" {
-		return zero, noFeishu(c, d)
+		return out, noFeishu(c, d)
 	}
-	ask := func(why string) (T, error) {
-		sent, err := d.Auth.SendCard(ctx, c.UserID, c.FeishuOpenID)
-		if err != nil {
-			return zero, fmt.Errorf("%s。给他发授权卡片失败：%w。请告诉用户需要先授权机器人使用他的飞书身份。不要编造结果。", why, err)
+	err := d.Auth.AsUser(ctx, c.UserID, func(token string) (err error) {
+		out, err = fn(token)
+		return err
+	})
+	if errors.Is(err, tokens.ErrUnauthorized) {
+		missing := &agent.UnauthorizedError{Target: feishu.AuthTarget, System: feishuName}
+		if errors.Is(err, feishu.ErrScopeMissing) {
+			missing.Hint = "如果授权之后还是不行，请管理员到飞书开放平台开通这项权限。"
 		}
-		var where string
-		switch c.Kind {
-		case chat.KindFeishuGroup:
-			where = "已经私聊发给他一张授权卡片"
-		case chat.KindWeb:
-			where = "已经在飞书里私聊发给他一张授权卡片（也可以在网页的个人页面 " + d.Auth.ProfileURL() + " 重新关联飞书）"
-		default:
-			where = "已经发给他一张授权卡片"
-		}
-		if !sent {
-			where = "授权卡片刚发过"
-		}
-		return zero, fmt.Errorf("%s。%s。请告诉用户：点卡片里的「去授权」完成授权后，再问一次就可以了。不要编造结果。", why, where)
-	}
-	token, err := d.Auth.AccessToken(ctx, c.UserID)
-	if errors.Is(err, feishu.ErrNeedsAuthorization) {
-		return ask("用户还没有授权机器人使用他的飞书身份")
-	}
-	if err != nil {
-		return zero, err
-	}
-	out, err := fn(token)
-	if code := feishu.Code(err); feishu.UserTokenUnusable[code] {
-		if code == feishu.CodeScopeMissing {
-			return ask("用户的授权里缺少这项权限，需要补授权一次（如果补授权后还是不行，是管理员还没在飞书开放平台开通这项用户身份权限）")
-		}
-		_ = d.Auth.Forget(ctx, c.UserID, false)
-		return ask("用户的授权已失效，需要重新授权")
+		return out, missing
 	}
 	return out, err
 }
@@ -343,19 +319,18 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 			"name": agent.StringProp("Group name, or the person's name"),
 			"text": agent.StringProp("Message text, written in full (the user will see it before it is sent)"),
 		}, "to", "name", "text"),
-		Sequential: true,
-		Execute: run(func(ctx context.Context, p struct {
+		Prepare: run(func(ctx context.Context, p struct {
 			To   string `json:"to"`
 			Name string `json:"name"`
 			Text string `json:"text"`
 		},
-		) (agent.Result, error) {
+		) (*agent.Proposal, error) {
 			if c.UserID == "" {
-				return agent.Result{}, noFeishu(c, d)
+				return nil, noFeishu(c, d)
 			}
 			cl, err := client(c, d)
 			if err != nil {
-				return agent.Result{}, err
+				return nil, err
 			}
 			var toType, toID, label string
 			if p.To == "group" {
@@ -364,7 +339,7 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					Name   string `json:"name"`
 				}]
 				if err := cl.Do(ctx, feishu.Call{Method: http.MethodGet, Path: "/open-apis/im/v1/chats", Query: url.Values{"page_size": {"100"}}}, &res); err != nil {
-					return agent.Result{}, err
+					return nil, err
 				}
 				var exact, partial []struct{ id, name string }
 				for _, ch := range res.Data.Items {
@@ -382,14 +357,14 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					hits = partial
 				}
 				if len(hits) == 0 {
-					return agent.Result{}, fmt.Errorf("机器人不在名字包含「%s」的群里。需要先把机器人拉进那个群。", p.Name)
+					return nil, fmt.Errorf("机器人不在名字包含「%s」的群里。需要先把机器人拉进那个群。", p.Name)
 				}
 				if len(hits) > 1 {
 					names := make([]string, len(hits))
 					for i, h := range hits {
 						names[i] = "「" + h.name + "」"
 					}
-					return agent.Result{}, fmt.Errorf("有多个群匹配「%s」：%s。请让用户说清楚是哪一个。", p.Name, strings.Join(names, "、"))
+					return nil, fmt.Errorf("有多个群匹配「%s」：%s。请让用户说清楚是哪一个。", p.Name, strings.Join(names, "、"))
 				}
 				toType, toID, label = "chat_id", hits[0].id, "群「"+hits[0].name+"」"
 			} else {
@@ -410,7 +385,7 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					return res.Data.Users, err
 				})
 				if err != nil {
-					return agent.Result{}, err
+					return nil, err
 				}
 				var hits []person
 				for _, u := range people {
@@ -422,45 +397,34 @@ func sendMessage(c *Context, d *Deps) *agent.Tool {
 					hits = people
 				}
 				if len(hits) == 0 {
-					return agent.Result{}, fmt.Errorf("企业通讯录里没找到「%s」。机器人只能给本企业的同事发消息，外部联系人和飞书好友发不了；也可能是名字写得不完全一样。", p.Name)
+					return nil, fmt.Errorf("企业通讯录里没找到「%s」。机器人只能给本企业的同事发消息，外部联系人和飞书好友发不了；也可能是名字写得不完全一样。", p.Name)
 				}
 				if len(hits) > 1 {
 					names := make([]string, len(hits))
 					for i, h := range hits {
 						names[i] = h.Name
 					}
-					return agent.Result{}, fmt.Errorf("找到多个人：%s。请让用户说清楚是哪一个。", strings.Join(names, "、"))
+					return nil, fmt.Errorf("找到多个人：%s。请让用户说清楚是哪一个。", strings.Join(names, "、"))
 				}
 				toType, toID, label = "open_id", hits[0].OpenID, hits[0].Name
 			}
 
 			text := p.Text + "\n\n—— " + c.UserName + " 通过机器人发送"
-			act, decision, err := d.Actions.Request(ctx, actionsRequest(c, "send_message",
-				map[string]any{"to": map[string]string{"type": toType, "id": toID, "label": label}, "text": text},
-				"发送消息", "**发给**："+label+"\n\n**内容**：\n"+quote(text)))
-			if err != nil {
-				return agent.Result{}, err
-			}
-			switch decision {
-			case actions.StatusCancelled:
-				return agent.Text("用户取消了，消息没有发送。", map[string]any{"decision": decision})
-			case actions.StatusExpired:
-				return agent.Text("用户 10 分钟内没有确认，消息没有发送。", map[string]any{"decision": decision})
-			case actions.StatusConfirmed:
-			default:
-				return agent.Text("确认状态已变更，请重新发起操作。", map[string]any{"decision": decision})
-			}
-			messageID, err := d.Feishu.SendText(context.WithoutCancel(ctx), toType, toID, text)
-			if err != nil {
-				why := err.Error()
-				if feishu.Code(err) == 230002 {
-					why = "机器人不在这个群里"
-				}
-				act.Finish(context.WithoutCancel(ctx), actions.StatusFailed, why)
-				return agent.Result{}, fmt.Errorf("发送失败：%s", why)
-			}
-			act.Finish(context.WithoutCancel(ctx), actions.StatusDone, "已发给"+label)
-			return agent.Text("用户确认后已发送给"+label+"。", map[string]any{"decision": decision, "messageId": messageID})
+			return &agent.Proposal{
+				Title: "发送消息", Body: "**发给**：" + label + "\n\n**内容**：\n" + quote(text),
+				Run: func(ctx context.Context) (agent.Result, string, error) {
+					// 发出去就收不回来，发到一半不随停止取消。
+					messageID, err := d.Feishu.SendText(context.WithoutCancel(ctx), toType, toID, text)
+					if err != nil {
+						why := err.Error()
+						if feishu.Code(err) == 230002 {
+							why = "机器人不在这个群里"
+						}
+						return agent.Result{}, why, fmt.Errorf("发送失败：%s", why)
+					}
+					return agent.Result{Text: "已发送给" + label + "。", Details: map[string]any{"messageId": messageID}}, "已发给" + label, nil
+				},
+			}, nil
 		}),
 	}
 }

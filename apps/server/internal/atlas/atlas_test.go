@@ -20,7 +20,7 @@ func TestResources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := New(pool, admin.New(pool, connectors.New(pool, nil, nil, ""), nil))
+	s := New(pool, admin.New(pool, connectors.New(pool, nil, ""), nil))
 	picture := func() (*Picture, map[string]Resource) {
 		t.Helper()
 		p, err := s.Picture(ctx, 7)

@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -14,6 +15,8 @@ type Handlers struct {
 	Connectors *Service
 	Sessions   *auth.Sessions
 	Feishu     *feishu.Service
+	// 员工授权一个连接器之后调用，见 runs.Enqueuer.Authorized。
+	Authorized func(ctx context.Context, userID, target string) (resumed bool)
 }
 
 func (h *Handlers) Register(mux *http.ServeMux) {
@@ -190,13 +193,13 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 		h.page(w, http.StatusInternalServerError, "error", "出错了", "请稍后重试。")
 		return
 	}
-	name, err := h.Connectors.CompleteAuthorization(r.Context(), me, code, state)
+	c, err := h.Connectors.CompleteAuthorization(r.Context(), me, code, state)
 	if err != nil {
 		slog.Warn("connector oauth callback", "err", err)
 		h.page(w, http.StatusBadRequest, "error", "授权失败", err.Error())
 		return
 	}
-	h.page(w, http.StatusOK, "success", "授权成功", "已授权「"+name+"」。可以回到对话里继续了，这个页面可以关掉。")
+	h.page(w, http.StatusOK, "success", "授权成功", feishu.AuthorizedText(c.Name, h.Authorized(r.Context(), me.ID, c.ID)))
 }
 
 func (h *Handlers) page(w http.ResponseWriter, status int, kind, title, text string) {

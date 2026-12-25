@@ -195,6 +195,26 @@ func (q *Queries) HasSpokenIn(ctx context.Context, arg HasSpokenInParams) (bool,
 	return exists, err
 }
 
+const interruptedQuestion = `-- name: InterruptedQuestion :one
+select m.feishu_message_id::text from user_messages m join runs r on r.id = m.run_id
+where m.conversation_id = $1 and m.user_id = $2 and m.run_id <> $3 and m.feishu_message_id is not null
+order by r.started_at desc, m.after_seq, m.created_at, m.id limit 1
+`
+
+type InterruptedQuestionParams struct {
+	ConversationID string  `json:"conversationId"`
+	UserID         string  `json:"userId"`
+	RunID          *string `json:"runId"`
+}
+
+// 一名成员在会话里上一次从飞书提问时，机器人回复的那条消息，不算 run 自己的。
+func (q *Queries) InterruptedQuestion(ctx context.Context, arg InterruptedQuestionParams) (string, error) {
+	row := q.db.QueryRow(ctx, interruptedQuestion, arg.ConversationID, arg.UserID, arg.RunID)
+	var m_feishu_message_id string
+	err := row.Scan(&m_feishu_message_id)
+	return m_feishu_message_id, err
+}
+
 const messagesOfRuns = `-- name: MessagesOfRuns :many
 select id, conversation_id, user_id, user_name, text, via, feishu_message_id, attachments, ui, status, run_id, after_seq, created_at from user_messages where run_id = any($1::uuid[]) order by after_seq, created_at, id
 `

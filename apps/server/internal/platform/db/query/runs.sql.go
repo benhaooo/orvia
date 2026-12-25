@@ -29,6 +29,108 @@ func (q *Queries) AdvanceImagePrunedBefore(ctx context.Context, arg AdvanceImage
 	return result.RowsAffected(), nil
 }
 
+const blockRun = `-- name: BlockRun :execrows
+update runs set blocked_on = $1::text[] where id = $2 and status = 'running'
+`
+
+type BlockRunParams struct {
+	Targets []string `json:"targets"`
+	ID      string   `json:"id"`
+}
+
+// 在告诉员工要授权之前写入：他可能在 run 结束之前就授权好了。
+func (q *Queries) BlockRun(ctx context.Context, arg BlockRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, blockRun, arg.Targets, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const blockedRuns = `-- name: BlockedRuns :many
+select id, conversation_id from runs
+where user_id = $1 and $2::text = any(blocked_on) and coalesce(finished_at, now()) > now() - interval '30 minutes'
+order by started_at
+`
+
+type BlockedRunsParams struct {
+	UserID string `json:"userId"`
+	Target string `json:"target"`
+}
+
+type BlockedRunsRow struct {
+	ID             string `json:"id"`
+	ConversationID string `json:"conversationId"`
+}
+
+// 等成员授权 target 的 run。停下超过 30 分钟的不再接着回答。
+func (q *Queries) BlockedRuns(ctx context.Context, arg BlockedRunsParams) ([]BlockedRunsRow, error) {
+	rows, err := q.db.Query(ctx, blockedRuns, arg.UserID, arg.Target)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BlockedRunsRow{}
+	for rows.Next() {
+		var i BlockedRunsRow
+		if err := rows.Scan(&i.ID, &i.ConversationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const cancelConfirmations = `-- name: CancelConfirmations :many
+update confirmations set status = 'cancelled', decided_at = now() where run_id = $1 and status = 'pending' returning id, status, items
+`
+
+type CancelConfirmationsRow struct {
+	ID     string          `json:"id"`
+	Status string          `json:"status"`
+	Items  json.RawMessage `json:"items"`
+}
+
+func (q *Queries) CancelConfirmations(ctx context.Context, runID string) ([]CancelConfirmationsRow, error) {
+	rows, err := q.db.Query(ctx, cancelConfirmations, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CancelConfirmationsRow{}
+	for rows.Next() {
+		var i CancelConfirmationsRow
+		if err := rows.Scan(&i.ID, &i.Status, &i.Items); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const confirmation = `-- name: Confirmation :one
+select c.status, c.items, r.user_id from confirmations c join runs r on r.id = c.run_id where c.id = $1
+`
+
+type ConfirmationRow struct {
+	Status string          `json:"status"`
+	Items  json.RawMessage `json:"items"`
+	UserID string          `json:"userId"`
+}
+
+func (q *Queries) Confirmation(ctx context.Context, id string) (ConfirmationRow, error) {
+	row := q.db.QueryRow(ctx, confirmation, id)
+	var i ConfirmationRow
+	err := row.Scan(&i.Status, &i.Items, &i.UserID)
+	return i, err
+}
+
 const conversationMessagesFrom = `-- name: ConversationMessagesFrom :many
 select seq, data from messages where conversation_id = $1 and seq >= $2::int order by seq
 `
@@ -63,42 +165,34 @@ func (q *Queries) ConversationMessagesFrom(ctx context.Context, arg Conversation
 	return items, nil
 }
 
-const createPendingAction = `-- name: CreatePendingAction :one
-insert into pending_actions (run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5) returning id
+const createConfirmation = `-- name: CreateConfirmation :one
+insert into confirmations (run_id, after_call_id, items) values ($1, $2, $3) returning id
 `
 
-type CreatePendingActionParams struct {
-	RunID      *string         `json:"runId"`
-	UserID     string          `json:"userId"`
-	Kind       string          `json:"kind"`
-	Payload    json.RawMessage `json:"payload"`
-	ToolCallID *string         `json:"toolCallId"`
+type CreateConfirmationParams struct {
+	RunID       string          `json:"runId"`
+	AfterCallID string          `json:"afterCallId"`
+	Items       json.RawMessage `json:"items"`
 }
 
-func (q *Queries) CreatePendingAction(ctx context.Context, arg CreatePendingActionParams) (string, error) {
-	row := q.db.QueryRow(ctx, createPendingAction,
-		arg.RunID,
-		arg.UserID,
-		arg.Kind,
-		arg.Payload,
-		arg.ToolCallID,
-	)
+func (q *Queries) CreateConfirmation(ctx context.Context, arg CreateConfirmationParams) (string, error) {
+	row := q.db.QueryRow(ctx, createConfirmation, arg.RunID, arg.AfterCallID, arg.Items)
 	var id string
 	err := row.Scan(&id)
 	return id, err
 }
 
-const decidePendingAction = `-- name: DecidePendingAction :execrows
-update pending_actions set status = $2, decided_at = now() where id = $1 and status = 'pending'
+const decideConfirmation = `-- name: DecideConfirmation :execrows
+update confirmations set status = $2, decided_at = now() where id = $1 and status = 'pending'
 `
 
-type DecidePendingActionParams struct {
+type DecideConfirmationParams struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
 }
 
-func (q *Queries) DecidePendingAction(ctx context.Context, arg DecidePendingActionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, decidePendingAction, arg.ID, arg.Status)
+func (q *Queries) DecideConfirmation(ctx context.Context, arg DecideConfirmationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, decideConfirmation, arg.ID, arg.Status)
 	if err != nil {
 		return 0, err
 	}
@@ -106,7 +200,7 @@ func (q *Queries) DecidePendingAction(ctx context.Context, arg DecidePendingActi
 }
 
 const failRun = `-- name: FailRun :one
-update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, usage, started_at, finished_at
+update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, blocked_on, usage, started_at, finished_at
 `
 
 type FailRunParams struct {
@@ -127,6 +221,7 @@ func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) (Run, error) {
 		&i.Error,
 		&i.UserError,
 		&i.DeliveryError,
+		&i.BlockedOn,
 		&i.Usage,
 		&i.StartedAt,
 		&i.FinishedAt,
@@ -135,7 +230,7 @@ func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) (Run, error) {
 }
 
 const finishRun = `-- name: FinishRun :one
-update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, usage, started_at, finished_at
+update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, blocked_on, usage, started_at, finished_at
 `
 
 type FinishRunParams struct {
@@ -164,6 +259,7 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (Run, erro
 		&i.Error,
 		&i.UserError,
 		&i.DeliveryError,
+		&i.BlockedOn,
 		&i.Usage,
 		&i.StartedAt,
 		&i.FinishedAt,
@@ -272,25 +368,29 @@ func (q *Queries) LockConversation(ctx context.Context, id string) (Conversation
 	return i, err
 }
 
-const pendingAction = `-- name: PendingAction :one
-select user_id, status, payload from pending_actions where id = $1
+const readyToResume = `-- name: ReadyToResume :one
+select r.conversation_id, r.user_id from runs r join conversations c on c.id = r.conversation_id
+where r.id = $1 and r.blocked_on is null and r.status = 'succeeded'
+  and c.kind <> 'scheduled' and c.deleted_at is null
+  and not exists (select 1 from runs later where later.conversation_id = r.conversation_id and later.started_at > r.started_at)
+  and not exists (select 1 from user_messages m where m.conversation_id = r.conversation_id and m.status = 'pending')
 `
 
-type PendingActionRow struct {
-	UserID  string          `json:"userId"`
-	Status  string          `json:"status"`
-	Payload json.RawMessage `json:"payload"`
+type ReadyToResumeRow struct {
+	ConversationID string `json:"conversationId"`
+	UserID         string `json:"userId"`
 }
 
-func (q *Queries) PendingAction(ctx context.Context, id string) (PendingActionRow, error) {
-	row := q.db.QueryRow(ctx, pendingAction, id)
-	var i PendingActionRow
-	err := row.Scan(&i.UserID, &i.Status, &i.Payload)
+// 等授权的 run 能不能接着回答：已经结束，也都授权了，之后会话里没有别的 run 和等待的消息。定时任务不接着回答，员工可以再运行一次。
+func (q *Queries) ReadyToResume(ctx context.Context, id string) (ReadyToResumeRow, error) {
+	row := q.db.QueryRow(ctx, readyToResume, id)
+	var i ReadyToResumeRow
+	err := row.Scan(&i.ConversationID, &i.UserID)
 	return i, err
 }
 
 const runningRun = `-- name: RunningRun :one
-select id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, usage, started_at, finished_at from runs where conversation_id = $1 and status = 'running'
+select id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, blocked_on, usage, started_at, finished_at from runs where conversation_id = $1 and status = 'running'
 `
 
 func (q *Queries) RunningRun(ctx context.Context, conversationID string) (Run, error) {
@@ -305,11 +405,30 @@ func (q *Queries) RunningRun(ctx context.Context, conversationID string) (Run, e
 		&i.Error,
 		&i.UserError,
 		&i.DeliveryError,
+		&i.BlockedOn,
 		&i.Usage,
 		&i.StartedAt,
 		&i.FinishedAt,
 	)
 	return i, err
+}
+
+const saveConfirmationResults = `-- name: SaveConfirmationResults :execrows
+update confirmations set status = $2, items = $3 where id = $1 and status = 'confirmed'
+`
+
+type SaveConfirmationResultsParams struct {
+	ID     string          `json:"id"`
+	Status string          `json:"status"`
+	Items  json.RawMessage `json:"items"`
+}
+
+func (q *Queries) SaveConfirmationResults(ctx context.Context, arg SaveConfirmationResultsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveConfirmationResults, arg.ID, arg.Status, arg.Items)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setDeliveryError = `-- name: SetDeliveryError :exec
@@ -326,26 +445,8 @@ func (q *Queries) SetDeliveryError(ctx context.Context, arg SetDeliveryErrorPara
 	return err
 }
 
-const setPendingActionStatus = `-- name: SetPendingActionStatus :execrows
-update pending_actions set status = $2, detail = $3 where id = $1 and status = 'confirmed'
-`
-
-type SetPendingActionStatusParams struct {
-	ID     string  `json:"id"`
-	Status string  `json:"status"`
-	Detail *string `json:"detail"`
-}
-
-func (q *Queries) SetPendingActionStatus(ctx context.Context, arg SetPendingActionStatusParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setPendingActionStatus, arg.ID, arg.Status, arg.Detail)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const startRun = `-- name: StartRun :one
-insert into runs (id, conversation_id, agent_id, user_id, status) values ($1, $2, $3, $4, 'running') returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, usage, started_at, finished_at
+insert into runs (id, conversation_id, agent_id, user_id, status) values ($1, $2, $3, $4, 'running') returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, blocked_on, usage, started_at, finished_at
 `
 
 type StartRunParams struct {
@@ -372,6 +473,7 @@ func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) (Run, error)
 		&i.Error,
 		&i.UserError,
 		&i.DeliveryError,
+		&i.BlockedOn,
 		&i.Usage,
 		&i.StartedAt,
 		&i.FinishedAt,
@@ -389,6 +491,23 @@ func (q *Queries) TryLockConversation(ctx context.Context, conversationID string
 	var pg_try_advisory_lock bool
 	err := row.Scan(&pg_try_advisory_lock)
 	return pg_try_advisory_lock, err
+}
+
+const unblockRun = `-- name: UnblockRun :execrows
+update runs set blocked_on = nullif(array_remove(blocked_on, $1::text), '{}') where id = $2 and $1::text = any(blocked_on)
+`
+
+type UnblockRunParams struct {
+	Target string `json:"target"`
+	ID     string `json:"id"`
+}
+
+func (q *Queries) UnblockRun(ctx context.Context, arg UnblockRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unblockRun, arg.Target, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const unfinishedConversations = `-- name: UnfinishedConversations :many

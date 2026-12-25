@@ -242,7 +242,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
       <div class="term"><b>工具</b><span class="mono">tools</span><p>智能体能做的事，如搜文档、读群聊、发消息。查东西用员工本人的权限，看不到他本来看不到的内容。</p></div>
       <div class="term"><b>连接器</b><span class="mono">connectors</span><p>通过 MCP 协议接入的公司系统。管理员选身份方式并启用工具，智能体勾选后即可调用。</p></div>
       <div class="term"><b>电脑</b><span class="mono">sandboxes · files</span><p>智能体的临时电脑（沙箱），每个会话一台。它在里面执行命令、做 PPT 和文档，交付的文件和员工的附件由 Orvia 保存。</p></div>
-      <div class="term"><b>确认</b><span class="mono">pending_actions</span><p>会影响别人或改动数据的操作（发消息、建定时任务、连接器的写操作）先弹卡片，发起人点确认后才执行。</p></div>
+      <div class="term"><b>确认</b><span class="mono">confirmations</span><p>会影响别人或改动数据的操作（发消息、建定时任务、连接器的写操作）先弹卡片，发起人点确认后才执行。同时要做几件时合成一张卡片。</p></div>
       <div class="term"><b>定时任务</b><span class="mono">scheduled_tasks</span><p>按时间表自动运行的一句话，以创建人的权限执行，结果留在网页，也可以发到飞书。</p></div>
       <div class="term"><b>角色</b><span class="mono">ROLE</span><p>同一个程序可以当接入层、worker，或者两者都当（<code>all</code>，默认）。</p></div>
     </div>
@@ -333,7 +333,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <rect class="b-soft" x="712" y="548" width="128" height="76" rx="10"/>
         <text class="t-sm" x="726" y="572">审计</text><text class="t-code" x="726" y="590">audit_logs</text><text class="t-sub" x="726" y="612">每次工具调用</text>
         <rect class="b-soft" x="854" y="548" width="128" height="76" rx="10"/>
-        <text class="t-sm" x="868" y="572">待确认</text><text class="t-code" x="868" y="590">pending_actions</text><text class="t-sub" x="868" y="612">等员工点确认</text>
+        <text class="t-sm" x="868" y="572">待确认</text><text class="t-code" x="868" y="590">confirmations</text><text class="t-sub" x="868" y="612">等员工点确认</text>
       </svg>
       <div class="note">智能体勾选的工具存在 <code>agent_tools</code>，连接器工具的那几行指向连接器，删除连接器时一并删除。网页请求 <code>/timeline</code> 时，接入层从员工消息、对话记录、确认和成品投影历史。网页按 run 加载更早的回复。接入层通过 SSE 发送快照之后的推送。</div>
     </div>
@@ -351,8 +351,8 @@ ol.steps p { color: var(--muted); font-size: 14px; }
       <li><div class="body"><div class="where"><span class="tag wk">worker</span></div><h3>取到任务，先锁住这个会话</h3><p>同一个会话里的消息依次处理，不同会话并行。拿到锁后开始一个 run，把这名员工等待的消息都交给它，先回复一张「思考中」卡片。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span></div><h3>准备上下文</h3><p>加载最新摘要起的会话历史，拼上系统提示词和固定顺序的工具列表（时间和发言人写在消息开头以命中服务商缓存）；接近上下文上限时先整理摘要再继续。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">模型</span></div><h3>调用循环开始</h3><p>模型流式输出，卡片约每秒更新一次。模型决定调用 <code>read_chat</code> 读昨天的群聊。</p></div></li>
-      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书开放平台</span></div><h3>以员工本人的身份读群聊</h3><p>用他授权过的令牌调用飞书；还没授权的话，机器人会私聊他一张授权卡片，并让模型如实说明。每次工具调用都会写进审计。</p></div></li>
-      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>发消息前先确认</h3><p>模型调用 <code>send_message</code>，worker 在群里回一张确认卡片，然后等待（最多 10 分钟）。员工点了「确认」，接入层把决定写进待确认表，worker 读到后才真正发出。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书开放平台</span></div><h3>以员工本人的身份读群聊</h3><p>用他授权过的令牌调用飞书；还没授权的话，这次回复到此为止，机器人私聊他一张授权卡片；授权后自动接着回答。每次工具调用都会写进审计。</p></div></li>
+      <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>发消息前先确认</h3><p>模型调用 <code>send_message</code>，worker 在群里回一张确认卡片，然后等待（最多 10 分钟）。员工点了「确认」，接入层把决定写进 <code>confirmations</code>，worker 读到后才真正发出。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag db">Postgres</span><span class="tag gw">网页</span></div><h3>收尾</h3><p>模型给出最终回答；run 记为成功并记下用量。worker 在同一事务登记模型交付的成品、发送结束通知并放入一个交付任务，随后释放会话。群成员再次打开会话时，网页从业务记录还原回复。</p></div></li>
       <li><div class="body"><div class="where"><span class="tag wk">worker</span><span class="tag ext">飞书</span></div><h3>交付</h3><p>交付任务在独立队列里定稿卡片、回复成品。飞书暂时不可用时，任务按退避重试，每条消息带固定的 uuid 由飞书去重，已送达的内容不会重复发送。</p></div></li>
     </ol>
@@ -380,7 +380,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/sandbox</span><span>电脑沙箱客户端、工具、把技能写进沙箱、名额控制、Office 转 PDF、清理</span></div>
           <div class="row"><span class="mono">internal/skills</span><span>技能：安装、更新、名片、推荐清单、哪些智能体能用、使用统计</span></div>
           <div class="row"><span class="mono">internal/files</span><span>文件库（附件/成品版本、上传下载、存飞书）与文件预览</span></div>
-          <div class="row"><span class="mono">internal/actions</span><span>需要确认的操作</span></div>
+          <div class="row"><span class="mono">internal/confirmations</span><span>确认卡片：展示、等员工决定、记下每一项的结果</span></div>
           <div class="row"><span class="mono">internal/tasks</span><span>定时任务：校验、调度、接口</span></div>
           <div class="row"><span class="mono">internal/conversations</span><span>会话接口；从数据库生成历史时间线，分页</span></div>
           <div class="row"><span class="mono">internal/timeline</span><span>时间线的条目、键和推送，历史和实时共用；推送的写入、通知和到期清理</span></div>
@@ -389,7 +389,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
           <div class="row"><span class="mono">internal/persona</span><span>智能体形象：角色库、校验、给新智能体分配形象</span></div>
           <div class="row"><span class="mono">internal/setup</span><span>启动时的初始化：迁移、企业设置行、全新安装时的起步智能体</span></div>
           <div class="row"><span class="mono">internal/admin · atlas · integrations</span><span>管理后台：概览、智能体、审计、成员；全景；接入（飞书的配置、工具和健康检查）</span></div>
-          <div class="row"><span class="mono">internal/platform</span><span>配置、加密、数据库和迁移、队列、通知、HTTP；工具的类别和描述约定（tooldesc）</span></div>
+          <div class="row"><span class="mono">internal/platform</span><span>配置、加密、数据库和迁移、队列、通知、HTTP；工具的类别和描述约定（tooldesc）；员工授权令牌的刷新和作废（tokens）</span></div>
           <div class="row"><span class="mono">queries/</span><span>所有 SQL，sqlc 对照表结构检查并生成代码</span></div>
         </div>
       </div>

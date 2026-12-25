@@ -44,36 +44,34 @@ func (q *Queries) PushesOfRun(ctx context.Context, arg PushesOfRunParams) ([]Pus
 	return items, nil
 }
 
-const timelineActions = `-- name: TimelineActions :many
-select id, run_id, tool_call_id, (payload->'shown')::jsonb as shown, status, detail from pending_actions
+const timelineConfirmations = `-- name: TimelineConfirmations :many
+select id, run_id, after_call_id, items, status from confirmations
 where run_id = any($1::uuid[]) order by created_at, id
 `
 
-type TimelineActionsRow struct {
-	ID         string          `json:"id"`
-	RunID      *string         `json:"runId"`
-	ToolCallID *string         `json:"toolCallId"`
-	Shown      json.RawMessage `json:"shown"`
-	Status     string          `json:"status"`
-	Detail     *string         `json:"detail"`
+type TimelineConfirmationsRow struct {
+	ID          string          `json:"id"`
+	RunID       string          `json:"runId"`
+	AfterCallID string          `json:"afterCallId"`
+	Items       json.RawMessage `json:"items"`
+	Status      string          `json:"status"`
 }
 
-func (q *Queries) TimelineActions(ctx context.Context, ids []string) ([]TimelineActionsRow, error) {
-	rows, err := q.db.Query(ctx, timelineActions, ids)
+func (q *Queries) TimelineConfirmations(ctx context.Context, ids []string) ([]TimelineConfirmationsRow, error) {
+	rows, err := q.db.Query(ctx, timelineConfirmations, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []TimelineActionsRow{}
+	items := []TimelineConfirmationsRow{}
 	for rows.Next() {
-		var i TimelineActionsRow
+		var i TimelineConfirmationsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.RunID,
-			&i.ToolCallID,
-			&i.Shown,
+			&i.AfterCallID,
+			&i.Items,
 			&i.Status,
-			&i.Detail,
 		); err != nil {
 			return nil, err
 		}
@@ -179,7 +177,7 @@ func (q *Queries) TimelineMessages(ctx context.Context, arg TimelineMessagesPara
 }
 
 const timelineRuns = `-- name: TimelineRuns :many
-select r.id, r.conversation_id, r.agent_id, r.user_id, r.status, r.error, r.user_error, r.delivery_error, r.usage, r.started_at, r.finished_at from runs r where r.conversation_id = $1
+select r.id, r.conversation_id, r.agent_id, r.user_id, r.status, r.error, r.user_error, r.delivery_error, r.blocked_on, r.usage, r.started_at, r.finished_at from runs r where r.conversation_id = $1
 and ($2::uuid is null or (r.started_at, r.id) < (
     select b.started_at, b.id from runs b where b.id = $2
     and b.conversation_id = $1
@@ -210,6 +208,7 @@ func (q *Queries) TimelineRuns(ctx context.Context, arg TimelineRunsParams) ([]R
 			&i.Error,
 			&i.UserError,
 			&i.DeliveryError,
+			&i.BlockedOn,
 			&i.Usage,
 			&i.StartedAt,
 			&i.FinishedAt,

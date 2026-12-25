@@ -85,7 +85,6 @@ func TestMergeMovesEveryReference(t *testing.T) {
 		`insert into user_messages (conversation_id, user_id, user_name, text, via) values ($conv, $from, '源', '你好', 'web')`,
 		`insert into messages (conversation_id, seq, role, user_id, data) values ($conv, 1, 'user', $from, '{}')`,
 		`insert into audit_logs (user_id, agent_id, tool, label, summary) values ($from, $agent, 't', '', '')`,
-		`insert into pending_actions (user_id, kind, payload) values ($from, 'k', '{}')`,
 		`insert into feishu_accounts values ($from, 'cli', 'ou', 'on')`,
 		`insert into feishu_tokens (user_id, access_token, expires_at) values ($from, 't', now())`,
 		`insert into oidc_accounts values ($from, 'https://id.example.com', 's')`,

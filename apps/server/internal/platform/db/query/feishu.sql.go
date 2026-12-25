@@ -10,15 +10,6 @@ import (
 	"time"
 )
 
-const deleteExpiringFeishuToken = `-- name: DeleteExpiringFeishuToken :exec
-delete from feishu_tokens where user_id = $1 and expires_at < now() + interval '5 minutes'
-`
-
-func (q *Queries) DeleteExpiringFeishuToken(ctx context.Context, userID string) error {
-	_, err := q.db.Exec(ctx, deleteExpiringFeishuToken, userID)
-	return err
-}
-
 const deleteFeishuToken = `-- name: DeleteFeishuToken :exec
 delete from feishu_tokens where user_id = $1
 `
@@ -221,32 +212,6 @@ type SaveFeishuTokenParams struct {
 
 func (q *Queries) SaveFeishuToken(ctx context.Context, arg SaveFeishuTokenParams) error {
 	_, err := q.db.Exec(ctx, saveFeishuToken,
-		arg.UserID,
-		arg.AccessToken,
-		arg.RefreshToken,
-		arg.ExpiresAt,
-		arg.RefreshExpiresAt,
-		arg.Scope,
-	)
-	return err
-}
-
-const updateFeishuToken = `-- name: UpdateFeishuToken :exec
-update feishu_tokens set access_token = $2, refresh_token = $3, expires_at = $4, refresh_expires_at = $5, scope = $6, updated_at = now()
-where user_id = $1
-`
-
-type UpdateFeishuTokenParams struct {
-	UserID           string     `json:"userId"`
-	AccessToken      string     `json:"accessToken"`
-	RefreshToken     *string    `json:"refreshToken"`
-	ExpiresAt        time.Time  `json:"expiresAt"`
-	RefreshExpiresAt *time.Time `json:"refreshExpiresAt"`
-	Scope            string     `json:"scope"`
-}
-
-func (q *Queries) UpdateFeishuToken(ctx context.Context, arg UpdateFeishuTokenParams) error {
-	_, err := q.db.Exec(ctx, updateFeishuToken,
 		arg.UserID,
 		arg.AccessToken,
 		arg.RefreshToken,

@@ -25,10 +25,6 @@ where a.open_id = any(@open_ids::text[]) and u.name <> @unknown_name::text;
 -- name: LockFeishuToken :one
 select access_token, refresh_token, expires_at, refresh_expires_at from feishu_tokens where user_id = $1 for update;
 
--- name: UpdateFeishuToken :exec
-update feishu_tokens set access_token = $2, refresh_token = $3, expires_at = $4, refresh_expires_at = $5, scope = $6, updated_at = now()
-where user_id = $1;
-
 -- name: SaveFeishuToken :exec
 insert into feishu_tokens (user_id, access_token, refresh_token, expires_at, refresh_expires_at, scope) values ($1, $2, $3, $4, $5, $6)
 on conflict (user_id) do update set
@@ -40,9 +36,6 @@ select exists (select 1 from feishu_tokens where user_id = $1)::bool;
 
 -- name: DeleteFeishuToken :exec
 delete from feishu_tokens where user_id = $1;
-
--- name: DeleteExpiringFeishuToken :exec
-delete from feishu_tokens where user_id = $1 and expires_at < now() + interval '5 minutes';
 
 -- name: WriteFeishuConnection :exec
 -- 只记当前应用的状态：换应用后，旧连接晚到的回调不能盖掉新应用的。

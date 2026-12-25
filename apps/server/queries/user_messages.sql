@@ -30,6 +30,12 @@ update user_messages set attachments = $2 where id = $1;
 -- name: MessagesOfRuns :many
 select * from user_messages where run_id = any(@run_ids::uuid[]) order by after_seq, created_at, id;
 
+-- name: InterruptedQuestion :one
+-- 一名成员在会话里上一次从飞书提问时，机器人回复的那条消息，不算 run 自己的。
+select m.feishu_message_id::text from user_messages m join runs r on r.id = m.run_id
+where m.conversation_id = @conversation_id and m.user_id = @user_id and m.run_id <> @run_id and m.feishu_message_id is not null
+order by r.started_at desc, m.after_seq, m.created_at, m.id limit 1;
+
 -- name: FirstUserMessage :one
 select text, attachments from user_messages where conversation_id = $1 order by created_at, id limit 1;
 

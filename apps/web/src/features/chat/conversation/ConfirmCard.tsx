@@ -4,9 +4,10 @@ import { Badge, Button, Markdown, cx } from "@/ui";
 
 import type { ConfirmItem } from "../blocks";
 import { useChat } from "../store";
+import type { ConfirmAction, ConfirmStatus } from "../types";
 
 const STATUS: Record<
-  ConfirmItem["status"],
+  ConfirmStatus,
   { text: string; tone: "warn" | "accent" | "neutral" | "ok" | "bad" }
 > = {
   pending: { text: "等待你确认", tone: "warn" },
@@ -20,13 +21,15 @@ const STATUS: Record<
 export function ConfirmCard({ item }: { item: ConfirmItem }) {
   const decide = useChat((s) => s.decide);
   const [busy, setBusy] = useState<string | null>(null);
-  const st = STATUS[item.status];
-  const pending = item.status === "pending";
+  const { id, status, items } = item;
+  const many = items.length > 1;
+  const pending = status === "pending";
+  const failed = items.filter((x) => x.status === "failed").length;
 
   async function click(decision: "confirmed" | "cancelled") {
     setBusy(decision);
     try {
-      await decide(item.actionId, decision);
+      await decide(id, decision);
     } finally {
       setBusy(null);
     }
@@ -42,15 +45,34 @@ export function ConfirmCard({ item }: { item: ConfirmItem }) {
       )}
     >
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
-        <span className="text-[14px] font-medium">{item.title}</span>
-        <Badge tone={st.tone}>{st.text}</Badge>
+        <span className="text-[14px] font-medium">
+          {many ? `${items.length} 项操作` : items[0].title}
+        </span>
+        <Badge tone={STATUS[status].tone}>
+          {many && status === "failed" ? `${failed} 项执行失败` : STATUS[status].text}
+        </Badge>
       </div>
-      <Markdown className="px-4 py-3 text-[14.5px]">{item.body}</Markdown>
-      {pending ? (
+      {many ? (
+        <div className="divide-y divide-line">
+          {items.map((x) => (
+            <OneOfMany key={x.callId} action={x} />
+          ))}
+        </div>
+      ) : (
+        <>
+          <Markdown className="px-4 py-3 text-[14.5px]">{items[0].body}</Markdown>
+          {items[0].detail && (
+            <div className="border-t border-line px-4 py-2 text-xs text-muted">
+              {items[0].detail}
+            </div>
+          )}
+        </>
+      )}
+      {pending && (
         <div className="flex items-center justify-end gap-2 border-t border-line bg-sunken/50 px-4 py-2.5">
           <span className="mr-auto text-xs text-faint">10 分钟内不处理会自动取消</span>
           <Button size="sm" onClick={() => void click("cancelled")} disabled={!!busy}>
-            取消
+            {many ? "全部取消" : "取消"}
           </Button>
           <Button
             size="sm"
@@ -59,14 +81,26 @@ export function ConfirmCard({ item }: { item: ConfirmItem }) {
             loading={busy === "confirmed"}
             disabled={!!busy}
           >
-            确认执行
+            {many ? "全部执行" : "确认执行"}
           </Button>
         </div>
-      ) : (
-        item.detail && (
-          <div className="border-t border-line px-4 py-2 text-xs text-muted">{item.detail}</div>
-        )
       )}
+    </div>
+  );
+}
+
+/** 卡片里有几项操作时的一项，各有各的执行结果。 */
+function OneOfMany({ action }: { action: ConfirmAction }) {
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] font-medium text-muted">{action.title}</span>
+        {action.status && (
+          <Badge tone={STATUS[action.status].tone}>{STATUS[action.status].text}</Badge>
+        )}
+      </div>
+      <Markdown className="mt-1.5 text-[14.5px]">{action.body}</Markdown>
+      {action.detail && <div className="mt-1.5 text-xs text-muted">{action.detail}</div>}
     </div>
   );
 }

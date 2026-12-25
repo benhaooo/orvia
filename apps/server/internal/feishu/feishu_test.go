@@ -30,10 +30,6 @@ func TestCards(t *testing.T) {
 	if !strings.Contains(ReplyCard(ReplyCardState{Streaming: true}), "思考中…") {
 		t.Fatal("placeholder text missing")
 	}
-	card := ConfirmCard(ConfirmState{ActionID: "a1", Title: "发送消息", Body: "x", Status: "pending"})
-	if !strings.Contains(card, `"orvia":"confirm"`) || !strings.Contains(card, `"id":"a1"`) || !strings.Contains(card, "等待确认") {
-		t.Fatalf("confirm card: %s", card)
-	}
 	if long := ReplyCard(ReplyCardState{Text: strings.Repeat("字", 20000)}); !strings.Contains(long, "已截断") {
 		t.Fatal("long text not truncated")
 	}

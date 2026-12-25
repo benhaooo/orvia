@@ -36,8 +36,8 @@ func TestDefinitions(t *testing.T) {
 		if d.Label == "" || d.Description == "" {
 			t.Errorf("%s has nothing to show the admin", d.Name)
 		}
-		if d.build == nil {
-			t.Errorf("%s has nothing to build", d.Name)
+		if tool := d.tool(&Context{}, &Deps{}); (tool.Prepare != nil) != d.Confirm || (tool.Execute != nil) == d.Confirm {
+			t.Errorf("%s: Confirm is %v, but the tool disagrees", d.Name, d.Confirm)
 		}
 		if d.Confirm && !d.Attended {
 			t.Errorf("%s asks first, but scheduled runs have no one to answer", d.Name)

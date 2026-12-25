@@ -14,6 +14,14 @@ var pageIcons = map[string]string{
 	"error":   `<path d="M8 8l8 8M16 8l-8 8" />`,
 }
 
+// AuthorizedText 是授权成功页面的文字。resumed 表示有对话正在等这次授权，智能体已经接着回答。
+func AuthorizedText(system string, resumed bool) string {
+	if resumed {
+		return "已授权「" + system + "」。智能体会接着回答刚才的问题，这个页面可以关掉。"
+	}
+	return "已授权「" + system + "」。可以回到对话里继续了，这个页面可以关掉。"
+}
+
 // 渲染状态结果页；status 可选 success / info / error，传入非 nil 的 bot 时会附加「回到飞书对话」按钮。
 func RenderPage(w http.ResponseWriter, httpStatus int, status, title, text string, bot *App) {
 	back := `<button class="btn ghost" type="button" onclick="window.close()">关闭页面</button>`

@@ -15,15 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"orvia/internal/auth"
-	"orvia/internal/platform/db"
+	"orvia/internal/feishu"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tokens"
 )
-
-var ErrNeedsAuthorization = errors.New("needs authorization")
 
 type oauthConfig struct {
 	Issuer                string `json:"issuer,omitempty"`
@@ -228,17 +226,7 @@ func authorizeURL(cfg *oauthConfig, redirectURI, state, challenge string) string
 	return cfg.AuthorizationEndpoint + sep + q.Encode()
 }
 
-type tokenResponse struct {
-	AccessToken      string `json:"access_token"`
-	TokenType        string `json:"token_type"`
-	ExpiresIn        int64  `json:"expires_in"`
-	RefreshToken     string `json:"refresh_token"`
-	Scope            string `json:"scope"`
-	Error            string `json:"error"`
-	ErrorDescription string `json:"error_description"`
-}
-
-func tokenRequest(ctx context.Context, cfg *oauthConfig, clientSecret string, form url.Values) (*tokenResponse, error) {
+func tokenRequest(ctx context.Context, cfg *oauthConfig, clientSecret string, form url.Values) (*tokens.Issued, error) {
 	form.Set("client_id", cfg.ClientID)
 	if cfg.Resource != "" {
 		form.Set("resource", cfg.Resource)
@@ -261,28 +249,30 @@ func tokenRequest(ctx context.Context, cfg *oauthConfig, clientSecret string, fo
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, maxMetadataBytes))
-	var t tokenResponse
+	var t struct {
+		tokens.Issued
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+	}
 	if strings.Contains(res.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		v, _ := url.ParseQuery(string(raw))
-		t = tokenResponse{
-			AccessToken: v.Get("access_token"), TokenType: v.Get("token_type"), RefreshToken: v.Get("refresh_token"),
-			Scope: v.Get("scope"), Error: v.Get("error"), ErrorDescription: v.Get("error_description"),
-		}
+		t.AccessToken, t.RefreshToken, t.Scope = v.Get("access_token"), v.Get("refresh_token"), v.Get("scope")
+		t.Error, t.ErrorDescription = v.Get("error"), v.Get("error_description")
 		t.ExpiresIn, _ = strconv.ParseInt(v.Get("expires_in"), 10, 64) // 缺省或格式不对时按 0 处理：不知道何时过期。
 	} else if err := json.Unmarshal(raw, &t); err != nil {
 		return nil, fmt.Errorf("token: HTTP %d", res.StatusCode)
 	}
-	if t.Error != "" || t.AccessToken == "" {
+	if t.Error != "" {
 		why := t.Error
 		if t.ErrorDescription != "" {
 			why += "：" + t.ErrorDescription
 		}
-		if why == "" {
-			why = fmt.Sprintf("HTTP %d", res.StatusCode)
-		}
-		return nil, fmt.Errorf("token: %s", why)
+		return nil, fmt.Errorf("token: %s: %w", why, tokens.ErrRefused)
 	}
-	return &t, nil
+	if t.AccessToken == "" {
+		return nil, fmt.Errorf("token: HTTP %d", res.StatusCode)
+	}
+	return &t.Issued, nil
 }
 
 // oauthState 签名后放入授权请求的 state 参数；因会经过浏览器中转，PKCE verifier 需额外加密。
@@ -292,9 +282,15 @@ type oauthState struct {
 	V string `json:"v,omitempty"`
 }
 
-const refreshMargin = 2 * time.Minute
-
 func (s *Service) RedirectURI() string { return s.publicURL + "/api/connectors/oauth/callback" }
+
+// AuthLink 是员工授权一个连接器的入口。
+func (s *Service) AuthLink(connectorID, name, userID string) feishu.AuthLink {
+	return feishu.AuthLink{
+		Target: connectorID, System: name, URL: s.StartLink(connectorID, userID),
+		About: "智能体要用你自己的账号访问「**" + name + "**」。授权后，它只能看到和操作**你本来就有权限**的内容；可以随时在网页「我的授权」里撤销。",
+	}
+}
 
 // StartLink 生成单个员工的连接器授权入口链接，有效期 30 分钟；访问时需以该员工本人身份登录网页端。
 func (s *Service) StartLink(connectorID, userID string) string {
@@ -362,98 +358,71 @@ func (s *Service) AuthorizeURL(ctx context.Context, connectorID, userID string) 
 
 // CompleteAuthorization 处理授权服务器跳回的回调。state 的签名只证明这次授权是替谁发起的；跳到授权服务器的地址可以被转发，
 // 别人打开后用自己的账号同意，他的令牌就会存到发起人名下。所以还要求当前登录的成员（me，未登录为 nil）就是发起人，并且在换令牌之前检查。
-func (s *Service) CompleteAuthorization(ctx context.Context, me *auth.User, code, state string) (string, error) {
+func (s *Service) CompleteAuthorization(ctx context.Context, me *auth.User, code, state string) (*query.Connector, error) {
 	var st oauthState
 	if !s.box.Verify(state, &st) || st.V == "" {
-		return "", errors.New("授权链接已过期，请重新发起")
+		return nil, errors.New("授权链接已过期，请重新发起")
 	}
 	if me == nil || me.ID != st.U {
-		return "", errors.New("请用发起授权的账号登录 Orvia 后，回到对话里重新发起授权")
+		return nil, errors.New("请用发起授权的账号登录 Orvia 后，回到对话里重新发起授权")
 	}
 	verifier, err := s.box.Decrypt(st.V)
 	if err != nil {
-		return "", errors.New("授权链接已过期，请重新发起")
+		return nil, errors.New("授权链接已过期，请重新发起")
 	}
 	c, err := s.get(ctx, st.C)
 	if err != nil {
-		return "", errors.New("连接器已被删除")
+		return nil, errors.New("连接器已被删除")
 	}
 	cfg, secret, err := s.oauthOf(ctx, c)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	tok, err := tokenRequest(ctx, cfg, secret, url.Values{
 		"grant_type": {"authorization_code"}, "code": {code},
 		"redirect_uri": {s.RedirectURI()}, "code_verifier": {verifier},
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if err := s.saveToken(ctx, s.q, c.ID, me.ID, tok); err != nil {
-		return "", err
+	if err := (grant{s, c, me.ID}).Save(ctx, s.q, tokens.Seal(s.box, tok)); err != nil {
+		return nil, err
 	}
-	return c.Name, nil
+	return c, nil
 }
 
-func (s *Service) saveToken(ctx context.Context, q *query.Queries, connectorID, userID string, tok *tokenResponse) error {
-	p := query.UpsertConnectorTokenParams{
-		ConnectorID: connectorID, UserID: userID,
-		AccessToken: s.box.Encrypt(tok.AccessToken), Scope: tok.Scope,
-	}
-	if tok.RefreshToken != "" {
-		r := s.box.Encrypt(tok.RefreshToken)
-		p.RefreshToken = &r
-	}
-	if tok.ExpiresIn > 0 {
-		t := time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
-		p.ExpiresAt = &t
-	}
-	return q.UpsertConnectorToken(ctx, p)
+// grant 是一名成员对一个连接器的授权，实现 tokens.Grant。
+type grant struct {
+	s      *Service
+	c      *query.Connector
+	userID string
 }
 
-// accessToken 获取员工在指定连接器上的访问令牌，临近过期时自动刷新；
-// 若未授权或刷新失败则删除既有授权记录并返回 ErrNeedsAuthorization。
-func (s *Service) accessToken(ctx context.Context, c *query.Connector, userID string) (string, error) {
-	var token string
-	err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
-		q := query.New(tx)
-		row, err := q.LockConnectorToken(ctx, query.LockConnectorTokenParams{ConnectorID: c.ID, UserID: userID})
-		if db.NoRows(err) {
-			return ErrNeedsAuthorization
-		}
-		if err != nil {
-			return err
-		}
-		if row.ExpiresAt == nil || time.Until(*row.ExpiresAt) > refreshMargin {
-			token, err = s.box.Decrypt(row.AccessToken)
-			return err
-		}
-		if row.RefreshToken == nil {
-			return ErrNeedsAuthorization
-		}
-		rt, err := s.box.Decrypt(*row.RefreshToken)
-		if err != nil {
-			return ErrNeedsAuthorization
-		}
-		cfg, secret, err := s.oauthOf(ctx, c)
-		if err != nil {
-			return err
-		}
-		tok, err := tokenRequest(ctx, cfg, secret, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt}})
-		if err != nil {
-			return ErrNeedsAuthorization
-		}
-		if tok.RefreshToken == "" {
-			tok.RefreshToken = rt
-		}
-		if err := s.saveToken(ctx, q, c.ID, userID, tok); err != nil {
-			return err
-		}
-		token = tok.AccessToken
-		return nil
+func (g grant) Lock(ctx context.Context, q *query.Queries) (tokens.Row, error) {
+	r, err := q.LockConnectorToken(ctx, query.LockConnectorTokenParams{ConnectorID: g.c.ID, UserID: g.userID})
+	return tokens.Row{Access: r.AccessToken, Refresh: r.RefreshToken, ExpiresAt: r.ExpiresAt}, err
+}
+
+func (g grant) Refresh(ctx context.Context, refreshToken string) (*tokens.Issued, error) {
+	cfg, secret, err := g.s.oauthOf(ctx, g.c)
+	if err != nil {
+		return nil, err
+	}
+	return tokenRequest(ctx, cfg, secret, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
+}
+
+func (g grant) Save(ctx context.Context, q *query.Queries, r tokens.Row) error {
+	return q.UpsertConnectorToken(ctx, query.UpsertConnectorTokenParams{
+		ConnectorID: g.c.ID, UserID: g.userID, AccessToken: r.Access, RefreshToken: r.Refresh, ExpiresAt: r.ExpiresAt, Scope: r.Scope,
 	})
-	if errors.Is(err, ErrNeedsAuthorization) {
-		_, _ = s.q.DeleteConnectorToken(context.WithoutCancel(ctx), query.DeleteConnectorTokenParams{ConnectorID: c.ID, UserID: userID})
-	}
-	return token, err
+}
+
+func (g grant) Delete(ctx context.Context, q *query.Queries) error {
+	_, err := q.DeleteConnectorToken(ctx, query.DeleteConnectorTokenParams{ConnectorID: g.c.ID, UserID: g.userID})
+	return err
+}
+
+// accessToken 返回员工在一个连接器上的访问令牌，要请他授权时返回 tokens.ErrUnauthorized。
+func (s *Service) accessToken(ctx context.Context, c *query.Connector, userID string) (string, error) {
+	return tokens.Access(ctx, s.pool, s.box, grant{s, c, userID})
 }

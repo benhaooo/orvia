@@ -162,6 +162,9 @@ create table runs (
     user_error text,
     -- 回复或结果没能送到飞书的原因，写给员工看。null 表示没有出错。
     delivery_error text,
+    -- 因为缺少本人授权而停下时，还缺哪些：连接器的 ID，或 feishu。授权一个去掉一个，都授权后变成 null。
+    -- null 表示不是因为授权停下的，或已经都授权了。
+    blocked_on text[],
     usage jsonb,
     started_at timestamptz not null default now(),
     finished_at timestamptz
@@ -180,7 +183,7 @@ create table user_messages (
     user_name text not null,
     -- 员工写的原文。只发了附件时为空字符串。
     text text not null,
-    -- web | feishu | schedule
+    -- web | feishu | schedule | authorization（授权之后，系统替他说的「请继续」）
     via text not null,
     -- 这句话在飞书里的消息 ID：机器人回复它，重复投递时靠它去重。
     feishu_message_id text unique,
@@ -247,20 +250,21 @@ create table oidc_accounts (
 );
 create unique index oidc_accounts_subject on oidc_accounts (issuer, subject);
 
-create table pending_actions (
+-- 确认卡片：有副作用的工具执行前，请 run 的发起人同意。模型同时要做的几件事合成一张，一起同意或拒绝。
+-- 和 runs 一样，是会话历史的一部分，长期保留，不清理。
+create table confirmations (
     id uuid primary key default gen_random_uuid(),
-    run_id uuid references runs(id),
-    user_id uuid not null references users(id),
-    kind text not null,
-    payload jsonb not null,
+    run_id uuid not null references runs(id),
+    -- 问的时候，最后一个已经开始的工具调用。时间线把卡片排在它后面。
+    after_call_id text not null,
+    -- 每个调用一项，按模型给出的顺序：[{callId, title, body, status, detail}]。执行之后才有 status（done | failed）和 detail。
+    items jsonb not null,
+    -- pending | confirmed | cancelled | expired；同意后全部执行完变成 done，有一项失败就是 failed。
     status text not null default 'pending',
-    card_message_id text,
     created_at timestamptz not null default now(),
-    decided_at timestamptz,
-    tool_call_id text,
-    detail text
+    decided_at timestamptz
 );
-create index pending_actions_run_created on pending_actions (run_id, created_at);
+create index confirmations_run on confirmations (run_id, created_at);
 
 create table web_sessions (
     id uuid primary key default gen_random_uuid(),

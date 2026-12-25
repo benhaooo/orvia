@@ -13,8 +13,8 @@ select m.run_id, m.seq, m.role,
 from messages m where m.conversation_id = @conversation_id and m.run_id = any(@ids::uuid[])
 order by m.seq;
 
--- name: TimelineActions :many
-select id, run_id, tool_call_id, (payload->'shown')::jsonb as shown, status, detail from pending_actions
+-- name: TimelineConfirmations :many
+select id, run_id, after_call_id, items, status from confirmations
 where run_id = any(@ids::uuid[]) order by created_at, id;
 
 -- name: TimelineFiles :many
