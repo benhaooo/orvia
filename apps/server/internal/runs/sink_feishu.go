@@ -6,8 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/feishu"
@@ -20,9 +18,9 @@ const patchInterval = 900 * time.Millisecond
 // 占位卡片发送失败后，在之后的刷新中最多再试这么多次（含第一次）。
 const placeholderTries = 3
 
+// FeishuSink 用一张卡片回复员工的飞书消息，边执行边更新。
 type FeishuSink struct {
 	feishu         feishuSender
-	jobs           Jobs
 	runID, replyTo string
 	// 发卡片用的应用。卡片只能由发出它的应用更新，所以写进交付任务，到时核对。
 	appID string
@@ -40,13 +38,14 @@ type FeishuSink struct {
 	confirms  map[string]string
 }
 
-func NewFeishuSink(f feishuSender, jobs Jobs, runID, replyTo string) *FeishuSink {
+func NewFeishuSink(f feishuSender, runID, replyTo string) *FeishuSink {
 	return &FeishuSink{
-		feishu: f, jobs: jobs, runID: runID, replyTo: replyTo, appID: f.AppID(), state: feishu.ReplyCardState{Streaming: true},
+		feishu: f, runID: runID, replyTo: replyTo, appID: f.AppID(), state: feishu.ReplyCardState{Streaming: true},
 		kick: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}), confirms: map[string]string{},
 	}
 }
 
+// Start 发出占位卡片，之后的输出更新到这张卡片上。
 func (s *FeishuSink) Start(ctx context.Context) {
 	s.placeholder(ctx)
 	s.mu.Lock()
@@ -143,24 +142,19 @@ func (s *FeishuSink) flush(ctx context.Context) {
 	}
 }
 
-func (s *FeishuSink) Drain(ctx context.Context) error {
+func (s *FeishuSink) Drain() {
 	s.mu.Lock()
 	started := s.started
 	s.started = false
 	s.mu.Unlock()
 	if started {
 		close(s.stop)
-		select {
-		case <-s.loopDone:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		<-s.loopDone
 	}
-	return nil
 }
 
-// Finish 在 Drain 之后调用：刷新循环已停，交付任务改卡片时不会被晚到的流式更新覆盖。
-func (s *FeishuSink) Finish(ctx context.Context, tx pgx.Tx, end End) error {
+// Reply 返回最终回复的交付任务。要在 Drain 之后调用：刷新循环已停，交付任务改卡片时不会被晚到的流式更新覆盖。
+func (s *FeishuSink) Reply(end End) FeishuReplyArgs {
 	text := end.Text
 	switch {
 	case end.Aborted && text == "":
@@ -171,13 +165,11 @@ func (s *FeishuSink) Finish(ctx context.Context, tx pgx.Tx, end End) error {
 		text = "（没有回复内容）"
 	}
 	s.mu.Lock()
-	id := s.cardID
-	s.mu.Unlock()
-	_, err := s.jobs.InsertTx(ctx, tx, FeishuReplyArgs{
-		RunID: s.runID, AppID: s.appID, ReplyTo: s.replyTo, CardID: id,
+	defer s.mu.Unlock()
+	return FeishuReplyArgs{
+		RunID: s.runID, AppID: s.appID, ReplyTo: s.replyTo, CardID: s.cardID,
 		Text: text, Error: end.Error != "" && !end.Aborted, Files: deliveryFiles(end.Files),
-	}, nil)
-	return err
+	}
 }
 
 func (s *FeishuSink) Show(ctx context.Context, c actions.ConfirmState) error {

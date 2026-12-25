@@ -15,6 +15,9 @@ update runs set status = 'failed', error = $2, user_error = $3, finished_at = no
 -- name: FinishRun :one
 update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running' returning *;
 
+-- name: SetDeliveryError :exec
+update runs set delivery_error = $2 where id = $1;
+
 -- name: TryLockConversation :one
 -- 会话级咨询锁：同一会话同时只有一个任务在处理。已被别的任务持有时返回 false。要在同一数据库连接上调用 UnlockConversation 释放。
 select pg_try_advisory_lock(hashtextextended(@conversation_id::text, 0));

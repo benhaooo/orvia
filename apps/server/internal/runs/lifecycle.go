@@ -14,11 +14,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/files"
 	"orvia/internal/models"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
+	"orvia/internal/tasks"
 	"orvia/internal/timeline"
 )
 
@@ -28,8 +30,11 @@ type run struct {
 	conv query.Conversation
 	// 开始时交给它的消息，至少有一条。机器人回复其中第一条。
 	messages []query.UserMessage
-	// 定时任务的 run 才有。
-	task *taskInfo
+	// 下面两项由 prepare 填写，最多只有一项不为 nil。
+	// 回复飞书消息的卡片。
+	card *FeishuSink
+	// run 所属的定时任务。
+	task *tasks.Task
 }
 
 const DefaultUserError = "这次回复失败了，请稍后再试。"
@@ -245,27 +250,21 @@ func (w *Worker) endLeftover(ctx context.Context, convID string) error {
 	if r.messages, err = w.q.MessagesOfRuns(ctx, []string{r.ID}); err != nil {
 		return err
 	}
-	if r.task, err = w.taskInfo(ctx, r.conv); err != nil {
+	// 原执行的占位卡片 id 只在内存里，随进程丢了：飞书来源会另回一张卡片。
+	if err := w.prepare(ctx, r); err != nil {
 		return err
 	}
-	// 原执行的占位卡片 id 只在内存里，随进程丢了：飞书来源会另回一张卡片。
-	return w.fail(ctx, r, w.platformSink(r), errInterrupted)
+	return w.fail(ctx, r, errInterrupted)
 }
 
 // fail 把 run 标为失败，并告诉员工原因；run 已经结束时什么都不做。
-// sink 可以为 nil：网页来源的 run 被中断后，没有别的输出端。
-func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause error) error {
+func (w *Worker) fail(ctx context.Context, r *run, cause error) error {
 	slog.Error("run failed", "run", r.ID, "err", cause)
 	reason, message := cause.Error(), DefaultUserError
 	if u, ok := models.IsUnavailable(cause); ok {
 		message = u.Msg
 	} else if u, ok := errors.AsType[*userError](cause); ok {
 		message = u.msg
-	}
-	if sink != nil {
-		if err := sink.Drain(ctx); err != nil {
-			slog.Error("drain sink", "run", r.ID, "err", err)
-		}
 	}
 	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
@@ -280,10 +279,7 @@ func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause error) error
 		if err := r.emit(ctx, tx, timeline.Put{Item: timeline.NewFailed(r.ID, message)}, timeline.NewRun(row)); err != nil {
 			return err
 		}
-		if sink == nil {
-			return nil
-		}
-		return sink.Finish(ctx, tx, End{Error: message})
+		return w.deliver(ctx, tx, r, End{Error: message})
 	})
 	if db.NoRows(err) {
 		return nil
@@ -291,25 +287,25 @@ func (w *Worker) fail(ctx context.Context, r *run, sink Sink, cause error) error
 	if err != nil {
 		return err
 	}
-	w.done(ctx, r, StatusFailed)
+	w.done(ctx, r, chat.RunFailed)
 	return nil
 }
 
-func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunResult, delivered []files.File) error {
-	status := StatusSucceeded
+func (w *Worker) finish(ctx context.Context, r *run, res agent.RunResult, delivered []files.File) error {
+	status := chat.RunSucceeded
 	end := End{Text: res.Text, Aborted: res.Aborted, Files: delivered}
-	var cause *string
+	cause := ""
 	switch {
 	case res.Aborted:
-		status = StatusAborted
+		status = chat.RunAborted
 	case res.Error != "":
-		status = StatusFailed
-		cause = &res.Error
-		end.Error = DefaultUserError
-		slog.Error("run failed", "run", r.ID, "err", res.Error)
+		status, cause, end.Error = chat.RunFailed, res.Error, DefaultUserError
+	case r.task != nil && strings.TrimSpace(res.Text) == "":
+		// 定时任务就是为了拿到结果，没有结果算失败。
+		status, cause, end.Error = chat.RunFailed, "no result", "没有得到结果"
 	}
-	if err := sink.Drain(ctx); err != nil {
-		return w.fail(ctx, r, sink, err)
+	if cause != "" {
+		slog.Error("run failed", "run", r.ID, "err", cause)
 	}
 	usage, err := json.Marshal(res.Usage)
 	if err != nil {
@@ -317,7 +313,7 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 	}
 	err = db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		row, err := q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(status), Error: cause, Usage: usage, UserError: db.NilIfEmpty(end.Error)})
+		row, err := q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(status), Error: db.NilIfEmpty(cause), Usage: usage, UserError: db.NilIfEmpty(end.Error)})
 		if err != nil {
 			return fmt.Errorf("finish run %s: %w", r.ID, err)
 		}
@@ -348,7 +344,7 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 		if err := r.emit(ctx, tx, append(pushes, timeline.NewRun(row))...); err != nil {
 			return err
 		}
-		return sink.Finish(ctx, tx, end)
+		return w.deliver(ctx, tx, r, end)
 	})
 	if err != nil {
 		return err
@@ -358,6 +354,6 @@ func (w *Worker) finish(ctx context.Context, r *run, sink Sink, res agent.RunRes
 	return nil
 }
 
-func (w *Worker) done(ctx context.Context, r *run, status Status) {
+func (w *Worker) done(ctx context.Context, r *run, status chat.RunStatus) {
 	w.activity(ctx, r, map[string]any{"type": "done", "status": status})
 }

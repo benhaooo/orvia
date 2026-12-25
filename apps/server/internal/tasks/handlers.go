@@ -23,11 +23,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if err != nil {
 			return err
 		}
-		out := make([]View, len(list))
-		for i, t := range list {
-			out[i] = ViewOf(t, "")
-		}
-		return httpx.OK(w, out)
+		return httpx.OK(w, views(list))
 	}))
 	mux.Handle("PATCH /api/tasks/{id}", s.Required(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 		return h.update(w, r, u, false)
@@ -47,15 +43,11 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	}))
 
 	mux.Handle("GET /api/admin/tasks", s.Admin(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-		list, owners, err := h.Tasks.ListTenant(r.Context())
+		list, err := h.Tasks.ListAll(r.Context())
 		if err != nil {
 			return err
 		}
-		out := make([]View, len(list))
-		for i, t := range list {
-			out[i] = ViewOf(t, owners[i])
-		}
-		return httpx.OK(w, out)
+		return httpx.OK(w, views(list))
 	}))
 	mux.Handle("PATCH /api/admin/tasks/{id}", s.Admin(func(w http.ResponseWriter, r *http.Request, u *auth.User) error {
 		return h.update(w, r, u, true)

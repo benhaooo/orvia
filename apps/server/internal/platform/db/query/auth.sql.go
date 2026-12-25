@@ -164,14 +164,3 @@ func (q *Queries) UserByName(ctx context.Context, name string) (string, error) {
 	err := row.Scan(&id)
 	return id, err
 }
-
-const userName = `-- name: UserName :one
-select name from users where id = $1
-`
-
-func (q *Queries) UserName(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRow(ctx, userName, id)
-	var name string
-	err := row.Scan(&name)
-	return name, err
-}

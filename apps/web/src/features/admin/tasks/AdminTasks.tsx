@@ -1,4 +1,4 @@
-import { targetText, type ScheduledTask } from "@/features/tasks";
+import { resultText, runNote, type ScheduledTask } from "@/features/tasks";
 import { fmtWhen } from "@/lib/format";
 import {
   Badge,
@@ -20,6 +20,18 @@ import { Trash } from "@/ui/icons";
 
 import { useAdminTaskChange, useAdminTasks } from "../api";
 import { Page } from "../Page";
+
+function LastRunBadge({ task }: { task: ScheduledTask }) {
+  const note = runNote(task.lastRun);
+  if (!note) return null;
+  return (
+    <Tooltip content={note.detail && <span className="block max-w-[320px]">{note.detail}</span>}>
+      <div className="mt-1 w-fit">
+        <Badge tone={note.tone}>{note.label}</Badge>
+      </div>
+    </Tooltip>
+  );
+}
 
 export function AdminTasks() {
   const { data: rows } = useAdminTasks();
@@ -52,7 +64,7 @@ export function AdminTasks() {
   return (
     <Page
       title="定时任务"
-      desc="员工在对话里创建的定时任务。每个任务以创建人的权限运行，结果发到飞书。"
+      desc="员工在对话里创建的定时任务。每个任务以创建人的权限运行，结果留在网页，也可以发到飞书。"
     >
       <Card className="overflow-hidden">
         {!rows ? (
@@ -66,7 +78,7 @@ export function AdminTasks() {
                 <Th>任务</Th>
                 <Th>创建人</Th>
                 <Th>时间</Th>
-                <Th>发到</Th>
+                <Th>结果</Th>
                 <Th>上次运行</Th>
                 <Th>启用</Th>
                 <Th />
@@ -88,14 +100,10 @@ export function AdminTasks() {
                       下次 {t.enabled ? fmtWhen(t.nextRunAt) : "—"}
                     </div>
                   </Td>
-                  <Td className="whitespace-nowrap">{targetText(t.target)}</Td>
+                  <Td className="whitespace-nowrap">{resultText(t)}</Td>
                   <Td className="whitespace-nowrap text-muted">
-                    {fmtWhen(t.lastRunAt)}
-                    {t.lastStatus === "failed" && (
-                      <Badge tone="bad" className="ml-1.5">
-                        失败
-                      </Badge>
-                    )}
+                    {fmtWhen(t.lastRun?.at ?? null)}
+                    <LastRunBadge task={t} />
                   </Td>
                   <Td>
                     <Switch

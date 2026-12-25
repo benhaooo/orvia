@@ -10,23 +10,20 @@ import (
 	"github.com/riverqueue/river"
 
 	"orvia/internal/feishu"
+	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/tasks"
 )
 
-// TaskResultArgs 是一次定时任务 run 的交付：成功时把结果和成品发到目标，没有结果时只通知创建者；最后记下任务的最近状态。
+// TaskResultArgs 是一次定时任务 run 的交付：把结果和成品发到任务指定的地方；没有得到结果时，只通知创建人。
+// 发到哪、创建人的飞书账号都在交付时现查，所以换应用、重新关联之后也能发对地方。
 type TaskResultArgs struct {
-	RunID       string         `json:"runId"`
-	TaskID      string         `json:"taskId"`
-	Name        string         `json:"name"`
-	Target      tasks.Target   `json:"target"`
-	OwnerOpenID string         `json:"ownerOpenId,omitempty"`
-	OwnerName   string         `json:"ownerName"`
-	Text        string         `json:"text"`
-	Files       []DeliveryFile `json:"files,omitempty"`
-	// Failure 不为空表示执行没有得到结果，是要告诉创建者的原因；Aborted 时连通知也不发。
+	RunID          string         `json:"runId"`
+	ConversationID string         `json:"conversationId"`
+	Text           string         `json:"text"`
+	Files          []DeliveryFile `json:"files,omitempty"`
+	// Failure 不为空表示没有得到结果，内容是要告诉创建人的原因。
 	Failure string `json:"failure,omitempty"`
-	Aborted bool   `json:"aborted,omitempty"`
 }
 
 func (TaskResultArgs) Kind() string                 { return "task_result" }
@@ -47,40 +44,55 @@ func (w *TaskResultWorker) NextRetry(job *river.Job[TaskResultArgs]) time.Time {
 
 func (w *TaskResultWorker) Work(ctx context.Context, job *river.Job[TaskResultArgs]) error {
 	a := job.Args
-	if a.Failure != "" {
-		retry, err := try(job.JobRow, w.Feishu, a.Target.AppID, func() error { return w.notifyOwner(ctx, a, a.Failure) })
-		if retry {
-			return err
-		}
-		return w.done(ctx, a, false, err)
-	}
-	retry, err := try(job.JobRow, w.Feishu, a.Target.AppID, func() error { return w.deliver(ctx, a) })
-	if retry {
+	t, err := w.Tasks.OfConversation(ctx, a.ConversationID)
+	if err != nil {
 		return err
 	}
-	// 结果本来就是私聊发给创建者时，再发一条失败通知多半也到不了，不重复通知。
-	if err != nil && (a.Target.Type != "feishu_user" || a.Target.ID != a.OwnerOpenID) {
-		if nerr := w.notifyOwner(ctx, a, a.undelivered(err)); nerr != nil {
-			slog.Warn("notify task owner", "task", a.Name, "err", nerr)
+	if a.Failure != "" {
+		retry, err := try(job.JobRow, func() error { return w.notifyOwner(ctx, a.RunID, t, a.Failure) })
+		if retry || err == nil {
+			return err
+		}
+		// run 已经记为失败，创建人在任务列表里看得到。
+		slog.Warn("could not notify the task owner", "run", a.RunID, "err", err)
+		return river.JobCancel(err)
+	}
+	retry, err := try(job.JobRow, func() error { return w.deliver(ctx, a, t) })
+	if retry || err == nil {
+		return err
+	}
+	reason := whyUndelivered(t, err)
+	// 结果本来就私聊发给创建人时，再发一条通知多半也到不了，不重复通知。
+	if t.Target.DeliverTo == tasks.DeliverGroup {
+		if err := w.notifyOwner(ctx, a.RunID, t, reason); err != nil {
+			slog.Warn("could not notify the task owner", "run", a.RunID, "err", err)
 		}
 	}
-	return w.done(ctx, a, err == nil, err)
+	return undelivered(ctx, w.Queries, a.RunID, reason, err)
 }
 
-func (w *TaskResultWorker) deliver(ctx context.Context, a TaskResultArgs) error {
-	t := a.Target
-	toType, footer := "open_id", "可以在网页的「定时任务」里暂停或删除"
-	if t.Type == "feishu_chat" {
-		toType, footer = "chat_id", "由 "+a.OwnerName+" 创建的定时任务 · 以 "+a.OwnerName+" 的权限运行"
+func (w *TaskResultWorker) deliver(ctx context.Context, a TaskResultArgs, t *tasks.Task) error {
+	if w.Feishu.AppID() == "" {
+		return feishu.ErrNotConfigured
 	}
-	card := feishu.TaskResultCard(a.Name, a.Text, footer, false)
-	if _, err := w.Feishu.Send(ctx, toType, t.ID, "interactive", card, msgUUID(a.RunID, "result")); err != nil {
+	var toType, toID, footer string
+	if t.Target.DeliverTo == tasks.DeliverGroup {
+		toType, toID, footer = "chat_id", *t.Target.ChatID, "由 "+t.OwnerName+" 创建的定时任务 · 以 "+t.OwnerName+" 的权限运行"
+	} else {
+		openID, err := w.ownerOpenID(ctx, t)
+		if err != nil {
+			return err
+		}
+		toType, toID, footer = "open_id", openID, "可以在网页的「定时任务」里暂停或删除"
+	}
+	card := feishu.TaskResultCard(t.Name, a.Text, footer, false)
+	if _, err := w.Feishu.Send(ctx, toType, toID, "interactive", card, msgUUID(a.RunID, "result")); err != nil {
 		return err
 	}
 	for i, f := range a.Files {
 		data, err := fileContent(ctx, w.Queries, f.ID)
 		if err == nil {
-			err = w.Feishu.SendFile(ctx, toType, t.ID, f.Name, data, msgUUID(a.RunID, fmt.Sprintf("file%d", i)))
+			err = w.Feishu.SendFile(ctx, toType, toID, f.Name, data, msgUUID(a.RunID, fmt.Sprintf("file%d", i)))
 		}
 		if err != nil {
 			return &fileError{name: f.Name, err: err}
@@ -89,37 +101,42 @@ func (w *TaskResultWorker) deliver(ctx context.Context, a TaskResultArgs) error 
 	return nil
 }
 
-// 失败通知只发给创建者本人，不发往群聊。
-func (w *TaskResultWorker) notifyOwner(ctx context.Context, a TaskResultArgs, why string) error {
-	if a.Aborted || a.OwnerOpenID == "" {
+// ownerOpenID 查创建人在当前应用下的 open_id，没有关联时返回 errNotLinked。
+func (w *TaskResultWorker) ownerOpenID(ctx context.Context, t *tasks.Task) (string, error) {
+	id, err := w.Queries.FeishuOpenID(ctx, t.UserID)
+	if db.NoRows(err) {
+		return "", errNotLinked
+	}
+	return id, err
+}
+
+// notifyOwner 私聊通知创建人，不发往群聊。他没有关联飞书时什么都不做，可以在网页的任务列表里看到。
+func (w *TaskResultWorker) notifyOwner(ctx context.Context, runID string, t *tasks.Task, why string) error {
+	openID, err := w.ownerOpenID(ctx, t)
+	if errors.Is(err, errNotLinked) {
 		return nil
 	}
-	card := feishu.TaskResultCard(a.Name, why, "可以在网页的「定时任务」里查看运行记录", true)
-	_, err := w.Feishu.Send(ctx, "open_id", a.OwnerOpenID, "interactive", card, msgUUID(a.RunID, "notify"))
+	if err != nil {
+		return err
+	}
+	card := feishu.TaskResultCard(t.Name, why, "可以在网页的「定时任务」里查看运行记录", true)
+	_, err = w.Feishu.Send(ctx, "open_id", openID, "interactive", card, msgUUID(runID, "notify"))
 	return err
 }
 
-// 记录失败只影响「定时任务」页面上的最近状态，不再重试：重试会重发已经送达的结果。
-func (w *TaskResultWorker) done(ctx context.Context, a TaskResultArgs, ok bool, err error) error {
-	if rerr := w.Tasks.RecordResult(ctx, a.TaskID, ok); rerr != nil {
-		slog.Warn("record task result", "task", a.Name, "err", rerr)
+// whyUndelivered 说明结果为什么没送达，写给创建人看。
+func whyUndelivered(t *tasks.Task, err error) string {
+	switch {
+	case errors.Is(err, errNotLinked):
+		return "没有关联飞书，结果没能发出去。在个人页面关联后，下次会照常发送"
+	case errors.Is(err, feishu.ErrNotConfigured):
+		return "企业没有接入飞书，结果没能发出去"
 	}
-	if err == nil {
-		return nil
-	}
-	slog.Error("task result not delivered", "task", a.Name, "run", a.RunID, "err", err)
-	return river.JobCancel(err)
-}
-
-func (a TaskResultArgs) undelivered(err error) string {
-	where := "飞书"
-	if a.Target.Type == "feishu_chat" {
-		where = "群「" + a.Target.Label + "」"
-	}
+	what := "结果"
 	if fe, ok := errors.AsType[*fileError](err); ok {
-		return "文件「" + fe.name + "」没能发到" + where
+		what = "文件「" + fe.name + "」"
 	}
-	return "结果没能发到" + where
+	return what + "没能" + t.Target.Describe()
 }
 
 type fileError struct {

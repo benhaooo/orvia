@@ -179,7 +179,7 @@ func (q *Queries) TimelineMessages(ctx context.Context, arg TimelineMessagesPara
 }
 
 const timelineRuns = `-- name: TimelineRuns :many
-select r.id, r.conversation_id, r.agent_id, r.user_id, r.status, r.error, r.user_error, r.usage, r.started_at, r.finished_at from runs r where r.conversation_id = $1
+select r.id, r.conversation_id, r.agent_id, r.user_id, r.status, r.error, r.user_error, r.delivery_error, r.usage, r.started_at, r.finished_at from runs r where r.conversation_id = $1
 and ($2::uuid is null or (r.started_at, r.id) < (
     select b.started_at, b.id from runs b where b.id = $2
     and b.conversation_id = $1
@@ -209,6 +209,7 @@ func (q *Queries) TimelineRuns(ctx context.Context, arg TimelineRunsParams) ([]R
 			&i.Status,
 			&i.Error,
 			&i.UserError,
+			&i.DeliveryError,
 			&i.Usage,
 			&i.StartedAt,
 			&i.FinishedAt,

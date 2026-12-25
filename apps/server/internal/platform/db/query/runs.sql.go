@@ -106,7 +106,7 @@ func (q *Queries) DecidePendingAction(ctx context.Context, arg DecidePendingActi
 }
 
 const failRun = `-- name: FailRun :one
-update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, usage, started_at, finished_at
+update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, usage, started_at, finished_at
 `
 
 type FailRunParams struct {
@@ -126,6 +126,7 @@ func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) (Run, error) {
 		&i.Status,
 		&i.Error,
 		&i.UserError,
+		&i.DeliveryError,
 		&i.Usage,
 		&i.StartedAt,
 		&i.FinishedAt,
@@ -134,7 +135,7 @@ func (q *Queries) FailRun(ctx context.Context, arg FailRunParams) (Run, error) {
 }
 
 const finishRun = `-- name: FinishRun :one
-update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, usage, started_at, finished_at
+update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running' returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, usage, started_at, finished_at
 `
 
 type FinishRunParams struct {
@@ -162,6 +163,7 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (Run, erro
 		&i.Status,
 		&i.Error,
 		&i.UserError,
+		&i.DeliveryError,
 		&i.Usage,
 		&i.StartedAt,
 		&i.FinishedAt,
@@ -282,7 +284,7 @@ func (q *Queries) PendingAction(ctx context.Context, id string) (PendingActionRo
 }
 
 const runningRun = `-- name: RunningRun :one
-select id, conversation_id, agent_id, user_id, status, error, user_error, usage, started_at, finished_at from runs where conversation_id = $1 and status = 'running'
+select id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, usage, started_at, finished_at from runs where conversation_id = $1 and status = 'running'
 `
 
 func (q *Queries) RunningRun(ctx context.Context, conversationID string) (Run, error) {
@@ -296,11 +298,26 @@ func (q *Queries) RunningRun(ctx context.Context, conversationID string) (Run, e
 		&i.Status,
 		&i.Error,
 		&i.UserError,
+		&i.DeliveryError,
 		&i.Usage,
 		&i.StartedAt,
 		&i.FinishedAt,
 	)
 	return i, err
+}
+
+const setDeliveryError = `-- name: SetDeliveryError :exec
+update runs set delivery_error = $2 where id = $1
+`
+
+type SetDeliveryErrorParams struct {
+	ID            string  `json:"id"`
+	DeliveryError *string `json:"deliveryError"`
+}
+
+func (q *Queries) SetDeliveryError(ctx context.Context, arg SetDeliveryErrorParams) error {
+	_, err := q.db.Exec(ctx, setDeliveryError, arg.ID, arg.DeliveryError)
+	return err
 }
 
 const setPendingActionStatus = `-- name: SetPendingActionStatus :execrows
@@ -322,7 +339,7 @@ func (q *Queries) SetPendingActionStatus(ctx context.Context, arg SetPendingActi
 }
 
 const startRun = `-- name: StartRun :one
-insert into runs (id, conversation_id, agent_id, user_id, status) values ($1, $2, $3, $4, 'running') returning id, conversation_id, agent_id, user_id, status, error, user_error, usage, started_at, finished_at
+insert into runs (id, conversation_id, agent_id, user_id, status) values ($1, $2, $3, $4, 'running') returning id, conversation_id, agent_id, user_id, status, error, user_error, delivery_error, usage, started_at, finished_at
 `
 
 type StartRunParams struct {
@@ -348,6 +365,7 @@ func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) (Run, error)
 		&i.Status,
 		&i.Error,
 		&i.UserError,
+		&i.DeliveryError,
 		&i.Usage,
 		&i.StartedAt,
 		&i.FinishedAt,

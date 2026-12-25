@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/platform/db/query"
 )
 
@@ -78,7 +79,7 @@ func TestImagePruneMovesWatermarkAndKeepsMessages(t *testing.T) {
 	execSQL(t, w.Pool, `update models set vision = true`)
 
 	work(t, w, m.ConversationID)
-	assertState(t, w, lastRun(t, w, m.ConversationID), StatusSucceeded, 1)
+	assertState(t, w, lastRun(t, w, m.ConversationID), chat.RunSucceeded, 1)
 	// 21 张图保留最新 6 张（第 15–20 张），最后清理的是第 14 张，在 seq 31。
 	if got := scalar(t, w.Pool, `select image_pruned_before_seq::text from conversations where id = $1`, m.ConversationID); got != "32" {
 		t.Fatalf("watermark = %s", got)
@@ -111,7 +112,7 @@ func TestImagePruneWriteFailureFailsRun(t *testing.T) {
 	execSQL(t, w.Pool, `alter table conversations add constraint reject_prune check (image_pruned_before_seq = 0)`)
 
 	work(t, w, m.ConversationID)
-	assertState(t, w, lastRun(t, w, m.ConversationID), StatusFailed, 1)
+	assertState(t, w, lastRun(t, w, m.ConversationID), chat.RunFailed, 1)
 	if len(models.bodies) != 0 {
 		t.Fatalf("model called %d times", len(models.bodies))
 	}

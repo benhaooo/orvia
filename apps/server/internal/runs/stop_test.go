@@ -12,6 +12,7 @@ import (
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
 	"orvia/internal/platform/queue"
@@ -88,7 +89,7 @@ func TestStopOnlyAffectsTheMembersOwnMessages(t *testing.T) {
 	}
 
 	// 已取消的消息不再处理。
-	if _, err := w.q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(StatusAborted)}); err != nil {
+	if _, err := w.q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(chat.RunAborted)}); err != nil {
 		t.Fatal(err)
 	}
 	if next, err := w.start(ctx, conv, uuid.New().String()); err != nil || next != nil {

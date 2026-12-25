@@ -7,12 +7,11 @@ package query
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 )
 
 const activeTask = `-- name: ActiveTask :one
-select id, user_id, agent_id, name, prompt, cron, timezone, target, enabled, conversation_id, last_run_at, last_status, created_at, updated_at, deleted_at, next_run_at from scheduled_tasks where id = $1 and deleted_at is null
+select id, user_id, agent_id, name, prompt, cron, timezone, deliver_to, chat_id, chat_name, enabled, conversation_id, created_at, updated_at, deleted_at, next_run_at from scheduled_tasks where id = $1 and deleted_at is null
 `
 
 func (q *Queries) ActiveTask(ctx context.Context, id string) (ScheduledTask, error) {
@@ -26,67 +25,17 @@ func (q *Queries) ActiveTask(ctx context.Context, id string) (ScheduledTask, err
 		&i.Prompt,
 		&i.Cron,
 		&i.Timezone,
-		&i.Target,
+		&i.DeliverTo,
+		&i.ChatID,
+		&i.ChatName,
 		&i.Enabled,
 		&i.ConversationID,
-		&i.LastRunAt,
-		&i.LastStatus,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.NextRunAt,
 	)
 	return i, err
-}
-
-const allTasks = `-- name: AllTasks :many
-select t.id, t.user_id, t.agent_id, t.name, t.prompt, t.cron, t.timezone, t.target, t.enabled, t.conversation_id, t.last_run_at, t.last_status, t.created_at, t.updated_at, t.deleted_at, t.next_run_at, u.name as owner_name
-from scheduled_tasks t join users u on u.id = t.user_id
-where t.deleted_at is null
-order by t.created_at desc
-`
-
-type AllTasksRow struct {
-	ScheduledTask ScheduledTask `json:"scheduledTask"`
-	OwnerName     string        `json:"ownerName"`
-}
-
-func (q *Queries) AllTasks(ctx context.Context) ([]AllTasksRow, error) {
-	rows, err := q.db.Query(ctx, allTasks)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AllTasksRow{}
-	for rows.Next() {
-		var i AllTasksRow
-		if err := rows.Scan(
-			&i.ScheduledTask.ID,
-			&i.ScheduledTask.UserID,
-			&i.ScheduledTask.AgentID,
-			&i.ScheduledTask.Name,
-			&i.ScheduledTask.Prompt,
-			&i.ScheduledTask.Cron,
-			&i.ScheduledTask.Timezone,
-			&i.ScheduledTask.Target,
-			&i.ScheduledTask.Enabled,
-			&i.ScheduledTask.ConversationID,
-			&i.ScheduledTask.LastRunAt,
-			&i.ScheduledTask.LastStatus,
-			&i.ScheduledTask.CreatedAt,
-			&i.ScheduledTask.UpdatedAt,
-			&i.ScheduledTask.DeletedAt,
-			&i.ScheduledTask.NextRunAt,
-			&i.OwnerName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const countUserTasks = `-- name: CountUserTasks :one
@@ -101,21 +50,23 @@ func (q *Queries) CountUserTasks(ctx context.Context, userID string) (int32, err
 }
 
 const createTask = `-- name: CreateTask :one
-insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, timezone, target, conversation_id, next_run_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-returning id, user_id, agent_id, name, prompt, cron, timezone, target, enabled, conversation_id, last_run_at, last_status, created_at, updated_at, deleted_at, next_run_at
+insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, timezone, deliver_to, chat_id, chat_name, conversation_id, next_run_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+returning id, user_id, agent_id, name, prompt, cron, timezone, deliver_to, chat_id, chat_name, enabled, conversation_id, created_at, updated_at, deleted_at, next_run_at
 `
 
 type CreateTaskParams struct {
-	UserID         string          `json:"userId"`
-	AgentID        string          `json:"agentId"`
-	Name           string          `json:"name"`
-	Prompt         string          `json:"prompt"`
-	Cron           string          `json:"cron"`
-	Timezone       string          `json:"timezone"`
-	Target         json.RawMessage `json:"target"`
-	ConversationID string          `json:"conversationId"`
-	NextRunAt      time.Time       `json:"nextRunAt"`
+	UserID         string    `json:"userId"`
+	AgentID        string    `json:"agentId"`
+	Name           string    `json:"name"`
+	Prompt         string    `json:"prompt"`
+	Cron           string    `json:"cron"`
+	Timezone       string    `json:"timezone"`
+	DeliverTo      string    `json:"deliverTo"`
+	ChatID         *string   `json:"chatId"`
+	ChatName       *string   `json:"chatName"`
+	ConversationID string    `json:"conversationId"`
+	NextRunAt      time.Time `json:"nextRunAt"`
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (ScheduledTask, error) {
@@ -126,7 +77,9 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Schedul
 		arg.Prompt,
 		arg.Cron,
 		arg.Timezone,
-		arg.Target,
+		arg.DeliverTo,
+		arg.ChatID,
+		arg.ChatName,
 		arg.ConversationID,
 		arg.NextRunAt,
 	)
@@ -139,11 +92,11 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Schedul
 		&i.Prompt,
 		&i.Cron,
 		&i.Timezone,
-		&i.Target,
+		&i.DeliverTo,
+		&i.ChatID,
+		&i.ChatName,
 		&i.Enabled,
 		&i.ConversationID,
-		&i.LastRunAt,
-		&i.LastStatus,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -171,7 +124,7 @@ func (q *Queries) DisableUserTasks(ctx context.Context, userID string) error {
 }
 
 const nextDueTask = `-- name: NextDueTask :one
-select t.id, t.user_id, t.agent_id, t.name, t.prompt, t.cron, t.timezone, t.target, t.enabled, t.conversation_id, t.last_run_at, t.last_status, t.created_at, t.updated_at, t.deleted_at, t.next_run_at from scheduled_tasks t
+select t.id, t.user_id, t.agent_id, t.name, t.prompt, t.cron, t.timezone, t.deliver_to, t.chat_id, t.chat_name, t.enabled, t.conversation_id, t.created_at, t.updated_at, t.deleted_at, t.next_run_at from scheduled_tasks t
 where t.enabled and t.deleted_at is null and t.next_run_at <= now()
   and exists (select 1 from users u where u.id = t.user_id and u.status = 'active')
 order by t.next_run_at limit 1
@@ -190,31 +143,17 @@ func (q *Queries) NextDueTask(ctx context.Context) (ScheduledTask, error) {
 		&i.Prompt,
 		&i.Cron,
 		&i.Timezone,
-		&i.Target,
+		&i.DeliverTo,
+		&i.ChatID,
+		&i.ChatName,
 		&i.Enabled,
 		&i.ConversationID,
-		&i.LastRunAt,
-		&i.LastStatus,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.NextRunAt,
 	)
 	return i, err
-}
-
-const recordTaskResult = `-- name: RecordTaskResult :exec
-update scheduled_tasks set last_run_at = now(), last_status = $2 where id = $1
-`
-
-type RecordTaskResultParams struct {
-	ID         string  `json:"id"`
-	LastStatus *string `json:"lastStatus"`
-}
-
-func (q *Queries) RecordTaskResult(ctx context.Context, arg RecordTaskResultParams) error {
-	_, err := q.db.Exec(ctx, recordTaskResult, arg.ID, arg.LastStatus)
-	return err
 }
 
 const setTaskEnabled = `-- name: SetTaskEnabled :exec
@@ -247,64 +186,90 @@ func (q *Queries) SetTaskNextRun(ctx context.Context, arg SetTaskNextRunParams) 
 }
 
 const taskOfConversation = `-- name: TaskOfConversation :one
-select id, user_id, agent_id, name, prompt, cron, timezone, target, enabled, conversation_id, last_run_at, last_status, created_at, updated_at, deleted_at, next_run_at from scheduled_tasks where conversation_id = $1
+select t.id, t.user_id, t.agent_id, t.name, t.prompt, t.cron, t.timezone, t.deliver_to, t.chat_id, t.chat_name, t.enabled, t.conversation_id, t.created_at, t.updated_at, t.deleted_at, t.next_run_at, u.name as owner_name
+from scheduled_tasks t join users u on u.id = t.user_id
+where t.conversation_id = $1
 `
 
+type TaskOfConversationRow struct {
+	ScheduledTask ScheduledTask `json:"scheduledTask"`
+	OwnerName     string        `json:"ownerName"`
+}
+
 // 包含已删除的任务：删除之前触发的 run 照常执行和交付。
-func (q *Queries) TaskOfConversation(ctx context.Context, conversationID string) (ScheduledTask, error) {
+func (q *Queries) TaskOfConversation(ctx context.Context, conversationID string) (TaskOfConversationRow, error) {
 	row := q.db.QueryRow(ctx, taskOfConversation, conversationID)
-	var i ScheduledTask
+	var i TaskOfConversationRow
 	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.AgentID,
-		&i.Name,
-		&i.Prompt,
-		&i.Cron,
-		&i.Timezone,
-		&i.Target,
-		&i.Enabled,
-		&i.ConversationID,
-		&i.LastRunAt,
-		&i.LastStatus,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.NextRunAt,
+		&i.ScheduledTask.ID,
+		&i.ScheduledTask.UserID,
+		&i.ScheduledTask.AgentID,
+		&i.ScheduledTask.Name,
+		&i.ScheduledTask.Prompt,
+		&i.ScheduledTask.Cron,
+		&i.ScheduledTask.Timezone,
+		&i.ScheduledTask.DeliverTo,
+		&i.ScheduledTask.ChatID,
+		&i.ScheduledTask.ChatName,
+		&i.ScheduledTask.Enabled,
+		&i.ScheduledTask.ConversationID,
+		&i.ScheduledTask.CreatedAt,
+		&i.ScheduledTask.UpdatedAt,
+		&i.ScheduledTask.DeletedAt,
+		&i.ScheduledTask.NextRunAt,
+		&i.OwnerName,
 	)
 	return i, err
 }
 
-const userTasks = `-- name: UserTasks :many
-select id, user_id, agent_id, name, prompt, cron, timezone, target, enabled, conversation_id, last_run_at, last_status, created_at, updated_at, deleted_at, next_run_at from scheduled_tasks where user_id = $1 and deleted_at is null order by created_at desc
+const tasks = `-- name: Tasks :many
+select t.id, t.user_id, t.agent_id, t.name, t.prompt, t.cron, t.timezone, t.deliver_to, t.chat_id, t.chat_name, t.enabled, t.conversation_id, t.created_at, t.updated_at, t.deleted_at, t.next_run_at, u.name as owner_name, r.status, r.started_at, r.delivery_error
+from scheduled_tasks t
+join users u on u.id = t.user_id
+left join runs r on r.id = (select id from runs where conversation_id = t.conversation_id order by started_at desc, id desc limit 1)
+where t.deleted_at is null and ($1::uuid is null or t.user_id = $1)
+order by t.created_at desc
 `
 
-func (q *Queries) UserTasks(ctx context.Context, userID string) ([]ScheduledTask, error) {
-	rows, err := q.db.Query(ctx, userTasks, userID)
+type TasksRow struct {
+	ScheduledTask ScheduledTask `json:"scheduledTask"`
+	OwnerName     string        `json:"ownerName"`
+	Status        *string       `json:"status"`
+	StartedAt     *time.Time    `json:"startedAt"`
+	DeliveryError *string       `json:"deliveryError"`
+}
+
+// 不指定成员时列出全部。r 是任务最近一次的 run，还没运行过时为 null。
+func (q *Queries) Tasks(ctx context.Context, userID *string) ([]TasksRow, error) {
+	rows, err := q.db.Query(ctx, tasks, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ScheduledTask{}
+	items := []TasksRow{}
 	for rows.Next() {
-		var i ScheduledTask
+		var i TasksRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.AgentID,
-			&i.Name,
-			&i.Prompt,
-			&i.Cron,
-			&i.Timezone,
-			&i.Target,
-			&i.Enabled,
-			&i.ConversationID,
-			&i.LastRunAt,
-			&i.LastStatus,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.DeletedAt,
-			&i.NextRunAt,
+			&i.ScheduledTask.ID,
+			&i.ScheduledTask.UserID,
+			&i.ScheduledTask.AgentID,
+			&i.ScheduledTask.Name,
+			&i.ScheduledTask.Prompt,
+			&i.ScheduledTask.Cron,
+			&i.ScheduledTask.Timezone,
+			&i.ScheduledTask.DeliverTo,
+			&i.ScheduledTask.ChatID,
+			&i.ScheduledTask.ChatName,
+			&i.ScheduledTask.Enabled,
+			&i.ScheduledTask.ConversationID,
+			&i.ScheduledTask.CreatedAt,
+			&i.ScheduledTask.UpdatedAt,
+			&i.ScheduledTask.DeletedAt,
+			&i.ScheduledTask.NextRunAt,
+			&i.OwnerName,
+			&i.Status,
+			&i.StartedAt,
+			&i.DeliveryError,
 		); err != nil {
 			return nil, err
 		}

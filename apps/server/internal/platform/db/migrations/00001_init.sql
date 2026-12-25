@@ -146,6 +146,8 @@ create table runs (
     error text,
     -- 员工看到的失败提示。
     user_error text,
+    -- 回复或结果没能送到飞书的原因，写给员工看。null 表示没有出错。
+    delivery_error text,
     usage jsonb,
     started_at timestamptz not null default now(),
     finished_at timestamptz
@@ -290,17 +292,20 @@ create table scheduled_tasks (
     prompt text not null,
     cron text not null,
     timezone text not null default 'Asia/Shanghai',
-    target jsonb not null,
+    -- 结果总会留在任务的会话里，另外还发到哪：web（不发）| feishu_dm（创建人的飞书私聊）| feishu_group（飞书群聊）。
+    deliver_to text not null,
+    -- 发到哪个群，和它在创建任务时的名字。只有 feishu_group 有值。
+    chat_id text,
+    chat_name text,
     enabled boolean not null default true,
     -- 每个任务有自己的会话，触发记录都在里面。
     conversation_id uuid not null unique references conversations(id),
-    last_run_at timestamptz,
-    last_status text,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     deleted_at timestamptz,
     -- 调度器轮询该列找到期任务。
-    next_run_at timestamptz not null
+    next_run_at timestamptz not null,
+    constraint scheduled_tasks_chat check (num_nulls(chat_id, chat_name) = case deliver_to when 'feishu_group' then 0 else 2 end)
 );
 create index scheduled_tasks_user on scheduled_tasks (user_id);
 create index scheduled_tasks_due on scheduled_tasks (next_run_at) where enabled and deleted_at is null;

@@ -44,15 +44,18 @@ func (w *FeishuReplyWorker) NextRetry(job *river.Job[FeishuReplyArgs]) time.Time
 
 // 最终失败时员工在飞书里只看到停在半截的占位卡片（或什么都没有），完整回复仍在网页对话里。
 func (w *FeishuReplyWorker) Work(ctx context.Context, job *river.Job[FeishuReplyArgs]) error {
-	retry, err := try(job.JobRow, w.Feishu, job.Args.AppID, func() error { return w.deliver(ctx, job.Args) })
+	retry, err := try(job.JobRow, func() error { return w.deliver(ctx, job.Args) })
 	if retry || err == nil {
 		return err
 	}
-	slog.Error("feishu reply not delivered", "run", job.Args.RunID, "attempt", job.Attempt, "err", err)
-	return river.JobCancel(err)
+	return undelivered(ctx, w.Queries, job.Args.RunID, "回复没能发到飞书", err)
 }
 
 func (w *FeishuReplyWorker) deliver(ctx context.Context, a FeishuReplyArgs) error {
+	// 要回复的消息和要修改的卡片都属于原来的应用。
+	if a.AppID != w.Feishu.AppID() {
+		return feishu.ErrAppChanged
+	}
 	if err := w.card(ctx, a); err != nil {
 		return err
 	}

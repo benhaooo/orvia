@@ -6,9 +6,9 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/files"
 	"orvia/internal/platform/db/query"
-	"orvia/internal/runs"
 	"orvia/internal/timeline"
 )
 
@@ -82,7 +82,7 @@ func (r *record) items() ([]timeline.Item, error) {
 		out = append(out, timeline.NewFiles(id, r.files))
 	}
 	switch {
-	case runs.Status(r.run.Status) == runs.StatusAborted:
+	case chat.RunStatus(r.run.Status) == chat.RunAborted:
 		out = append(out, timeline.NewStopped(id))
 	case r.run.UserError != nil:
 		out = append(out, timeline.NewFailed(id, *r.run.UserError))

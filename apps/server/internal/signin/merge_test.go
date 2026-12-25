@@ -90,7 +90,7 @@ func TestMergeMovesEveryReference(t *testing.T) {
 		`insert into feishu_tokens (user_id, access_token, expires_at) values ($from, 't', now())`,
 		`insert into oidc_accounts values ($from, 'https://id.example.com', 's')`,
 		`insert into web_sessions (user_id, token_hash, expires_at) values ($from, 'h', now())`,
-		`insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, conversation_id, next_run_at) values ($from, $agent, 'n', 'p', '0 9 * * *', '{}', $conv, now())`,
+		`insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, deliver_to, conversation_id, next_run_at) values ($from, $agent, 'n', 'p', '0 9 * * *', 'web', $conv, now())`,
 		`insert into connector_tokens (connector_id, user_id, access_token) values ($connector, $from, 't')`,
 		`insert into files (conversation_id, user_id, source, path, version, name, mime_type, size, sha256, content) values ($conv, $from, 'input', 'p', 1, 'n', 'm', 1, 'x', 'x')`,
 		`insert into skills (name, description, source, archive, size, files, created_by) values ('s', '', 'upload', 'x', 1, 1, $from)`,

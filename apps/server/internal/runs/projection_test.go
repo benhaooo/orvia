@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/files"
 	"orvia/internal/platform/tooldesc"
 )
@@ -35,7 +36,7 @@ func TestAcceptedMessagesRememberTheirPlace(t *testing.T) {
 	addDefaultModel(t, w, model.URL)
 	work(t, w, conv)
 	id := lastRun(t, w, conv)
-	assertState(t, w, id, StatusSucceeded, 1)
+	assertState(t, w, id, chat.RunSucceeded, 1)
 	if calls.Load() != 2 {
 		t.Fatal(calls.Load())
 	}
@@ -74,9 +75,7 @@ func TestFlushWaitsForEarlierPushes(t *testing.T) {
 	if got := scalar(t, w.Pool, "select string_agg(type, ' ' order by id) from live_events where run_id=$1", r.ID); got != "put run text put text put text put text put text put" {
 		t.Fatal(got)
 	}
-	if err := web.Drain(ctx); err != nil {
-		t.Fatal(err)
-	}
+	web.Drain()
 	if err := web.Flush(ctx); err == nil {
 		t.Fatal("flushed a closed sink")
 	}
@@ -144,7 +143,7 @@ func TestFailedRunStillDeliversPresentedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.finish(t.Context(), r, NewWebSink(w.Pool, r.ConversationID, r.ID), agent.RunResult{Error: "model failed"}, []files.File{f}); err != nil {
+	if err := w.finish(t.Context(), r, agent.RunResult{Error: "model failed"}, []files.File{f}); err != nil {
 		t.Fatal(err)
 	}
 	if got := scalar(t, w.Pool, "select status || ' ' || (select delivered::text from files where run_id=runs.id) from runs where id=$1", r.ID); got != "failed true" {
@@ -161,7 +160,7 @@ func TestDeliveryOfSameFileInTwoRuns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := w.finish(t.Context(), r, NewWebSink(w.Pool, r.ConversationID, r.ID), agent.RunResult{}, []files.File{f}); err != nil {
+		if err := w.finish(t.Context(), r, agent.RunResult{}, []files.File{f}); err != nil {
 			t.Fatal(err)
 		}
 	}

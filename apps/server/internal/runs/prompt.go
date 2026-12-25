@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"orvia/internal/chat"
+	"orvia/internal/tasks"
 )
 
 // 默认智能体的基础系统提示词。具体业务系统的工具用法由各连接器/工具包自行附带，回复格式与对话场景则通过 RunContext 注入。
@@ -37,11 +38,6 @@ func Stamp(t time.Time) string {
 	return fmt.Sprintf("[%d/%d/%d %s %02d:%02d] ", s.Year(), int(s.Month()), s.Day(), weekdays[s.Weekday()], s.Hour(), s.Minute())
 }
 
-type TaskContext struct {
-	Name   string
-	Target string
-}
-
 const stampNote = "消息开头方括号里是发送时间（北京时间），最新一条的时间就是现在。"
 
 // 告诉模型员工在图形的控件上改过什么，接在员工的消息后面。上面显示的数字已经算好，一并带上，免得模型自己重算出错。
@@ -56,11 +52,11 @@ func uiNote(states []chat.UIState) string {
 const feishuFormat = "回复显示在飞书消息卡片里，可以用 Markdown 的加粗、列表、链接和代码块，不要用表格和标题。\n"
 
 // 追加到智能体 system prompt 末尾的场景说明（对话入口、排版规范及对象）。它在同一对话的历次运行中保持不变；群聊中的发言人和时间则随具体消息传入。
-func RunContext(kind chat.Kind, userName string, task *TaskContext) string {
+func RunContext(kind chat.Kind, userName string, task *tasks.Task) string {
 	if task != nil {
 		return fmt.Sprintf("\n\n这是定时任务「%s」的自动运行，由 %s 创建，以他的权限执行。没有人在实时对话："+
-			"不要提问、不要等确认，直接完成任务，最后输出要发出去的完整结果（只输出结果本身，不要说「好的」「以下是」之类的话）。"+
-			"结果会自动发到%s。如果没有可汇报的内容，就简短说明情况。\n任务说明%s", task.Name, userName, task.Target, stampNote)
+			"不要提问、不要等确认，直接完成任务，最后输出完整的结果（只输出结果本身，不要说「好的」「以下是」之类的话）。"+
+			"结果%s。如果没有可汇报的内容，就简短说明情况。\n任务说明%s", task.Name, userName, task.Target.Describe(), stampNote)
 	}
 	switch kind {
 	case chat.KindFeishuGroup:

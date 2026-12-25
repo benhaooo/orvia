@@ -46,7 +46,7 @@ type Info struct {
 // Catalog 为通用内置工具目录；飞书工具属于内置工具包（feishu.Pack），由连接器统一管理并通过 BuildPack 构建。
 var Catalog = []Info{
 	{"current_time", "当前时间", "获取当前日期和时间", "—", false},
-	{"create_scheduled_task", "创建定时任务", "按计划自动运行并把结果发到飞书，创建前需要确认", "员工本人", true},
+	{"create_scheduled_task", "创建定时任务", "按计划自动运行，结果留在网页，也可以发到飞书，创建前需要确认", "员工本人", true},
 	{"list_scheduled_tasks", "查看定时任务", "列出员工自己的定时任务", "—", false},
 	{"manage_scheduled_task", "管理定时任务", "暂停、恢复、删除或立即运行自己的定时任务", "—", false},
 	{Computer, "电脑", "一台临时电脑（沙箱）：执行命令、读写文件，做 PPT、Word、Excel 并交付给员工", "—", false},
