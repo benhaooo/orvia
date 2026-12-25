@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/chat"
 	"orvia/internal/feishu"
@@ -21,13 +20,6 @@ func when(t *time.Time) string {
 	}
 	s := t.In(shanghai)
 	return fmt.Sprintf("%d/%d周%s %02d:%02d", int(s.Month()), s.Day(), weekdays[s.Weekday()], s.Hour(), s.Minute())
-}
-
-func actionsRequest(c *Context, kind string, payload map[string]any, title, body string) actions.Request {
-	return actions.Request{
-		RunID: c.RunID, UserID: c.UserID, Kind: kind, Payload: payload,
-		Shown: actions.Shown{Title: title, Body: body}, Present: c.Confirm,
-	}
 }
 
 // taskTarget 把模型填的 deliver_to 变成结果的去处。结果要发到飞书时，员工要先关联飞书，因为任务以他的身份运行，失败也要通知他。
@@ -98,22 +90,21 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 				"web", "me", "group", "current_group"),
 			"group_name": agent.Schema{"type": "string"},
 		}, "name", "instruction", "cron", "deliver_to"),
-		Sequential: true,
-		Execute: run(func(ctx context.Context, p struct {
+		Prepare: run(func(ctx context.Context, p struct {
 			Name        string `json:"name"`
 			Instruction string `json:"instruction"`
 			Cron        string `json:"cron"`
 			DeliverTo   string `json:"deliver_to"`
 			GroupName   string `json:"group_name"`
 		},
-		) (agent.Result, error) {
+		) (*agent.Proposal, error) {
 			target, err := taskTarget(ctx, c, d, p.DeliverTo, p.GroupName)
 			if err != nil {
-				return agent.Result{}, err
+				return nil, err
 			}
 			next, err := tasks.Validate(p.Cron)
 			if err != nil {
-				return agent.Result{}, err
+				return nil, err
 			}
 			times := make([]string, len(next))
 			for i := range next {
@@ -121,27 +112,15 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			}
 			body := fmt.Sprintf("**名称**：%s\n**时间**：%s（接下来：%s）\n**结果**：%s\n**每次做什么**：\n%s\n\n以你的权限运行，可以随时在网页的「定时任务」里暂停或删除。",
 				p.Name, tasks.DescribeCron(p.Cron), strings.Join(times, "，"), target.Describe(), quote(p.Instruction))
-			act, decision, err := d.Actions.Request(ctx, actionsRequest(c, "create_scheduled_task",
-				map[string]any{"name": p.Name, "cron": p.Cron, "deliverTo": target.DeliverTo}, "创建定时任务", body))
-			if err != nil {
-				return agent.Result{}, err
-			}
-			if decision != actions.StatusConfirmed {
-				msg := "用户没有确认，没有创建。"
-				if decision == actions.StatusCancelled {
-					msg = "用户取消了，没有创建。"
+			return &agent.Proposal{Title: "创建定时任务", Body: body, Run: func(ctx context.Context) (agent.Result, string, error) {
+				t, err := d.Tasks.Create(ctx, tasks.CreateInput{UserID: c.UserID, AgentID: c.AgentID, Name: p.Name, Prompt: p.Instruction, Cron: p.Cron, Target: target})
+				if err != nil {
+					return agent.Result{}, err.Error(), err
 				}
-				return agent.Text(msg, map[string]any{"decision": decision})
-			}
-			bg := context.WithoutCancel(ctx)
-			t, err := d.Tasks.Create(bg, tasks.CreateInput{UserID: c.UserID, AgentID: c.AgentID, Name: p.Name, Prompt: p.Instruction, Cron: p.Cron, Target: target})
-			if err != nil {
-				act.Finish(bg, actions.StatusFailed, err.Error())
-				return agent.Result{}, err
-			}
-			nextRun := when(tasks.NextRun(t))
-			act.Finish(bg, actions.StatusDone, "已创建，下次运行："+nextRun)
-			return agent.Text(fmt.Sprintf("已创建定时任务「%s」，%s运行，下次：%s。", p.Name, tasks.DescribeCron(p.Cron), nextRun), map[string]any{"taskId": t.ID})
+				nextRun := when(tasks.NextRun(t))
+				text := fmt.Sprintf("已创建定时任务「%s」，%s运行，下次：%s。", p.Name, tasks.DescribeCron(p.Cron), nextRun)
+				return agent.Result{Text: text, Details: map[string]any{"taskId": t.ID}}, "已创建，下次运行：" + nextRun, nil
+			}}, nil
 		}),
 	}
 }

@@ -23,10 +23,10 @@ import (
 	"github.com/riverqueue/river"
 
 	"orvia/internal/access"
-	"orvia/internal/actions"
 	"orvia/internal/admin"
 	"orvia/internal/atlas"
 	"orvia/internal/auth"
+	"orvia/internal/confirmations"
 	"orvia/internal/connectors"
 	"orvia/internal/conversations"
 	"orvia/internal/feishu"
@@ -132,9 +132,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	userAuth := feishu.NewUserAuth(pool, box, fs, cfg.PublicURL, func(ctx context.Context) ([]feishu.Scope, error) {
 		return tools.FeishuScopes(ctx, query.New(pool))
 	})
-	acts := actions.New(pool, hub)
+	confirms := confirmations.New(pool, hub)
 	ts := tasks.New(pool)
-	cs := connectors.New(pool, box, fs, cfg.PublicURL)
+	cs := connectors.New(pool, box, cfg.PublicURL)
 	sbx := sandbox.New(pool, box)
 	ms := models.New(pool, box)
 	sk := skills.New(pool, ms.Complete)
@@ -144,7 +144,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	opts := queue.Options{Concurrency: cfg.WorkerConcurrency, DeliveryConcurrency: cfg.DeliveryConcurrency}
 	var worker *runs.Worker
 	if cfg.Worker {
-		worker = &runs.Worker{Pool: pool, Models: ms, Notify: hub, Feishu: fs, Auth: userAuth, Actions: acts, Tasks: ts, Connectors: cs, Sandbox: sbx}
+		worker = &runs.Worker{Pool: pool, Models: ms, Notify: hub, Feishu: fs, Auth: userAuth, Confirmations: confirms, Tasks: ts, Connectors: cs, Sandbox: sbx}
 		workers := river.NewWorkers()
 		river.AddWorker(workers, worker)
 		river.AddWorker(workers, &runs.FeishuReplyWorker{Feishu: fs, Queries: query.New(pool)})
@@ -223,14 +223,14 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	})
 	sessions.Register(mux)
 	(&signin.Handlers{SignIn: signIn, Sessions: sessions, TrustedProxies: cfg.TrustedProxies}).Register(mux)
-	(&feishu.OAuthHandlers{Auth: userAuth, Sessions: sessions, Feishu: fs}).Register(mux)
-	(&conversations.Handlers{Conversations: conversations.New(pool, acc), Sessions: sessions, Access: acc, Runs: enq, Actions: acts, Hub: hub}).Register(mux)
+	(&feishu.OAuthHandlers{Auth: userAuth, Sessions: sessions, Feishu: fs, Authorized: enq.Authorized}).Register(mux)
+	(&conversations.Handlers{Conversations: conversations.New(pool, acc), Sessions: sessions, Access: acc, Runs: enq, Confirmations: confirms, Hub: hub}).Register(mux)
 	(&tasks.Handlers{Tasks: ts, Sessions: sessions}).Register(mux)
 	adminService := admin.New(pool, cs, ms)
 	(&admin.Handlers{Admin: adminService, Sessions: sessions}).Register(mux)
 	(&models.Handlers{Models: ms, Sessions: sessions}).Register(mux)
 	(&atlas.Handlers{Atlas: atlas.New(pool, adminService), Sessions: sessions, Hub: hub}).Register(mux)
-	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
+	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs, Authorized: enq.Authorized}).Register(mux)
 	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions}).Register(mux)
 	(&skills.Handlers{Skills: sk, Sessions: sessions}).Register(mux)
 	(&files.Handlers{Files: fl, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth, SaveToFeishu: saveToFeishu}).Register(mux)
@@ -243,7 +243,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		mux.Handle("/", h)
 	}
 
-	listener := &feishu.Listener{Feishu: fs, Pool: pool, Messages: enq, Actions: acts}
+	listener := &feishu.Listener{Feishu: fs, Pool: pool, Messages: enq, Confirmations: confirms}
 	listenerDone := make(chan struct{})
 	go func() { defer close(listenerDone); listener.Run(live) }()
 

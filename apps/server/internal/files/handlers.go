@@ -16,6 +16,7 @@ import (
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
+	"orvia/internal/platform/tokens"
 )
 
 type Handlers struct {
@@ -174,23 +175,17 @@ func (h *Handlers) saveToFeishu(w http.ResponseWriter, r *http.Request, u *auth.
 	if !on {
 		return httpx.BadRequest("管理员没有开启「存到云空间」")
 	}
-	needsAuth := func(why string) error {
-		return httpx.OK(w, map[string]string{"authUrl": h.Auth.Link(u.ID), "reason": why})
-	}
-	token, err := h.Auth.AccessToken(ctx, u.ID)
-	if errors.Is(err, feishu.ErrNeedsAuthorization) {
-		return needsAuth("需要先授权 Orvia 使用你的飞书云空间")
-	}
-	if err != nil {
+	var link string
+	err = h.Auth.AsUser(ctx, u.ID, func(token string) (err error) {
+		link, err = h.Feishu.SaveToDrive(ctx, token, f.Name, f.Content)
 		return err
-	}
-	link, err := h.Feishu.SaveToDrive(ctx, token, f.Name, f.Content)
-	if code := feishu.Code(err); feishu.UserTokenUnusable[code] {
-		if code == feishu.CodeScopeMissing {
-			return needsAuth("需要补授权一次，允许 Orvia 把文件存到你的云空间")
+	})
+	if errors.Is(err, tokens.ErrUnauthorized) {
+		reason := "需要先授权 Orvia 使用你的飞书云空间"
+		if errors.Is(err, feishu.ErrScopeMissing) {
+			reason = "需要补授权一次，允许 Orvia 把文件存到你的云空间"
 		}
-		_ = h.Auth.Forget(ctx, u.ID, false)
-		return needsAuth("飞书授权已失效，需要重新授权")
+		return httpx.OK(w, map[string]string{"authUrl": h.Auth.Link(u.ID), "reason": reason})
 	}
 	if err != nil {
 		return httpx.BadRequest("没能存到飞书云空间：" + err.Error())

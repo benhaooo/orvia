@@ -116,9 +116,6 @@ update user_messages set user_id = @to_id where user_id = @from_id;
 -- name: MoveMessages :exec
 update messages set user_id = @to_id where user_id = @from_id;
 
--- name: MovePendingActions :exec
-update pending_actions set user_id = @to_id where user_id = @from_id;
-
 -- name: MoveAuditLogs :exec
 update audit_logs set user_id = @to_id where user_id = @from_id;
 

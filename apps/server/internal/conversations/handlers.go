@@ -9,9 +9,9 @@ import (
 	"unicode/utf8"
 
 	"orvia/internal/access"
-	"orvia/internal/actions"
 	"orvia/internal/auth"
 	"orvia/internal/chat"
+	"orvia/internal/confirmations"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/httpx"
 	"orvia/internal/platform/notify"
@@ -25,7 +25,7 @@ type Handlers struct {
 	Sessions      *auth.Sessions
 	Access        *access.Access
 	Runs          *runs.Enqueuer
-	Actions       *actions.Service
+	Confirmations *confirmations.Service
 	Hub           *notify.Hub
 }
 
@@ -40,7 +40,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/conversations/{id}/stop", s.Required(h.stop))
 	mux.Handle("GET /api/conversations/{id}/timeline", s.Required(h.timeline))
 	mux.Handle("GET /api/conversations/{id}/stream", s.Required(h.stream))
-	mux.Handle("POST /api/actions/{id}", s.Required(h.decide))
+	mux.Handle("POST /api/confirmations/{id}", s.Required(h.decide))
 }
 
 func (h *Handlers) agents(w http.ResponseWriter, r *http.Request, u *auth.User) error {
@@ -189,15 +189,15 @@ func (h *Handlers) decide(w http.ResponseWriter, r *http.Request, u *auth.User) 
 		return err
 	}
 	var body struct {
-		Decision string `json:"decision"`
+		Decision confirmations.Status `json:"decision"`
 	}
 	if err := httpx.Decode(r, &body); err != nil {
 		return err
 	}
-	if body.Decision != "confirmed" && body.Decision != "cancelled" {
+	if body.Decision != confirmations.StatusConfirmed && body.Decision != confirmations.StatusCancelled {
 		return httpx.BadRequest("Bad Request")
 	}
-	ok, err := h.Actions.DecideFromWeb(r.Context(), u.ID, id, body.Decision)
+	ok, err := h.Confirmations.DecideFromWeb(r.Context(), u.ID, id, body.Decision)
 	if err != nil {
 		return err
 	}

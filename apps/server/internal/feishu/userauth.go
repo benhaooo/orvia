@@ -1,6 +1,7 @@
 package feishu
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,26 +11,21 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/auth"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tokens"
 )
 
-var ErrNeedsAuthorization = errors.New("not authorized")
+// AuthTarget 是飞书在 runs.blocked_on 里的取值；连接器用它的 ID。
+const AuthTarget = "feishu"
 
-const (
-	// 提前刷新阈值，防止令牌在接口调用中途过期。
-	refreshMargin = 5 * time.Minute
-	// 同一用户发送授权卡片的冷却时间，避免短时间内重复发送打扰用户。
-	cardCooldown = 10 * time.Minute
-)
+// ErrScopeMissing 表示员工授权过，但缺少这次要用的权限。它也是一种 tokens.ErrUnauthorized：补授权一次就行。
+var ErrScopeMissing = fmt.Errorf("a scope is missing: %w", tokens.ErrUnauthorized)
 
 // 签入 OAuth state 的上下文：空 k 表示员工授权工具（u）；k="login" 表示网页登录；k="link" 表示已登录成员关联飞书账号（u）。
 // a 是发起时的应用 ID，换了应用后链接作废。
@@ -40,28 +36,16 @@ type authState struct {
 	N string `json:"n,omitempty"`
 }
 
+// AuthResult 是一次回调的结果。Login 和 Linked 都为 false 时，是员工授权工具使用他的飞书身份。
 type AuthResult struct {
 	Login  bool
 	Linked bool
 	UserID string
-
-	Name string
-	Next string
-}
-
-type tokenResponse struct {
-	Code                  int    `json:"code"`
-	Error                 string `json:"error"`
-	ErrorDescription      string `json:"error_description"`
-	AccessToken           string `json:"access_token"`
-	ExpiresIn             int    `json:"expires_in"`
-	RefreshToken          string `json:"refresh_token"`
-	RefreshTokenExpiresIn int    `json:"refresh_token_expires_in"`
-	Scope                 string `json:"scope"`
+	Next   string
 }
 
 // 管理员工维度的飞书 OAuth 授权：工具以员工本人身份调用飞书，因此只能访问员工原有权限范围内的内容。
-// 令牌落库加密并在使用时按需刷新；因 refresh_token 为单次有效，刷新流程需持有数据库行锁防并发竞争。
+// 令牌的取用和刷新见 internal/platform/tokens。
 type UserAuth struct {
 	pool      *db.Pool
 	q         *query.Queries
@@ -80,6 +64,14 @@ func NewUserAuth(pool *db.Pool, box *crypto.Box, feishu *Service, publicURL stri
 func (a *UserAuth) ProfileURL() string { return a.publicURL + "/me" }
 
 func (a *UserAuth) RedirectURI() string { return a.publicURL + "/api/feishu/oauth/callback" }
+
+// AuthLink 是员工授权工具使用他飞书身份的入口。
+func (a *UserAuth) AuthLink(userID string) AuthLink {
+	return AuthLink{
+		Target: AuthTarget, System: "飞书", URL: a.Link(userID),
+		About: "Orvia 需要用你的飞书身份查文档、读你所在群的聊天记录、找人。授权后，它只能看到**你本来就有权限**的内容，可以随时在飞书里取消授权。",
+	}
+}
 
 func (a *UserAuth) Link(userID string) string {
 	return a.publicURL + "/api/feishu/oauth/start?s=" + a.box.Sign(map[string]any{"u": userID, "a": a.feishu.AppID()}, 30*time.Minute)
@@ -186,11 +178,11 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 		return nil, err
 	}
 	slog.Info("feishu user authorized", "user", userID, "login", s.K == "login", "scope", tok.Scope)
-	return &AuthResult{Login: s.K == "login", Linked: s.K == "link", UserID: userID, Name: info.Name, Next: auth.SafeNext(s.N)}, nil
+	return &AuthResult{Login: s.K == "login", Linked: s.K == "link", UserID: userID, Next: auth.SafeNext(s.N)}, nil
 }
 
 // apply 按授权用途写入结果，返回对应的成员 ID；在 inApp 里执行。
-func (a *UserAuth) apply(ctx context.Context, q *query.Queries, s *authState, info *userInfo, tok *tokenResponse, signedIn string) (string, error) {
+func (a *UserAuth) apply(ctx context.Context, q *query.Queries, s *authState, info *userInfo, tok *tokens.Issued, signedIn string) (string, error) {
 	account := Account{AppID: s.A, OpenID: info.OpenID, UnionID: info.UnionID}
 	userID := s.U
 	switch s.K {
@@ -216,6 +208,11 @@ func (a *UserAuth) apply(ctx context.Context, q *query.Queries, s *authState, in
 		if err != nil {
 			return "", err
 		}
+		if _, err := q.ActiveMemberName(ctx, userID); db.NoRows(err) {
+			return "", ErrDisabled
+		} else if err != nil {
+			return "", err
+		}
 	}
 
 	// 登录与关联申请的 scope 少于工具授权；若该成员此前已有有效令牌则保留不覆盖，否则每次登录都会冲掉工具权限。
@@ -227,11 +224,7 @@ func (a *UserAuth) apply(ctx context.Context, q *query.Queries, s *authState, in
 		}
 	}
 	if !keep {
-		c := a.columns(tok)
-		if err := q.SaveFeishuToken(ctx, query.SaveFeishuTokenParams{
-			UserID: userID, AccessToken: c.access, RefreshToken: c.refresh,
-			ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope,
-		}); err != nil {
+		if err := (grant{a, userID}).Save(ctx, q, tokens.Seal(a.box, tok)); err != nil {
 			return "", err
 		}
 	}
@@ -248,105 +241,56 @@ func (a *UserAuth) apply(ctx context.Context, q *query.Queries, s *authState, in
 	return userID, q.SetUserProfile(ctx, query.SetUserProfileParams{ID: userID, Name: info.Name, AvatarUrl: db.NilIfEmpty(info.AvatarURL)})
 }
 
-func (a *UserAuth) AccessToken(ctx context.Context, userID string) (string, error) {
-	var token string
-	err := db.Tx(ctx, a.pool, func(tx pgx.Tx) error {
-		q := query.New(tx)
-		row, err := q.LockFeishuToken(ctx, userID)
-		if db.NoRows(err) {
-			return ErrNeedsAuthorization
-		}
-		if err != nil {
-			return err
-		}
-		if time.Until(row.ExpiresAt) > refreshMargin {
-			token, err = a.box.Decrypt(row.AccessToken)
-			return err
-		}
-		if row.RefreshToken == nil || (row.RefreshExpiresAt != nil && row.RefreshExpiresAt.Before(time.Now())) {
-			return ErrNeedsAuthorization
-		}
-		rt, err := a.box.Decrypt(*row.RefreshToken)
-		if err != nil {
-			return ErrNeedsAuthorization
-		}
-		tok, err := a.tokenRequest(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt}})
-		if err != nil {
-			slog.Warn("token refresh failed", "user", userID, "err", err)
-			return ErrNeedsAuthorization
-		}
-		c := a.columns(tok)
-		if err := q.UpdateFeishuToken(ctx, query.UpdateFeishuTokenParams{
-			UserID: userID, AccessToken: c.access, RefreshToken: c.refresh,
-			ExpiresAt: c.expires, RefreshExpiresAt: c.refreshExpires, Scope: c.scope,
-		}); err != nil {
-			return err
-		}
-		token = tok.AccessToken
-		return nil
-	})
-	// 令牌不可用且无法刷新时清理过期记录，确保下次调用能重新引导授权。
-	if errors.Is(err, ErrNeedsAuthorization) {
-		_ = a.Forget(context.WithoutCancel(ctx), userID, true)
-	}
-	return token, err
-}
-
-// 清除被飞书拒绝的令牌以便下次重新授权；onlyExpired 为 true 时保留在此期间已被并发刷新过的新令牌。
-func (a *UserAuth) Forget(ctx context.Context, userID string, onlyExpired bool) error {
-	if onlyExpired {
-		return a.q.DeleteExpiringFeishuToken(ctx, userID)
-	}
-	return a.q.DeleteFeishuToken(ctx, userID)
-}
-
-func (a *UserAuth) SendCard(ctx context.Context, userID, openID string) (bool, error) {
-	st, err := a.feishu.current()
+// AsUser 用员工本人的身份执行 fn。要请他授权时返回 tokens.ErrUnauthorized，其中缺少权限的是 ErrScopeMissing。
+func (a *UserAuth) AsUser(ctx context.Context, userID string, fn func(token string) error) error {
+	g := grant{a, userID}
+	token, err := tokens.Access(ctx, a.pool, a.box, g)
 	if err != nil {
-		return false, err
+		return err
 	}
-	st.mu.Lock()
-	recent := time.Since(st.cardSentAt[userID]) < cardCooldown
-	st.mu.Unlock()
-	if recent {
-		return false, nil
+	err = fn(token)
+	switch code := Code(err); {
+	case code == CodeScopeMissing:
+		return ErrScopeMissing
+	case tokenRejected[code]:
+		if err := g.Delete(context.WithoutCancel(ctx), a.q); err != nil {
+			return err
+		}
+		return tokens.ErrUnauthorized
 	}
-	if _, err := a.feishu.Send(ctx, "open_id", openID, "interactive", AuthCard(a.Link(userID)), ""); err != nil {
-		return false, err
-	}
-	st.mu.Lock()
-	st.cardSentAt[userID] = time.Now()
-	st.mu.Unlock()
-	return true, nil
+	return err
 }
 
-type tokenColumns struct {
-	access         string
-	refresh        *string
-	expires        time.Time
-	refreshExpires *time.Time
-	scope          string
+// grant 是一名成员对飞书的授权，实现 tokens.Grant。
+type grant struct {
+	a      *UserAuth
+	userID string
 }
 
-func (a *UserAuth) columns(tok *tokenResponse) tokenColumns {
-	now := time.Now()
-	expiresIn := tok.ExpiresIn
-	if expiresIn == 0 {
-		expiresIn = 7200
-	}
-	c := tokenColumns{access: a.box.Encrypt(tok.AccessToken), expires: now.Add(time.Duration(expiresIn) * time.Second), scope: tok.Scope}
-	if tok.RefreshToken != "" {
-		r := a.box.Encrypt(tok.RefreshToken)
-		c.refresh = &r
-	}
-	if tok.RefreshTokenExpiresIn > 0 {
-		t := now.Add(time.Duration(tok.RefreshTokenExpiresIn) * time.Second)
-		c.refreshExpires = &t
-	}
-	return c
+func (g grant) Lock(ctx context.Context, q *query.Queries) (tokens.Row, error) {
+	r, err := q.LockFeishuToken(ctx, g.userID)
+	return tokens.Row{Access: r.AccessToken, Refresh: r.RefreshToken, ExpiresAt: &r.ExpiresAt, RefreshExpiresAt: r.RefreshExpiresAt}, err
 }
 
-func (a *UserAuth) tokenRequest(ctx context.Context, params url.Values) (*tokenResponse, error) {
+func (g grant) Refresh(ctx context.Context, refreshToken string) (*tokens.Issued, error) {
+	return g.a.tokenRequest(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
+}
+
+func (g grant) Save(ctx context.Context, q *query.Queries, r tokens.Row) error {
+	expires := time.Now().Add(2 * time.Hour)
+	if r.ExpiresAt != nil {
+		expires = *r.ExpiresAt
+	}
+	return q.SaveFeishuToken(ctx, query.SaveFeishuTokenParams{
+		UserID: g.userID, AccessToken: r.Access, RefreshToken: r.Refresh, ExpiresAt: expires, RefreshExpiresAt: r.RefreshExpiresAt, Scope: r.Scope,
+	})
+}
+
+func (g grant) Delete(ctx context.Context, q *query.Queries) error {
+	return q.DeleteFeishuToken(ctx, g.userID)
+}
+
+func (a *UserAuth) tokenRequest(ctx context.Context, params url.Values) (*tokens.Issued, error) {
 	app, err := a.feishu.App()
 	if err != nil {
 		return nil, err
@@ -364,20 +308,20 @@ func (a *UserAuth) tokenRequest(ctx context.Context, params url.Values) (*tokenR
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	var body tokenResponse
-	_ = json.Unmarshal(raw, &body)
-	if res.StatusCode >= 300 || body.Code != 0 || body.AccessToken == "" {
-		code := strconv.Itoa(body.Code)
-		if body.Code == 0 {
-			code = strconv.Itoa(res.StatusCode)
-		}
-		desc := body.ErrorDescription
-		if desc == "" {
-			desc = body.Error
-		}
-		return nil, fmt.Errorf("token: %s %s", code, desc)
+	var body struct {
+		tokens.Issued
+		Code             int    `json:"code"`
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
 	}
-	return &body, nil
+	_ = json.Unmarshal(raw, &body)
+	if body.Code != 0 || body.Error != "" {
+		return nil, fmt.Errorf("token: %d %s: %w", cmp.Or(body.Code, res.StatusCode), cmp.Or(body.ErrorDescription, body.Error), tokens.ErrRefused)
+	}
+	if res.StatusCode >= 300 || body.AccessToken == "" {
+		return nil, fmt.Errorf("token: HTTP %d", res.StatusCode)
+	}
+	return &body.Issued, nil
 }
 
 type userInfo struct {

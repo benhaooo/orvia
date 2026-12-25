@@ -44,8 +44,8 @@ func Permanent(err error) bool {
 	return permanentCodes[Code(err)] || errors.Is(err, ErrNotConfigured)
 }
 
-// 表示当前用户令牌无法直接使用的飞书错误码：令牌无效、已过期，或用户从未授予对应 scope。
-var UserTokenUnusable = map[int]bool{99991663: true, 99991668: true, 99991677: true, CodeScopeMissing: true, 20005: true, 20026: true, 20037: true}
+// 表示员工令牌无效或已过期的飞书错误码。
+var tokenRejected = map[int]bool{99991663: true, 99991668: true, 99991677: true, 20005: true, 20026: true, 20037: true}
 
 // 令牌本身有效，但缺少本次调用所需的 scope（例如员工授权后管理员才开启新工具，或飞书开放平台尚未开通该权限）。
 // 此时不清除已有令牌，其他工具仍可继续使用它。

@@ -48,14 +48,38 @@ insert into messages (conversation_id, run_id, seq, role, user_id, data) values 
 insert into audit_logs (run_id, user_id, agent_id, tool, label, summary, connector_id, args, output, is_error, duration_ms)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
--- name: CreatePendingAction :one
-insert into pending_actions (run_id, user_id, kind, payload, tool_call_id) values ($1, $2, $3, $4, $5) returning id;
+-- name: CreateConfirmation :one
+insert into confirmations (run_id, after_call_id, items) values ($1, $2, $3) returning id;
 
--- name: PendingAction :one
-select user_id, status, payload from pending_actions where id = $1;
+-- name: Confirmation :one
+select c.status, c.items, r.user_id from confirmations c join runs r on r.id = c.run_id where c.id = $1;
 
--- name: DecidePendingAction :execrows
-update pending_actions set status = $2, decided_at = now() where id = $1 and status = 'pending';
+-- name: DecideConfirmation :execrows
+update confirmations set status = $2, decided_at = now() where id = $1 and status = 'pending';
 
--- name: SetPendingActionStatus :execrows
-update pending_actions set status = $2, detail = $3 where id = $1 and status = 'confirmed';
+-- name: SaveConfirmationResults :execrows
+update confirmations set status = $2, items = $3 where id = $1 and status = 'confirmed';
+
+-- name: CancelConfirmations :many
+update confirmations set status = 'cancelled', decided_at = now() where run_id = $1 and status = 'pending' returning id, status, items;
+
+-- name: BlockRun :execrows
+-- 在告诉员工要授权之前写入：他可能在 run 结束之前就授权好了。
+update runs set blocked_on = @targets::text[] where id = @id and status = 'running';
+
+-- name: BlockedRuns :many
+-- 等成员授权 target 的 run。停下超过 30 分钟的不再接着回答。
+select id, conversation_id from runs
+where user_id = @user_id and @target::text = any(blocked_on) and coalesce(finished_at, now()) > now() - interval '30 minutes'
+order by started_at;
+
+-- name: UnblockRun :execrows
+update runs set blocked_on = nullif(array_remove(blocked_on, @target::text), '{}') where id = @id and @target::text = any(blocked_on);
+
+-- name: ReadyToResume :one
+-- 等授权的 run 能不能接着回答：已经结束，也都授权了，之后会话里没有别的 run 和等待的消息。定时任务不接着回答，员工可以再运行一次。
+select r.conversation_id, r.user_id from runs r join conversations c on c.id = r.conversation_id
+where r.id = $1 and r.blocked_on is null and r.status = 'succeeded'
+  and c.kind <> 'scheduled' and c.deleted_at is null
+  and not exists (select 1 from runs later where later.conversation_id = r.conversation_id and later.started_at > r.started_at)
+  and not exists (select 1 from user_messages m where m.conversation_id = r.conversation_id and m.status = 'pending');

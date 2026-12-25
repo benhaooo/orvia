@@ -276,6 +276,9 @@ func (w *Worker) fail(ctx context.Context, r *run, cause error) error {
 		if err != nil {
 			return err
 		}
+		if err := r.cancelCards(ctx, tx); err != nil {
+			return err
+		}
 		if err := r.emit(ctx, tx, timeline.Put{Item: timeline.NewFailed(r.ID, message)}, timeline.NewRun(row)); err != nil {
 			return err
 		}
@@ -300,6 +303,8 @@ func (w *Worker) finish(ctx context.Context, r *run, res agent.RunResult, delive
 		status = chat.RunAborted
 	case res.Error != "":
 		status, cause, end.Error = chat.RunFailed, res.Error, DefaultUserError
+	case r.task != nil && len(res.Unauthorized) > 0:
+		status, cause, end.Error = chat.RunFailed, "not authorized", "需要先授权"+systems(res.Unauthorized)+"，这次没有完成。授权后可以在「定时任务」里再运行一次。"
 	case r.task != nil && strings.TrimSpace(res.Text) == "":
 		// 定时任务就是为了拿到结果，没有结果算失败。
 		status, cause, end.Error = chat.RunFailed, "no result", "没有得到结果"
@@ -313,14 +318,15 @@ func (w *Worker) finish(ctx context.Context, r *run, res agent.RunResult, delive
 	}
 	err = db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
+		// 先锁会话再改 run，和授权之后接着回答的顺序一样，否则两边会互相等待。
+		if err := q.TouchConversation(ctx, r.ConversationID); err != nil {
+			return err
+		}
 		row, err := q.FinishRun(ctx, query.FinishRunParams{ID: r.ID, Status: string(status), Error: db.NilIfEmpty(cause), Usage: usage, UserError: db.NilIfEmpty(end.Error)})
 		if err != nil {
 			return fmt.Errorf("finish run %s: %w", r.ID, err)
 		}
 		var pushes []timeline.Push
-		if err := q.TouchConversation(ctx, r.ConversationID); err != nil {
-			return err
-		}
 		if len(end.Files) > 0 {
 			ids := make([]string, len(end.Files))
 			for i, f := range end.Files {
@@ -344,7 +350,12 @@ func (w *Worker) finish(ctx context.Context, r *run, res agent.RunResult, delive
 		if err := r.emit(ctx, tx, append(pushes, timeline.NewRun(row))...); err != nil {
 			return err
 		}
-		return w.deliver(ctx, tx, r, end)
+		if err := w.deliver(ctx, tx, r, end); err != nil || len(res.Unauthorized) == 0 {
+			return err
+		}
+		// 看到授权链接之后、run 结束之前，员工可能已经授权好了。
+		_, err = resume(ctx, tx, r.ID, w.enqueue)
+		return err
 	})
 	if err != nil {
 		return err

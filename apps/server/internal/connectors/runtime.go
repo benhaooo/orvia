@@ -17,16 +17,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
-	"orvia/internal/chat"
-	"orvia/internal/feishu"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/platform/tokens"
 	"orvia/internal/platform/tooldesc"
 	"orvia/internal/tools"
 )
-
-const cardCooldown = 10 * time.Minute
 
 type RunTools struct {
 	Tools []*agent.Tool
@@ -70,7 +66,7 @@ func (l *liveConnector) drop(s *session) {
 
 // ForRun 按启用状态构建智能体可用的连接器工具；定时任务没有人能确认，所以不提供需要确认的工具。
 // 结果不随提问的人变化：群聊里换人发言，工具列表和说明不变，请求开头的缓存才能接着用。提问的人只用于执行时的身份和授权。
-func (s *Service) ForRun(ctx context.Context, tc *tools.Context, names []string, deps *tools.Deps) *RunTools {
+func (s *Service) ForRun(ctx context.Context, tc *tools.Context, names []string) *RunTools {
 	rt := &RunTools{}
 	if len(names) == 0 || tc.UserID == "" {
 		return rt
@@ -95,12 +91,12 @@ func (s *Service) ForRun(ctx context.Context, tc *tools.Context, names []string,
 			rt.live = append(rt.live, l)
 			rt.Guides = append(rt.Guides, tools.Guide{System: c.Name, Text: c.Instructions})
 		}
-		rt.Tools = append(rt.Tools, s.tool(l, r, tc, deps))
+		rt.Tools = append(rt.Tools, s.tool(l, r, tc.UserID))
 	}
 	return rt
 }
 
-func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools.Context, deps *tools.Deps) *agent.Tool {
+func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, userID string) *agent.Tool {
 	var params map[string]any
 	if json.Unmarshal(r.InputSchema, &params) != nil || params == nil {
 		params = map[string]any{"type": "object", "properties": map[string]any{}}
@@ -118,7 +114,7 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 	c := &l.c
 	label := c.Name + " · " + r.Label
 	meta := tooldesc.Parse(r.Meta)
-	return &agent.Tool{
+	t := &agent.Tool{
 		Name:        r.Key,
 		Label:       label,
 		Kind:        cmp.Or(meta.Kind, guessKind(r.Name, r.ReadOnly)),
@@ -126,78 +122,66 @@ func (s *Service) tool(l *liveConnector, r query.RunConnectorToolsRow, tc *tools
 		ConnectorID: &c.ID,
 		Description: cutRunes(desc, 4000),
 		Parameters:  params,
-		// 串行只看是否只读，与是否需要确认无关：串行保护的是有副作用的调用之间的先后顺序；只读标记来自 MCP 的 readOnlyHint，未声明按非只读处理。
+		// 串行保护的是有副作用的调用之间的先后顺序。只读标记来自 MCP 的 readOnlyHint，未声明按非只读处理。
 		Sequential: !r.ReadOnly,
-		Execute: func(ctx context.Context, args json.RawMessage) (agent.Result, error) {
-			if len(args) == 0 || string(args) == "null" {
-				args = json.RawMessage("{}")
-			}
-			if c.Auth == AuthUserOAuth {
-				if _, err := s.accessToken(ctx, c, tc.UserID); errors.Is(err, ErrNeedsAuthorization) {
-					return agent.Result{}, s.askAuthorization(ctx, c, tc, "用户还没有授权使用他在「"+c.Name+"」的账号")
-				} else if err != nil {
-					return agent.Result{}, err
-				}
-			}
-
-			var act *actions.Action
-			if r.Confirm {
-				a, decision, err := deps.Actions.Request(ctx, actions.Request{
-					RunID: tc.RunID, UserID: tc.UserID,
-					Kind: "connector_tool", Payload: map[string]any{"connectorId": c.ID, "tool": r.Name, "args": args},
-					Shown: actions.Shown{Title: label, Body: confirmBody(c.Name, r.Label, meta, args)}, Present: tc.Confirm,
-				})
-				if err != nil {
-					return agent.Result{}, err
-				}
-				switch decision {
-				case actions.StatusCancelled:
-					return agent.Text("用户拒绝了，没有执行。", map[string]any{"decision": decision})
-				case actions.StatusExpired:
-					return agent.Text("用户 10 分钟内没有确认，没有执行。", map[string]any{"decision": decision})
-				case actions.StatusConfirmed:
-				default:
-					return agent.Text("确认状态已变更，请重新发起操作。", map[string]any{"decision": decision})
-				}
-				act = a
-			}
-			finish := func(status actions.Status, detail string) {
-				if act != nil {
-					act.Finish(context.WithoutCancel(ctx), status, detail)
-				}
-			}
-
-			res, err := s.call(ctx, l, r.Name, args)
-			if err != nil {
-				if c.Auth == AuthUserOAuth && (l.needsAuth.Load() || errors.Is(err, errUnauthorized)) {
-					l.needsAuth.Store(false)
-					_, _ = s.q.DeleteConnectorToken(context.WithoutCancel(ctx), query.DeleteConnectorTokenParams{ConnectorID: c.ID, UserID: tc.UserID})
-					finish(actions.StatusFailed, "授权已失效")
-					return agent.Result{}, s.askAuthorization(ctx, c, tc, "用户在「"+c.Name+"」的授权已失效，需要重新授权")
-				}
-				why := cleanError(err, c.Url)
-				if errors.Is(err, errUnauthorized) {
-					why = "服务拒绝了请求（认证失败），需要管理员检查连接器的凭据"
-				}
-				finish(actions.StatusFailed, why)
-				return agent.Result{}, fmt.Errorf("调用「%s」失败：%s", label, why)
-			}
-			text := resultText(res)
-			if res.IsError {
-				finish(actions.StatusFailed, cutRunes(text, 200))
-				if text == "" {
-					text = "工具返回了错误"
-				}
-				return agent.Result{}, errors.New(text)
-			}
-			finish(actions.StatusDone, "已完成")
-			if text == "" {
-				text = "（没有返回内容）"
-			}
-			return agent.Text(text, map[string]any{"connector": c.Name, "tool": r.Name})
-		},
 	}
+	// authorized 在动手之前检查授权，缺少时就不用连接服务，也不用先请员工确认。
+	authorized := func(ctx context.Context) error {
+		if c.Auth != AuthUserOAuth {
+			return nil
+		}
+		_, err := s.accessToken(ctx, c, userID)
+		if errors.Is(err, tokens.ErrUnauthorized) {
+			return unauthorized(c)
+		}
+		return err
+	}
+	// run 调用工具。shown 是写在确认卡片上的结果。
+	run := func(ctx context.Context, args json.RawMessage) (_ agent.Result, shown string, _ error) {
+		res, err := s.call(ctx, l, r.Name, args)
+		if err != nil {
+			if c.Auth == AuthUserOAuth && (l.needsAuth.Load() || errors.Is(err, errUnauthorized)) {
+				l.needsAuth.Store(false)
+				if err := (grant{s, c, userID}).Delete(context.WithoutCancel(ctx), s.q); err != nil {
+					slog.Warn("delete a refused token", "connector", c.ID, "err", err)
+				}
+				return agent.Result{}, "授权已失效", unauthorized(c)
+			}
+			why := cleanError(err, c.Url)
+			if errors.Is(err, errUnauthorized) {
+				why = "服务拒绝了请求（认证失败），需要管理员检查连接器的凭据"
+			}
+			return agent.Result{}, why, fmt.Errorf("调用「%s」失败：%s", label, why)
+		}
+		text := resultText(res)
+		if res.IsError {
+			return agent.Result{}, cutRunes(text, 200), errors.New(cmp.Or(text, "工具返回了错误"))
+		}
+		return agent.Result{Text: cmp.Or(text, "（没有返回内容）"), Details: map[string]any{"connector": c.Name, "tool": r.Name}}, "", nil
+	}
+	if r.Confirm {
+		t.Prepare = func(ctx context.Context, args json.RawMessage) (*agent.Proposal, error) {
+			if err := authorized(ctx); err != nil {
+				return nil, err
+			}
+			return &agent.Proposal{
+				Title: label, Body: confirmBody(c.Name, r.Label, meta, args),
+				Run: func(ctx context.Context) (agent.Result, string, error) { return run(ctx, args) },
+			}, nil
+		}
+	} else {
+		t.Execute = func(ctx context.Context, args json.RawMessage) (agent.Result, error) {
+			if err := authorized(ctx); err != nil {
+				return agent.Result{}, err
+			}
+			res, _, err := run(ctx, args)
+			return res, err
+		}
+	}
+	return t
 }
+
+func unauthorized(c *query.Connector) error { return &agent.Unauthorized{Target: c.ID, System: c.Name} }
 
 var (
 	sends  = regexp.MustCompile(`(?i)send|post|notify|reply|message`)
@@ -266,50 +250,6 @@ func (s *Service) health(ctx context.Context, c *query.Connector, ok bool, detai
 	if err := s.q.SetConnectorHealth(context.WithoutCancel(ctx), query.SetConnectorHealthParams{ID: c.ID, Status: status, Detail: d}); err != nil {
 		slog.Warn("connector health", "err", err)
 	}
-}
-
-func (s *Service) askAuthorization(ctx context.Context, c *query.Connector, tc *tools.Context, why string) error {
-	link := s.StartLink(c.ID, tc.UserID)
-	sent, sendErr := false, error(nil)
-	if tc.FeishuOpenID != "" {
-		sent, sendErr = s.sendAuthCard(ctx, c, tc.UserID, tc.FeishuOpenID, link)
-		if sendErr != nil {
-			slog.Warn("connector auth card", "err", sendErr)
-		}
-	}
-	switch {
-	case tc.Unattended():
-		return fmt.Errorf("%s，这次没法执行。已经私聊提醒创建人去授权。如实说明情况，不要编造结果。", why)
-	case tc.Kind == chat.KindWeb:
-		return fmt.Errorf("%s。请把这个授权链接原样发给用户：[授权「%s」](%s) 。用户授权完成后再问一次就可以了。不要编造结果。", why, c.Name, link)
-	case sendErr != nil || tc.FeishuOpenID == "":
-		return fmt.Errorf("%s，给他发授权卡片失败。请告诉用户到网页端再问一次，按提示完成授权。不要编造结果。", why)
-	}
-	where := "已经发给他一张授权卡片"
-	if tc.Kind == chat.KindFeishuGroup {
-		where = "已经私聊发给他一张授权卡片"
-	}
-	if !sent {
-		where = "授权卡片刚发过"
-	}
-	return fmt.Errorf("%s。%s。请告诉用户：点卡片里的「去授权」完成授权后，再问一次就可以了。不要编造结果。", why, where)
-}
-
-func (s *Service) sendAuthCard(ctx context.Context, c *query.Connector, userID, openID, link string) (bool, error) {
-	key := c.ID + ":" + userID
-	s.mu.Lock()
-	recent := time.Since(s.cardSentAt[key]) < cardCooldown
-	s.mu.Unlock()
-	if recent {
-		return false, nil
-	}
-	if _, err := s.feishu.Send(ctx, "open_id", openID, "interactive", feishu.ConnectorAuthCard(c.Name, link), ""); err != nil {
-		return false, err
-	}
-	s.mu.Lock()
-	s.cardSentAt[key] = time.Now()
-	s.mu.Unlock()
-	return true, nil
 }
 
 func confirmBody(connector, tool string, desc tooldesc.Desc, args json.RawMessage) string {

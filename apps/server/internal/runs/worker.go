@@ -12,8 +12,8 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/confirmations"
 	"orvia/internal/connectors"
 	"orvia/internal/feishu"
 	"orvia/internal/files"
@@ -29,16 +29,16 @@ import (
 type Worker struct {
 	river.WorkerDefaults[queue.MessagesArgs]
 
-	Pool       *db.Pool
-	Models     *models.Service
-	Notify     *notify.Hub
-	Feishu     *feishu.Service
-	Auth       *feishu.UserAuth
-	Actions    *actions.Service
-	Tasks      *tasks.Service
-	Connectors *connectors.Service
-	Sandbox    *sandbox.Service
-	Jobs       Jobs
+	Pool          *db.Pool
+	Models        *models.Service
+	Notify        *notify.Hub
+	Feishu        *feishu.Service
+	Auth          *feishu.UserAuth
+	Confirmations *confirmations.Service
+	Tasks         *tasks.Service
+	Connectors    *connectors.Service
+	Sandbox       *sandbox.Service
+	Jobs          Jobs
 
 	q       *query.Queries
 	mu      sync.Mutex

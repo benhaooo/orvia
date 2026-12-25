@@ -3,10 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,11 +25,37 @@ type Tool struct {
 	Description string
 	Parameters  map[string]any
 	// 若设为 true，该调用在同一批里单独执行：等排在它前面的调用都结束才开始，排在它后面的调用等它结束才开始
-	// （例如修改沙箱状态或需要用户确认的工具）。
+	// （例如修改沙箱状态的工具）。需要确认的工具不看这一项，见 execute。
 	Sequential bool
 	// 步数用完后的最后一次回复里仍会执行（例如交付文件）；其余工具调用在那次回复里被丢弃。
-	Wrapup  bool
+	Wrapup bool
+
+	// Execute 和 Prepare 只填一个。缺少员工本人的授权时，两者都返回 *Unauthorized。
 	Execute func(ctx context.Context, args json.RawMessage) (Result, error)
+	// Prepare 用于执行前要员工确认的工具：检查参数、找到收件人，返回要确认什么、同意后做什么。这时还不能有副作用。
+	Prepare func(ctx context.Context, args json.RawMessage) (*Proposal, error)
+}
+
+// Proposal 是一次等员工同意的调用。
+type Proposal struct {
+	// 给员工看的标题和内容，内容是 Markdown。
+	Title, Body string
+	// 员工同意后执行。shown 是执行结果，写在确认卡片上给员工看。
+	Run func(ctx context.Context) (r Result, shown string, err error)
+}
+
+// Unauthorized 表示工具缺少员工本人的授权，没有执行。这次回复到此为止，不再交给模型，见 RunOptions.OnUnauthorized。
+type Unauthorized struct {
+	// 要授权的系统，取值由工具决定，例如连接器的 ID。
+	Target string
+	// 给员工看的系统名。
+	System string
+	// 给员工的补充说明，可以为空。
+	Hint string
+}
+
+func (e *Unauthorized) Error() string {
+	return "没有执行：员工还没有授权使用「" + e.System + "」。"
 }
 
 // WebSearch 只有名称和展示信息，不能执行：搜索在模型服务里进行，见 RunOptions.WebSearch。
@@ -115,6 +138,11 @@ type RunOptions struct {
 	// 若设置了 Inbox，每轮工具调用结束后都会拉取用户在执行期间新发来的消息，并在下次调用模型前加入对话。
 	// 若本轮即将结束（模型不再调用工具或步数已用完），则不再拉取，留待下一次独立运行处理。
 	Inbox func() []string
+	// 有工具要员工确认（填了 Prepare）时必填。
+	Confirm ConfirmFunc
+	// 一批调用里有几个系统缺少员工本人的授权时，在这一批都结束后调用，返回写给员工的最后一段文字，回复随之结束。
+	// 同一个系统只出现一次。工具可能返回 *Unauthorized 时必填。
+	OnUnauthorized func(missing []*Unauthorized) string
 	// 按事件发生顺序串行调用，不会并发触发。
 	OnEvent   func(Event)
 	OnMessage func(Message) error
@@ -140,6 +168,8 @@ type RunResult struct {
 	Usage    RunUsage
 	Error    string
 	Aborted  bool
+	// 不为空表示因为缺少这些授权而结束。
+	Unauthorized []*Unauthorized
 }
 
 // 新建智能体单次回复默认允许的最大模型调用轮数，足以支撑在沙箱电脑上生成并校验文件。
@@ -273,7 +303,7 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 		if len(calls) == 0 {
 			break
 		}
-		results := execute(ctx, calls, tools, emit)
+		results, missing := execute(ctx, calls, tools, emit, o.Confirm)
 		if left := maxTurns - turn - 1; left == fewTurnsLeft && maxTurns > 2*fewTurnsLeft {
 			// 将收尾提示附在最后一条工具结果末尾，而不是单独插入一条 user 消息：既可随工具结果一起落库，也不会触发部分提供商对连续 user 消息的限制。
 			last := &results[len(results)-1]
@@ -287,6 +317,17 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			// 快照从工具结果恢复完成状态。先提交消息，再让在线客户端收到结束事件。
 			emit(Event{Type: "tool_end", ToolCallID: r.ToolCallID, Name: r.ToolName, Meta: r.Call.Meta, Output: r.Content[0].Text, IsError: r.IsError, DurationMs: r.DurationMs})
 			convo = append(convo, r)
+		}
+		if len(missing) > 0 && ctx.Err() == nil {
+			// 由系统写最后一段文字。它也存成模型的回复，因为之后的请求里，工具结果后面要先有回复，再接员工的消息。
+			text := o.OnUnauthorized(missing)
+			am := Message{Role: RoleAssistant, Content: Content{{Type: "text", Text: text}}, StopReason: StopDone, Timestamp: now()}
+			emit(Event{Type: "text", Seq: o.Seq + len(res.Messages) + 1, Delta: text, Text: text})
+			if err := record(&am); err != nil {
+				return failed(err)
+			}
+			last, res.Unauthorized = am, missing
+			break
 		}
 		if o.Inbox != nil && turn < maxTurns-1 && ctx.Err() == nil {
 			for _, text := range o.Inbox() {
@@ -326,7 +367,8 @@ func Run(ctx context.Context, o RunOptions) RunResult {
 			}
 			last = am
 			// 回复文字已经写好，收尾工具的结果不再交给模型，运行以工具结果结束。
-			for _, r := range execute(ctx, calls, tools, emit) {
+			results, _ := execute(ctx, calls, tools, emit, o.Confirm)
+			for _, r := range results {
 				if err := record(&r); err != nil {
 					return failed(err)
 				}
@@ -364,63 +406,4 @@ func outOfTurnsNote(tools []*Tool) string {
 	}
 	return "（系统提示：这次的步数已经用完，这是最后一次回复。已经做好的成果用 " + strings.Join(names, "、") +
 		" 交给员工，同时写总结：完成了什么、还差什么。）"
-}
-
-// 执行单轮内的工具调用，按原调用顺序返回结果。需串行的调用把这一批切成几段：相邻的普通调用并发执行，
-// 需串行的调用单独执行，段与段之间按模型给出的顺序先后进行（例如先写脚本再运行、先生成文件再查看）。
-func execute(ctx context.Context, calls []Block, tools map[string]*Tool, emit func(Event)) []Message {
-	out := make([]Message, len(calls))
-	run := func(i int) {
-		c := calls[i]
-		start := time.Now()
-		r, err := call(WithToolCallID(ctx, c.ID), tools, c)
-		msg := Message{Role: RoleToolResult, ToolCallID: c.ID, ToolName: c.Name, Details: r.Details, Timestamp: now()}
-		text := r.Text
-		if err != nil {
-			text, msg.IsError = err.Error(), true
-			if msg.Details == nil {
-				msg.Details = map[string]any{}
-			}
-		}
-		msg.Content = Content{{Type: "text", Text: text}}
-		if err == nil {
-			for _, im := range r.Images {
-				msg.Content = append(msg.Content, Block{Type: "image", Data: im.Data, MimeType: im.MimeType})
-			}
-		}
-		msg.Call, msg.DurationMs = c, time.Since(start).Milliseconds()
-		out[i] = msg
-	}
-	var wg sync.WaitGroup
-	for i, c := range calls {
-		sequential := tools[c.Name] != nil && tools[c.Name].Sequential
-		if sequential {
-			wg.Wait()
-		}
-		// 开始事件在这里依次发出，不放进并发的 run，界面上的顺序才和调用顺序一致。
-		emit(Event{Type: "tool_start", ToolCallID: c.ID, Name: c.Name, Meta: c.Meta})
-		if sequential {
-			run(i)
-		} else {
-			wg.Go(func() { run(i) })
-		}
-	}
-	wg.Wait()
-	return out
-}
-
-func call(ctx context.Context, tools map[string]*Tool, c Block) (r Result, err error) {
-	t := tools[c.Name]
-	if t == nil {
-		return r, fmt.Errorf("Tool %s not found. Available tools: %s", c.Name, strings.Join(slices.Sorted(maps.Keys(tools)), ", "))
-	}
-	if ctx.Err() != nil {
-		return r, errors.New("aborted")
-	}
-	defer func() {
-		if p := recover(); p != nil {
-			err = fmt.Errorf("tool crashed: %v", p)
-		}
-	}()
-	return t.Execute(ctx, json.RawMessage(argsJSON(c.Arguments)))
 }

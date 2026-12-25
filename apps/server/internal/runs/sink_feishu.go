@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/confirmations"
 	"orvia/internal/feishu"
 	"orvia/internal/timeline"
 )
@@ -35,7 +35,8 @@ type FeishuSink struct {
 	stop      chan struct{}
 	loopDone  chan struct{}
 	started   bool
-	confirms  map[string]string
+	// 确认卡片的 ID → 飞书里的消息 ID。
+	confirms map[string]string
 }
 
 func NewFeishuSink(f feishuSender, runID, replyTo string) *FeishuSink {
@@ -172,26 +173,23 @@ func (s *FeishuSink) Reply(end End) FeishuReplyArgs {
 	}
 }
 
-func (s *FeishuSink) Show(ctx context.Context, c actions.ConfirmState) error {
-	id, err := s.feishu.ReplyCard(ctx, s.replyTo, feishu.ConfirmCard(feishu.ConfirmState(c)), "")
+// ShowCard 第一次用一张新卡片回复，之后更新它。第一次没发出去时，员工在网页上决定，之后也不再补发。
+func (s *FeishuSink) ShowCard(ctx context.Context, c confirmations.Card) error {
+	s.mu.Lock()
+	id := s.confirms[c.ID]
+	s.mu.Unlock()
+	if id != "" {
+		return s.feishu.PatchCard(ctx, id, feishu.ConfirmCard(c))
+	}
+	if c.Status != confirmations.StatusPending {
+		return nil
+	}
+	id, err := s.feishu.ReplyCard(ctx, s.replyTo, feishu.ConfirmCard(c), "")
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
-	s.confirms[c.ActionID] = id
+	s.confirms[c.ID] = id
 	s.mu.Unlock()
-	return nil
-}
-
-func (s *FeishuSink) Update(ctx context.Context, c actions.ConfirmState) error {
-	s.mu.Lock()
-	id := s.confirms[c.ActionID]
-	s.mu.Unlock()
-	if id == "" {
-		return nil
-	}
-	if err := s.feishu.PatchCard(ctx, id, feishu.ConfirmCard(feishu.ConfirmState(c))); err != nil {
-		slog.Warn("patch confirmation", "err", err)
-	}
 	return nil
 }

@@ -48,6 +48,16 @@ type AuditLog struct {
 	CreatedAt   time.Time       `json:"createdAt"`
 }
 
+type Confirmation struct {
+	ID          string          `json:"id"`
+	RunID       string          `json:"runId"`
+	AfterCallID string          `json:"afterCallId"`
+	Items       json.RawMessage `json:"items"`
+	Status      string          `json:"status"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	DecidedAt   *time.Time      `json:"decidedAt"`
+}
+
 type Connector struct {
 	ID             string          `json:"id"`
 	Slug           string          `json:"slug"`
@@ -255,20 +265,6 @@ type OidcProvider struct {
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
-type PendingAction struct {
-	ID            string          `json:"id"`
-	RunID         *string         `json:"runId"`
-	UserID        string          `json:"userId"`
-	Kind          string          `json:"kind"`
-	Payload       json.RawMessage `json:"payload"`
-	Status        string          `json:"status"`
-	CardMessageID *string         `json:"cardMessageId"`
-	CreatedAt     time.Time       `json:"createdAt"`
-	DecidedAt     *time.Time      `json:"decidedAt"`
-	ToolCallID    *string         `json:"toolCallId"`
-	Detail        *string         `json:"detail"`
-}
-
 type Run struct {
 	ID             string          `json:"id"`
 	ConversationID string          `json:"conversationId"`
@@ -278,6 +274,7 @@ type Run struct {
 	Error          *string         `json:"error"`
 	UserError      *string         `json:"userError"`
 	DeliveryError  *string         `json:"deliveryError"`
+	BlockedOn      []string        `json:"blockedOn"`
 	Usage          json.RawMessage `json:"usage"`
 	StartedAt      time.Time       `json:"startedAt"`
 	FinishedAt     *time.Time      `json:"finishedAt"`

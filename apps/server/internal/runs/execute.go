@@ -74,8 +74,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 		OnOutputs: web.Outputs,
 	}, ag.ComputerEnabled, ag.Skills, sandbox.ParseComputer(ag.Computer))
 	tc := &tools.Context{
-		RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
-		UserID: r.UserID, UserName: userName, FeishuOpenID: w.openID(ctx, r.UserID), Confirm: sink,
+		AgentID: r.AgentID, Kind: kind, UserID: r.UserID, UserName: userName, FeishuOpenID: w.openID(ctx, r.UserID),
 	}
 	if r.conv.ExternalID != nil {
 		tc.FeishuChatID = *r.conv.ExternalID
@@ -83,12 +82,12 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	if box.Active() {
 		tc.Outputs = box
 	}
-	deps := &tools.Deps{Pool: w.Pool, Feishu: w.Feishu, Auth: w.Auth, Actions: w.Actions, Tasks: w.Tasks}
+	deps := &tools.Deps{Pool: w.Pool, Feishu: w.Feishu, Auth: w.Auth, Tasks: w.Tasks}
 	feishuTools, feishuGuide, err := tools.BuildFeishu(ctx, toolNames, tc, deps)
 	if err != nil {
 		return agent.RunResult{}, nil, err
 	}
-	conn := w.Connectors.ForRun(ctx, tc, toolNames, deps)
+	conn := w.Connectors.ForRun(ctx, tc, toolNames)
 	defer conn.Close()
 	external := slices.Concat(feishuTools, conn.Tools)
 	toolset := slices.Concat(tools.Build(toolNames, tc, deps), external, box.Tools)
@@ -142,6 +141,10 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 			}
 			return more
 		},
+		Confirm: func(ctx context.Context, c agent.Confirmation) (func(int, bool, string), string, error) {
+			return w.confirm(ctx, r, c, sink)
+		},
+		OnUnauthorized: func(missing []*agent.Unauthorized) string { return w.askAuthorization(bg, r, tc.FeishuOpenID, missing) },
 		OnEvent: func(e agent.Event) {
 			sink.Event(e)
 			if e.Type == "tool_end" {
@@ -177,14 +180,26 @@ func (w *Worker) openID(ctx context.Context, userID string) string {
 
 // prepare 查出 run 回复的是飞书消息，还是属于一个定时任务。
 func (w *Worker) prepare(ctx context.Context, r *run) (err error) {
-	if id := r.messages[0].FeishuMessageID; id != nil {
-		r.card = NewFeishuSink(w.Feishu, r.ID, *id)
-	}
+	// 不随停止取消：这时停止要按「已停止」收尾，不能变成查询失败。
+	ctx = context.WithoutCancel(ctx)
 	if chat.Kind(r.conv.Kind) == chat.KindScheduled {
-		// 不随停止取消：这时停止要按「已停止」收尾，不能变成查询失败。
-		r.task, err = w.Tasks.OfConversation(context.WithoutCancel(ctx), r.ConversationID)
+		r.task, err = w.Tasks.OfConversation(ctx, r.ConversationID)
+		return err
 	}
-	return err
+	first := r.messages[0]
+	replyTo := first.FeishuMessageID
+	if chat.Via(first.Via) == chat.ViaAuthorization && r.conv.ExternalID != nil {
+		// 系统补的消息不在飞书里，机器人接着回复被打断的那次提问。
+		id, err := w.q.InterruptedQuestion(ctx, query.InterruptedQuestionParams{ConversationID: r.ConversationID, UserID: r.UserID, RunID: &r.ID})
+		if err != nil && !db.NoRows(err) {
+			return err
+		}
+		replyTo = db.NilIfEmpty(id)
+	}
+	if replyTo != nil {
+		r.card = NewFeishuSink(w.Feishu, r.ID, *replyTo)
+	}
+	return nil
 }
 
 func modelHistory(history []agent.Message, vision bool) []agent.Message {

@@ -27,6 +27,8 @@ type App struct {
 const (
 	memberCacheTTL = 5 * time.Minute
 	probeTTL       = time.Minute
+	// 同样的授权卡片隔这么久才再发一次，避免短时间内反复打扰员工。
+	authCardCooldown = 10 * time.Minute
 )
 
 type Chat struct {
@@ -58,7 +60,8 @@ type appState struct {
 	chats         cached[[]Chat]
 	members       map[string]cached[map[string]bool]
 	contactDenied time.Time
-	cardSentAt    map[string]time.Time
+	// 授权卡片上次发出的时间：员工的 open_id 和要授权的系统 → 时间。
+	authCardSent map[string]time.Time
 }
 
 type cached[T any] struct {
@@ -124,7 +127,7 @@ func (s *Service) reload(ctx context.Context) error {
 	if app != nil {
 		next = &appState{
 			app: *app, client: NewClient(app.AppID, app.AppSecret, app.Edition),
-			members: map[string]cached[map[string]bool]{}, cardSentAt: map[string]time.Time{},
+			members: map[string]cached[map[string]bool]{}, authCardSent: map[string]time.Time{},
 		}
 	}
 	s.mu.Lock()
@@ -392,4 +395,29 @@ func (s *Service) UserName(ctx context.Context, openID string) string {
 		return ""
 	}
 	return out.Data.User.Name
+}
+
+// SendAuthCard 私聊给员工发授权卡片。刚发过同样的卡片时不重复发，也返回 nil。
+func (s *Service) SendAuthCard(ctx context.Context, openID string, links []AuthLink) error {
+	st, err := s.current()
+	if err != nil {
+		return err
+	}
+	key := openID
+	for _, l := range links {
+		key += " " + l.Target
+	}
+	st.mu.Lock()
+	recent := time.Since(st.authCardSent[key]) < authCardCooldown
+	st.mu.Unlock()
+	if recent {
+		return nil
+	}
+	if _, err := s.Send(ctx, "open_id", openID, "interactive", AuthCard(links), ""); err != nil {
+		return err
+	}
+	st.mu.Lock()
+	st.authCardSent[key] = time.Now()
+	st.mu.Unlock()
+	return nil
 }

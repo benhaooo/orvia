@@ -23,6 +23,8 @@ const (
 	ViaWeb      Via = "web"
 	ViaFeishu   Via = "feishu"
 	ViaSchedule Via = "schedule"
+	// ViaAuthorization 是员工授权之后，系统替他说的「请继续」。
+	ViaAuthorization Via = "authorization"
 )
 
 // MessageStatus 对应 user_messages.status。
