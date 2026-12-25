@@ -14,10 +14,10 @@ import (
 
 	"orvia/internal/files"
 	"orvia/internal/platform/apperr"
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
+	"orvia/internal/skills"
 )
 
 const (
@@ -31,28 +31,14 @@ type Service struct {
 	q    *query.Queries
 	box  *crypto.Box
 
-	Describe func(ctx context.Context, system, prompt string) (string, error)
-	Jobs     Jobs
 	// Files 是文件库：开机时从这里取附件和成品放进沙箱，运行结束后把成品存回去。
 	Files *files.Service
+	// Skills 提供智能体能用的技能，每次开机写进沙箱。
+	Skills *skills.Service
 }
 
 func New(pool *db.Pool, box *crypto.Box) *Service {
 	return &Service{pool: pool, q: query.New(pool), box: box}
-}
-
-// ImportEnv 在首次启动时用 SANDBOX_* 环境变量建出沙箱配置行（没配沙箱地址时也建，只是不启用）；
-// 已有配置行时什么都不做，之后配置只由管理后台维护。
-func ImportEnv(ctx context.Context, q *query.Queries, box *crypto.Box, env config.Sandbox) error {
-	var key *string
-	if k := strings.TrimSpace(env.APIKey); k != "" {
-		sealed := box.Encrypt(k)
-		key = &sealed
-	}
-	return q.InitSandboxSettings(ctx, query.InitSandboxSettingsParams{
-		Enabled: env.APIURL != "", ApiUrl: trimURL(env.APIURL), ApiKey: key, ProxyUrl: trimURL(env.ProxyURL),
-		Domain: strings.TrimSpace(env.Domain), Template: strings.TrimSpace(env.Template),
-	})
 }
 
 type Settings struct {

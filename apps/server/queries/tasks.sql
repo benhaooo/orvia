@@ -44,6 +44,3 @@ update scheduled_tasks set enabled = false, updated_at = now() where user_id = $
 
 -- name: SetTaskNextRun :exec
 update scheduled_tasks set next_run_at = $2 where id = $1;
-
--- name: TasksWithoutNextRun :many
-select id, cron, timezone from scheduled_tasks where next_run_at is null and deleted_at is null;

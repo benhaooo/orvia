@@ -18,18 +18,20 @@ import type {
 import type { Edition, FeishuDetail, IntegrationList } from "./integrations/types";
 import type {
   CubeTemplate,
-  FoundSkill,
-  RecommendedSkill,
   SandboxInput,
   SandboxOverview,
   SandboxSettings,
+  Spec,
+} from "./sandbox/types";
+import type { Provider, ProviderInput, SignInSettings } from "./signin/types";
+import type {
+  FoundSkill,
+  RecommendedSkill,
   Skill,
   SkillDetail,
   SkillFileContent,
   SkillProfile,
-  Spec,
-} from "./sandbox/types";
-import type { Provider, ProviderInput, SignInSettings } from "./signin/types";
+} from "./skills/types";
 import type { Agent, AuditRow, Member, Overview, ToolCatalog } from "./types";
 
 export const adminKeys = {

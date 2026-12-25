@@ -115,7 +115,7 @@ type CreateTaskParams struct {
 	Timezone       string          `json:"timezone"`
 	Target         json.RawMessage `json:"target"`
 	ConversationID *string         `json:"conversationId"`
-	NextRunAt      *time.Time      `json:"nextRunAt"`
+	NextRunAt      time.Time       `json:"nextRunAt"`
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (ScheduledTask, error) {
@@ -222,9 +222,9 @@ update scheduled_tasks set enabled = $2, next_run_at = $3, updated_at = now() wh
 `
 
 type SetTaskEnabledParams struct {
-	ID        string     `json:"id"`
-	Enabled   bool       `json:"enabled"`
-	NextRunAt *time.Time `json:"nextRunAt"`
+	ID        string    `json:"id"`
+	Enabled   bool      `json:"enabled"`
+	NextRunAt time.Time `json:"nextRunAt"`
 }
 
 func (q *Queries) SetTaskEnabled(ctx context.Context, arg SetTaskEnabledParams) error {
@@ -237,8 +237,8 @@ update scheduled_tasks set next_run_at = $2 where id = $1
 `
 
 type SetTaskNextRunParams struct {
-	ID        string     `json:"id"`
-	NextRunAt *time.Time `json:"nextRunAt"`
+	ID        string    `json:"id"`
+	NextRunAt time.Time `json:"nextRunAt"`
 }
 
 func (q *Queries) SetTaskNextRun(ctx context.Context, arg SetTaskNextRunParams) error {
@@ -273,36 +273,6 @@ func (q *Queries) TaskByID(ctx context.Context, id string) (ScheduledTask, error
 		&i.NextRunAt,
 	)
 	return i, err
-}
-
-const tasksWithoutNextRun = `-- name: TasksWithoutNextRun :many
-select id, cron, timezone from scheduled_tasks where next_run_at is null and deleted_at is null
-`
-
-type TasksWithoutNextRunRow struct {
-	ID       string `json:"id"`
-	Cron     string `json:"cron"`
-	Timezone string `json:"timezone"`
-}
-
-func (q *Queries) TasksWithoutNextRun(ctx context.Context) ([]TasksWithoutNextRunRow, error) {
-	rows, err := q.db.Query(ctx, tasksWithoutNextRun)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TasksWithoutNextRunRow{}
-	for rows.Next() {
-		var i TasksWithoutNextRunRow
-		if err := rows.Scan(&i.ID, &i.Cron, &i.Timezone); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const userTasks = `-- name: UserTasks :many

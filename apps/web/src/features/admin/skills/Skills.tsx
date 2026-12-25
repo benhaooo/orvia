@@ -6,10 +6,10 @@ import { Book, ChevronDown, Plus, Search, X } from "@/ui/icons";
 
 import { useSkills, useToggleSkill } from "../api";
 import { Page } from "../Page";
-import type { Skill } from "../sandbox/types";
 import { AddSkills } from "./AddSkills";
 import { CATEGORIES, SkillIcon, look } from "./look";
 import { SkillPage } from "./SkillPage";
+import type { Skill } from "./types";
 
 export function Skills({ path }: { path: string }) {
   const name = path.match(/^\/admin\/skills\/([^/]+)/)?.[1];

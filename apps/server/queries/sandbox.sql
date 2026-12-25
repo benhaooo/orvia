@@ -1,12 +1,6 @@
 -- name: SandboxSettings :one
 select * from sandbox_settings;
 
--- name: InitSandboxSettings :exec
--- 首次启动时用部署环境变量建出唯一的配置行；已有配置行时不动，之后由管理后台维护。
-insert into sandbox_settings (enabled, api_url, api_key, proxy_url, domain, template)
-values (@enabled, @api_url, sqlc.narg('api_key'), @proxy_url, @domain, @template)
-on conflict (id) do nothing;
-
 -- name: UpdateSandboxSettings :execrows
 -- template（默认规格）由 SetSandboxSpecs 维护，这里不改。
 update sandbox_settings set enabled = @enabled, api_url = @api_url, api_key = sqlc.narg('api_key'),

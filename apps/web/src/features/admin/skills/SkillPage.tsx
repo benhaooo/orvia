@@ -36,10 +36,10 @@ import {
   useToggleSkill,
   useUpdateSkill,
 } from "../api";
-import type { SkillDetail, SkillProfile } from "../sandbox/types";
 import { LicenseBadge, sourceLink } from "./AddSkills";
 import { CATEGORIES, ICONS, SkillIcon, categoryLabel, look } from "./look";
 import { SkillFiles } from "./SkillFiles";
+import type { SkillDetail, SkillProfile } from "./types";
 
 const size = (n: number) =>
   n < 1024

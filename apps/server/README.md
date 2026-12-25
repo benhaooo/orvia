@@ -8,7 +8,6 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `go run ./cmd/orvia ask "现在几点了？"` | 直接读 `LLM_*` 与模型对话，不连数据库和飞书 |
 | `go run ./cmd/orvia dev-session "测试用户" admin` | 仅限开发（`APP_ENV=production` 时拒绝，正式镜像已设置）：创建测试成员并打印 `orvia_sid` cookie 值 |
 | `go run ./cmd/orvia setup-code` | 打印创建初始管理员的安装口令 |
 | `go run ./cmd/orvia version` | 打印版本号（构建镜像时写入，本地为 `dev`） |

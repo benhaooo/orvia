@@ -151,7 +151,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 			})
 		}
 	}
-	box := w.Sandbox.ForRun(ctx, info, slices.Contains(toolNames, tools.Computer), agentSkills(ag.Skills), sandbox.ParseComputer(ag.Computer))
+	box := w.Sandbox.ForRun(ctx, info, slices.Contains(toolNames, tools.Computer), ag.Skills, sandbox.ParseComputer(ag.Computer))
 	toolset = append(toolset, box.Tools...)
 	labels := w.Connectors.Labels(ctx)
 	descs := w.Connectors.Descs(ctx)
@@ -342,16 +342,6 @@ func EntryOf(sourceType SourceType, conversationKind string) string {
 		return "feishu_group"
 	}
 	return "feishu_p2p"
-}
-
-// 解析 agents.skills：返回该智能体允许使用的技能列表，为 null 或空时返回 nil 表示开放全部已启用技能。
-func agentSkills(raw json.RawMessage) []string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil
-	}
-	list := []string{}
-	_ = json.Unmarshal(raw, &list)
-	return list
 }
 
 func modelHistory(history []agent.Message, vision bool) []agent.Message {

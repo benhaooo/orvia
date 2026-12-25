@@ -6,10 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db/dbtest"
-	"orvia/internal/platform/db/query"
 )
 
 func TestClaimsAreOneStep(t *testing.T) {
@@ -28,11 +26,9 @@ func TestClaimsAreOneStep(t *testing.T) {
 		must(pool.QueryRow(ctx, `insert into conversations (agent_id, kind) values ($1, 'web') returning id`, agent).Scan(&convs[i]))
 	}
 
-	box := crypto.New("test")
-	must(ImportEnv(ctx, query.New(pool), box, config.Sandbox{}))
 	_, err := pool.Exec(ctx, `update sandbox_settings set max_running = 3, idle_minutes = 10`)
 	must(err)
-	s := New(pool, box)
+	s := New(pool, crypto.New("test"))
 	m := &machine{Template: "t", Network: NetworkOpen}
 
 	var wg sync.WaitGroup

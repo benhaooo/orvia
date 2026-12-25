@@ -51,6 +51,12 @@ var UserTokenUnusable = map[int]bool{99991663: true, 99991668: true, 99991677: t
 // 此时不清除已有令牌，其他工具仍可继续使用它。
 const CodeScopeMissing = 99991679
 
+// 飞书应用的版本，存在 channels.settings 的 edition。
+const (
+	EditionFeishu = "feishu"
+	EditionLark   = "lark"
+)
+
 type Hosts struct {
 	Open     string
 	Accounts string
@@ -58,7 +64,7 @@ type Hosts struct {
 }
 
 func HostsFor(edition string) Hosts {
-	if edition == "lark" {
+	if edition == EditionLark {
 		return Hosts{"https://open.larksuite.com", "https://accounts.larksuite.com", "applink.larksuite.com"}
 	}
 	return Hosts{"https://open.feishu.cn", "https://accounts.feishu.cn", "applink.feishu.cn"}

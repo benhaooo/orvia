@@ -28,7 +28,7 @@ update skills set profile = @profile where name = @name;
 update skills set profile = @profile where name = @name and profile is null;
 
 -- name: SkillsWithoutProfile :many
-select name, source_url from skills where profile is null order by created_at;
+select name from skills where profile is null order by created_at;
 
 -- name: SetSkillEnabled :execrows
 update skills set enabled = @enabled, updated_at = now() where id = @id;
@@ -37,7 +37,7 @@ update skills set enabled = @enabled, updated_at = now() where id = @id;
 delete from skills where id = $1;
 
 -- name: SkillArchive :one
-select id, archive from skills where name = $1;
+select archive from skills where name = $1;
 
 -- name: ComputerAgents :many
 -- 查询启用了 computer 工具的 Agent 及其可用技能列表（skills 为 null 表示可使用全部已启用技能）。

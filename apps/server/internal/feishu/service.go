@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -28,7 +27,8 @@ type App struct {
 
 // 对应 channels.settings 中的飞书应用配置；员工授权 scope 不存此处，而是由已启用的飞书工具动态决定（见 ScopesFor）。
 type ChannelSettings struct {
-	Edition string `json:"edition,omitempty"`
+	// 必填：feishu（国内版）或 lark（国际版）。
+	Edition string `json:"edition"`
 }
 
 const memberCacheTTL = 5 * time.Minute
@@ -42,7 +42,6 @@ type Chat struct {
 type Service struct {
 	q   *query.Queries
 	box *crypto.Box
-	cfg *config.Config
 
 	mu        sync.RWMutex
 	app       *App
@@ -61,9 +60,9 @@ type cached[T any] struct {
 	until time.Time
 }
 
-func NewService(pool *db.Pool, box *crypto.Box, cfg *config.Config) *Service {
+func NewService(pool *db.Pool, box *crypto.Box) *Service {
 	return &Service{
-		q: query.New(pool), box: box, cfg: cfg,
+		q: query.New(pool), box: box,
 		contactDenied: map[string]time.Time{}, members: map[string]cached[map[string]bool]{}, chats: map[string]cached[[]Chat]{},
 	}
 }
@@ -125,28 +124,17 @@ func (s *Service) load(ctx context.Context) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := App{ChannelID: r.ID, AppID: r.AppID, Enabled: r.Enabled}
-	var settings ChannelSettings
-	_ = json.Unmarshal(r.Settings, &settings)
-	switch {
-	case r.Secret != nil:
-		secret, derr := s.box.Decrypt(*r.Secret)
-		if derr != nil {
-			slog.Error("cannot decrypt the Feishu app secret (was SECRET_KEY changed?)", "app", a.AppID)
-			return nil, nil //nolint:nilerr // 解不开时按未接入处理，不让重载失败，否则接入层启动会一直重试
-		}
-		a.AppSecret = secret
-	case a.AppID == s.cfg.Feishu.AppID:
-		a.AppSecret = s.cfg.Feishu.AppSecret
-	}
-	if a.AppSecret == "" {
+	if r.Secret == nil {
 		return nil, nil
 	}
-	a.Edition = settings.Edition
-	if a.Edition == "" {
-		a.Edition = s.cfg.Edition()
+	secret, err := s.box.Decrypt(*r.Secret)
+	if err != nil {
+		slog.Error("cannot decrypt the Feishu app secret (was SECRET_KEY changed?)", "app", r.AppID)
+		return nil, nil //nolint:nilerr // 解不开时按未接入处理，不让重载失败，否则接入层启动会一直重试
 	}
-	return &a, nil
+	var settings ChannelSettings
+	_ = json.Unmarshal(r.Settings, &settings)
+	return &App{ChannelID: r.ID, AppID: r.AppID, AppSecret: secret, Edition: settings.Edition, Enabled: r.Enabled}, nil
 }
 
 var ErrNotConfigured = errors.New("企业没有接入飞书")
@@ -175,7 +163,7 @@ func (s *Service) Hosts(appID string) Hosts {
 	if a, err := s.App(appID); err == nil {
 		return HostsFor(a.Edition)
 	}
-	return HostsFor("feishu")
+	return HostsFor(EditionFeishu)
 }
 
 func (s *Service) Client(appID string) (*Client, error) {

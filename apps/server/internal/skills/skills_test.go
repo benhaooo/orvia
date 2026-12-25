@@ -1,4 +1,4 @@
-package sandbox
+package skills
 
 import (
 	"context"
@@ -53,7 +53,7 @@ func TestFindSkills(t *testing.T) {
 	if err != nil || len(only) != 1 || only[0].Name != "notes" {
 		t.Errorf("only: %+v %v", only, err)
 	}
-	archive, err := skillsArchive([]runSkill{{Name: "deck-maker", archive: d.archive}})
+	archive, err := Bundle([]Usable{{Name: "deck-maker", archive: d.archive}})
 	if err != nil || len(archive) == 0 {
 		t.Errorf("archive: %v", err)
 	}
@@ -64,13 +64,12 @@ func TestFetchLive(t *testing.T) {
 	if os.Getenv("SKILLS_LIVE") == "" {
 		t.Skip("SKILLS_LIVE not set")
 	}
-	s := &Service{}
 	for _, src := range []string{"vercel-labs/agent-skills", "https://skills.sh/anthropics/skills/pdf"} {
 		p, err := ParseSource(src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		found, ref, err := s.fetch(context.Background(), p)
+		found, ref, err := fetch(context.Background(), p)
 		if err != nil {
 			t.Fatalf("%s: %v", src, err)
 		}
@@ -131,14 +130,13 @@ func TestRecommendedLive(t *testing.T) {
 	if os.Getenv("SKILLS_LIVE") == "" {
 		t.Skip("SKILLS_LIVE not set")
 	}
-	s := &Service{}
 	bySource := map[string][]string{}
 	for _, r := range recommended {
 		bySource[r.Source] = append(bySource[r.Source], r.Name)
 	}
 	for src, names := range bySource {
 		p, _ := ParseSource(src)
-		found, ref, err := s.fetch(context.Background(), p)
+		found, ref, err := fetch(context.Background(), p)
 		if err != nil {
 			t.Fatalf("%s: %v", src, err)
 		}

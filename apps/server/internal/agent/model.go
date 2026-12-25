@@ -13,22 +13,24 @@ import (
 	"time"
 )
 
+// 接口协议，存在 model_services.api（见 models.Protocol）和 messages.data 的 api。
 const (
-	APIOpenAI    = "openai-completions"
-	APIAnthropic = "anthropic-messages"
-	APIGoogle    = "google-generative-ai"
+	APIOpenAI    = "openai"
+	APIAnthropic = "anthropic"
+	APIGoogle    = "google"
 )
 
 // ModelConfig 是一次调用所需的全部模型信息。APIKey 必须和 BaseURL 属于同一个模型服务：
 // 运行时只能由 models.Resolve 组装，不要把一个服务的密钥配上另一个地址。
 type ModelConfig struct {
-	// 协议类型（openai、anthropic 或 google）；为空时按 Provider 推断（anthropic、google/gemini，其余按 openai）。
+	// 接口协议：APIOpenAI、APIAnthropic 或 APIGoogle。
 	API      string
 	Provider string
 	Model    string
-	BaseURL  string
-	APIKey   string
-	Vision   bool
+	// 末尾不带 /。
+	BaseURL string
+	APIKey  string
+	Vision  bool
 	// 以下三项为 0 时分别使用 DefaultContextWindow、DefaultCompactLimit、defaultOutput。
 	ContextWindow int
 	CompactLimit  int
@@ -95,61 +97,21 @@ func (c ModelConfig) Room() Room {
 	return Room{Window: c.ContextWindow, MaxOutput: c.MaxOutput, Limit: c.CompactLimit}
 }
 
-var defaultBaseURLs = map[string]string{
-	"deepseek":  "https://api.deepseek.com/anthropic",
-	"openai":    "https://api.openai.com/v1",
-	"anthropic": "https://api.anthropic.com",
-	"google":    "https://generativelanguage.googleapis.com/v1beta",
-	"gemini":    "https://generativelanguage.googleapis.com/v1beta",
-}
-
 func NewModel(cfg ModelConfig) (Model, error) {
-	if cfg.Model == "" {
-		return nil, errors.New("model is not set")
+	if cfg.Model == "" || cfg.BaseURL == "" {
+		return nil, errors.New("model and base URL are required")
 	}
-	api := resolveAPI(cfg)
-	base := strings.TrimRight(cfg.BaseURL, "/")
-	if base == "" {
-		base = defaultBaseURLs[cfg.Provider]
-	}
-	if base == "" {
-		switch api {
-		case APIAnthropic:
-			base = defaultBaseURLs["anthropic"]
-		case APIGoogle:
-			base = defaultBaseURLs["google"]
-		default:
-			return nil, fmt.Errorf("unknown model %s/%s: set a base URL", cfg.Provider, cfg.Model)
-		}
-	}
-	info := modelInfo{api: api, provider: cfg.Provider, model: cfg.Model, baseURL: base, apiKey: cfg.APIKey, maxTokens: cfg.MaxOutput, price: cfg.Price}
-	switch api {
+	info := modelInfo{api: cfg.API, provider: cfg.Provider, model: cfg.Model, baseURL: cfg.BaseURL, apiKey: cfg.APIKey, maxTokens: cfg.MaxOutput, price: cfg.Price}
+	switch cfg.API {
 	case APIAnthropic:
 		return &anthropicModel{info}, nil
 	case APIGoogle:
 		return &googleModel{info}, nil
-	default:
-		deepseek := cfg.Provider == "deepseek" || strings.Contains(base, "deepseek.com")
+	case APIOpenAI:
+		deepseek := cfg.Provider == "deepseek" || strings.Contains(cfg.BaseURL, "deepseek.com")
 		return &openaiModel{modelInfo: info, deepseek: deepseek}, nil
 	}
-}
-
-func resolveAPI(cfg ModelConfig) string {
-	switch strings.ToLower(cfg.API) {
-	case "anthropic", APIAnthropic:
-		return APIAnthropic
-	case "google", "gemini", APIGoogle:
-		return APIGoogle
-	case "openai", APIOpenAI:
-		return APIOpenAI
-	}
-	switch cfg.Provider {
-	case "anthropic", "deepseek":
-		return APIAnthropic
-	case "google", "gemini":
-		return APIGoogle
-	}
-	return APIOpenAI
+	return nil, fmt.Errorf("unknown model API %q", cfg.API)
 }
 
 type modelInfo struct {

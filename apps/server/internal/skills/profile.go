@@ -1,9 +1,10 @@
-package sandbox
+package skills
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -38,10 +39,10 @@ func (p Profile) Clean() (Profile, error) {
 	if p.Title == "" {
 		return p, apperr.Invalidf("名称不能为空")
 	}
-	if !contains(Categories, p.Category) {
+	if !slices.Contains(Categories, p.Category) {
 		p.Category = "other"
 	}
-	if !contains(Icons, p.Icon) {
+	if !slices.Contains(Icons, p.Icon) {
 		p.Icon = categoryIcon[p.Category]
 	}
 	ex := []string{}
@@ -70,10 +71,8 @@ func (s *Service) SetProfile(ctx context.Context, name string, p Profile) (Profi
 	return p, s.saveProfile(ctx, name, p)
 }
 
-func profileJSON(p Profile) ([]byte, error) { return json.Marshal(p) }
-
 func (s *Service) saveProfile(ctx context.Context, name string, p Profile) error {
-	raw, _ := profileJSON(p)
+	raw, _ := json.Marshal(p)
 	n, err := s.q.SetSkillProfile(ctx, query.SetSkillProfileParams{Name: name, Profile: raw})
 	if err == nil && n == 0 {
 		return apperr.ErrNotFound
@@ -82,7 +81,7 @@ func (s *Service) saveProfile(ctx context.Context, name string, p Profile) error
 }
 
 func (s *Service) RewriteProfile(ctx context.Context, name string) (Profile, error) {
-	sk, err := s.skillInfo(ctx, name)
+	sk, err := s.info(ctx, name)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -106,10 +105,7 @@ func (s *Service) writeProfile(ctx context.Context, name, sourceURL string) (Pro
 	if p := recommendedProfile(name, sourceURL); p != nil {
 		return *p, nil
 	}
-	if s.Describe == nil {
-		return Profile{}, apperr.Invalidf("没有配置模型，不能自动生成，请手动填写")
-	}
-	files, err := s.skillFiles(ctx, SkillInfo{Name: name})
+	files, err := s.files(ctx, name)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -119,7 +115,7 @@ func (s *Service) writeProfile(ctx context.Context, name, sourceURL string) (Pro
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	out, err := s.Describe(ctx, profileSystem, fmt.Sprintf(profilePrompt, name, md))
+	out, err := s.complete(ctx, profileSystem, fmt.Sprintf(profilePrompt, name, md))
 	if u, ok := models.IsUnavailable(err); ok {
 		return Profile{}, u
 	}

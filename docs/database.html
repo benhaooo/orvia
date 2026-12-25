@@ -224,7 +224,7 @@ const TABLES = [
     ["max_turns", "integer", "", "每次回复最多调用几次模型（5–200，新建默认 60）"],
     ["persona", "jsonb", "", "形象：像素角色和配色（character、variant），角色库在 internal/persona/characters；新建时给一个还没人用的"],
     ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
-  { id: "model_services", d: "agent", cn: "模型服务", desc: "一个模型接口地址加一份密钥，由管理员在「模型」页维护。密钥只发给这个地址；改地址必须重新填密钥。首次启动时 LLM_* 环境变量导入为第一个服务。", cols: [
+  { id: "model_services", d: "agent", cn: "模型服务", desc: "一个模型接口地址加一份密钥，由管理员在「模型」页维护。密钥只发给这个地址；改地址必须重新填密钥。", cols: [
     ["id", "uuid", "pk", ""], ["name", "text", "uq", "唯一"],
     ["provider", "text", "", "预设标识：deepseek / openai / anthropic / google / qwen / doubao / custom"], ["api", "text", "", "接口协议：openai / anthropic / google"],
     ["base_url", "text", "", "接口地址"], ["credential", "text", "null", "密钥（加密）；为空表示不需要密钥"], ["enabled", "boolean", "", "有模型在用时不能停用"],
@@ -276,7 +276,7 @@ const TABLES = [
     ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "创建人（以他的权限运行）", "users"], ["agent_id", "uuid", "fk", "", "agents"],
     ["name", "text", "", ""], ["prompt", "text", "", "每次要做的事"], ["cron", "text", "", "5 段 cron"], ["timezone", "text", "", "默认 Asia/Shanghai"], ["target", "jsonb", "", "结果发到哪：私聊或群"],
     ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk null", "run 记录所在的会话", "conversations"], ["last_run_at", "timestamptz", "null", ""], ["last_status", "text", "null", ""],
-    ["next_run_at", "timestamptz", "null", "下次运行时间，调度器每分钟查一次"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""], ["deleted_at", "timestamptz", "null", "软删除"]] },
+    ["next_run_at", "timestamptz", "", "下次运行时间，调度器每分钟查一次"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""], ["deleted_at", "timestamptz", "null", "软删除"]] },
 
   { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务，或 Orvia 自带的一个工具包（飞书）：地址、身份方式、凭据和健康状况。slug 是 MCP 连接器的工具名前缀，创建后不能改。", cols: [
     ["id", "uuid", "pk", ""], ["kind", "text", "", "mcp，或工具包的名字 feishu（没有地址和凭据，不能删除）"], ["slug", "text", "uq", "标识"], ["name", "text", "", ""], ["description", "text", "", "备注"],
@@ -295,9 +295,9 @@ const TABLES = [
     ["connector_id", "uuid", "pk fk", "", "connectors"], ["user_id", "uuid", "pk fk", "授权的员工", "users"],
     ["access_token", "text", "", "加密"], ["refresh_token", "text", "null", "加密"], ["expires_at", "timestamptz", "null", ""], ["scope", "text", "", ""], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""]] },
 
-  { id: "sandbox_settings", d: "box", cn: "沙箱设置", desc: "只有一行：沙箱服务的地址和密钥、规格（智能体可选的模板）和默认规格、默认网络策略，以及运行上限、暂停和销毁时间、文件保留天数。首次启动时由 SANDBOX_* 环境变量建出（没配沙箱时也建，只是不启用），之后只由管理后台修改。", cols: [
+  { id: "sandbox_settings", d: "box", cn: "沙箱设置", desc: "只有一行：沙箱服务的地址和密钥、规格（智能体可选的模板）和默认规格、默认网络策略，以及运行上限、暂停和销毁时间、文件保留天数。建表时写入这一行（不启用），之后只由管理后台修改。", cols: [
     ["id", "boolean", "pk", "恒为 true，保证只有一行"], ["enabled", "boolean", "", "是否启用"], ["api_url", "text", "", "兼容 E2B 的控制地址"], ["api_key", "text", "null", "加密"],
-    ["proxy_url", "text", "", "访问沙箱内部服务的入口"], ["domain", "text", "", "路由域名"], ["template", "text", "", "默认规格的模板"], ["specs", "jsonb", "", "规格：[{template, name, description}]"], ["network", "text", "", "open / allowlist / closed"],
+    ["proxy_url", "text", "", "访问沙箱内部服务的入口"], ["domain", "text", "", "路由域名"], ["template", "text", "", "默认规格的模板，初始为 orvia-sandbox"], ["specs", "jsonb", "", "规格：[{template, name, description}]"], ["network", "text", "", "open / allowlist / closed"],
     ["allow_domains", "text[]", "", "白名单域名"], ["max_running", "integer", "", "同时运行上限"], ["idle_minutes", "integer", "", "空闲多久暂停"], ["keep_days", "integer", "", "多久不用销毁"],
     ["max_paused", "integer", "", "最多保留暂停的，0 不限"], ["file_days", "integer", "", "文件保留天数"], ["updated_at", "timestamptz", "", ""]] },
   { id: "sandboxes", d: "box", cn: "沙箱", desc: "每个会话的沙箱：沙箱服务里的 ID、创建时用的模板和网络，以及最近使用时间。模型第一次用电脑时创建，空闲自动暂停；智能体要的模板或网络和这台不同时换一台新的。销毁后留着这行（killed_at），下次用到时换成新的沙箱。", cols: [

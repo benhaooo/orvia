@@ -64,7 +64,7 @@
 | 关联 | 把飞书账号连到成员 | `external_identities` | 绑定 |
 | 合并成员 | 关联时把机器人自动建的成员并入当前成员 | `signin.MergeMember` | 账号合并 |
 | 令牌 | OAuth 访问令牌和刷新令牌 | `user_tokens`、`connector_tokens` | token（中文句中） |
-| 密钥 | 模型 API key、应用 secret | `LLM_API_KEY`、`AppSecret` | — |
+| 密钥 | 模型 API key、应用 secret | `model_services.credential`、`channels.secret` | — |
 | 凭据 | 令牌、密钥、密码的统称 | `crypto.Box` 加密字段 | 凭证 |
 
 ### 智能体和对话

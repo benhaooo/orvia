@@ -27,46 +27,12 @@ type Config struct {
 	// TrustedProxies 是 HTTPS 代理的地址段；只有来自这些地址的请求，才采信 X-Forwarded-For。
 	TrustedProxies []netip.Prefix
 
-	LLM     LLM
-	Feishu  Feishu
-	Sandbox Sandbox
-
 	WorkerConcurrency   int
 	DeliveryConcurrency int
 	// WebDist 为前端构建产物目录；为空时使用二进制内置的静态资源。
 	WebDist string
 	// FixedDate 非零时，模型看到的日期固定为这一天（见 clock 包），仅用于评测。
 	FixedDate time.Time
-}
-
-type LLM struct {
-	// API 指定通信协议（openai、anthropic 或 google）；为空时根据 Provider 自动推断。
-	API       string
-	Provider  string
-	BaseURL   string
-	Model     string
-	APIKey    string
-	MaxTokens int
-	Vision    bool
-	// ContextWindow 为默认模型的上下文窗口大小（单位 token）；0 表示使用已知模型规格或 agent 包的默认值。
-	ContextWindow int
-	// CompactLimit 为默认模型触发对话摘要压缩的阈值；0 表示使用 agent 包的默认值。
-	CompactLimit int
-}
-
-type Sandbox struct {
-	APIURL   string
-	APIKey   string
-	ProxyURL string
-	Domain   string
-	Template string
-}
-
-// Feishu 从环境变量读取初始飞书应用配置，仅在首次初始化时写入数据库，之后由管理后台接管。
-type Feishu struct {
-	AppID     string
-	AppSecret string
-	Domain    string
 }
 
 // Load 按顺序尝试加载 .env（若存在，且不覆盖已有的环境变量），再读取进程环境变量。
@@ -91,37 +57,14 @@ func Load() (*Config, error) {
 	}
 
 	c := &Config{
-		Role:           role,
-		Gateway:        role != "worker",
-		Worker:         role != "gateway",
-		Port:           envInt("PORT", 8790),
-		PublicURL:      strings.TrimRight(env("PUBLIC_URL", "http://localhost:8790"), "/"),
-		SecretKey:      secret,
-		TrustedProxies: proxies,
-		DatabaseURL:    env("DATABASE_URL", "postgres://orvia:orvia@localhost:5432/orvia"),
-		LLM: LLM{
-			API:           env("LLM_API", ""),
-			Provider:      env("LLM_PROVIDER", "deepseek"),
-			BaseURL:       env("LLM_BASE_URL", ""),
-			Model:         env("LLM_MODEL", "deepseek-flash"),
-			APIKey:        env("LLM_API_KEY", ""),
-			MaxTokens:     envInt("LLM_MAX_TOKENS", 0),
-			Vision:        env("LLM_VISION", "") == "true",
-			ContextWindow: envInt("LLM_CONTEXT_WINDOW", 0),
-			CompactLimit:  envInt("LLM_COMPACT_LIMIT", 0),
-		},
-		Sandbox: Sandbox{
-			APIURL:   env("SANDBOX_API_URL", ""),
-			APIKey:   env("SANDBOX_API_KEY", ""),
-			ProxyURL: env("SANDBOX_PROXY_URL", ""),
-			Domain:   env("SANDBOX_DOMAIN", ""),
-			Template: env("SANDBOX_TEMPLATE", "orvia-sandbox"),
-		},
-		Feishu: Feishu{
-			AppID:     env("FEISHU_APP_ID", ""),
-			AppSecret: env("FEISHU_APP_SECRET", ""),
-			Domain:    env("FEISHU_DOMAIN", "feishu"),
-		},
+		Role:                role,
+		Gateway:             role != "worker",
+		Worker:              role != "gateway",
+		Port:                envInt("PORT", 8790),
+		PublicURL:           strings.TrimRight(env("PUBLIC_URL", "http://localhost:8790"), "/"),
+		SecretKey:           secret,
+		TrustedProxies:      proxies,
+		DatabaseURL:         env("DATABASE_URL", "postgres://orvia:orvia@localhost:5432/orvia"),
 		WorkerConcurrency:   envInt("WORKER_CONCURRENCY", 4),
 		DeliveryConcurrency: envInt("DELIVERY_CONCURRENCY", 4),
 		WebDist:             env("WEB_DIST", ""),
@@ -134,14 +77,6 @@ func Load() (*Config, error) {
 		c.FixedDate = d
 	}
 	return c, nil
-}
-
-// Edition 返回未显式指定版本时的默认飞书版本：feishu（国内版）或 lark（国际版）。
-func (c *Config) Edition() string {
-	if c.Feishu.Domain == "lark" {
-		return "lark"
-	}
-	return "feishu"
 }
 
 func env(name, fallback string) string {

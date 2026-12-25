@@ -1,19 +1,18 @@
 package models
 
 import (
-	"encoding/json"
 	"strings"
 
 	"orvia/internal/agent"
 )
 
-// Protocol 是模型服务的接口协议，存在 model_services.api。
+// Protocol 是模型服务的接口协议，存在 model_services.api；取值由 agent 包定义，两边是同一组。
 type Protocol string
 
 const (
-	ProtocolOpenAI    Protocol = "openai"
-	ProtocolAnthropic Protocol = "anthropic"
-	ProtocolGoogle    Protocol = "google"
+	ProtocolOpenAI    Protocol = agent.APIOpenAI
+	ProtocolAnthropic Protocol = agent.APIAnthropic
+	ProtocolGoogle    Protocol = agent.APIGoogle
 )
 
 func (p Protocol) valid() bool {
@@ -72,33 +71,11 @@ func presetOf(provider string) *Preset {
 	return nil
 }
 
-func (p *Preset) model(name string) *PresetModel {
-	for i := range p.Models {
-		if p.Models[i].Model == name {
-			return &p.Models[i]
-		}
-	}
-	return nil
-}
-
 func intOf(v *int32) int {
 	if v == nil {
 		return 0
 	}
 	return int(*v)
-}
-
-func int32Of(v int) *int32 {
-	if v <= 0 {
-		return nil
-	}
-	n := int32(v)
-	return &n
-}
-
-func priceJSON(p *agent.Price) []byte {
-	raw, _ := json.Marshal(p)
-	return raw
 }
 
 func trim(s string) string { return strings.TrimSpace(s) }

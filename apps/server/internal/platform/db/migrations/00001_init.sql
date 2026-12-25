@@ -7,7 +7,9 @@ create table deployment (
     created_at timestamptz not null default now(),
     member_password_login boolean not null default true,
     -- 仅当恰好配置了唯一一种单点登录或 IM 登录方式时生效。
-    sso_auto_redirect boolean not null default false
+    sso_auto_redirect boolean not null default false,
+    -- 由 SECRET_KEY 算出的校验值，不能反推出密钥；首次启动时写入，之后启动时用它发现换错的密钥。
+    secret_key_check text
 );
 
 create table users (
@@ -250,7 +252,7 @@ create table scheduled_tasks (
     updated_at timestamptz not null default now(),
     deleted_at timestamptz,
     -- 调度器轮询该列找到期任务。
-    next_run_at timestamptz
+    next_run_at timestamptz not null
 );
 create index scheduled_tasks_user on scheduled_tasks (user_id);
 create index scheduled_tasks_due on scheduled_tasks (next_run_at) where enabled and deleted_at is null;
@@ -350,7 +352,7 @@ create table sandbox_settings (
     api_key text,
     proxy_url text not null default '',
     domain text not null default '',
-    template text not null default '',
+    template text not null default 'orvia-sandbox',
     -- open | allowlist | closed
     network text not null default 'open',
     allow_domains text[] not null default '{}',
@@ -365,6 +367,7 @@ create table sandbox_settings (
     -- 可选规格：[{template, name, description}]；智能体未指定时用 template。
     specs jsonb not null default '[]'
 );
+insert into sandbox_settings default values;
 
 -- 每个会话对应的沙箱。已销毁的沙箱保留记录（标记 killed_at），直到被新沙箱替换。
 create table sandboxes (

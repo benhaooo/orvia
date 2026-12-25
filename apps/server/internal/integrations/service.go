@@ -12,7 +12,6 @@ import (
 
 	"orvia/internal/feishu"
 	"orvia/internal/platform/apperr"
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -21,19 +20,19 @@ import (
 )
 
 type Service struct {
-	pool   *db.Pool
-	q      *query.Queries
-	feishu *feishu.Service
-	box    *crypto.Box
-	notify notify.Notifier
-	config *config.Config
+	pool      *db.Pool
+	q         *query.Queries
+	feishu    *feishu.Service
+	box       *crypto.Box
+	notify    notify.Notifier
+	publicURL string
 
 	mu     sync.Mutex
 	probes map[string]probe
 }
 
-func New(pool *db.Pool, f *feishu.Service, box *crypto.Box, n notify.Notifier, cfg *config.Config) *Service {
-	return &Service{pool: pool, q: query.New(pool), feishu: f, box: box, notify: n, config: cfg, probes: map[string]probe{}}
+func New(pool *db.Pool, f *feishu.Service, box *crypto.Box, n notify.Notifier, publicURL string) *Service {
+	return &Service{pool: pool, q: query.New(pool), feishu: f, box: box, notify: n, publicURL: publicURL, probes: map[string]probe{}}
 }
 
 type probe struct {
@@ -62,11 +61,12 @@ func (h *Service) channel(ctx context.Context) (*channel, error) {
 	return c, nil
 }
 
-func (h *Service) edition(c *channel) string {
-	if c != nil && c.Settings.Edition != "" {
-		return c.Settings.Edition
+// edition 返回已接入应用的版本；还没接入时默认国内版。
+func (c *channel) edition() string {
+	if c == nil {
+		return feishu.EditionFeishu
 	}
-	return h.config.Edition()
+	return c.Settings.Edition
 }
 
 func (h *Service) List(ctx context.Context) (map[string]any, error) {
@@ -91,7 +91,7 @@ func (h *Service) List(ctx context.Context) (map[string]any, error) {
 		}
 		platforms[i] = m
 	}
-	return map[string]any{"platforms": platforms, "web": map[string]string{"url": h.config.PublicURL}}, nil
+	return map[string]any{"platforms": platforms, "web": map[string]string{"url": h.publicURL}}, nil
 }
 
 type check struct {
@@ -156,12 +156,12 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 	for i, sc := range scopes {
 		userScopes[i] = Scope{Scope: sc, Label: feishu.ScopeLabels[sc], Required: true}
 	}
-	setup := map[string]any{"redirectUrl": h.config.PublicURL + "/api/feishu/oauth/callback", "appScopes": AppScopes, "userScopes": userScopes, "events": Events}
+	setup := map[string]any{"redirectUrl": h.publicURL + "/api/feishu/oauth/callback", "appScopes": AppScopes, "userScopes": userScopes, "events": Events}
 	if ch == nil {
 		return &Detail{Configured: false, Checks: []check{}, Skills: skills(agents, enabled, nil), Setup: setup, Agents: agentList, Pack: pack}, nil
 	}
 
-	hasSecret := ch.Secret != nil || ch.AppID == h.config.Feishu.AppID
+	hasSecret := ch.Secret != nil
 	var bot *feishu.Bot
 	probeErr := "还没有填写 App Secret"
 	if hasSecret {
@@ -216,7 +216,7 @@ func (h *Service) Feishu(ctx context.Context) (*Detail, error) {
 	return &Detail{
 		Configured: true,
 		Config: map[string]any{
-			"appId": ch.AppID, "hasSecret": hasSecret, "edition": h.edition(ch), "agentId": ch.AgentID,
+			"appId": ch.AppID, "hasSecret": hasSecret, "edition": ch.edition(), "agentId": ch.AgentID,
 			"enabled": ch.Enabled, "updatedAt": httpx.Time{Time: ch.UpdatedAt},
 		},
 		Bot: bot, Checks: checks, Stats: stats, Skills: sk, Setup: setup, Agents: agentList, Pack: pack,
@@ -370,7 +370,7 @@ func (h *Service) Test(ctx context.Context, in ConfigInput) (*TestResult, error)
 	}
 	edition := in.Edition
 	if edition == "" {
-		edition = h.edition(ch)
+		edition = ch.edition()
 	}
 	bot, err := feishu.Probe(ctx, appID, secret, edition)
 	if err != nil {
@@ -412,17 +412,10 @@ func (h *Service) Save(ctx context.Context, in ConfigInput) (*Detail, error) {
 
 	edition := in.Edition
 	if edition == "" {
-		edition = "feishu"
-		if ch != nil && ch.Settings.Edition != "" {
-			edition = ch.Settings.Edition
-		}
+		edition = ch.edition()
 	}
 	secret := strings.TrimSpace(in.AppSecret)
-	oldEdition := "feishu"
-	if ch != nil && ch.Settings.Edition != "" {
-		oldEdition = ch.Settings.Edition
-	}
-	if ch == nil || appID != ch.AppID || secret != "" || edition != oldEdition {
+	if ch == nil || appID != ch.AppID || secret != "" || edition != ch.edition() {
 		t, err := h.Test(ctx, ConfigInput{AppID: appID, AppSecret: secret, Edition: edition})
 		if err != nil {
 			return nil, err

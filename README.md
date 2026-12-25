@@ -92,7 +92,7 @@
 
 前置依赖：Go（最新稳定版）、golangci-lint v2（CI 用 v2.16.0）、Node.js ≥ 22.12、pnpm、Docker。
 
-1. 启动本地 Postgres 并准备配置（在 `.env` 填入 `SECRET_KEY`、`LLM_API_KEY`、`LLM_PROVIDER`、`LLM_MODEL`；`SECRET_KEY` 用 `openssl rand -hex 32` 生成）：
+1. 启动本地 Postgres 并准备配置（在 `.env` 填入 `SECRET_KEY`，用 `openssl rand -hex 32` 生成）：
 
    ```bash
    docker compose up -d
@@ -109,6 +109,7 @@
    ```
 
 3. 打开页面创建初始管理员；安装口令见服务端启动日志中的 `setupCode`。
+4. 在管理后台「模型」页添加模型服务和模型。第一个模型自动成为默认模型，之后就可以对话。
 
 所有开发、测试、生成、检查与构建命令统一由根目录 [`Makefile`](Makefile) 提供，运行 `make` 查看完整列表；服务端专用 CLI 子命令见 [`apps/server/README.md`](apps/server/README.md)。
 
@@ -122,7 +123,7 @@
 1. **应用能力**：添加「机器人」。
 2. **权限管理**：对照管理后台「接入 → 飞书」开通所需的应用身份权限与用户身份权限。
 3. **安全设置 → 重定向 URL**：添加 `<PUBLIC_URL>/api/feishu/oauth/callback`。
-4. **填凭据**：在管理后台「接入 → 飞书 → 配置」填入 App ID 与 App Secret，测试并保存（也可在首次启动前写入 `.env`）。
+4. **填凭据**：在管理后台「接入 → 飞书 → 配置」填入 App ID 与 App Secret，测试并保存。
 5. **事件与回调**（需服务运行中保存）：
    - 事件配置：选「使用长连接接收事件」，添加 `im.message.receive_v1`。
    - 回调配置：选长连接，添加 `card.action.trigger`。

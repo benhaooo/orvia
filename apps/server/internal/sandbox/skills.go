@@ -1,84 +1,13 @@
 package sandbox
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"context"
-	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"strings"
 	"time"
+
+	"orvia/internal/skills"
 )
-
-type runSkill struct {
-	Name, Description string
-	archive           []byte
-}
-
-func (s *Service) runSkills(ctx context.Context, allowed []string) []runSkill {
-	installed, err := s.q.EnabledSkillArchives(ctx)
-	if err != nil {
-		slog.Warn("skills for run", "err", err)
-		return nil
-	}
-	var out []runSkill
-	for _, r := range installed {
-		if allowed == nil || contains(allowed, r.Name) {
-			out = append(out, runSkill{Name: r.Name, Description: r.Description, archive: r.Archive})
-		}
-	}
-	return out
-}
-
-func skillsArchive(list []runSkill) ([]byte, error) {
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	add := func(name string, mode int64, data []byte) error {
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: mode, Size: int64(len(data)), ModTime: time.Unix(0, 0)}); err != nil {
-			return err
-		}
-		_, err := tw.Write(data)
-		return err
-	}
-	for _, sk := range list {
-		zr, err := gzip.NewReader(bytes.NewReader(sk.archive))
-		if err != nil {
-			return nil, err
-		}
-		tr := tar.NewReader(zr)
-		for {
-			h, err := tr.Next()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return nil, err
-			}
-			rel, ok := cleanPath(h.Name)
-			if !ok || h.Typeflag != tar.TypeReg {
-				continue
-			}
-			data, err := io.ReadAll(tr)
-			if err != nil {
-				return nil, err
-			}
-			if err := add(sk.Name+"/"+rel, h.Mode&0o755|0o644, data); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := tw.Close(); err != nil {
-		return nil, err
-	}
-	if err := gz.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
 
 // compatLinks 为兼容面向 claude.ai / Claude Code 编写的技能而创建的软链接，映射到本系统的实际路径。
 const compatLinks = "mkdir -p /mnt/skills /mnt/user-data /root/.claude" +
@@ -86,8 +15,8 @@ const compatLinks = "mkdir -p /mnt/skills /mnt/user-data /root/.claude" +
 	" && ln -sfn /workspace/inputs /mnt/user-data/uploads && ln -sfn /workspace/outputs /mnt/user-data/outputs" +
 	" && ln -sfn /skills /root/.claude/skills"
 
-func writeSkills(ctx context.Context, sbx *Sandbox, list []runSkill) error {
-	archive, err := skillsArchive(list)
+func writeSkills(ctx context.Context, sbx *Sandbox, list []skills.Usable) error {
+	archive, err := skills.Bundle(list)
 	if err != nil {
 		return err
 	}

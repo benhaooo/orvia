@@ -286,8 +286,8 @@ func scheduledTask(t *testing.T, w *Worker, r *run, target tasks.Target) (taskID
 		target.ID = openID
 	}
 	raw, _ := json.Marshal(target)
-	taskID = scalar(t, w.Pool, `insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, conversation_id)
- values ($1, $2, '周报', '写周报', '0 9 * * 1', $3, $4) returning id`, owner, r.AgentID, raw, r.ConversationID)
+	taskID = scalar(t, w.Pool, `insert into scheduled_tasks (user_id, agent_id, name, prompt, cron, target, conversation_id, next_run_at)
+ values ($1, $2, '周报', '写周报', '0 9 * * 1', $3, $4, now()) returning id`, owner, r.AgentID, raw, r.ConversationID)
 	return taskID, openID, target
 }
 

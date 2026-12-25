@@ -320,7 +320,7 @@ type ScheduledTask struct {
 	CreatedAt      time.Time       `json:"createdAt"`
 	UpdatedAt      time.Time       `json:"updatedAt"`
 	DeletedAt      *time.Time      `json:"deletedAt"`
-	NextRunAt      *time.Time      `json:"nextRunAt"`
+	NextRunAt      time.Time       `json:"nextRunAt"`
 }
 
 type SignInFailure struct {

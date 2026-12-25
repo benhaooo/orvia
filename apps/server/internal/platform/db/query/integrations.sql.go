@@ -89,21 +89,6 @@ func (q *Queries) FeishuStats(ctx context.Context, appID string) (FeishuStatsRow
 	return i, err
 }
 
-const setChannelSecret = `-- name: SetChannelSecret :exec
-update channels set secret = $2, settings = $3 where id = $1
-`
-
-type SetChannelSecretParams struct {
-	ID       string          `json:"id"`
-	Secret   *string         `json:"secret"`
-	Settings json.RawMessage `json:"settings"`
-}
-
-func (q *Queries) SetChannelSecret(ctx context.Context, arg SetChannelSecretParams) error {
-	_, err := q.db.Exec(ctx, setChannelSecret, arg.ID, arg.Secret, arg.Settings)
-	return err
-}
-
 const updateFeishuChannel = `-- name: UpdateFeishuChannel :exec
 update channels set app_id = $1, settings = $2, agent_id = $3,
   secret = coalesce($4, secret), enabled = coalesce($5, enabled), updated_at = now()

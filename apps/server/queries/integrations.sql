@@ -18,6 +18,3 @@ insert into channels (type, name, app_id, secret, settings, agent_id, enabled) v
 update channels set app_id = @app_id, settings = @settings, agent_id = @agent_id,
   secret = coalesce(sqlc.narg('secret'), secret), enabled = coalesce(sqlc.narg('enabled'), enabled), updated_at = now()
 where id = @id;
-
--- name: SetChannelSecret :exec
-update channels set secret = $2, settings = $3 where id = $1;
