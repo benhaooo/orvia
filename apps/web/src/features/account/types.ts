@@ -1,8 +1,8 @@
 export interface Profile {
   email: string | null;
   hasPassword: boolean;
-  /** 该成员曾经用于登录的 SSO 提供方按钮名称列表。 */
-  sso: string[];
+  /** 登录页上单点登录按钮的文字；没有关联单点登录时为 null。 */
+  sso: string | null;
   feishu: {
     /** 企业已接入飞书，此时展示关联入口才有意义。 */
     available: boolean;

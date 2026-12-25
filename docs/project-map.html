@@ -235,7 +235,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
     <div class="terms">
       <div class="term"><b>智能体</b><span class="mono">agents</span><p>一份配置：提示词决定它怎么说话，工具决定它能做什么，还可以指定用哪个模型。</p></div>
       <div class="term"><b>模型</b><span class="mono">models · model_services</span><p>管理员在后台配置的模型服务（地址和密钥）和其下的模型。智能体从中选一个，不选时用默认模型。</p></div>
-      <div class="term"><b>渠道</b><span class="mono">channels</span><p>员工从哪个平台来，现在是飞书应用。每个渠道绑定一个智能体，由它在那里回答。</p></div>
+      <div class="term"><b>飞书应用</b><span class="mono">feishu_app</span><p>企业接入的飞书应用，最多一个。接入时选一个智能体，由它回答飞书里的消息。</p></div>
       <div class="term"><b>会话</b><span class="mono">conversations</span><p>一段对话：网页对话、飞书私聊、飞书群，或者某个定时任务的 run 记录。</p></div>
       <div class="term"><b>run</b><span class="mono">runs</span><p>员工的一句话就是一次 run（界面上叫「回复」）：从收到消息到给出回答，包含中间所有模型调用和工具调用。</p></div>
       <div class="term"><b>工具</b><span class="mono">tools</span><p>智能体能做的事，如搜文档、读群聊、发消息。查东西用员工本人的权限，看不到他本来看不到的内容。</p></div>
@@ -268,11 +268,11 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <text class="t-sub" x="70" y="100">名字 · 角色（成员 / 管理员）</text><text class="t-sub" x="70" y="120">状态（启用 / 停用）</text>
         <path class="ln-soft" d="M34 96 V492"/><path class="ln-soft" d="M34 96 H52"/>
         <rect class="b-soft" x="52" y="168" width="240" height="84" rx="12"/>
-        <text class="t-sm" x="70" y="194">外部账号</text><text class="t-code" x="132" y="194">external_identities</text>
+        <text class="t-sm" x="70" y="194">外部账号</text><text class="t-code" x="132" y="194">feishu_ / oidc_accounts</text>
         <text class="t-sub" x="70" y="216">飞书 open_id / OIDC sub</text><text class="t-code" x="70" y="236">→ 成员</text>
         <path class="ln-soft" d="M34 210 H52"/>
         <rect class="b-soft" x="52" y="272" width="240" height="96" rx="12"/>
-        <text class="t-sm" x="70" y="298">员工授权</text><text class="t-code" x="132" y="298">user_tokens</text>
+        <text class="t-sm" x="70" y="298">员工授权</text><text class="t-code" x="132" y="298">feishu_tokens</text>
         <text class="t-sub" x="70" y="320">令牌加密存储，自动刷新</text><text class="t-sub" x="70" y="340">工具用它以员工身份调飞书</text><text class="t-code" x="70" y="358">→ 成员</text>
         <path class="ln-soft" d="M34 320 H52"/>
         <rect class="b-soft" x="52" y="388" width="240" height="72" rx="12"/>
@@ -288,14 +288,14 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <text class="t" x="390" y="76">智能体</text><text class="t-code" x="446" y="76">agents</text>
         <text class="t-sub" x="390" y="100">提示词 · 工具列表</text><text class="t-sub" x="390" y="120">模型（不填用默认）</text>
         <rect class="b" x="372" y="176" width="250" height="96" rx="12"/>
-        <text class="t" x="390" y="204">渠道</text><text class="t-code" x="428" y="204">channels</text>
+        <text class="t" x="390" y="204">飞书应用</text><text class="t-code" x="462" y="204">feishu_app</text>
         <text class="t-sub" x="390" y="228">飞书 App ID · 加密的 Secret</text><text class="t-code" x="390" y="250">→ 智能体（由谁回答）</text>
         <path class="ln" d="M497 176 V146" marker-end="url(#b)"/>
         <rect class="b" x="372" y="304" width="250" height="110" rx="12"/>
         <text class="t" x="390" y="332">定时任务</text><text class="t-code" x="462" y="332">scheduled_tasks</text>
         <text class="t-sub" x="390" y="356">要做的事 · cron · 发到哪</text><text class="t-sub" x="390" y="376">下次运行时间</text><text class="t-code" x="390" y="400">→ 创建人 · 智能体</text>
         <rect class="b-soft" x="372" y="446" width="250" height="72" rx="12"/>
-        <text class="t-sm" x="390" y="472">长连接状态</text><text class="t-code" x="470" y="472">integration_status</text>
+        <text class="t-sm" x="390" y="472">长连接状态</text><text class="t-code" x="470" y="472">feishu_connection</text>
         <text class="t-sub" x="390" y="494">接入页的健康检查读它</text>
         <rect class="b" x="372" y="540" width="250" height="104" rx="12"/>
         <text class="t" x="390" y="568">连接器</text><text class="t-code" x="446" y="568">connectors</text>
@@ -307,7 +307,7 @@ ol.steps p { color: var(--muted); font-size: 14px; }
         <rect class="b-acc" x="712" y="48" width="270" height="112" rx="12"/>
         <text class="t-acc" x="730" y="76">会话</text><text class="t-code" x="768" y="76">conversations</text>
         <text class="t-sub" x="730" y="100">类型：网页 / 飞书私聊 / 飞书群 / 定时任务</text>
-        <text class="t-code" x="730" y="124">→ 智能体 · 接入 · 所有人</text><text class="t-code" x="730" y="144">飞书群：群成员都能看</text>
+        <text class="t-code" x="730" y="124">→ 智能体 · 所有人</text><text class="t-code" x="730" y="144">飞书群：群成员都能看</text>
         <path class="ln" d="M622 96 H710" marker-end="url(#b)"/><text class="t-lab" x="636" y="88">回答</text>
         <path class="ln" d="M622 360 H668 V140 H710" marker-end="url(#b)"/><text class="t-lab" x="630" y="352">记录</text>
 

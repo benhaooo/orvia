@@ -123,7 +123,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 			Limit int     `json:"limit"`
 		},
 		) (agent.Result, error) {
-			if c.Feishu == nil {
+			if c.FeishuOpenID == "" {
 				return agent.Result{}, noFeishu(c, d)
 			}
 			cl, err := client(c, d)
@@ -217,7 +217,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 					return agent.Text(chatName+period+"没有消息。", map[string]any{"count": 0})
 				}
 
-				names := senderNames(ctx, c, d, cl, token, shown)
+				names := senderNames(ctx, d, cl, token, shown)
 				lines := make([]string, len(shown))
 				for i, m := range shown {
 					name := "未知"
@@ -243,7 +243,7 @@ func readChat(c *Context, d *Deps) *agent.Tool {
 	}
 }
 
-func senderNames(ctx context.Context, c *Context, d *Deps, cl *feishu.Client, token string, msgs []chatMessage) map[string]string {
+func senderNames(ctx context.Context, d *Deps, cl *feishu.Client, token string, msgs []chatMessage) map[string]string {
 	names := map[string]string{}
 	var ids []string
 	seen := map[string]bool{}
@@ -259,9 +259,9 @@ func senderNames(ctx context.Context, c *Context, d *Deps, cl *feishu.Client, to
 		}
 	}
 	if len(ids) > 0 {
-		known, _ := query.New(d.Pool).KnownNames(ctx, query.KnownNamesParams{AppID: c.Feishu.AppID, OpenIds: ids, UnknownName: feishu.UnknownName})
+		known, _ := query.New(d.Pool).KnownNames(ctx, query.KnownNamesParams{OpenIds: ids, UnknownName: feishu.UnknownName})
 		for _, k := range known {
-			names[k.ExternalID] = k.Name
+			names[k.OpenID] = k.Name
 		}
 	}
 	var unknown []string

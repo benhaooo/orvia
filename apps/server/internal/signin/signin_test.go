@@ -132,7 +132,7 @@ func TestEmailVerifiedForms(t *testing.T) {
 }
 
 func TestMayCreate(t *testing.T) {
-	p := query.IdentityProvider{AutoCreate: true, AllowedDomains: []string{"example.com"}}
+	p := query.OidcProvider{AutoCreate: true, AllowedDomains: []string{"example.com"}}
 	if mayCreate(p, "a@example.com") != nil || mayCreate(p, "a@evil.com") == nil || mayCreate(p, "") == nil {
 		t.Fatal("domains")
 	}

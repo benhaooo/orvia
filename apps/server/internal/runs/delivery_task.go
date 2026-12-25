@@ -48,13 +48,13 @@ func (w *TaskResultWorker) NextRetry(job *river.Job[TaskResultArgs]) time.Time {
 func (w *TaskResultWorker) Work(ctx context.Context, job *river.Job[TaskResultArgs]) error {
 	a := job.Args
 	if a.Failure != "" {
-		retry, err := try(job.JobRow, func() error { return w.notifyOwner(ctx, a, a.Failure) })
+		retry, err := try(job.JobRow, w.Feishu, a.Target.AppID, func() error { return w.notifyOwner(ctx, a, a.Failure) })
 		if retry {
 			return err
 		}
 		return w.done(ctx, a, false, err)
 	}
-	retry, err := try(job.JobRow, func() error { return w.deliver(ctx, a) })
+	retry, err := try(job.JobRow, w.Feishu, a.Target.AppID, func() error { return w.deliver(ctx, a) })
 	if retry {
 		return err
 	}
@@ -74,13 +74,13 @@ func (w *TaskResultWorker) deliver(ctx context.Context, a TaskResultArgs) error 
 		toType, footer = "chat_id", "由 "+a.OwnerName+" 创建的定时任务 · 以 "+a.OwnerName+" 的权限运行"
 	}
 	card := feishu.TaskResultCard(a.Name, a.Text, footer, false)
-	if _, err := w.Feishu.Send(ctx, t.AppID, toType, t.ID, "interactive", card, msgUUID(a.RunID, "result")); err != nil {
+	if _, err := w.Feishu.Send(ctx, toType, t.ID, "interactive", card, msgUUID(a.RunID, "result")); err != nil {
 		return err
 	}
 	for i, f := range a.Files {
 		data, err := fileContent(ctx, w.Queries, f.ID)
 		if err == nil {
-			err = w.Feishu.SendFile(ctx, t.AppID, toType, t.ID, f.Name, data, msgUUID(a.RunID, fmt.Sprintf("file%d", i)))
+			err = w.Feishu.SendFile(ctx, toType, t.ID, f.Name, data, msgUUID(a.RunID, fmt.Sprintf("file%d", i)))
 		}
 		if err != nil {
 			return &fileError{name: f.Name, err: err}
@@ -95,7 +95,7 @@ func (w *TaskResultWorker) notifyOwner(ctx context.Context, a TaskResultArgs, wh
 		return nil
 	}
 	card := feishu.TaskResultCard(a.Name, why, "可以在网页的「定时任务」里查看运行记录", true)
-	_, err := w.Feishu.Send(ctx, a.Target.AppID, "open_id", a.OwnerOpenID, "interactive", card, msgUUID(a.RunID, "notify"))
+	_, err := w.Feishu.Send(ctx, "open_id", a.OwnerOpenID, "interactive", card, msgUUID(a.RunID, "notify"))
 	return err
 }
 

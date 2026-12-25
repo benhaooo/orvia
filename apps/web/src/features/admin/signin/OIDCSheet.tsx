@@ -12,7 +12,7 @@ export function OIDCSheet({
   open,
   onOpenChange,
 }: {
-  provider?: Provider;
+  provider: Provider | null;
   redirectUrl: string;
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -30,7 +30,6 @@ export function OIDCSheet({
   function submit() {
     save.mutate(
       {
-        id: p?.id,
         name: name.trim(),
         issuer: issuer.trim(),
         clientId: clientId.trim(),
@@ -50,7 +49,6 @@ export function OIDCSheet({
   }
 
   async function del() {
-    if (!p) return;
     const ok = await confirmDialog({
       title: "删除单点登录？",
       body: "登录页不再显示这个按钮，成员和身份源账号的关联也会删除。只用单点登录的成员，需要另外给他们设置账号密码。",
@@ -58,7 +56,7 @@ export function OIDCSheet({
       danger: true,
     });
     if (!ok) return;
-    remove.mutate(p.id, {
+    remove.mutate(undefined, {
       onSuccess: () => {
         toast("已删除");
         onOpenChange(false);

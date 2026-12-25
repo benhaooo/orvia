@@ -12,26 +12,18 @@ order by updated_at desc limit 200;
 -- name: GroupConversations :many
 select * from conversations where kind = 'feishu_group' and deleted_at is null;
 
--- name: GroupMember :one
-select ch.app_id, e.external_id
-from channels ch join external_identities e on e.provider = 'feishu' and e.app_id = ch.app_id and e.user_id = @user_id
-where ch.id = @channel_id;
-
 -- name: HasRunInConversation :one
 select exists (select 1 from runs where conversation_id = $1 and user_id = $2);
 
--- name: EnabledFeishuChannels :many
-select id, agent_id, app_id from channels where type = 'feishu' and enabled;
-
 -- name: EnsureGroupConversation :exec
 -- 将 updated_at 设为 epoch（1970-01-01），使尚未产生对话的群排在有活跃记录的群之后。
-insert into conversations (agent_id, channel_id, kind, external_id, title, updated_at)
-values ($1, $2, 'feishu_group', $3, $4, to_timestamp(0))
-on conflict (channel_id, external_id) do nothing;
+insert into conversations (agent_id, kind, external_id, title, updated_at)
+values ($1, 'feishu_group', $2, $3, to_timestamp(0))
+on conflict (external_id) do nothing;
 
 -- name: UpsertFeishuConversation :one
-insert into conversations (agent_id, channel_id, kind, external_id, user_id) values ($1, $2, $3, $4, $5)
-on conflict (channel_id, external_id) do update set updated_at = now()
+insert into conversations (agent_id, kind, external_id, user_id) values ($1, $2, $3, $4)
+on conflict (external_id) do update set updated_at = now()
 returning id, agent_id, title;
 
 -- name: CreateConversation :one

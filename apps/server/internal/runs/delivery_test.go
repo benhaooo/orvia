@@ -25,6 +25,7 @@ import (
 // fakeFeishu 按飞书文档模拟 uuid 去重：相同 uuid 至多成功发送一次。文档没写重复请求返回什么，这里取最不利的情况：成功但没有 message_id。
 type fakeFeishu struct {
 	mu       sync.Mutex
+	app      string
 	fail     func(op, key string) error
 	requests []string
 	sent     []string
@@ -34,8 +35,10 @@ type fakeFeishu struct {
 }
 
 func newFakeFeishu() *fakeFeishu {
-	return &fakeFeishu{uuids: map[string]bool{}, patches: map[string]string{}}
+	return &fakeFeishu{app: "cli_test", uuids: map[string]bool{}, patches: map[string]string{}}
 }
+
+func (f *fakeFeishu) AppID() string { return f.app }
 
 func (f *fakeFeishu) message(op, uuid, content string) (string, error) {
 	f.mu.Lock()
@@ -55,11 +58,11 @@ func (f *fakeFeishu) message(op, uuid, content string) (string, error) {
 	return fmt.Sprintf("om_%d", f.next), nil
 }
 
-func (f *fakeFeishu) ReplyCard(_ context.Context, _, _, card, uuid string) (string, error) {
+func (f *fakeFeishu) ReplyCard(_ context.Context, _, card, uuid string) (string, error) {
 	return f.message("reply", uuid, card)
 }
 
-func (f *fakeFeishu) PatchCard(_ context.Context, _, messageID, card string) error {
+func (f *fakeFeishu) PatchCard(_ context.Context, messageID, card string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, "patch "+messageID)
@@ -73,16 +76,16 @@ func (f *fakeFeishu) PatchCard(_ context.Context, _, messageID, card string) err
 	return nil
 }
 
-func (f *fakeFeishu) ReplyFile(_ context.Context, _, _, name string, _ []byte, uuid string) error {
+func (f *fakeFeishu) ReplyFile(_ context.Context, _, name string, _ []byte, uuid string) error {
 	_, err := f.message("reply_file", uuid, name)
 	return err
 }
 
-func (f *fakeFeishu) Send(_ context.Context, _, _, toID, _, content, uuid string) (string, error) {
+func (f *fakeFeishu) Send(_ context.Context, _, toID, _, content, uuid string) (string, error) {
 	return f.message("send "+toID, uuid, content)
 }
 
-func (f *fakeFeishu) SendFile(_ context.Context, _, _, toID, name string, _ []byte, uuid string) error {
+func (f *fakeFeishu) SendFile(_ context.Context, _, toID, name string, _ []byte, uuid string) error {
 	_, err := f.message("send_file "+toID, uuid, name)
 	return err
 }
@@ -277,11 +280,35 @@ func TestDeliveryRetryLimits(t *testing.T) {
 	}
 }
 
+// 应用换掉后，参数里的消息、卡片和 open_id 都用不了了：不请求飞书，也不重试。
+func TestDeliveryStopsWhenTheAppIsReplaced(t *testing.T) {
+	w, r := queuedRun(t)
+	f := newFakeFeishu()
+	f.app = "cli_new"
+	reply := FeishuReplyArgs{RunID: r.ID, AppID: "cli_test", ReplyTo: "om_ask", CardID: "om_card", Text: "完成"}
+	err := (&FeishuReplyWorker{Feishu: f, Queries: query.New(w.Pool)}).Work(t.Context(), deliveryJob(reply, 1))
+	if !cancelled(err) || len(f.requests) != 0 {
+		t.Fatalf("err=%v requests=%v", err, f.requests)
+	}
+
+	taskID, _, target := scheduledTask(t, w, r, tasks.Target{Type: "feishu_chat", AppID: "cli_test", ID: "oc_chat", Label: "周报群"})
+	// 任务建于旧应用，执行时创建人已关联新应用：结果发不出去，但能告诉创建人。
+	result := TaskResultArgs{RunID: r.ID, TaskID: taskID, Name: "周报", Target: target, OwnerOpenID: "ou_new", Text: "本周进展"}
+	err = (&TaskResultWorker{Feishu: f, Queries: query.New(w.Pool), Tasks: w.Tasks}).Work(t.Context(), deliveryJob(result, 1))
+	if !cancelled(err) || f.delivered() != "send ou_new "+r.ID+":notify" {
+		t.Fatalf("err=%v delivered=%s", err, f.delivered())
+	}
+	if got := scalar(t, w.Pool, `select last_status from scheduled_tasks where id = $1`, taskID); got != "failed" {
+		t.Fatalf("last_status=%s", got)
+	}
+}
+
 func scheduledTask(t *testing.T, w *Worker, r *run, target tasks.Target) (taskID, openID string, _ tasks.Target) {
 	t.Helper()
 	owner := scalar(t, w.Pool, `insert into users (name) values ('甲') returning id`)
 	openID = scalar(t, w.Pool, `select 'ou_' || gen_random_uuid()`)
-	execSQL(t, w.Pool, `insert into external_identities (user_id, provider, app_id, external_id) values ($1, 'feishu', 'cli_test', $2)`, owner, openID)
+	execSQL(t, w.Pool, `insert into feishu_app (app_id, secret, edition, agent_id) values ('cli_test', 's', 'feishu', $1)`, r.AgentID)
+	execSQL(t, w.Pool, `insert into feishu_accounts (user_id, app_id, open_id) values ($1, 'cli_test', $2)`, owner, openID)
 	if target.Type == "feishu_user" {
 		target.ID = openID
 	}
@@ -391,7 +418,7 @@ func TestInterruptedScheduledRunReportsToOwner(t *testing.T) {
 func TestPlaceholderRetriesWithTheSameUUID(t *testing.T) {
 	f := newFakeFeishu()
 	f.fail = failOnce("reply", "run1:card", errors.New("i/o timeout"))
-	s := NewFeishuSink(f, nil, "run1", "cli_test", "om_ask")
+	s := NewFeishuSink(f, nil, "run1", "om_ask")
 	s.Start(t.Context())
 	if err := s.Drain(t.Context()); err != nil {
 		t.Fatal(err)
@@ -410,7 +437,7 @@ func TestPlaceholderRetriesWithTheSameUUID(t *testing.T) {
 	// 一直发不出去时最多试 placeholderTries 次，不再每次刷新都请求。
 	f = newFakeFeishu()
 	f.fail = func(string, string) error { return errors.New("i/o timeout") }
-	s = NewFeishuSink(f, nil, "run2", "cli_test", "om_ask")
+	s = NewFeishuSink(f, nil, "run2", "om_ask")
 	s.Start(t.Context())
 	_ = s.Drain(t.Context())
 	for range placeholderTries + 2 {

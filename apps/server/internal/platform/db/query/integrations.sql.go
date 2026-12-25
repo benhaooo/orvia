@@ -7,53 +7,31 @@ package query
 
 import (
 	"context"
-	"encoding/json"
 )
 
-const createChannel = `-- name: CreateChannel :exec
-insert into channels (type, name, app_id, secret, settings, agent_id, enabled) values ($1, $2, $3, $4, $5, $6, $7)
+const deleteAllFeishuTokens = `-- name: DeleteAllFeishuTokens :exec
+delete from feishu_tokens
 `
 
-type CreateChannelParams struct {
-	Type     string          `json:"type"`
-	Name     string          `json:"name"`
-	AppID    string          `json:"appId"`
-	Secret   *string         `json:"secret"`
-	Settings json.RawMessage `json:"settings"`
-	AgentID  string          `json:"agentId"`
-	Enabled  bool            `json:"enabled"`
-}
-
-func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) error {
-	_, err := q.db.Exec(ctx, createChannel,
-		arg.Type,
-		arg.Name,
-		arg.AppID,
-		arg.Secret,
-		arg.Settings,
-		arg.AgentID,
-		arg.Enabled,
-	)
+func (q *Queries) DeleteAllFeishuTokens(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteAllFeishuTokens)
 	return err
 }
 
-const feishuChannel = `-- name: FeishuChannel :one
-select id, type, name, app_id, agent_id, enabled, created_at, secret, settings, updated_at from channels where type = 'feishu'
+const feishuApp = `-- name: FeishuApp :one
+select id, app_id, secret, edition, agent_id, enabled, updated_at from feishu_app
 `
 
-func (q *Queries) FeishuChannel(ctx context.Context) (Channel, error) {
-	row := q.db.QueryRow(ctx, feishuChannel)
-	var i Channel
+func (q *Queries) FeishuApp(ctx context.Context) (FeishuApp, error) {
+	row := q.db.QueryRow(ctx, feishuApp)
+	var i FeishuApp
 	err := row.Scan(
 		&i.ID,
-		&i.Type,
-		&i.Name,
 		&i.AppID,
+		&i.Secret,
+		&i.Edition,
 		&i.AgentID,
 		&i.Enabled,
-		&i.CreatedAt,
-		&i.Secret,
-		&i.Settings,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -61,13 +39,10 @@ func (q *Queries) FeishuChannel(ctx context.Context) (Channel, error) {
 
 const feishuStats = `-- name: FeishuStats :one
 select
-  (select count(*)::int from user_tokens t where t.provider = 'feishu' and t.app_id = $1
-     and (t.refresh_expires_at is null or t.refresh_expires_at > now())) as authorized,
-  (select count(*)::int from external_identities e where e.provider = 'feishu' and e.app_id = $1) as linked,
-  (select count(*)::int from runs r where r.source->>'type' = 'feishu' and r.source->>'appId' = $1::text
-     and r.created_at > now() - interval '7 days') as runs7d,
-  (select count(distinct r.user_id)::int from runs r where r.source->>'type' = 'feishu' and r.source->>'appId' = $1::text
-     and r.created_at > now() - interval '7 days') as people7d
+  (select count(*)::int from feishu_tokens t where t.refresh_expires_at is null or t.refresh_expires_at > now()) as authorized,
+  (select count(*)::int from feishu_accounts a join feishu_app f on f.app_id = a.app_id) as linked,
+  (select count(*)::int from runs r where r.source->>'type' = 'feishu' and r.created_at > now() - interval '7 days') as runs7d,
+  (select count(distinct r.user_id)::int from runs r where r.source->>'type' = 'feishu' and r.created_at > now() - interval '7 days') as people7d
 `
 
 type FeishuStatsRow struct {
@@ -77,8 +52,8 @@ type FeishuStatsRow struct {
 	People7d   int32 `json:"people7d"`
 }
 
-func (q *Queries) FeishuStats(ctx context.Context, appID string) (FeishuStatsRow, error) {
-	row := q.db.QueryRow(ctx, feishuStats, appID)
+func (q *Queries) FeishuStats(ctx context.Context) (FeishuStatsRow, error) {
+	row := q.db.QueryRow(ctx, feishuStats)
 	var i FeishuStatsRow
 	err := row.Scan(
 		&i.Authorized,
@@ -89,29 +64,61 @@ func (q *Queries) FeishuStats(ctx context.Context, appID string) (FeishuStatsRow
 	return i, err
 }
 
-const updateFeishuChannel = `-- name: UpdateFeishuChannel :exec
-update channels set app_id = $1, settings = $2, agent_id = $3,
-  secret = coalesce($4, secret), enabled = coalesce($5, enabled), updated_at = now()
-where id = $6
+const lockFeishuApp = `-- name: LockFeishuApp :one
+select id, app_id, secret, edition, agent_id, enabled, updated_at from feishu_app for update
 `
 
-type UpdateFeishuChannelParams struct {
-	AppID    string          `json:"appId"`
-	Settings json.RawMessage `json:"settings"`
-	AgentID  string          `json:"agentId"`
-	Secret   *string         `json:"secret"`
-	Enabled  *bool           `json:"enabled"`
-	ID       string          `json:"id"`
+// 修改应用时用：锁住这一行到事务结束。
+func (q *Queries) LockFeishuApp(ctx context.Context) (FeishuApp, error) {
+	row := q.db.QueryRow(ctx, lockFeishuApp)
+	var i FeishuApp
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Secret,
+		&i.Edition,
+		&i.AgentID,
+		&i.Enabled,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
-func (q *Queries) UpdateFeishuChannel(ctx context.Context, arg UpdateFeishuChannelParams) error {
-	_, err := q.db.Exec(ctx, updateFeishuChannel,
+const saveFeishuApp = `-- name: SaveFeishuApp :exec
+insert into feishu_app (app_id, secret, edition, agent_id, enabled)
+values ($1, $2, $3, $4, coalesce($5::boolean, true))
+on conflict (id) do update set app_id = excluded.app_id, secret = excluded.secret, edition = excluded.edition,
+  agent_id = excluded.agent_id, enabled = coalesce($5::boolean, feishu_app.enabled), updated_at = now()
+`
+
+type SaveFeishuAppParams struct {
+	AppID   string `json:"appId"`
+	Secret  string `json:"secret"`
+	Edition string `json:"edition"`
+	AgentID string `json:"agentId"`
+	Enabled *bool  `json:"enabled"`
+}
+
+// enabled 为 null 时不改；首次接入默认启用。
+func (q *Queries) SaveFeishuApp(ctx context.Context, arg SaveFeishuAppParams) error {
+	_, err := q.db.Exec(ctx, saveFeishuApp,
 		arg.AppID,
-		arg.Settings,
-		arg.AgentID,
 		arg.Secret,
+		arg.Edition,
+		arg.AgentID,
 		arg.Enabled,
-		arg.ID,
 	)
 	return err
+}
+
+const useFeishuApp = `-- name: UseFeishuApp :one
+select app_id from feishu_app where app_id = $1 for share
+`
+
+// 写成员的飞书账号和令牌之前，在同一事务里先确认应用没有换掉。锁住这一行到事务结束，期间应用换不了；查不到表示已经换掉。
+func (q *Queries) UseFeishuApp(ctx context.Context, appID string) (string, error) {
+	row := q.db.QueryRow(ctx, useFeishuApp, appID)
+	var app_id string
+	err := row.Scan(&app_id)
+	return app_id, err
 }

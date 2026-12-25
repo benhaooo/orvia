@@ -104,6 +104,8 @@ export interface Member {
   authorized: boolean;
   email: string | null;
   hasPassword: boolean;
-  /** 已绑定的 SSO / IM 账号；OIDC 类型下 name 为对应登录按钮文案。 */
-  signIns: { type: "feishu" | "oidc"; name: string | null }[];
+  /** 已关联飞书账号。 */
+  feishu: boolean;
+  /** 已关联单点登录账号。 */
+  sso: boolean;
 }

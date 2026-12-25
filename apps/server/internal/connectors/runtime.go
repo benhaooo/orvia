@@ -276,8 +276,8 @@ func (s *Service) health(ctx context.Context, c *query.Connector, ok bool, detai
 func (s *Service) askAuthorization(ctx context.Context, c *query.Connector, tc *tools.Context, unattended bool, why string) error {
 	link := s.StartLink(c.ID, tc.UserID)
 	sent, sendErr := false, error(nil)
-	if tc.Feishu != nil {
-		sent, sendErr = s.sendAuthCard(ctx, c, tc.UserID, tc.Feishu.AppID, tc.Feishu.OpenID, link)
+	if tc.FeishuOpenID != "" {
+		sent, sendErr = s.sendAuthCard(ctx, c, tc.UserID, tc.FeishuOpenID, link)
 		if sendErr != nil {
 			slog.Warn("connector auth card", "err", sendErr)
 		}
@@ -287,7 +287,7 @@ func (s *Service) askAuthorization(ctx context.Context, c *query.Connector, tc *
 		return fmt.Errorf("%s，这次没法执行。已经私聊提醒创建人去授权。如实说明情况，不要编造结果。", why)
 	case tc.Kind == "web":
 		return fmt.Errorf("%s。请把这个授权链接原样发给用户：[授权「%s」](%s) 。用户授权完成后再问一次就可以了。不要编造结果。", why, c.Name, link)
-	case sendErr != nil || tc.Feishu == nil:
+	case sendErr != nil || tc.FeishuOpenID == "":
 		return fmt.Errorf("%s，给他发授权卡片失败。请告诉用户到网页端再问一次，按提示完成授权。不要编造结果。", why)
 	}
 	where := "已经发给他一张授权卡片"
@@ -300,7 +300,7 @@ func (s *Service) askAuthorization(ctx context.Context, c *query.Connector, tc *
 	return fmt.Errorf("%s。%s。请告诉用户：点卡片里的「去授权」完成授权后，再问一次就可以了。不要编造结果。", why, where)
 }
 
-func (s *Service) sendAuthCard(ctx context.Context, c *query.Connector, userID, appID, openID, link string) (bool, error) {
+func (s *Service) sendAuthCard(ctx context.Context, c *query.Connector, userID, openID, link string) (bool, error) {
 	key := c.ID + ":" + userID
 	s.mu.Lock()
 	recent := time.Since(s.cardSentAt[key]) < cardCooldown
@@ -308,7 +308,7 @@ func (s *Service) sendAuthCard(ctx context.Context, c *query.Connector, userID, 
 	if recent {
 		return false, nil
 	}
-	if _, err := s.feishu.Send(ctx, appID, "open_id", openID, "interactive", feishu.ConnectorAuthCard(c.Name, link), ""); err != nil {
+	if _, err := s.feishu.Send(ctx, "open_id", openID, "interactive", feishu.ConnectorAuthCard(c.Name, link), ""); err != nil {
 		return false, err
 	}
 	s.mu.Lock()

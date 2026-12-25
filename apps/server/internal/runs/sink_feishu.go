@@ -20,9 +20,11 @@ const patchInterval = 900 * time.Millisecond
 const placeholderTries = 3
 
 type FeishuSink struct {
-	feishu                feishuSender
-	jobs                  Jobs
-	runID, appID, replyTo string
+	feishu         feishuSender
+	jobs           Jobs
+	runID, replyTo string
+	// 发卡片用的应用。卡片只能由发出它的应用更新，所以写进交付任务，到时核对。
+	appID string
 
 	mu        sync.Mutex
 	cardID    string
@@ -37,9 +39,9 @@ type FeishuSink struct {
 	confirms  map[string]string
 }
 
-func NewFeishuSink(f feishuSender, jobs Jobs, runID, appID, replyTo string) *FeishuSink {
+func NewFeishuSink(f feishuSender, jobs Jobs, runID, replyTo string) *FeishuSink {
 	return &FeishuSink{
-		feishu: f, jobs: jobs, runID: runID, appID: appID, replyTo: replyTo, state: feishu.ReplyCardState{Streaming: true},
+		feishu: f, jobs: jobs, runID: runID, replyTo: replyTo, appID: f.AppID(), state: feishu.ReplyCardState{Streaming: true},
 		kick: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}), confirms: map[string]string{},
 	}
 }
@@ -58,7 +60,7 @@ func (s *FeishuSink) placeholder(ctx context.Context) {
 	s.tries++
 	card := feishu.ReplyCard(s.state)
 	s.mu.Unlock()
-	id, err := s.feishu.ReplyCard(ctx, s.appID, s.replyTo, card, msgUUID(s.runID, "card"))
+	id, err := s.feishu.ReplyCard(ctx, s.replyTo, card, msgUUID(s.runID, "card"))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil || id == "" {
@@ -132,7 +134,7 @@ func (s *FeishuSink) flush(ctx context.Context) {
 		s.placeholder(ctx)
 		return
 	}
-	if err := s.feishu.PatchCard(ctx, s.appID, id, card); err != nil {
+	if err := s.feishu.PatchCard(ctx, id, card); err != nil {
 		slog.Warn("patch failed", "err", err)
 		s.mu.Lock()
 		s.dirty = true
@@ -178,7 +180,7 @@ func (s *FeishuSink) Finish(ctx context.Context, tx pgx.Tx, end End) error {
 }
 
 func (s *FeishuSink) Show(ctx context.Context, c actions.ConfirmState) error {
-	id, err := s.feishu.ReplyCard(ctx, s.appID, s.replyTo, feishu.ConfirmCard(feishu.ConfirmState(c)), "")
+	id, err := s.feishu.ReplyCard(ctx, s.replyTo, feishu.ConfirmCard(feishu.ConfirmState(c)), "")
 	if err != nil {
 		return err
 	}
@@ -195,7 +197,7 @@ func (s *FeishuSink) Update(ctx context.Context, c actions.ConfirmState) error {
 	if id == "" {
 		return nil
 	}
-	if err := s.feishu.PatchCard(ctx, s.appID, id, feishu.ConfirmCard(feishu.ConfirmState(c))); err != nil {
+	if err := s.feishu.PatchCard(ctx, id, feishu.ConfirmCard(feishu.ConfirmState(c))); err != nil {
 		slog.Warn("patch confirmation", "err", err)
 	}
 	return nil
