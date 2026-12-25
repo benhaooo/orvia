@@ -54,7 +54,7 @@ func (f *timelineFixture) exec(sql string, args ...any) {
 }
 
 // run 存一个 run，和开始时交给它的一条消息。
-func (f *timelineFixture) run(text string, status runs.Status) string {
+func (f *timelineFixture) run(text string, status chat.RunStatus) string {
 	f.t.Helper()
 	id := f.id(`insert into runs(conversation_id,agent_id,user_id,status) values($1,$2,$3,$4) returning id`, f.conv, f.agent, f.user, status)
 	f.exec(`update user_messages set status='accepted', run_id=$2, after_seq=(select coalesce(max(seq),0) from messages) where id=$1`, f.say(text, chat.MessagePending), id)
@@ -84,10 +84,10 @@ func (f *timelineFixture) page(limit int, before *string) Snapshot {
 func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	f := fixture(t)
 	f.say("最早就取消了", chat.MessageCancelled)
-	first := f.run("你好", runs.StatusSucceeded)
+	first := f.run("你好", chat.RunSucceeded)
 	f.message(first, 1, "user", `{"content":[{"type":"text","text":"internal prompt"}]}`)
 	f.message(first, 2, "assistant", `{"content":[{"type":"text","text":"你好！"}]}`)
-	lead := f.run("", runs.StatusSucceeded)
+	lead := f.run("", chat.RunSucceeded)
 	f.exec(`update user_messages set user_name='小李', via='web', attachments='[{"fileId":"file","name":"memo.pdf","size":9},{"name":"图片","feishu":{"kind":"image","key":"secret","messageId":"om"}}]' where run_id=$1`, lead)
 	for i, text := range []string{"一起处理", "中途补充"} {
 		f.exec("update user_messages set status='accepted', run_id=$2, after_seq=$3 where id=$1", f.say(text, chat.MessagePending), lead, 2+i*4)
@@ -101,10 +101,10 @@ func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	f.message(lead, 8, "assistant", `{"content":[{"type":"text","text":"完成"}]}`)
 	f.exec(`insert into pending_actions(run_id,user_id,kind,payload,status,tool_call_id,detail) values($1,$2,'send','{"shown":{"title":"发送","body":"内容"}}','done','call','已发送')`, lead, f.user)
 	f.exec(`insert into files(conversation_id,run_id,source,path,version,name,mime_type,size,sha256,delivered,content) values($1,$2,'output','outputs/m.pdf',1,'m.pdf','application/pdf',1,'x',true,'x')`, f.conv, lead)
-	stopped := f.run("停止", runs.StatusAborted)
+	stopped := f.run("停止", chat.RunAborted)
 	f.exec("update runs set finished_at=now() where id=$1", stopped)
 	f.say("没开始就取消了", chat.MessageCancelled)
-	failed := f.run("失败", runs.StatusFailed)
+	failed := f.run("失败", chat.RunFailed)
 	f.exec("update runs set error='internal secret', user_error='模型忙，请再试一次。', finished_at=now() where id=$1", failed)
 	f.say("表情", chat.MessageUnsupported)
 	f.say("排队", chat.MessagePending)
@@ -184,7 +184,7 @@ func TestPagesSplitMessagesWithoutRuns(t *testing.T) {
 		f.exec("update "+table+" set "+column+"=timestamptz '2026-12-26 09:00:00+08' + make_interval(secs => $2) where id=$1", id, second)
 	}
 	for i, text := range []string{"一", "二", "三"} {
-		at("runs", f.run(text, runs.StatusSucceeded), 10*(i+1))
+		at("runs", f.run(text, chat.RunSucceeded), 10*(i+1))
 	}
 	for _, second := range []int{1, 2, 10, 15, 20, 21, 29, 30, 40} {
 		at("user_messages", f.say(strconv.Itoa(second), chat.MessageCancelled), second)
@@ -205,7 +205,7 @@ func TestPagesSplitMessagesWithoutRuns(t *testing.T) {
 // 回归：时间线查询只取 text 和 toolCall 块，模型服务端做的联网搜索在网页上看不到。
 func TestTimelineShowsServerSearch(t *testing.T) {
 	f := fixture(t)
-	r := f.run("查天气", runs.StatusSucceeded)
+	r := f.run("查天气", chat.RunSucceeded)
 	f.message(r, 1, "user", `{"content":[{"type":"text","text":"查天气"}]}`)
 	f.message(r, 2, "assistant", `{"content":[`+
 		`{"type":"serverToolCall","id":"srv","name":"web_search","arguments":{"query":"北京天气"},"meta":{"label":"联网搜索","kind":"read","summary":"北京天气"}},`+

@@ -266,6 +266,7 @@ type Run struct {
 	Status         string          `json:"status"`
 	Error          *string         `json:"error"`
 	UserError      *string         `json:"userError"`
+	DeliveryError  *string         `json:"deliveryError"`
 	Usage          json.RawMessage `json:"usage"`
 	StartedAt      time.Time       `json:"startedAt"`
 	FinishedAt     *time.Time      `json:"finishedAt"`
@@ -306,22 +307,22 @@ type SandboxSetting struct {
 }
 
 type ScheduledTask struct {
-	ID             string          `json:"id"`
-	UserID         string          `json:"userId"`
-	AgentID        string          `json:"agentId"`
-	Name           string          `json:"name"`
-	Prompt         string          `json:"prompt"`
-	Cron           string          `json:"cron"`
-	Timezone       string          `json:"timezone"`
-	Target         json.RawMessage `json:"target"`
-	Enabled        bool            `json:"enabled"`
-	ConversationID string          `json:"conversationId"`
-	LastRunAt      *time.Time      `json:"lastRunAt"`
-	LastStatus     *string         `json:"lastStatus"`
-	CreatedAt      time.Time       `json:"createdAt"`
-	UpdatedAt      time.Time       `json:"updatedAt"`
-	DeletedAt      *time.Time      `json:"deletedAt"`
-	NextRunAt      time.Time       `json:"nextRunAt"`
+	ID             string     `json:"id"`
+	UserID         string     `json:"userId"`
+	AgentID        string     `json:"agentId"`
+	Name           string     `json:"name"`
+	Prompt         string     `json:"prompt"`
+	Cron           string     `json:"cron"`
+	Timezone       string     `json:"timezone"`
+	DeliverTo      string     `json:"deliverTo"`
+	ChatID         *string    `json:"chatId"`
+	ChatName       *string    `json:"chatName"`
+	Enabled        bool       `json:"enabled"`
+	ConversationID string     `json:"conversationId"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
+	DeletedAt      *time.Time `json:"deletedAt"`
+	NextRunAt      time.Time  `json:"nextRunAt"`
 }
 
 type SignInFailure struct {

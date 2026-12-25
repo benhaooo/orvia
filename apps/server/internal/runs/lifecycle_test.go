@@ -9,14 +9,15 @@ import (
 	"testing"
 
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/files"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
 
-func assertState(t *testing.T, w *Worker, runID string, want Status, ends int) {
+func assertState(t *testing.T, w *Worker, runID string, want chat.RunStatus, ends int) {
 	t.Helper()
-	var got Status
+	var got chat.RunStatus
 	var n int
 	if err := w.Pool.QueryRow(t.Context(), `select status, (select count(*) from live_events where run_id = $1 and data ? 'end') from runs where id=$1`, runID).Scan(&got, &n); err != nil {
 		t.Fatal(err)
@@ -68,7 +69,7 @@ func TestWorkerFailsOnMessageWrite(t *testing.T) {
 			}
 			work(t, w, m.ConversationID)
 			id := lastRun(t, w, m.ConversationID)
-			assertState(t, w, id, StatusFailed, 1)
+			assertState(t, w, id, chat.RunFailed, 1)
 			if n := calls.Load(); n != tc.calls {
 				t.Fatalf("model calls=%d, want %d", n, tc.calls)
 			}
@@ -97,7 +98,7 @@ func TestFailureBeforeModel(t *testing.T) {
 			}
 			work(t, w, m.ConversationID)
 			id := lastRun(t, w, m.ConversationID)
-			assertState(t, w, id, StatusFailed, 1)
+			assertState(t, w, id, chat.RunFailed, 1)
 			if msg := notice(t, w.Pool, id); msg == "" || msg != scalar(t, w.Pool, `select user_error from runs where id=$1`, id) || (scenario == "disabled while waiting" && msg != disabledText) {
 				t.Fatalf("error=%q", msg)
 			}
@@ -126,20 +127,17 @@ func TestFailedStartKeepsTheMessageWaiting(t *testing.T) {
 func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
 	w, r := started(t)
 	ctx := t.Context()
-	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
-	web.Event(agent.Event{Type: "text", Delta: "完成"}, nil)
-	card := NewFeishuSink(newFakeFeishu(), w.Jobs, r.ID, "om_ask")
-	card.cardID = "om_card"
-	sink := TeeSink{card, web}
+	r.card = NewFeishuSink(newFakeFeishu(), r.ID, "om_ask")
+	r.card.cardID = "om_card"
 	fileID := scalar(t, w.Pool, `insert into files (conversation_id,run_id,source,path,version,name,mime_type,size,sha256,content)
  values($1,$2,'output','outputs/r',1,'报告','text/plain',1,'digest','1') returning id`, r.ConversationID, r.ID)
 	delivered := []files.File{{ID: fileID, Name: "报告"}}
 	res := agent.RunResult{Text: "完成"}
 	execSQL(t, w.Pool, `alter table live_events add constraint reject_end check (not data ? 'end')`)
-	if err := w.finish(ctx, r, sink, res, delivered); err == nil {
+	if err := w.finish(ctx, r, res, delivered); err == nil {
 		t.Fatal("expected event write failure")
 	}
-	assertState(t, w, r.ID, StatusRunning, 0)
+	assertState(t, w, r.ID, chat.RunRunning, 0)
 	if got := scalar(t, w.Pool, `select count(*)::text from live_events where run_id=$1 and data->'item'->>'kind'='files'`, r.ID); got != "0" || countJobs(t, w.Pool, "feishu_reply") != 0 {
 		t.Fatalf("files=%s, delivery enqueued despite rollback", got)
 	}
@@ -147,13 +145,13 @@ func TestFinishEnqueuesDeliveryWithTheRun(t *testing.T) {
 		t.Fatalf("file delivery survived rollback: %s", got)
 	}
 	execSQL(t, w.Pool, `alter table live_events drop constraint reject_end`)
-	if err := w.finish(ctx, r, sink, res, delivered); err != nil {
+	if err := w.finish(ctx, r, res, delivered); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.finish(ctx, r, sink, res, delivered); err == nil {
+	if err := w.finish(ctx, r, res, delivered); err == nil {
 		t.Fatal("duplicate finish succeeded")
 	}
-	assertState(t, w, r.ID, StatusSucceeded, 1)
+	assertState(t, w, r.ID, chat.RunSucceeded, 1)
 	if n := countJobs(t, w.Pool, "feishu_reply"); n != 1 {
 		t.Fatalf("deliveries=%d", n)
 	}
@@ -185,7 +183,7 @@ func TestLeftoverRunEndsOnce(t *testing.T) {
 	if err := w.endLeftover(ctx, r.ConversationID); err == nil {
 		t.Fatal("expected event write failure")
 	}
-	assertState(t, w, r.ID, StatusRunning, 0)
+	assertState(t, w, r.ID, chat.RunRunning, 0)
 	execSQL(t, w.Pool, `alter table live_events drop constraint reject_end`)
 	// 飞书会话里，机器人用一张新卡片回复原来的提问。
 	execSQL(t, w.Pool, `update user_messages set feishu_message_id='om_ask' where run_id=$1`, r.ID)
@@ -194,11 +192,12 @@ func TestLeftoverRunEndsOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assertState(t, w, r.ID, StatusFailed, 1)
+	assertState(t, w, r.ID, chat.RunFailed, 1)
 	if args := jobArgs[FeishuReplyArgs](t, w.Pool, "feishu_reply"); args.ReplyTo != "om_ask" || args.CardID != "" || args.Text != errInterrupted.msg {
 		t.Fatalf("args=%+v", args)
 	}
-	if err := w.fail(ctx, r, NewFeishuSink(newFakeFeishu(), w.Jobs, r.ID, "om_ask"), errInterrupted); err != nil {
+	r.card = NewFeishuSink(newFakeFeishu(), r.ID, "om_ask")
+	if err := w.fail(ctx, r, errInterrupted); err != nil {
 		t.Fatal(err)
 	}
 	if n := countJobs(t, w.Pool, "feishu_reply"); n != 1 {

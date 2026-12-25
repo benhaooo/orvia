@@ -18,11 +18,28 @@ import {
 import { Clock, Trash } from "@/ui/icons";
 
 import { useMyTasks, useTaskAction, type TaskAction } from "./api";
-import { targetText } from "./format";
+import { resultText, runNote, type RunNote } from "./format";
 import type { ScheduledTask } from "./types";
 
 const EXAMPLE =
   "每个工作日早上 9 点，把 test 群前一天的讨论总结一下发给我：讨论了什么、定了什么、谁负责什么";
+
+const NOTE_COLOR: Record<RunNote["tone"], string> = {
+  accent: "text-accent",
+  neutral: "text-muted",
+  warn: "text-warn",
+  bad: "text-bad",
+};
+
+function Note({ note }: { note: RunNote | null }) {
+  if (!note) return null;
+  return (
+    <span className={cx("ml-1", NOTE_COLOR[note.tone])}>
+      {note.label}
+      {note.detail && `：${note.detail}`}
+    </span>
+  );
+}
 
 export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> }) {
   const { data: tasks } = useMyTasks();
@@ -55,7 +72,7 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
     setBusy(t.id + what);
     try {
       await action.mutateAsync({ task: t, action: what });
-      if (what === "run") toast(`「${t.name}」已开始运行，结果会发到${targetText(t.target)}`);
+      if (what === "run") toast(`「${t.name}」已开始运行，结果${resultText(t)}`);
       if (what === "toggle") toast(t.enabled ? `已暂停「${t.name}」` : `已恢复「${t.name}」`);
     } catch (e) {
       toast((e as Error).message, "error");
@@ -72,7 +89,7 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
           <div className="rounded-2xl bg-sunken px-5 py-4">
             <div className="text-[15px] font-medium">在对话里告诉助手就能创建</div>
             <p className="mt-1 text-[14px] leading-relaxed text-muted">
-              说清楚什么时候、做什么、结果发给谁。创建前会让你确认，之后按时以你的权限运行，结果发到飞书。
+              说清楚什么时候、做什么、结果要不要发到飞书。创建前会让你确认，之后按时以你的权限运行，每次的结果都留在运行记录里。
             </p>
             <button
               disabled={trying}
@@ -116,7 +133,7 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
                         </span>
                       </div>
                       <div className="mt-1 text-[14px] text-muted">
-                        {t.schedule} · 发到{targetText(t.target)}
+                        {t.schedule} · 结果{resultText(t)}
                       </div>
                       <p className="mt-2 line-clamp-2 text-[13.5px] leading-relaxed text-faint">
                         {t.prompt}
@@ -124,8 +141,8 @@ export function TasksPage({ onTry }: { onTry: (text: string) => Promise<void> })
                       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-faint">
                         <span>下次：{t.enabled ? fmtWhen(t.nextRunAt) : "—"}</span>
                         <span>
-                          上次：{fmtWhen(t.lastRunAt)}
-                          {t.lastStatus === "failed" && <span className="ml-1 text-bad">失败</span>}
+                          上次：{fmtWhen(t.lastRun?.at ?? null)}
+                          <Note note={runNote(t.lastRun)} />
                         </span>
                         <a
                           href={`/c/${t.conversationId}`}

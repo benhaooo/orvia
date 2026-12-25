@@ -100,11 +100,6 @@ func (s *WebSink) put(it timeline.Item) {
 	s.enqueue(webJob{push: timeline.Put{Item: it}})
 }
 
-func (s *WebSink) Start(context.Context) {}
-
-// 网页的结束推送由结束 run 的事务直接写入，这里无需另外交付。
-func (s *WebSink) Finish(context.Context, pgx.Tx, End) error { return nil }
-
 func (s *WebSink) Event(e agent.Event, describe Describe) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,7 +164,7 @@ func (s *WebSink) Outputs(list []sandbox.LiveOutput) {
 	}
 }
 
-func (s *WebSink) Drain(ctx context.Context) error {
+func (s *WebSink) Drain() {
 	s.mu.Lock()
 	if !s.closed {
 		s.flushText()
@@ -177,16 +172,12 @@ func (s *WebSink) Drain(ctx context.Context) error {
 		close(s.jobs)
 	}
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
-	defer cancel()
 	select {
 	case <-s.done:
-		return nil
-	case <-ctx.Done():
+	case <-time.After(pushTimeout):
 		s.cancel()
 		<-s.done
-		slog.Warn("drain pushes", "err", ctx.Err())
-		return nil
+		slog.Warn("pushes were not written in time", "run", s.runID)
 	}
 }
 

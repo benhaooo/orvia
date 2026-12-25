@@ -3,6 +3,8 @@ package runs
 import (
 	"strings"
 	"testing"
+
+	"orvia/internal/chat"
 )
 
 func TestVisualsPromptOnlyInWebConversations(t *testing.T) {
@@ -23,7 +25,7 @@ func TestVisualsPromptOnlyInWebConversations(t *testing.T) {
 			var models requestLog
 			addDefaultModel(t, w, models.server(t).URL)
 			work(t, w, m.ConversationID)
-			assertState(t, w, lastRun(t, w, m.ConversationID), StatusSucceeded, 1)
+			assertState(t, w, lastRun(t, w, m.ConversationID), chat.RunSucceeded, 1)
 			body := models.last()
 			if strings.Contains(body, heading) != tc.want {
 				t.Fatalf("prompt present = %v, want %v", !tc.want, tc.want)

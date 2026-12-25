@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"orvia/internal/chat"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/queue"
 )
@@ -43,7 +44,7 @@ func TestServiceStopAsksToResend(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	assertState(t, w, id, StatusFailed, 1)
+	assertState(t, w, id, chat.RunFailed, 1)
 	if msg := notice(t, w.Pool, id); msg != errInterrupted.msg {
 		t.Fatalf("message=%q", msg)
 	}
@@ -57,7 +58,7 @@ func TestMemberStopIsNotAFailure(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	assertState(t, w, id, StatusAborted, 1)
+	assertState(t, w, id, chat.RunAborted, 1)
 }
 
 // 超过时限的 run 按停止收尾，已经写出的内容保留。
@@ -67,7 +68,7 @@ func TestTimeoutEndsTheRun(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	assertState(t, w, id, StatusAborted, 1)
+	assertState(t, w, id, chat.RunAborted, 1)
 	if msg := notice(t, w.Pool, id); msg != "已停止" {
 		t.Fatalf("message=%q", msg)
 	}
@@ -94,7 +95,7 @@ func TestRecoverEndsLeftoverRunsAndContinues(t *testing.T) {
 	var models requestLog
 	addDefaultModel(t, w, models.server(t).URL)
 	work(t, w, conv)
-	assertState(t, w, r.ID, StatusFailed, 1)
+	assertState(t, w, r.ID, chat.RunFailed, 1)
 	if msg := notice(t, w.Pool, r.ID); msg != errInterrupted.msg {
 		t.Fatalf("message=%q", msg)
 	}
@@ -112,7 +113,7 @@ func TestStoppingKeepsNewMessagesWaiting(t *testing.T) {
 		t.Fatalf("accepted %d messages while stopping", len(got))
 	}
 	// 这时才轮到的任务也不开始新的 run，留到重启以后。
-	if _, err := w.q.FinishRun(t.Context(), query.FinishRunParams{ID: r.ID, Status: string(StatusSucceeded)}); err != nil {
+	if _, err := w.q.FinishRun(t.Context(), query.FinishRunParams{ID: r.ID, Status: string(chat.RunSucceeded)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Work(t.Context(), job(conv)); !snoozed(err) {

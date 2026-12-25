@@ -2,7 +2,6 @@ package tasks
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,38 +25,55 @@ const (
 	DefaultTimezone = "Asia/Shanghai"
 )
 
+// DeliverTo 是结果发到哪，对应 scheduled_tasks.deliver_to。结果总会留在任务的会话里，这里说的是另外发到哪。
+type DeliverTo string
+
+const (
+	// DeliverWeb 表示不另外发送，结果只留在网页。
+	DeliverWeb DeliverTo = "web"
+	// DeliverDM 发到创建人的飞书私聊。
+	DeliverDM DeliverTo = "feishu_dm"
+	// DeliverGroup 发到一个飞书群聊。
+	DeliverGroup DeliverTo = "feishu_group"
+)
+
 type Target struct {
-	// 取值：feishu_user | feishu_chat
-	Type  string `json:"type"`
-	AppID string `json:"appId"`
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	DeliverTo DeliverTo
+	// 只有 DeliverGroup 才有，其他为 nil。
+	ChatID, ChatName *string
 }
 
+// Describe 接在「结果」后面读，例如：结果发到飞书私聊。
 func (t Target) Describe() string {
-	if t.Type == "feishu_chat" {
-		return "群「" + t.Label + "」"
+	switch t.DeliverTo {
+	case DeliverDM:
+		return "发到飞书私聊"
+	case DeliverGroup:
+		return "发到飞书群「" + *t.ChatName + "」"
+	default:
+		return "只留在网页"
 	}
-	return t.Label + "（私聊）"
 }
 
 type Task struct {
 	query.ScheduledTask
 	Target Target
+	// 只有 List、ListAll 和 OfConversation 会读取。
+	OwnerName string
+	// 只有 List 和 ListAll 会读取；还没运行过时为 nil。
+	LastRun *LastRun
+}
+
+// LastRun 是任务最近一次运行。
+type LastRun struct {
+	Status chat.RunStatus `json:"status"`
+	At     httpx.Time     `json:"at"`
+	// 结果没能送到飞书的原因。
+	DeliveryError *string `json:"deliveryError"`
 }
 
 func taskOf(row query.ScheduledTask) *Task {
-	t := &Task{ScheduledTask: row}
-	_ = json.Unmarshal(row.Target, &t.Target)
-	return t
-}
-
-func tasksOf(rows []query.ScheduledTask) []*Task {
-	out := make([]*Task, len(rows))
-	for i, r := range rows {
-		out[i] = taskOf(r)
-	}
-	return out
+	return &Task{ScheduledTask: row, Target: Target{DeliverTo: DeliverTo(row.DeliverTo), ChatID: row.ChatID, ChatName: row.ChatName}}
 }
 
 type Service struct {
@@ -153,7 +169,6 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 	if count >= maxTasksPerUser {
 		return nil, fmt.Errorf("每人最多 %d 个定时任务，请先删掉不用的", maxTasksPerUser)
 	}
-	target, _ := json.Marshal(in.Target)
 	nextRun := next(in.Cron, DefaultTimezone, time.Now())
 	var t *Task
 	err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -167,7 +182,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 		}
 		row, err := q.CreateTask(ctx, query.CreateTaskParams{
 			UserID: in.UserID, AgentID: in.AgentID, Name: in.Name,
-			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone, Target: target, ConversationID: conv.ID, NextRunAt: nextRun,
+			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone,
+			DeliverTo: string(in.Target.DeliverTo), ChatID: in.Target.ChatID, ChatName: in.Target.ChatName, ConversationID: conv.ID, NextRunAt: nextRun,
 		})
 		t = taskOf(row)
 		return err
@@ -179,22 +195,29 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 	return t, nil
 }
 
+// List 列出一名成员的任务。
 func (s *Service) List(ctx context.Context, userID string) ([]*Task, error) {
-	rows, err := s.q.UserTasks(ctx, userID)
-	return tasksOf(rows), err
+	return s.list(ctx, &userID)
 }
 
-func (s *Service) ListTenant(ctx context.Context) ([]*Task, []string, error) {
-	rows, err := s.q.AllTasks(ctx)
+// ListAll 列出所有成员的任务。
+func (s *Service) ListAll(ctx context.Context) ([]*Task, error) { return s.list(ctx, nil) }
+
+func (s *Service) list(ctx context.Context, userID *string) ([]*Task, error) {
+	rows, err := s.q.Tasks(ctx, userID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	tasks := make([]*Task, len(rows))
-	owners := make([]string, len(rows))
+	out := make([]*Task, len(rows))
 	for i, r := range rows {
-		tasks[i], owners[i] = taskOf(r.ScheduledTask), r.OwnerName
+		t := taskOf(r.ScheduledTask)
+		t.OwnerName = r.OwnerName
+		if r.Status != nil {
+			t.LastRun = &LastRun{Status: chat.RunStatus(*r.Status), At: httpx.Time{Time: *r.StartedAt}, DeliveryError: r.DeliveryError}
+		}
+		out[i] = t
 	}
-	return tasks, owners, nil
+	return out, nil
 }
 
 func (s *Service) Get(ctx context.Context, id, userID string, admin bool) (*Task, error) {
@@ -217,7 +240,9 @@ func (s *Service) OfConversation(ctx context.Context, conversationID string) (*T
 	if err != nil {
 		return nil, err
 	}
-	return taskOf(row), nil
+	t := taskOf(row.ScheduledTask)
+	t.OwnerName = row.OwnerName
+	return t, nil
 }
 
 // 暂停或恢复定时任务；恢复时从当前时间重新计算下次执行时间，不补跑停用期间错过的次数。
@@ -255,14 +280,6 @@ func (s *Service) trigger(ctx context.Context, tx pgx.Tx, t *Task) error {
 	return s.Queue.EnqueueMessages(ctx, tx, t.ConversationID)
 }
 
-func (s *Service) RecordResult(ctx context.Context, taskID string, ok bool) error {
-	status := "failed"
-	if ok {
-		status = "succeeded"
-	}
-	return s.q.RecordTaskResult(ctx, query.RecordTaskResultParams{ID: taskID, LastStatus: &status})
-}
-
 // 逐个在独立事务中触发所有到期任务并推进其下次运行时间；服务停机期间错过的调度周期只补执行一次，不会按错过次数重复补跑。
 func (s *Service) Tick(ctx context.Context) error {
 	for {
@@ -292,25 +309,30 @@ func (s *Service) Tick(ctx context.Context) error {
 }
 
 type View struct {
-	ID             string      `json:"id"`
-	Name           string      `json:"name"`
-	Prompt         string      `json:"prompt"`
-	Cron           string      `json:"cron"`
-	Schedule       string      `json:"schedule"`
-	Target         Target      `json:"target"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Prompt    string    `json:"prompt"`
+	Cron      string    `json:"cron"`
+	Schedule  string    `json:"schedule"`
+	DeliverTo DeliverTo `json:"deliverTo"`
+	// 只有发到飞书群聊时才有。
+	ChatName       *string     `json:"chatName"`
 	Enabled        bool        `json:"enabled"`
 	NextRunAt      *httpx.Time `json:"nextRunAt"`
-	LastRunAt      *httpx.Time `json:"lastRunAt"`
-	LastStatus     *string     `json:"lastStatus"`
+	LastRun        *LastRun    `json:"lastRun"`
 	ConversationID string      `json:"conversationId"`
 	CreatedAt      httpx.Time  `json:"createdAt"`
-	OwnerName      string      `json:"ownerName,omitempty"`
+	OwnerName      string      `json:"ownerName"`
 }
 
-func ViewOf(t *Task, owner string) View {
-	return View{
-		ID: t.ID, Name: t.Name, Prompt: t.Prompt, Cron: t.Cron, Schedule: DescribeCron(t.Cron), Target: t.Target, Enabled: t.Enabled,
-		NextRunAt: httpx.TimePtr(NextRun(t)), LastRunAt: httpx.TimePtr(t.LastRunAt), LastStatus: t.LastStatus, ConversationID: t.ConversationID,
-		CreatedAt: httpx.Time{Time: t.CreatedAt}, OwnerName: owner,
+func views(list []*Task) []View {
+	out := make([]View, len(list))
+	for i, t := range list {
+		out[i] = View{
+			ID: t.ID, Name: t.Name, Prompt: t.Prompt, Cron: t.Cron, Schedule: DescribeCron(t.Cron), DeliverTo: t.Target.DeliverTo, ChatName: t.ChatName,
+			Enabled: t.Enabled, NextRunAt: httpx.TimePtr(NextRun(t)), LastRun: t.LastRun, ConversationID: t.ConversationID,
+			CreatedAt: httpx.Time{Time: t.CreatedAt}, OwnerName: t.OwnerName,
+		}
 	}
+	return out
 }

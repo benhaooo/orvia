@@ -18,9 +18,6 @@ insert into users (name, role) values ($1, $2) returning id;
 -- name: UserByName :one
 select id from users where name = $1;
 
--- name: UserName :one
-select name from users where id = $1;
-
 -- name: SetUserName :exec
 update users set name = $2 where id = $1;
 

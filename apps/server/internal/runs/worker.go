@@ -16,6 +16,7 @@ import (
 	"orvia/internal/agent"
 	"orvia/internal/connectors"
 	"orvia/internal/feishu"
+	"orvia/internal/files"
 	"orvia/internal/models"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -155,29 +156,36 @@ func (w *Worker) stoppable(ctx context.Context, runID string) (_ context.Context
 }
 
 // execute 执行一个已经开始的 run。返回错误表示结果没能存进数据库，run 还停在 running，任务重试时把它标为中断。
-func (w *Worker) execute(ctx context.Context, r *run) (err error) {
+func (w *Worker) execute(ctx context.Context, r *run) error {
 	bg := context.WithoutCancel(ctx)
+	res, delivered, err := w.reply(ctx, r)
+	if err != nil {
+		return w.fail(bg, r, err)
+	}
+	return w.finish(bg, r, res, delivered)
+}
+
+// reply 让智能体回复，边执行边输出到网页和飞书。返回时这些输出都已结束，之后的推送不会排到它们前面。
+func (w *Worker) reply(ctx context.Context, r *run) (res agent.RunResult, delivered []files.File, err error) {
 	web := NewWebSink(w.Pool, r.ConversationID, r.ID)
-	var sink Sink = web
+	sink := TeeSink{web}
 	defer func() {
 		if p := recover(); p != nil {
-			err = w.fail(bg, r, sink, fmt.Errorf("panic: %v", p))
+			err = fmt.Errorf("panic: %v", p)
 		}
+		sink.Drain()
 	}()
-	if r.task, err = w.taskInfo(ctx, r.conv); err != nil {
-		return w.fail(bg, r, sink, err)
+	if err := w.prepare(ctx, r); err != nil {
+		return res, nil, err
 	}
-	if p := w.platformSink(r); p != nil {
-		sink = TeeSink{p, web}
+	if r.card != nil {
+		r.card.Start(ctx)
+		sink = TeeSink{r.card, web}
 	}
-	sink.Start(ctx)
-	res, files, err := w.runAgent(ctx, r, sink, web)
+	res, delivered, err = w.runAgent(ctx, r, sink, web)
 	if err != nil && errors.Is(context.Cause(ctx), errStopped) {
 		// 还在准备时员工就点了停止，不算失败。
-		res, err = agent.RunResult{Aborted: true}, nil
+		return agent.RunResult{Aborted: true}, nil, nil
 	}
-	if err != nil {
-		return w.fail(bg, r, sink, err)
-	}
-	return w.finish(bg, r, sink, res, files)
+	return res, delivered, err
 }
