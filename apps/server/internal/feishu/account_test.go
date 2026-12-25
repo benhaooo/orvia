@@ -609,3 +609,52 @@ func TestAsUser(t *testing.T) {
 		t.Fatalf("token rejected: %v", err)
 	}
 }
+
+// 回归：飞书内部错误或限流时，以前当作拒绝，删掉员工还有效的授权。只有明确说刷新令牌不能用时才删。
+func TestOnlyARefusedRefreshDropsTheFeishuAuthorization(t *testing.T) {
+	f := newFixture(t)
+	me := f.user("我")
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test", noToolScopes)
+	var status int
+	var body map[string]any
+	fakeFeishu(t, func(*http.Request) (int, any) { return status, body })
+	access := func() error { return ua.AsUser(t.Context(), me, func(string) error { return nil }) }
+	for _, c := range []struct {
+		name    string
+		status  int
+		body    map[string]any
+		refused bool
+	}{
+		{"expired", 400, map[string]any{"code": 20037, "error": "invalid_grant"}, true},
+		{"revoked", 400, map[string]any{"code": 20064}, true},
+		{"already used", 400, map[string]any{"code": 20073}, true},
+		{"standard code only", 400, map[string]any{"error": "invalid_grant"}, true},
+		{"internal error", 500, map[string]any{"code": 20050, "error": "server_error"}, false},
+		{"internal error with 200", 200, map[string]any{"code": 20050}, false},
+		{"unavailable", 503, map[string]any{"code": 20072, "error": "temporarily_unavailable"}, false},
+		{"unavailable with a misleading code", 503, map[string]any{"code": 20037}, false},
+		{"rate limited", 429, map[string]any{"code": 99991400}, false},
+		{"rate limited with 400", 400, map[string]any{"code": 99991400}, false},
+		{"wrong app secret", 400, map[string]any{"code": 20002, "error": "invalid_client"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			status, body = c.status, c.body
+			if err := (grant{ua, me}).Save(t.Context(), ua.q, tokens.Seal(f.box, &tokens.Issued{AccessToken: "旧的", ExpiresIn: 60, RefreshToken: "r", RefreshTokenExpiresIn: 86400, Scope: "search:docs:read"})); err != nil {
+				t.Fatal(err)
+			}
+			if err := access(); err == nil || errors.Is(err, tokens.ErrUnauthorized) != c.refused {
+				t.Errorf("err = %v", err)
+			}
+			if left := f.scalar(`select count(*)::text from feishu_tokens`); (left == "0") != c.refused {
+				t.Errorf("%s authorizations left", left)
+			}
+		})
+	}
+	status, body = 200, map[string]any{"code": 0, "access_token": "新的", "expires_in": 7200}
+	if err := access(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.scalar(`select concat_ws(' ', scope, refresh_token is not null, refresh_expires_at > now() + interval '23 hours', expires_at > now() + interval '1 hour') from feishu_tokens`); got != "search:docs:read t t t" {
+		t.Fatal(got)
+	}
+}

@@ -12,6 +12,7 @@ import (
 
 	"orvia/internal/auth"
 	"orvia/internal/connectors"
+	"orvia/internal/runs"
 	"orvia/internal/timeline"
 )
 
@@ -169,5 +170,22 @@ func TestAuthorizedBeforeTheReplyEnds(t *testing.T) {
 	c.work()
 	if got := outline(c.page(20, nil).Items); got[len(got)-1] != "回复：查到了" {
 		t.Fatalf("items = %q", got)
+	}
+}
+
+// 回归：没能记下在等哪些授权时，这次回复失败，不给链接，也不会自己接着回答。
+func TestReplyFailsWhenTheWaitIsNotRecorded(t *testing.T) {
+	t.Parallel()
+	model := &fakeModel{turns: []turn{
+		{blocks: []block{lookIn("wiki", "a", "制度")}}, {blocks: []block{textBlock("不该", "调用")}},
+	}}
+	c := newCompany(t, model, nil)
+	c.oauthConnector("wiki", "知识库")
+	c.exec("alter table runs add constraint reject_block check (blocked_on is null)")
+	c.send("查一下")
+	c.work()
+	c.agree("员工：查一下", "工具：知识库 · 查看制度✗", "提示："+runs.DefaultUserError)
+	if got := c.id("select status || (select count(*) from user_messages) from runs"); got != "failed1" || len(model.turns) != 1 {
+		t.Fatalf("%s, %d turns left", got, len(model.turns))
 	}
 }

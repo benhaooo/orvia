@@ -272,7 +272,7 @@ type grant struct {
 
 func (g grant) Lock(ctx context.Context, q *query.Queries) (tokens.Row, error) {
 	r, err := q.LockFeishuToken(ctx, g.userID)
-	return tokens.Row{Access: r.AccessToken, Refresh: r.RefreshToken, ExpiresAt: &r.ExpiresAt, RefreshExpiresAt: r.RefreshExpiresAt}, err
+	return tokens.Row{Access: r.AccessToken, Refresh: r.RefreshToken, ExpiresAt: &r.ExpiresAt, RefreshExpiresAt: r.RefreshExpiresAt, Scope: r.Scope}, err
 }
 
 func (g grant) Refresh(ctx context.Context, refreshToken string) (*tokens.Issued, error) {
@@ -345,7 +345,11 @@ func (a *UserAuth) tokenRequest(ctx context.Context, params url.Values) (*tokens
 	}
 	_ = json.Unmarshal(raw, &body)
 	if body.Code != 0 || body.Error != "" {
-		return nil, fmt.Errorf("token: %d %s: %w", cmp.Or(body.Code, res.StatusCode), cmp.Or(body.ErrorDescription, body.Error), tokens.ErrRefused)
+		err := fmt.Errorf("token: %d %s", cmp.Or(body.Code, res.StatusCode), cmp.Or(body.ErrorDescription, body.Error))
+		if tokens.Refused(res.StatusCode, body.Error) || (refreshRefused[body.Code] && !tokens.Temporary(res.StatusCode)) {
+			err = fmt.Errorf("%w: %w", err, tokens.ErrRefused)
+		}
+		return nil, err
 	}
 	if res.StatusCode >= 300 || body.AccessToken == "" {
 		return nil, fmt.Errorf("token: HTTP %d", res.StatusCode)

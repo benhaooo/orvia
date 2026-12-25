@@ -144,7 +144,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 		Confirm: func(ctx context.Context, c agent.Confirmation) (func(int, bool, string), string, error) {
 			return w.confirm(ctx, r, c, sink)
 		},
-		OnUnauthorized: func(missing []*agent.UnauthorizedError) string {
+		OnUnauthorized: func(missing []*agent.UnauthorizedError) (string, error) {
 			return w.askAuthorization(bg, r, tc.FeishuOpenID, missing)
 		},
 		OnEvent: func(e agent.Event) {

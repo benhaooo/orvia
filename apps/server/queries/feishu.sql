@@ -23,7 +23,7 @@ from feishu_accounts a join feishu_app f on f.app_id = a.app_id join users u on 
 where a.open_id = any(@open_ids::text[]) and u.name <> @unknown_name::text;
 
 -- name: LockFeishuToken :one
-select access_token, refresh_token, expires_at, refresh_expires_at from feishu_tokens where user_id = $1 for update;
+select access_token, refresh_token, expires_at, refresh_expires_at, scope from feishu_tokens where user_id = $1 for update;
 
 -- name: SaveFeishuToken :exec
 insert into feishu_tokens (user_id, access_token, refresh_token, expires_at, refresh_expires_at, scope) values ($1, $2, $3, $4, $5, $6)
