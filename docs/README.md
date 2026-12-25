@@ -12,7 +12,6 @@
 | [database.html](database.html) | 数据表结构与关联（浏览器打开） | 参考 |
 | [deployment.md](deployment.md) | 安装、升级、退回、备份与发布新版本 | 步骤 |
 | [sandbox-template.md](sandbox-template.md) | 沙箱模板构建 | 步骤 |
-| [redesign.md](redesign.md) | 正式版之前的设计改造：每一步的目标、规则和进度（全部完成后删除） | 方案 |
 | [production-plan.md](production-plan.md) | 部署方面还没做的事和决定不做的事：沙箱模板发布、可观测性、零中断升级（条目落地后移入负责的文档） | 方案 |
 | [../apps/server/README.md](../apps/server/README.md) | 服务端 CLI 子命令、数据库补充与模型协议 | 参考 |
 | [../testenv/README.md](../testenv/README.md) | 测试企业「青岫」：模拟企业系统的部署、数据与接入方式 | 步骤 |
