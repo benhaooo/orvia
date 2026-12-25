@@ -12,6 +12,7 @@ import (
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
@@ -128,7 +129,7 @@ func (h *Handlers) upload(w http.ResponseWriter, r *http.Request, u *auth.User) 
 	if conv == nil || conv.DeletedAt != nil {
 		return httpx.NotFound()
 	}
-	if conv.Kind == "scheduled" {
+	if chat.Kind(conv.Kind) == chat.KindScheduled {
 		return httpx.BadRequest("定时任务的记录不能发文件")
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxSize+1<<20)

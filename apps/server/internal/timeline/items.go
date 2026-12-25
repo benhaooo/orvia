@@ -10,10 +10,10 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/files"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
-	"orvia/internal/runs/source"
 )
 
 type Kind string
@@ -54,7 +54,7 @@ func index(items []Item, key string) int {
 	return -1
 }
 
-// UserStatus 只在消息没有交给 run 时有值。
+// UserStatus 只在消息没有交给 run 时有值，由消息的状态得出（见 userStatus）。
 type UserStatus string
 
 const (
@@ -62,34 +62,26 @@ const (
 	UserCancelled UserStatus = "cancelled"
 )
 
+var userStatus = map[chat.MessageStatus]UserStatus{chat.MessagePending: UserWaiting, chat.MessageCancelled: UserCancelled}
+
 type User struct {
 	Base
-	Status UserStatus                 `json:"status,omitempty"`
-	At     httpx.Time                 `json:"at"`
-	Text   string                     `json:"text"`
-	Name   string                     `json:"name"`
-	UserID *string                    `json:"userId"`
-	Via    source.SourceType          `json:"via"`
-	Files  []source.AttachmentSummary `json:"files,omitempty"`
+	Status UserStatus `json:"status,omitempty"`
+	At     httpx.Time `json:"at"`
+	Text   string     `json:"text"`
+	Name   string     `json:"name"`
+	UserID string     `json:"userId"`
+	Via    chat.Via   `json:"via"`
+	// 没有 fileId 的附件只有名字，网页上不能打开。
+	Files []chat.Attachment `json:"files,omitempty"`
 }
 
-// NewUser 返回一条员工消息，m 是消息所在的 runs 行。runID 是处理它的 run，没有时为 nil。
-func NewUser(m query.Run, status UserStatus, runID *string) (*User, error) {
-	var src source.Source
-	if err := json.Unmarshal(m.Source, &src); err != nil {
-		return nil, err
-	}
+func NewUser(m query.UserMessage) (*User, error) {
 	u := &User{
-		Base: Base{KindUser, "user-" + m.ID, runID}, Status: status, At: httpx.Time{Time: m.CreatedAt},
-		Text: m.Prompt, Name: src.UserName, UserID: m.UserID, Via: src.Via, Files: src.Files,
+		Base: Base{KindUser, "user-" + m.ID, m.RunID}, Status: userStatus[chat.MessageStatus(m.Status)], At: httpx.Time{Time: m.CreatedAt},
+		Text: m.Text, Name: m.UserName, UserID: m.UserID, Via: chat.Via(m.Via),
 	}
-	if src.DisplayText != nil {
-		u.Text = *src.DisplayText
-	}
-	if u.Via == "" {
-		u.Via = src.Type
-	}
-	return u, nil
+	return u, json.Unmarshal(m.Attachments, &u.Files)
 }
 
 type Assistant struct {

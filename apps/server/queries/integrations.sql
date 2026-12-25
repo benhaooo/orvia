@@ -23,5 +23,9 @@ delete from feishu_tokens;
 select
   (select count(*)::int from feishu_tokens t where t.refresh_expires_at is null or t.refresh_expires_at > now()) as authorized,
   (select count(*)::int from feishu_accounts a join feishu_app f on f.app_id = a.app_id) as linked,
-  (select count(*)::int from runs r where r.source->>'type' = 'feishu' and r.created_at > now() - interval '7 days') as runs7d,
-  (select count(distinct r.user_id)::int from runs r where r.source->>'type' = 'feishu' and r.created_at > now() - interval '7 days') as people7d;
+  f.runs7d, f.people7d
+from (
+  select count(*)::int as runs7d, count(distinct r.user_id)::int as people7d
+  from runs r join conversations c on c.id = r.conversation_id
+  where c.kind in ('feishu_p2p', 'feishu_group') and r.started_at > now() - interval '7 days'
+) f;

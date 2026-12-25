@@ -1,7 +1,6 @@
 package runs
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,10 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"orvia/internal/agent"
-	"orvia/internal/feishu"
+	"orvia/internal/chat"
 	"orvia/internal/files"
 	"orvia/internal/platform/clock"
 	"orvia/internal/platform/db"
@@ -21,59 +18,27 @@ import (
 	"orvia/internal/platform/tooldesc"
 	"orvia/internal/sandbox"
 	"orvia/internal/tasks"
-	"orvia/internal/timeline"
 	"orvia/internal/tools"
 )
 
 // 定时任务无人值守，无法等待确认；结果由交付任务统一发送。
 var unattendedExcluded = map[string]bool{"send_message": true, "create_scheduled_task": true, "manage_scheduled_task": true}
 
-func (w *Worker) merge(ctx context.Context, lead *run, afterSeq int) []*run {
-	// 停止期间不再合并：run 可能马上被打断，留在队列里的消息重启后照常处理。
-	if w.stopping.Load() || lead.UserID == nil || lead.Source.Type == SourceScheduled {
-		return nil
-	}
-	var rows []query.Run
-	err := db.Tx(ctx, w.Pool, func(tx pgx.Tx) error {
-		q := query.New(tx)
-		if err := q.LockConversationRow(ctx, lead.ConversationID); err != nil {
-			return err
-		}
-		var err error
-		rows, err = q.MergeQueuedRuns(ctx, query.MergeQueuedRunsParams{LeadID: &lead.ID, AfterSeq: int32(afterSeq), ConversationID: lead.ConversationID, UserID: lead.UserID})
-		if err != nil {
-			return err
-		}
-		slices.SortFunc(rows, func(a, b query.Run) int {
-			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
-		})
-		for _, row := range rows {
-			if err := timeline.EmitUser(ctx, tx, row, "", &lead.ID); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		slog.Warn("merge queued messages", "run", lead.ID, "err", err)
-		return nil
-	}
-	out := make([]*run, 0, len(rows))
-	for _, row := range rows {
-		m := newRun(row)
-		if m.Source.Type == SourceFeishu && m.Source.MessageID != "" {
-			rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			if err := w.Feishu.React(rctx, m.Source.MessageID, receivedEmoji); err != nil {
-				slog.Debug("react", "run", m.ID, "err", err)
-			}
-			cancel()
-		}
-		out = append(out, m)
-	}
-	return out
-}
-
 const receivedEmoji = "OK"
+
+// acknowledge 给飞书里的消息加「OK」表情，表示已经一起处理了。
+func (w *Worker) acknowledge(ctx context.Context, list []query.UserMessage) {
+	for _, m := range list {
+		if m.FeishuMessageID == nil {
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		if err := w.Feishu.React(rctx, *m.FeishuMessageID, receivedEmoji); err != nil {
+			slog.Debug("react", "message", m.ID, "err", err)
+		}
+		cancel()
+	}
+}
 
 type taskInfo struct {
 	task        *tasks.Task
@@ -82,21 +47,23 @@ type taskInfo struct {
 	target      string
 }
 
-func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, ag query.Agent, task *taskInfo, sink Sink, web *WebSink) (agent.RunResult, []files.File, error) {
+func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) (agent.RunResult, []files.File, error) {
 	bg := context.WithoutCancel(ctx)
-	kind, externalID := conv.Kind, conv.ExternalID
+	kind, task := chat.Kind(r.conv.Kind), r.task
+	// 收到消息时已经拦过一次；这里拦住等待期间被停用的成员。
+	userName, err := w.q.ActiveMemberName(ctx, r.UserID)
+	if db.NoRows(err) {
+		err = &userError{msg: disabledText}
+	}
+	if err != nil {
+		return agent.RunResult{}, nil, err
+	}
+	ag, err := w.q.AgentByID(ctx, r.AgentID)
+	if err != nil {
+		return agent.RunResult{}, nil, err
+	}
 	var toolNames []string
 	_ = json.Unmarshal(ag.Tools, &toolNames)
-	// 入队时已经拦过一次；这里兜住排队期间被停用的成员，以及定时任务、立即运行等其他入口。
-	if r.UserID != nil {
-		active, err := w.q.UserActive(ctx, *r.UserID)
-		if err == nil && !active {
-			err = &userError{msg: disabledText}
-		}
-		if err != nil {
-			return agent.RunResult{}, nil, err
-		}
-	}
 
 	cfg, err := w.Models.Resolve(ctx, ag.ModelID)
 	if err != nil {
@@ -111,8 +78,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	if err != nil {
 		return agent.RunResult{}, nil, err
 	}
-	userName, openID := w.requester(ctx, r)
-	w.activity(bg, r, map[string]any{"type": "run", "userName": userName, "entry": EntryOf(r.Source.Type, kind)})
+	w.activity(bg, r, map[string]any{"type": "run", "userName": userName, "entry": kind})
 
 	if task != nil {
 		var kept []string
@@ -125,13 +91,10 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	}
 	tc := &tools.Context{
 		RunID: r.ID, AgentID: r.AgentID, ConversationID: r.ConversationID, Kind: kind,
-		UserName: userName, FeishuOpenID: openID, Confirm: sink,
+		UserID: r.UserID, UserName: userName, FeishuOpenID: w.openID(ctx, r.UserID), Confirm: sink,
 	}
-	if r.UserID != nil {
-		tc.UserID = *r.UserID
-	}
-	if kind != "web" && externalID != nil {
-		tc.FeishuChatID = *externalID
+	if r.conv.ExternalID != nil {
+		tc.FeishuChatID = *r.conv.ExternalID
 	}
 	deps := &tools.Deps{Pool: w.Pool, Feishu: w.Feishu, Auth: w.Auth, Actions: w.Actions, Tasks: w.Tasks}
 	toolset := tools.Build(toolNames, tc, deps)
@@ -139,7 +102,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	defer conn.Close()
 	toolset = append(toolset, conn.Tools...)
 	info := sandbox.RunInfo{
-		ConversationID: r.ConversationID, RunID: r.ID, UserID: tc.UserID, Vision: cfg.Vision,
+		ConversationID: r.ConversationID, RunID: r.ID, UserID: r.UserID, Vision: cfg.Vision,
 		OnOutputs: web.Outputs,
 	}
 	// save_to_feishu 由 sandbox 包实现，但开关属于飞书工具包。是否挂上不看提问的人有没有关联飞书，群聊里换人发言工具列表才不变；
@@ -172,17 +135,18 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	if task != nil {
 		taskCtx = &TaskContext{Name: task.task.Name, Target: task.target}
 	}
-	say := func(m *run) string {
-		text := m.Prompt
-		if kind == "feishu_group" {
-			text = userName + "：" + text
+	say := func(m query.UserMessage) string {
+		speaker := ""
+		if kind == chat.KindFeishuGroup {
+			speaker = userName + "："
 		}
-		return Stamp(clock.Now()) + text + uiNote(m.Source.UI) + w.attachments(ctx, m, box)
+		return Stamp(clock.Now()) + speaker + w.say(ctx, m, box)
 	}
-	// 排队时合并进来的消息接在后面，一起作为这次的提问。
-	parts := []string{say(r)}
-	for _, m := range w.merge(ctx, r, 0) {
-		parts = append(parts, say(m))
+	// 第一条由回复卡片回应，一起处理的其他消息各加一个表情。
+	w.acknowledge(ctx, r.messages[1:])
+	parts := make([]string, len(r.messages))
+	for i, m := range r.messages {
+		parts[i] = say(m)
 	}
 	prompt := strings.Join(parts, "\n\n")
 
@@ -192,7 +156,7 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		system += tools.WebSearchPrompt
 	}
 	// 只有网页能画出来；定时任务的结果发到飞书，也不用。
-	if kind == "web" && task == nil && slices.Contains(toolNames, tools.Visuals) {
+	if kind == chat.KindWeb && slices.Contains(toolNames, tools.Visuals) {
 		system += tools.VisualsPrompt
 	}
 	res := agent.Run(ctx, agent.RunOptions{
@@ -204,17 +168,19 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		History:   modelHistory(history, cfg.Vision),
 		Seq:       seq,
 		// 同一会话同时只执行一个 run，开始时读到的水位线就是最新值。
-		ImagePrunedBefore: int(conv.ImagePrunedBeforeSeq),
+		ImagePrunedBefore: int(r.conv.ImagePrunedBeforeSeq),
 		Room:              cfg.Room(),
 		Prompt:            prompt,
 		Inbox: func() []string {
-			// 并入的消息在它自己的事务里推送，不经过写入队列，所以先等前面的推送写完。
+			// 接收的消息在它自己的事务里推送，不经过写入队列，所以先等前面的推送写完。
 			if err := web.Flush(ctx); err != nil {
 				slog.Warn("flush pushes", "run", r.ID, "err", err)
 			}
-			var more []string
-			for _, m := range w.merge(ctx, r, seq) {
-				more = append(more, say(m))
+			list := w.acceptMore(ctx, r)
+			w.acknowledge(ctx, list)
+			more := make([]string, len(list))
+			for i, m := range list {
+				more[i] = say(m)
 			}
 			return more
 		},
@@ -227,7 +193,6 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 		OnMessage: func(m agent.Message) error {
 			err := w.recordMessage(bg, r, m, describe)
 			if err == nil {
-				seq = m.Seq
 				web.Recorded(m)
 			}
 			return err
@@ -243,80 +208,37 @@ func (w *Worker) runAgent(ctx context.Context, r *run, conv query.Conversation, 
 	return res, box.Finish(fctx), nil
 }
 
-func (w *Worker) attachments(ctx context.Context, r *run, box *sandbox.Run) string {
-	if len(r.Source.Attachments) == 0 && len(r.Source.Uploads) == 0 {
+// openID 返回成员在当前飞书应用下的 open_id；企业没有接入飞书或他没有关联时为空。
+func (w *Worker) openID(ctx context.Context, userID string) string {
+	if _, err := w.Feishu.Current(); err != nil {
 		return ""
 	}
-	if !box.Active() {
-		return "\n\n（员工发来了文件，但这个智能体没有开启「电脑」，打不开文件。请告诉员工。）"
-	}
-	var b strings.Builder
-	if len(r.Source.Uploads) > 0 {
-		paths, err := box.UseInputs(ctx, r.Source.Uploads)
-		if err != nil {
-			slog.Warn("uploads", "run", r.ID, "err", err)
-			b.WriteString("\n- （附件没能放进电脑：" + err.Error() + "）")
-		}
-		for _, p := range paths {
-			b.WriteString("\n- " + p)
-		}
-	}
-	for _, a := range r.Source.Attachments {
-		name, data, err := w.Feishu.Download(ctx, r.Source.MessageID, feishu.Attachment(a))
-		if err == nil {
-			var p string
-			if p, err = box.AddInput(ctx, name, data); err == nil {
-				b.WriteString("\n- " + p)
-				continue
-			}
-		}
-		slog.Warn("attachment", "run", r.ID, "err", err)
-		b.WriteString("\n- （一个附件没能取到：" + err.Error() + "）")
-	}
-	return "\n\n附件：" + b.String()
+	id, _ := w.q.FeishuOpenID(ctx, userID)
+	return id
 }
 
-// requester 返回提问成员的名字，和他在当前飞书应用下的 open_id；企业没有接入飞书或他没有关联时，open_id 为空。
-func (w *Worker) requester(ctx context.Context, r *run) (name, openID string) {
-	if r.UserID == nil {
-		return "未知成员", ""
+// platformSink 返回除网页以外的输出端：飞书的回复卡片，或定时任务的交付。都没有时为 nil。
+func (w *Worker) platformSink(r *run) Sink {
+	if id := r.messages[0].FeishuMessageID; id != nil {
+		return NewFeishuSink(w.Feishu, w.Jobs, r.ID, *id)
 	}
-	name, err := w.q.UserName(ctx, *r.UserID)
-	if err != nil {
-		name = "未知成员"
-	}
-	if _, err := w.Feishu.Current(); err == nil {
-		openID, _ = w.q.FeishuOpenID(ctx, *r.UserID)
-	}
-	return name, openID
-}
-
-func (w *Worker) sinkFor(r *run, task *taskInfo, web *WebSink) Sink {
-	if p := w.platformSink(r, task); p != nil {
-		return TeeSink{p, web}
-	}
-	return web
-}
-
-// platformSink 返回来源平台的输出端，网页来源（或定时任务已被删除）时为 nil。
-func (w *Worker) platformSink(r *run, task *taskInfo) Sink {
-	switch {
-	case r.Source.Type == SourceFeishu:
-		return NewFeishuSink(w.Feishu, w.Jobs, r.ID, r.Source.MessageID)
-	case r.Source.Type == SourceScheduled && task != nil:
+	if t := r.task; t != nil {
 		return &ScheduledSink{
-			Jobs: w.Jobs, RunID: r.ID, TaskID: task.task.ID, Name: task.task.Name, Target: task.task.Target,
-			OwnerOpenID: task.ownerOpenID, OwnerName: task.ownerName,
+			Jobs: w.Jobs, RunID: r.ID, TaskID: t.task.ID, Name: t.task.Name, Target: t.task.Target,
+			OwnerOpenID: t.ownerOpenID, OwnerName: t.ownerName,
 		}
 	}
 	return nil
 }
 
-func (w *Worker) taskInfo(ctx context.Context, taskID string) *taskInfo {
-	// 若定时任务在执行前已被删除，仍可回退为普通运行并将结果记录到其对话中。
-	t, err := w.Tasks.ByID(ctx, taskID)
+// taskInfo 返回会话所属的定时任务，其他会话返回 nil。
+func (w *Worker) taskInfo(ctx context.Context, conv query.Conversation) (*taskInfo, error) {
+	if chat.Kind(conv.Kind) != chat.KindScheduled {
+		return nil, nil
+	}
+	t, err := w.Tasks.OfConversation(ctx, conv.ID)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	info := &taskInfo{task: t}
 	info.ownerName, _ = w.q.UserName(ctx, t.UserID)
@@ -326,17 +248,7 @@ func (w *Worker) taskInfo(ctx context.Context, taskID string) *taskInfo {
 	} else {
 		info.target = t.Target.Label + "的飞书私聊"
 	}
-	return info
-}
-
-func EntryOf(sourceType SourceType, conversationKind string) string {
-	if sourceType == SourceScheduled || sourceType == SourceWeb {
-		return string(sourceType)
-	}
-	if conversationKind == "feishu_group" {
-		return "feishu_group"
-	}
-	return "feishu_p2p"
+	return info, nil
 }
 
 func modelHistory(history []agent.Message, vision bool) []agent.Message {

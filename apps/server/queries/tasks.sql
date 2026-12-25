@@ -18,9 +18,9 @@ order by t.created_at desc;
 -- name: ActiveTask :one
 select * from scheduled_tasks where id = $1 and deleted_at is null;
 
--- name: TaskByID :one
--- 包含已软删除的任务：已触发运行的定时任务仍需上报执行结果。
-select * from scheduled_tasks where id = $1;
+-- name: TaskOfConversation :one
+-- 包含已删除的任务：删除之前触发的 run 照常执行和交付。
+select * from scheduled_tasks where conversation_id = $1;
 
 -- name: SetTaskEnabled :exec
 update scheduled_tasks set enabled = $2, next_run_at = $3, updated_at = now() where id = $1;

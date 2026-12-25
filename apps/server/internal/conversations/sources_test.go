@@ -10,6 +10,7 @@ import (
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/files"
 	"orvia/internal/platform/notify"
@@ -33,13 +34,13 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	me := auth.User{ID: f.user, Name: "小王"}
-	id, err := e.EnqueueWeb(ctx, &me, f.conv, runs.WebMessage{Files: []string{file.ID}, UI: []runs.UIState{{Values: []byte(`{"budget": 80}`), Shown: "总费用 ¥80"}}})
+	id, err := e.EnqueueWeb(ctx, &me, f.conv, runs.WebMessage{Files: []string{file.ID}, UI: []chat.UIState{{Values: []byte(`{"budget": 80}`), Shown: "总费用 ¥80"}}})
 	if err != nil || id == "" {
 		t.Fatal(id, err)
 	}
 
-	// 界面里改过的值只给模型看：存在 run 上，下面断言时间线里的消息不带它。
-	if got := f.id("select source->'ui'->0->'values'->>'budget' from runs where id=$1", id); got != "80" {
+	// 界面里改过的值只给模型看：和消息存在一起，下面断言时间线里的消息不带它。只有附件时，标题先用附件名。
+	if got := f.id("select ui->0->'values'->>'budget' || ' ' || (select title from conversations c where c.id=m.conversation_id) from user_messages m where id=$1", id); got != "80 说明.txt" {
 		t.Fatal(got)
 	}
 
@@ -49,7 +50,7 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 	if err := e.EnqueueFeishu(ctx, inbound); err != nil {
 		t.Fatal(err)
 	}
-	feishuConv := f.id("select conversation_id from runs where external_message_id='message'")
+	feishuConv := f.id("select conversation_id from user_messages where feishu_message_id='message'")
 
 	svc := tasks.New(f.pool)
 	svc.Queue = jobs
@@ -62,7 +63,7 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 	}
 	f.exec("update users set name='新名字' where id=$1", f.user)
 	f.exec("truncate live_events")
-	for _, tc := range []struct{ conv, text, via string }{{f.conv, "", "web"}, {feishuConv, "飞书消息", "feishu"}, {*task.ConversationID, "写日报", "scheduled"}} {
+	for _, tc := range []struct{ conv, text, via string }{{f.conv, "", "web"}, {feishuConv, "飞书消息", "feishu"}, {task.ConversationID, "写日报", "schedule"}} {
 		snap, err := New(f.pool, nil).Timeline(ctx, tc.conv, 20, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -74,7 +75,7 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 		if it.Text != tc.text || it.Name != "小王" || string(it.Via) != tc.via || it.Status != timeline.UserWaiting {
 			t.Fatal(it)
 		}
-		if tc.via == "web" && (len(it.Files) != 1 || it.Files[0].ID != file.ID || it.Files[0].Size != 3) {
+		if tc.via == "web" && (len(it.Files) != 1 || it.Files[0].FileID != file.ID || it.Files[0].Size != 3) {
 			t.Fatal(it)
 		}
 	}
@@ -93,7 +94,7 @@ func (acceptCard) Update(context.Context, actions.ConfirmState) error { return n
 
 func TestActionAnchorAndDetail(t *testing.T) {
 	f := fixture(t)
-	id := f.run("检查", runs.StatusSucceeded, `{"type":"web"}`)
+	id := f.run("检查", runs.StatusSucceeded)
 	f.message(id, 1, agent.RoleAssistant, `{"content":[{"type":"toolCall","id":"a","name":"one"},{"type":"toolCall","id":"b","name":"two"}]}`)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

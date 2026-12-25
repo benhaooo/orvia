@@ -341,8 +341,8 @@ update runs set user_id = $1 where user_id = $2
 `
 
 type MoveRunsParams struct {
-	ToID   *string `json:"toId"`
-	FromID *string `json:"fromId"`
+	ToID   string `json:"toId"`
+	FromID string `json:"fromId"`
 }
 
 func (q *Queries) MoveRuns(ctx context.Context, arg MoveRunsParams) error {
@@ -375,6 +375,20 @@ type MoveSkillAuthorsParams struct {
 
 func (q *Queries) MoveSkillAuthors(ctx context.Context, arg MoveSkillAuthorsParams) error {
 	_, err := q.db.Exec(ctx, moveSkillAuthors, arg.ToID, arg.FromID)
+	return err
+}
+
+const moveUserMessages = `-- name: MoveUserMessages :exec
+update user_messages set user_id = $1 where user_id = $2
+`
+
+type MoveUserMessagesParams struct {
+	ToID   string `json:"toId"`
+	FromID string `json:"fromId"`
+}
+
+func (q *Queries) MoveUserMessages(ctx context.Context, arg MoveUserMessagesParams) error {
+	_, err := q.db.Exec(ctx, moveUserMessages, arg.ToID, arg.FromID)
 	return err
 }
 

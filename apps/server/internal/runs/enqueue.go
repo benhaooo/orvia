@@ -1,17 +1,17 @@
 package runs
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"regexp"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/apperr"
 	"orvia/internal/platform/db"
@@ -46,81 +46,77 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 	userID, err := feishu.MemberFor(ctx, e.pool, feishu.Account{AppID: m.AppID, OpenID: m.OpenID, UnionID: m.UnionID},
 		func() string { return e.feishu.UserName(ctx, m.OpenID) })
 	if errors.Is(err, feishu.ErrDisabled) {
-		// 不记 run，只回复一句说明。
+		// 不存消息，只回复一句说明。
 		_, err := e.feishu.ReplyCard(ctx, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}), "")
 		return err
 	}
 	if err != nil {
 		return err
 	}
-	kind := "feishu_p2p"
+	kind := chat.KindFeishuP2P
 	var owner *string
 	if m.ChatType == "group" {
-		kind = "feishu_group"
+		kind = chat.KindFeishuGroup
 	} else {
 		// 单聊会话归属该用户本人（也可在网页端查看），群聊则归属所有群成员共有。
 		owner = &userID
 	}
 	conv, err := e.q.UpsertFeishuConversation(ctx, query.UpsertFeishuConversationParams{
-		AgentID: app.AgentID, Kind: kind, ExternalID: &m.ChatID, UserID: owner,
+		AgentID: app.AgentID, Kind: string(kind), ExternalID: &m.ChatID, UserID: owner,
 	})
 	if err != nil {
 		return err
 	}
-	if kind == "feishu_group" && conv.Title == nil {
+	if kind == chat.KindFeishuGroup && conv.Title == nil {
 		if name := e.feishu.ChatName(ctx, m.ChatID); name != "" {
 			_ = e.q.SetConversationTitle(ctx, query.SetConversationTitleParams{ID: conv.ID, Title: &name})
 		}
 	}
 
-	attachments := make([]Attachment, len(m.Attachments))
+	attachments := make([]attachment, len(m.Attachments))
 	for i, a := range m.Attachments {
-		attachments[i] = Attachment(a)
+		attachments[i] = attachment{Name: a.Name, Feishu: &a.Resource}
 	}
-	source := Source{Type: SourceFeishu, ChatID: m.ChatID, MessageID: m.MessageID, Attachments: attachments}
-	unsupported := m.Unsupported || m.Text == ""
-	var runID string
+	msg := query.AddUserMessageParams{
+		ConversationID: conv.ID, UserID: userID, Text: m.Text, Via: string(chat.ViaFeishu), FeishuMessageID: &m.MessageID,
+		Attachments: listJSON(attachments), Status: string(chat.MessagePending),
+	}
+	// 看不懂的消息也存下来，飞书重复投递时才不会再回复一次。
+	refusal := ""
+	switch {
+	case m.Unsupported:
+		refusal = "暂时只能看懂文字、图片和文件消息。"
+	case m.Text == "" && len(attachments) == 0:
+		refusal = "请直接在消息里写上你的问题。"
+	}
+	if refusal != "" {
+		msg.Status = string(chat.MessageUnsupported)
+	}
+	added := false
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		name, err := q.ActiveMemberName(ctx, userID)
-		if err != nil {
+		var err error
+		if msg.UserName, err = q.ActiveMemberName(ctx, userID); err != nil {
 			return err
 		}
-		source.UserName = name
-		rawSource, _ := json.Marshal(source)
-		status, errMsg := StatusQueued, (*string)(nil)
-		if unsupported {
-			s := "unsupported message"
-			status, errMsg = StatusFailed, &s
-		}
-		row, err := q.InsertFeishuRun(ctx, query.InsertFeishuRunParams{
-			ConversationID: conv.ID, AgentID: conv.AgentID,
-			UserID: &userID, Prompt: m.Text, Source: rawSource, ExternalMessageID: &m.MessageID, Status: string(status), Error: errMsg,
-		})
+		row, err := q.AddUserMessage(ctx, msg)
 		if db.NoRows(err) {
-			return nil // 同一条飞书事件的重复投递，幂等忽略
+			return nil // 飞书重复投递的同一条消息
 		}
 		if err != nil {
 			return err
 		}
-		runID = row.ID
-		if unsupported {
+		added = true
+		if refusal != "" {
 			return nil
 		}
 		return e.wait(ctx, tx, row)
 	})
-	if err != nil || runID == "" {
+	if err != nil || !added || refusal == "" {
 		return err
 	}
-	if unsupported {
-		text := "请直接在消息里写上你的问题。"
-		if m.Unsupported {
-			text = "暂时只能看懂文字、图片和文件消息。"
-		}
-		_, err := e.feishu.ReplyCard(ctx, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: text}), "")
-		return err
-	}
-	return nil
+	_, err = e.feishu.ReplyCard(ctx, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: refusal}), "")
+	return err
 }
 
 var whitespace = regexp.MustCompile(`\s+`)
@@ -132,78 +128,65 @@ var ErrScheduled = errors.New("这是定时任务的运行记录，不能在这�
 type WebMessage struct {
 	Text  string
 	Files []string
-	// 含义见 Source.UI；只用于网页会话，其他会话忽略。
-	UI []UIState
+	UI    []chat.UIState
 }
 
 // 处理网页端发送的消息：网页会话直接在网页运行并回复；若目标为飞书会话，机器人会先代发一条消息到飞书群/单聊，再按飞书消息流程回复，保证两端聊天记录一致。
-// 若会话不属于当前用户，返回空 runID。
+// 返回员工消息的 ID；若会话不属于当前用户，返回空。
 func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID string, msg WebMessage) (string, error) {
-	text, fileIDs := msg.Text, msg.Files
 	conv, err := e.access.Conversation(ctx, u, conversationID)
 	if err != nil || conv == nil {
 		return "", err
 	}
-	if conv.Kind == "scheduled" {
+	kind := chat.Kind(conv.Kind)
+	if kind == chat.KindScheduled {
 		return "", ErrScheduled
 	}
-	var files []query.InputFilesRow
-	if len(fileIDs) > 0 {
-		if files, err = e.q.InputFiles(ctx, query.InputFilesParams{ConversationID: conv.ID, Ids: fileIDs}); err != nil {
-			return "", err
-		}
-		if len(files) != len(fileIDs) {
-			return "", apperr.Invalidf("有附件已经不存在，请重新上传")
-		}
-	}
-	shown := text
-	if text == "" {
-		names := make([]string, len(files))
-		for i, f := range files {
-			names[i] = f.Name
-		}
-		text = "（发来了文件：" + strings.Join(names, "、") + "）"
-	}
-	source := Source{Type: SourceWeb, UI: msg.UI}
-	var externalID *string
-	if conv.Kind != "web" {
-		if _, err := e.feishu.Current(); err != nil || conv.ExternalID == nil {
-			return "", errors.New("这个飞书入口已停用")
-		}
-		mirrored := "（来自网页）" + text
-		if conv.Kind == "feishu_group" {
-			mirrored = u.Name + "（来自网页）：" + text
-		}
-		messageID, err := e.feishu.SendText(ctx, "chat_id", *conv.ExternalID, mirrored)
+	var files []chat.Attachment
+	if len(msg.Files) > 0 {
+		rows, err := e.q.InputFiles(ctx, query.InputFilesParams{ConversationID: conv.ID, Ids: msg.Files})
 		if err != nil {
 			return "", err
 		}
-		source = Source{Type: SourceFeishu, ChatID: *conv.ExternalID, MessageID: messageID}
-		externalID = &messageID
+		if len(rows) != len(msg.Files) {
+			return "", apperr.Invalidf("有附件已经不存在，请重新上传")
+		}
+		for _, f := range rows {
+			files = append(files, chat.Attachment{FileID: f.ID, Name: f.Name, Size: f.Size})
+		}
 	}
-	source.DisplayText, source.UserName, source.Via = &shown, u.Name, SourceWeb
-	for _, f := range files {
-		source.Files = append(source.Files, AttachmentSummary{ID: f.ID, Name: f.Name, Size: f.Size})
+	var feishuMessageID *string
+	if kind != chat.KindWeb {
+		if _, err := e.feishu.Current(); err != nil || conv.ExternalID == nil {
+			return "", errors.New("这个飞书入口已停用")
+		}
+		mirrored := "（来自网页）" + wording(msg.Text, files)
+		if kind == chat.KindFeishuGroup {
+			mirrored = u.Name + "（来自网页）：" + wording(msg.Text, files)
+		}
+		id, err := e.feishu.SendText(ctx, "chat_id", *conv.ExternalID, mirrored)
+		if err != nil {
+			return "", err
+		}
+		feishuMessageID = &id
 	}
-	source.Uploads = fileIDs
-	rawSource, _ := json.Marshal(source)
 
-	var runID string
+	var id string
 	err = db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		row, err := q.InsertRun(ctx, query.InsertRunParams{
-			ConversationID: conv.ID, AgentID: conv.AgentID,
-			UserID: &u.ID, Prompt: text, Source: rawSource, ExternalMessageID: externalID,
+		row, err := q.AddUserMessage(ctx, query.AddUserMessageParams{
+			ConversationID: conv.ID, UserID: u.ID, UserName: u.Name, Text: msg.Text, Via: string(chat.ViaWeb), FeishuMessageID: feishuMessageID,
+			Attachments: listJSON(files), Ui: listJSON(msg.UI), Status: string(chat.MessagePending),
 		})
 		if err != nil {
 			return err
 		}
-		runID = row.ID
+		id = row.ID
 		if err := q.TouchConversation(ctx, conv.ID); err != nil {
 			return err
 		}
-		if conv.Title == nil && conv.Kind == "web" {
-			title := []rune(whitespace.ReplaceAllString(text, " "))
+		if conv.Title == nil && kind == chat.KindWeb {
+			title := []rune(whitespace.ReplaceAllString(cmp.Or(msg.Text, chat.Names(files)), " "))
 			t := string(title[:min(len(title), 40)])
 			if err := q.SetConversationTitle(ctx, query.SetConversationTitleParams{ID: conv.ID, Title: &t}); err != nil {
 				return err
@@ -214,15 +197,15 @@ func (e *Enqueuer) EnqueueWeb(ctx context.Context, u *auth.User, conversationID 
 		}
 		return e.wait(ctx, tx, row)
 	})
-	return runID, err
+	return id, err
 }
 
 // wait 让新消息出现在网页上并等待处理。
-func (e *Enqueuer) wait(ctx context.Context, tx pgx.Tx, r query.Run) error {
-	if err := timeline.EmitUser(ctx, tx, r, timeline.UserWaiting, nil); err != nil {
+func (e *Enqueuer) wait(ctx context.Context, tx pgx.Tx, m query.UserMessage) error {
+	if err := timeline.EmitUser(ctx, tx, m, false); err != nil {
 		return err
 	}
-	return e.queue.EnqueueRun(ctx, tx, r.ID)
+	return e.queue.EnqueueMessages(ctx, tx, m.ConversationID)
 }
 
 // Stop 取消 u 在这个会话里等待的消息，并停止正在处理他消息的 run。群聊里别人的消息和 run 不受影响。
@@ -234,20 +217,20 @@ func (e *Enqueuer) Stop(ctx context.Context, u *auth.User, conversationID string
 	}
 	return true, db.Tx(ctx, e.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
-		if err := q.LockConversationRow(ctx, conv.ID); err != nil {
+		if _, err := q.LockConversation(ctx, conv.ID); err != nil {
 			return err
 		}
-		cancelled, err := q.CancelQueuedRuns(ctx, query.CancelQueuedRunsParams{ConversationID: conv.ID, UserID: &u.ID})
+		cancelled, err := q.CancelMessages(ctx, query.CancelMessagesParams{ConversationID: conv.ID, UserID: u.ID})
 		if err != nil {
 			return err
 		}
-		for _, r := range cancelled {
-			if err := timeline.EmitUser(ctx, tx, r, timeline.UserCancelled, nil); err != nil {
+		for _, m := range cancelled {
+			if err := timeline.EmitUser(ctx, tx, m, false); err != nil {
 				return err
 			}
 		}
 		running, err := q.RunningRun(ctx, conv.ID)
-		if db.NoRows(err) || (err == nil && (running.UserID == nil || *running.UserID != u.ID)) {
+		if db.NoRows(err) || (err == nil && running.UserID != u.ID) {
 			return nil
 		}
 		if err != nil {

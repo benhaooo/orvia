@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 
 import { useLeaveGuard } from "@/app/leave";
+import { KIND_LABEL } from "@/features/chat";
 import { fmtAgo, fmtNum } from "@/lib/format";
 import {
   Badge,
@@ -36,12 +37,6 @@ import type {
   Spec,
 } from "./types";
 
-const KIND: Record<LiveSandbox["kind"], string> = {
-  web: "网页",
-  feishu_p2p: "飞书单聊",
-  feishu_group: "飞书群聊",
-  scheduled: "定时任务",
-};
 const STATE: Record<string, { label: string; tone: "ok" | "neutral" | "warn" }> = {
   running: { label: "运行中", tone: "ok" },
   paused: { label: "已暂停", tone: "neutral" },
@@ -198,7 +193,7 @@ function Running({ list, specs }: { list: LiveSandbox[]; specs: Spec[] }) {
                   <Td>
                     <div className="flex items-center gap-2">
                       <span className="max-w-[260px] truncate">{s.title || "未命名会话"}</span>
-                      <Badge>{KIND[s.kind]}</Badge>
+                      <Badge>{KIND_LABEL[s.kind]}</Badge>
                       {s.deleted && <Badge tone="warn">会话已删除</Badge>}
                     </div>
                   </Td>

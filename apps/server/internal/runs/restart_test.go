@@ -8,15 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/riverqueue/river"
-
+	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/queue"
 )
 
-// 停在模型调用上的 run：返回它的取消函数和结束信号。
-func runningRun(t *testing.T) (w *Worker, r *run, stopService context.CancelFunc, done chan error) {
+// replying 返回停在模型调用上的 run，和停止服务的函数、任务的结束信号。任务最多执行 limit。
+func replying(t *testing.T, limit time.Duration) (w *Worker, runID string, stopService context.CancelFunc, done chan error) {
 	t.Helper()
-	w, r = queuedRun(t)
+	w, m := queued(t)
 	calling := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
 		// 读完请求体后，服务端才能发现客户端断开。
@@ -26,69 +25,103 @@ func runningRun(t *testing.T) (w *Worker, r *run, stopService context.CancelFunc
 	}))
 	t.Cleanup(server.Close)
 	addDefaultModel(t, w, server.URL)
-	ctx, stopService := context.WithCancel(t.Context())
+	ctx, stopService := context.WithTimeout(t.Context(), limit)
 	t.Cleanup(stopService)
 	done = make(chan error, 1)
-	go func() { done <- w.Work(ctx, &river.Job[queue.RunArgs]{Args: queue.RunArgs{RunID: r.ID}}) }()
+	go func() { done <- w.Work(ctx, job(m.ConversationID)) }()
 	select {
 	case <-calling:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the model was not called")
 	}
-	return w, r, stopService, done
+	return w, lastRun(t, w, m.ConversationID), stopService, done
 }
 
 func TestServiceStopAsksToResend(t *testing.T) {
-	w, r, stopService, done := runningRun(t)
+	w, id, stopService, done := replying(t, time.Minute)
 	stopService()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	assertState(t, w, r, StatusFailed, 1)
-	if msg := notice(t, w.Pool, r.ID); msg != errInterrupted.msg {
+	assertState(t, w, id, StatusFailed, 1)
+	if msg := notice(t, w.Pool, id); msg != errInterrupted.msg {
 		t.Fatalf("message=%q", msg)
 	}
 }
 
 func TestMemberStopIsNotAFailure(t *testing.T) {
-	w, r, _, done := runningRun(t)
+	w, id, _, done := replying(t, time.Minute)
 	w.mu.Lock()
-	w.running[r.ID](errStopped)
+	w.running[id](errStopped)
 	w.mu.Unlock()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	assertState(t, w, r, StatusAborted, 1)
+	assertState(t, w, id, StatusAborted, 1)
 }
 
-func TestRecoverEndsLeftoverRuns(t *testing.T) {
-	w, r := queuedRun(t)
-	if ok, err := w.start(t.Context(), r); err != nil || !ok {
-		t.Fatalf("start: %v %v", ok, err)
+// 超过时限的 run 按停止收尾，已经写出的内容保留。
+func TestTimeoutEndsTheRun(t *testing.T) {
+	t.Parallel()
+	w, id, _, done := replying(t, 3*time.Second)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
+	assertState(t, w, id, StatusAborted, 1)
+	if msg := notice(t, w.Pool, id); msg != "已停止" {
+		t.Fatalf("message=%q", msg)
+	}
+}
+
+// 异常退出后，启动时给没处理完的会话各投递一个任务。同一个任务先结束遗留的 run，再处理等待的消息。
+func TestRecoverEndsLeftoverRunsAndContinues(t *testing.T) {
+	w, r := started(t)
+	conv := r.ConversationID
+	ask(t, w, conv, r.UserID, "还在吗")
+	idle := scalar(t, w.Pool, `insert into conversations(agent_id,kind,user_id) values($1,'web',$2) returning id`, r.AgentID, r.UserID)
+	waiting := scalar(t, w.Pool, `insert into conversations(agent_id,kind,user_id) values($1,'web',$2) returning id`, r.AgentID, r.UserID)
+	ask(t, w, waiting, r.UserID, "在等")
 	if err := w.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	args := jobArgs[queue.RunArgs](t, w.Pool, "run")
-	if args.RunID != r.ID {
-		t.Fatalf("recovered %q, want %s", args.RunID, r.ID)
+	queuedFor := func(conv string) string {
+		return scalar(t, w.Pool, `select count(*)::text from river_job where kind='user_messages' and args->>'conversationId'=$1`, conv)
 	}
-	if err := w.Work(t.Context(), &river.Job[queue.RunArgs]{Args: args}); err != nil {
-		t.Fatal(err)
+	if got := queuedFor(conv) + queuedFor(waiting) + queuedFor(idle); got != "110" {
+		t.Fatalf("jobs = %s", got)
 	}
-	assertState(t, w, r, StatusFailed, 1)
+
+	var models requestLog
+	addDefaultModel(t, w, models.server(t).URL)
+	work(t, w, conv)
+	assertState(t, w, r.ID, StatusFailed, 1)
+	if msg := notice(t, w.Pool, r.ID); msg != errInterrupted.msg {
+		t.Fatalf("message=%q", msg)
+	}
+	if got := outcome(t, w, conv); got != "你好:accepted failed, 还在吗:accepted succeeded" {
+		t.Fatal(got)
+	}
 }
 
-func TestStoppingKeepsNewMessagesQueued(t *testing.T) {
-	w, r := queuedRun(t)
-	user := scalar(t, w.Pool, `insert into users(name) values('甲') returning id`)
-	r.UserID = &user
-	next := scalar(t, w.Pool, `insert into runs(conversation_id,agent_id,user_id,prompt,source) values($1,$2,$3,'再问一句','{"type":"web"}') returning id`, r.ConversationID, r.AgentID, user)
+func TestStoppingKeepsNewMessagesWaiting(t *testing.T) {
+	w, r := started(t)
+	conv := r.ConversationID
+	ask(t, w, conv, r.UserID, "再问一句")
 	w.Stopping()
-	if got := w.merge(t.Context(), r, 0); len(got) != 0 {
-		t.Fatalf("merged %d messages while stopping", len(got))
+	if got := w.acceptMore(t.Context(), r); len(got) != 0 {
+		t.Fatalf("accepted %d messages while stopping", len(got))
 	}
-	if got := scalar(t, w.Pool, `select status from runs where id=$1`, next); Status(got) != StatusQueued {
-		t.Fatalf("status=%s", got)
+	// 这时才轮到的任务也不开始新的 run，留到重启以后。
+	if _, err := w.q.FinishRun(t.Context(), query.FinishRunParams{ID: r.ID, Status: string(StatusSucceeded)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Work(t.Context(), job(conv)); !snoozed(err) {
+		t.Fatalf("the job is gone: %v", err)
+	}
+	if got := outcome(t, w, conv); got != "你好:accepted succeeded, 再问一句:pending" {
+		t.Fatal(got)
+	}
+	if got := w.Timeout(nil); got != queue.RunTimeout {
+		t.Fatal(got)
 	}
 }

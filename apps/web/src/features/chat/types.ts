@@ -8,6 +8,7 @@ export interface AgentSummary {
   persona: Persona;
 }
 
+/** 会话的入口，对应后端 chat.Kind。 */
 export type ConversationKind = "web" | "feishu_p2p" | "feishu_group" | "scheduled";
 
 export interface ConversationSummary {
@@ -52,9 +53,9 @@ export interface LiveOutput {
   modified: string;
 }
 
-// 对应后端 actions.Status、source.SourceType 和 timeline.UserStatus。
+// 对应后端 actions.Status、chat.Via 和 timeline.UserStatus。
 export type ConfirmStatus = "pending" | "confirmed" | "cancelled" | "expired" | "done" | "failed";
-export type SourceType = "web" | "feishu" | "scheduled";
+export type Via = "web" | "feishu" | "schedule";
 export type UserStatus = "waiting" | "cancelled";
 
 /**
@@ -67,10 +68,11 @@ export type Item = { key: string; runId: string | null } & (
       status?: UserStatus;
       text: string;
       name: string;
-      userId: string | null;
-      via: SourceType;
+      userId: string;
+      via: Via;
       at: string;
-      files?: { id: string; name: string; size: number }[];
+      /** 飞书附件下载之前没有 fileId 和 size。 */
+      files?: { fileId?: string; name: string; size?: number }[];
     }
   | { kind: "assistant"; text: string; done: boolean }
   | {
@@ -100,11 +102,11 @@ export type Item = { key: string; runId: string | null } & (
   | { kind: "notice"; level: "info" | "error"; text: string }
 );
 
-/** 对应后端 timeline.Run。有 start 没有 end 表示正在执行。 */
+/** 对应后端 timeline.Run。没有 end 表示正在执行。 */
 export interface Run {
   id: string;
-  userId: string | null;
-  start?: string;
+  userId: string;
+  start: string;
   end?: string;
 }
 

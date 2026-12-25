@@ -1,13 +1,9 @@
--- name: TimelineRoots :many
-select r.* from runs r where r.conversation_id = @conversation_id and r.merged_into is null
-and (sqlc.narg('before')::uuid is null or (r.created_at, r.id) < (
-    select b.created_at, b.id from runs b where b.id = sqlc.narg('before')
+-- name: TimelineRuns :many
+select r.* from runs r where r.conversation_id = @conversation_id
+and (sqlc.narg('before')::uuid is null or (r.started_at, r.id) < (
+    select b.started_at, b.id from runs b where b.id = sqlc.narg('before')
     and b.conversation_id = @conversation_id
-)) order by r.created_at desc, r.id desc limit @page_size;
-
--- name: TimelineMerged :many
-select * from runs where conversation_id = @conversation_id and merged_into = any(@ids::uuid[])
-order by merged_after_seq, created_at, id;
+)) order by r.started_at desc, r.id desc limit @page_size;
 
 -- name: TimelineMessages :many
 select m.run_id, m.seq, m.role,

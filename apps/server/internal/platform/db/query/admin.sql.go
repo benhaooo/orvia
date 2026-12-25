@@ -14,11 +14,12 @@ import (
 const auditLog = `-- name: AuditLog :one
 select coalesce(json_agg(d order by d.at desc), '[]')::json from (
   select l.id, l.created_at as at, l.tool, l.args, left(l.output, 600) as output, l.is_error as "isError",
-         l.duration_ms as "durationMs", u.name as "userName", a.name as "agentName", r.source->>'type' as source
+         l.duration_ms as "durationMs", u.name as "userName", a.name as "agentName", c.kind as entry
   from audit_logs l
   left join users u on u.id = l.user_id
   left join agents a on a.id = l.agent_id
   left join runs r on r.id = l.run_id
+  left join conversations c on c.id = r.conversation_id
   where ($1::timestamptz is null or l.created_at < $1::timestamptz)
     and ($2::text is null or l.tool = $2::text)
     and ($3::text is null or left(l.tool, length($3::text)) = $3::text)
@@ -52,7 +53,7 @@ select coalesce(json_agg(d order by d."lastActiveAt" desc nulls last, d."created
          u.password_hash is not null as "hasPassword",
          exists (select 1 from feishu_accounts a join feishu_app f on f.app_id = a.app_id where a.user_id = u.id) as feishu,
          exists (select 1 from oidc_accounts a join oidc_provider p on p.issuer = a.issuer where a.user_id = u.id) as sso,
-         (select max(r.created_at) from runs r where r.user_id = u.id) as "lastActiveAt",
+         (select max(r.started_at) from runs r where r.user_id = u.id) as "lastActiveAt",
          (select count(*)::int from runs r where r.user_id = u.id) as runs,
          exists (select 1 from feishu_tokens t where t.user_id = u.id) as authorized
   from users u
@@ -70,7 +71,7 @@ const overviewByAgent = `-- name: OverviewByAgent :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select a.name, count(*)::int as runs, coalesce(sum(coalesce((r.usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
   from runs r join agents a on a.id = r.agent_id
-  where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
+  where r.started_at > now() - make_interval(days => $1::int)
   group by a.name order by 2 desc limit 10
 ) d
 `
@@ -82,16 +83,17 @@ func (q *Queries) OverviewByAgent(ctx context.Context, days int32) (json.RawMess
 	return column_1, err
 }
 
-const overviewBySource = `-- name: OverviewBySource :one
+const overviewByEntry = `-- name: OverviewByEntry :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
-  select coalesce(source->>'type', 'other') as source, count(*)::int as runs
-  from runs where created_at > now() - make_interval(days => $1::int) and status <> 'merged'
-  group by 1
+  select c.kind as entry, count(*)::int as runs
+  from runs r join conversations c on c.id = r.conversation_id
+  where r.started_at > now() - make_interval(days => $1::int)
+  group by c.kind
 ) d
 `
 
-func (q *Queries) OverviewBySource(ctx context.Context, days int32) (json.RawMessage, error) {
-	row := q.db.QueryRow(ctx, overviewBySource, days)
+func (q *Queries) OverviewByEntry(ctx context.Context, days int32) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, overviewByEntry, days)
 	var column_1 json.RawMessage
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -101,7 +103,7 @@ const overviewByUser = `-- name: OverviewByUser :one
 select coalesce(json_agg(d order by d.runs desc), '[]')::json from (
   select u.name, count(*)::int as runs, coalesce(sum(coalesce((r.usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
   from runs r join users u on u.id = r.user_id
-  where r.created_at > now() - make_interval(days => $1::int) and r.status <> 'merged'
+  where r.started_at > now() - make_interval(days => $1::int)
   group by u.id, u.name order by 2 desc limit 10
 ) d
 `
@@ -115,10 +117,10 @@ func (q *Queries) OverviewByUser(ctx context.Context, days int32) (json.RawMessa
 
 const overviewDaily = `-- name: OverviewDaily :one
 select coalesce(json_agg(d order by d.day), '[]')::json from (
-  select to_char(date_trunc('day', created_at at time zone 'Asia/Shanghai'), 'YYYY-MM-DD') as day,
+  select to_char(date_trunc('day', started_at at time zone 'Asia/Shanghai'), 'YYYY-MM-DD') as day,
          count(*)::int as runs, count(distinct user_id)::int as users,
          coalesce(sum(coalesce((usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens
-  from runs where created_at > now() - make_interval(days => $1::int) and status <> 'merged'
+  from runs where started_at > now() - make_interval(days => $1::int)
   group by 1
 ) d
 `
@@ -154,7 +156,7 @@ select count(*)::int as runs,
        count(distinct user_id)::int as users,
        coalesce(sum(coalesce((usage->>'totalTokens')::bigint, 0)), 0)::bigint as tokens,
        coalesce(sum(coalesce((usage->>'cost')::float8, 0)), 0)::float8 as cost
-from runs where created_at > now() - make_interval(days => $1::int) and status <> 'merged'
+from runs where started_at > now() - make_interval(days => $1::int)
 `
 
 type OverviewTotalsRow struct {
@@ -166,7 +168,6 @@ type OverviewTotalsRow struct {
 }
 
 // 管理后台：用量概览、审计日志与成员列表。列表直接由 Postgres 组装为前端所需结构的 JSON 返回。
-// 已合并到其他回复中的消息（status = 'merged'）不计入统计，因为它们没有单独的回复。
 func (q *Queries) OverviewTotals(ctx context.Context, days int32) (OverviewTotalsRow, error) {
 	row := q.db.QueryRow(ctx, overviewTotals, days)
 	var i OverviewTotalsRow

@@ -110,6 +110,9 @@ update conversations set user_id = @to_id where user_id = @from_id;
 -- name: MoveRuns :exec
 update runs set user_id = @to_id where user_id = @from_id;
 
+-- name: MoveUserMessages :exec
+update user_messages set user_id = @to_id where user_id = @from_id;
+
 -- name: MoveMessages :exec
 update messages set user_id = @to_id where user_id = @from_id;
 

@@ -13,6 +13,7 @@ import (
 
 	"orvia/internal/actions"
 	"orvia/internal/agent"
+	"orvia/internal/chat"
 	"orvia/internal/feishu"
 	"orvia/internal/platform/clock"
 )
@@ -61,12 +62,14 @@ func AsUser[T any](ctx context.Context, c *Context, d *Deps, fn func(token strin
 		if err != nil {
 			return zero, fmt.Errorf("%s。给他发授权卡片失败：%w。请告诉用户需要先授权机器人使用他的飞书身份。不要编造结果。", why, err)
 		}
-		where := "已经发给他一张授权卡片"
+		var where string
 		switch c.Kind {
-		case "feishu_group":
+		case chat.KindFeishuGroup:
 			where = "已经私聊发给他一张授权卡片"
-		case "web":
+		case chat.KindWeb:
 			where = "已经在飞书里私聊发给他一张授权卡片（也可以在网页的个人页面 " + d.Auth.ProfileURL() + " 重新关联飞书）"
+		default:
+			where = "已经发给他一张授权卡片"
 		}
 		if !sent {
 			where = "授权卡片刚发过"

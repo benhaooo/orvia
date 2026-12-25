@@ -85,49 +85,37 @@ func (s *Service) ForRun(ctx context.Context, info RunInfo, enabled bool, agentS
 
 func (r *Run) Active() bool { return len(r.Tools) > 0 }
 
-func (r *Run) AddInput(ctx context.Context, name string, data []byte) (string, error) {
-	f, err := r.s.Files.SaveInput(ctx, r.scope(), name, data)
+// SaveInput 把附件存进文件库。
+func (r *Run) SaveInput(ctx context.Context, name string, data []byte) (files.File, error) {
+	return r.s.Files.SaveInput(ctx, r.scope(), name, data)
+}
+
+// UseInput 把文件库里的一个附件放进沙箱，返回它在沙箱里的路径。沙箱还没打开时，等打开时再放。
+func (r *Run) UseInput(ctx context.Context, fileID string) (string, error) {
+	rows, err := r.s.Files.Inputs(ctx, r.info.ConversationID, []string{fileID})
 	if err != nil {
 		return "", err
 	}
-	rel := f.Path
+	if len(rows) == 0 {
+		return "", errors.New("文件已过期删除")
+	}
+	rel := rows[0].Path
+	full := workspace + "/" + rel
 	r.mu.Lock()
 	r.inputs = append(r.inputs, rel)
 	sbx := r.sbx
 	r.mu.Unlock()
-	if sbx != nil {
-		if err := sbx.WriteFile(ctx, workspace+"/"+rel, data); err != nil {
-			return "", friendly(err)
-		}
+	if sbx == nil {
+		return full, nil
 	}
-	return workspace + "/" + rel, nil
-}
-
-func (r *Run) UseInputs(ctx context.Context, ids []string) ([]string, error) {
-	rows, err := r.s.Files.Inputs(ctx, r.info.ConversationID, ids)
+	data, err := r.s.Files.LatestContent(ctx, r.info.ConversationID, rel)
+	if err == nil {
+		err = sbx.WriteFile(ctx, full, data)
+	}
 	if err != nil {
-		return nil, err
+		return "", friendly(err)
 	}
-	r.mu.Lock()
-	sbx := r.sbx
-	var paths []string
-	for _, f := range rows {
-		r.inputs = append(r.inputs, f.Path)
-		paths = append(paths, workspace+"/"+f.Path)
-	}
-	r.mu.Unlock()
-	if sbx != nil {
-		for _, f := range rows {
-			data, err := r.s.Files.LatestContent(ctx, r.info.ConversationID, f.Path)
-			if err == nil {
-				err = sbx.WriteFile(ctx, workspace+"/"+f.Path, data)
-			}
-			if err != nil {
-				return nil, friendly(err)
-			}
-		}
-	}
-	return paths, nil
+	return full, nil
 }
 
 func (r *Run) open(ctx context.Context) (*Sandbox, error) {

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"orvia/internal/chat"
 )
 
 // 默认智能体的基础系统提示词。具体业务系统的工具用法由各连接器/工具包自行附带，回复格式与对话场景则通过 RunContext 注入。
@@ -43,7 +45,7 @@ type TaskContext struct {
 const stampNote = "消息开头方括号里是发送时间（北京时间），最新一条的时间就是现在。"
 
 // 告诉模型员工在图形的控件上改过什么，接在员工的消息后面。上面显示的数字已经算好，一并带上，免得模型自己重算出错。
-func uiNote(states []UIState) string {
+func uiNote(states []chat.UIState) string {
 	var b strings.Builder
 	for _, s := range states {
 		fmt.Fprintf(&b, "\n\n（员工在你给出的图形里改过这些值：%s\n现在显示：\n%s）", s.Values, s.Shown)
@@ -54,18 +56,19 @@ func uiNote(states []UIState) string {
 const feishuFormat = "回复显示在飞书消息卡片里，可以用 Markdown 的加粗、列表、链接和代码块，不要用表格和标题。\n"
 
 // 追加到智能体 system prompt 末尾的场景说明（对话入口、排版规范及对象）。它在同一对话的历次运行中保持不变；群聊中的发言人和时间则随具体消息传入。
-func RunContext(kind, userName string, task *TaskContext) string {
+func RunContext(kind chat.Kind, userName string, task *TaskContext) string {
 	if task != nil {
 		return fmt.Sprintf("\n\n这是定时任务「%s」的自动运行，由 %s 创建，以他的权限执行。没有人在实时对话："+
 			"不要提问、不要等确认，直接完成任务，最后输出要发出去的完整结果（只输出结果本身，不要说「好的」「以下是」之类的话）。"+
 			"结果会自动发到%s。如果没有可汇报的内容，就简短说明情况。\n任务说明%s", task.Name, userName, task.Target, stampNote)
 	}
 	switch kind {
-	case "feishu_group":
+	case chat.KindFeishuGroup:
 		return "\n\n当前对话：飞书群聊。群里所有人都能看到你的回复；每条用户消息的时间后面标了发言人。涉及个人私有文档的详细内容，建议私聊再说。\n" +
 			feishuFormat + "员工" + stampNote
-	case "web":
+	case chat.KindWeb:
 		return fmt.Sprintf("\n\n当前对话：网页。回复显示在网页里，可以使用完整的 Markdown，包括表格和标题。\n正在和你说话的人：%s\n员工%s", userName, stampNote)
+	default:
+		return fmt.Sprintf("\n\n当前对话：飞书单聊\n%s正在和你说话的人：%s\n员工%s", feishuFormat, userName, stampNote)
 	}
-	return fmt.Sprintf("\n\n当前对话：飞书单聊\n%s正在和你说话的人：%s\n员工%s", feishuFormat, userName, stampNote)
 }

@@ -1,3 +1,5 @@
+import type { ConversationKind } from "@/features/chat";
+
 export type Network = "open" | "allowlist" | "closed";
 
 export interface SandboxSettings {
@@ -41,7 +43,7 @@ export type SandboxInput = Omit<SandboxSettings, "hasKey" | "specs" | "template"
 export interface LiveSandbox {
   conversationId: string;
   sandboxId: string;
-  kind: "web" | "feishu_p2p" | "feishu_group" | "scheduled";
+  kind: ConversationKind;
   title: string | null;
   user: string;
   /** 运行状态：running | paused | gone | unknown */

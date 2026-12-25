@@ -31,33 +31,25 @@ export type Block = { kind: "user"; key: string; item: UserItem; waiting?: boole
 
 export function toBlocks(t: Timeline): Block[] {
   const blocks: Block[] = [];
-  // 没有交给 run 的消息不能把一次回复隔开：已取消的排在当时那次回复后面，等待的排在最后。
   const waiting: UserItem[] = [];
-  let cancelled: UserItem[] = [];
-  const placeCancelled = () => {
-    for (const item of cancelled) blocks.push(userBlock(item), stoppedReply(item));
-    cancelled = [];
-  };
-  let runId: string | null = null;
+  // 最近一条交给 run 的消息在第几块。
+  let asked = -1;
   for (const it of t.items) {
-    if (it.kind === "user" && it.status) {
-      (it.status === "waiting" ? waiting : cancelled).push(it);
-      continue;
-    }
-    if (it.runId !== runId) placeCancelled();
-    runId = it.runId;
-    if (it.kind === "user") blocks.push(userBlock(it));
-    else addToReply(blocks, it, runId ? t.runs[runId] : undefined);
+    if (it.kind !== "user") addToReply(blocks, it, it.runId ? t.runs[it.runId] : undefined);
+    else if (it.status === "waiting") waiting.push(it);
+    else if (it.status === "cancelled") blocks.push(userBlock(it), stoppedReply(it));
+    else asked = blocks.push(userBlock(it)) - 1;
   }
   // 消息已经交给 run，但还没有任何内容时，补一段空的回复，显示「思考中」。
-  const last = blocks.at(-1);
-  if (last?.kind === "user" && runId && !lastReplyOf(blocks, runId)) {
+  const last = blocks[asked];
+  if (last?.kind === "user" && !lastReplyOf(blocks, last.item.runId)) {
     // 消息交给 run 和 run 开始是先后两次推送，中间一刻还没有这个 run。
-    const run = t.runs[runId];
-    if (!run?.end) blocks.push({ ...newReply(last.key, runId, run), live: true });
+    const run = last.item.runId ? t.runs[last.item.runId] : undefined;
+    if (!run?.end)
+      blocks.splice(asked + 1, 0, { ...newReply(last.key, last.item.runId, run), live: true });
   }
-  placeCancelled();
 
+  // 等待的消息不论什么时候发的，都显示在最后。
   const busy = anyRunning(t);
   for (const item of waiting) blocks.push({ ...userBlock(item), waiting: busy });
   const next = waiting.at(-1);

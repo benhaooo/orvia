@@ -1,3 +1,4 @@
+import type { ConversationKind } from "@/features/chat";
 import type { Persona } from "@/features/persona";
 
 export interface Agent {
@@ -73,7 +74,7 @@ export interface Overview {
   byAgent: { name: string; runs: number; tokens: number }[];
   byUser: { name: string; runs: number; tokens: number }[];
   byTool: { tool: string; label: string; calls: number; errors: number }[];
-  bySource: { source: string; runs: number }[];
+  byEntry: { entry: ConversationKind; runs: number }[];
   byConnector: { id: string; name: string; calls: number; errors: number; people: number }[];
 }
 
@@ -88,7 +89,8 @@ export interface AuditRow {
   durationMs: number | null;
   userName: string | null;
   agentName: string | null;
-  source: string | null;
+  /** 会话的入口；不属于任何 run 的记录为 null。 */
+  entry: ConversationKind | null;
 }
 
 export interface Member {

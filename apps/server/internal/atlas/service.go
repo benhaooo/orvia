@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 
+	"orvia/internal/chat"
 	"orvia/internal/connectors"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
@@ -107,7 +108,7 @@ func (s *Service) Picture(ctx context.Context, days int) (*Picture, error) {
 	for _, e := range Entries {
 		var n int32
 		for _, f := range p.Flows {
-			if f.Entry == e.ID {
+			if chat.Kind(f.Entry) == e.ID {
 				n += f.Runs
 			}
 		}

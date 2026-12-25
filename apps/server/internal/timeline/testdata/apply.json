@@ -12,7 +12,7 @@
     ]
   },
   {
-    "name": "带 move 时移到末尾",
+    "name": "带 move 时换到新的位置",
     "pushes": [
       { "type": "put", "data": { "item": { "kind": "user", "key": "user-1", "runId": null, "status": "waiting", "at": "2026-12-26T01:02:03.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" } } },
       { "type": "text", "data": { "key": "text-r-2-0", "runId": "r", "delta": "写好了" } },
@@ -21,6 +21,37 @@
     "items": [
       { "kind": "assistant", "key": "text-r-2-0", "runId": "r", "text": "写好了", "done": false },
       { "kind": "user", "key": "user-1", "runId": "r", "at": "2026-12-26T01:02:03.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" }
+    ]
+  },
+  {
+    "name": "同一个 run 的内容放在一起，别人等待或取消的消息排在它后面",
+    "pushes": [
+      { "type": "text", "data": { "key": "text-r-2-0", "runId": "r", "delta": "先查" } },
+      { "type": "put", "data": { "item": { "kind": "user", "key": "user-1", "runId": null, "status": "waiting", "at": "2026-12-26T01:02:03.000Z", "text": "我也问", "name": "小李", "userId": "v", "via": "feishu" } } },
+      { "type": "put", "data": { "item": { "kind": "user", "key": "user-2", "runId": null, "status": "waiting", "at": "2026-12-26T01:02:04.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" } } },
+      { "type": "put", "data": { "item": { "kind": "user", "key": "user-1", "runId": null, "status": "cancelled", "at": "2026-12-26T01:02:03.000Z", "text": "我也问", "name": "小李", "userId": "v", "via": "feishu" } } },
+      { "type": "put", "data": { "item": { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "look", "label": "查看", "done": false } } },
+      { "type": "put", "data": { "move": true, "item": { "kind": "user", "key": "user-2", "runId": "r", "at": "2026-12-26T01:02:04.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" } } },
+      { "type": "text", "data": { "key": "text-r-4-0", "runId": "r", "delta": "好了" } }
+    ],
+    "items": [
+      { "kind": "assistant", "key": "text-r-2-0", "runId": "r", "text": "先查", "done": false },
+      { "kind": "tool", "key": "tool-r-a", "runId": "r", "name": "look", "label": "查看", "done": false },
+      { "kind": "user", "key": "user-2", "runId": "r", "at": "2026-12-26T01:02:04.000Z", "text": "再加一页", "name": "小王", "userId": "u", "via": "web" },
+      { "kind": "assistant", "key": "text-r-4-0", "runId": "r", "text": "好了", "done": false },
+      { "kind": "user", "key": "user-1", "runId": null, "status": "cancelled", "at": "2026-12-26T01:02:03.000Z", "text": "我也问", "name": "小李", "userId": "v", "via": "feishu" }
+    ]
+  },
+  {
+    "name": "下载附件后原地换掉员工消息",
+    "pushes": [
+      { "type": "put", "data": { "item": { "kind": "user", "key": "user-1", "runId": "r", "at": "2026-12-26T01:02:03.000Z", "text": "", "name": "小王", "userId": "u", "via": "feishu", "files": [{ "name": "报告.pdf" }] } } },
+      { "type": "text", "data": { "key": "text-r-2-0", "runId": "r", "delta": "看完了" } },
+      { "type": "put", "data": { "item": { "kind": "user", "key": "user-1", "runId": "r", "at": "2026-12-26T01:02:03.000Z", "text": "", "name": "小王", "userId": "u", "via": "feishu", "files": [{ "fileId": "f", "name": "报告.pdf", "size": 3 }] } } }
+    ],
+    "items": [
+      { "kind": "user", "key": "user-1", "runId": "r", "at": "2026-12-26T01:02:03.000Z", "text": "", "name": "小王", "userId": "u", "via": "feishu", "files": [{ "fileId": "f", "name": "报告.pdf", "size": 3 }] },
+      { "kind": "assistant", "key": "text-r-2-0", "runId": "r", "text": "看完了", "done": false }
     ]
   },
   {

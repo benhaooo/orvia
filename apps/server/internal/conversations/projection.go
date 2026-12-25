@@ -14,8 +14,9 @@ import (
 
 // record 是数据库里关于一个 run 的全部记录。
 type record struct {
-	run      query.Run
-	merged   []query.Run
+	run query.Run
+	// 交给它的员工消息。
+	asked    []query.UserMessage
 	messages []query.TimelineMessagesRow
 	cards    []query.TimelineActionsRow
 	files    []files.File
@@ -23,35 +24,21 @@ type record struct {
 
 // items 生成这个 run 的条目，顺序和执行时推送的顺序一致。
 func (r *record) items() ([]timeline.Item, error) {
-	status := runs.Status(r.run.Status)
-	switch {
-	case status == runs.StatusQueued:
-		return r.messageOnly(timeline.UserWaiting)
-	case status == runs.StatusAborted && r.run.StartedAt == nil:
-		return r.messageOnly(timeline.UserCancelled)
-	case status == runs.StatusFailed && r.run.FinishedAt == nil:
-		// 看不懂的飞书消息：只记下来，没有执行过。
-		return r.messageOnly("")
-	}
-
 	id := r.run.ID
-	first, err := timeline.NewUser(r.run, "", &id)
-	if err != nil {
-		return nil, err
-	}
-	out := []timeline.Item{first}
-	mergedBefore := func(seq int32) error {
-		for len(r.merged) > 0 && *r.merged[0].MergedAfterSeq < seq {
-			item, err := timeline.NewUser(r.merged[0], "", &id)
+	var out []timeline.Item
+	// askedBefore 放入序号为 seq 的内容写下之前，就已经交给 run 的员工消息。
+	askedBefore := func(seq int32) error {
+		for len(r.asked) > 0 && *r.asked[0].AfterSeq < seq {
+			item, err := timeline.NewUser(r.asked[0])
 			if err != nil {
 				return err
 			}
-			out, r.merged = append(out, item), r.merged[1:]
+			out, r.asked = append(out, item), r.asked[1:]
 		}
 		return nil
 	}
 	for _, row := range r.messages {
-		if err := mergedBefore(row.Seq); err != nil {
+		if err := askedBefore(row.Seq); err != nil {
 			return nil, err
 		}
 		m := agent.Message{Seq: int(row.Seq)}
@@ -71,7 +58,7 @@ func (r *record) items() ([]timeline.Item, error) {
 			timeline.Finish(out, id, m.ToolCallID, !m.IsError, output, m.DurationMs)
 		}
 	}
-	if err := mergedBefore(math.MaxInt32); err != nil {
+	if err := askedBefore(math.MaxInt32); err != nil {
 		return nil, err
 	}
 
@@ -95,16 +82,10 @@ func (r *record) items() ([]timeline.Item, error) {
 		out = append(out, timeline.NewFiles(id, r.files))
 	}
 	switch {
-	case status == runs.StatusAborted:
+	case runs.Status(r.run.Status) == runs.StatusAborted:
 		out = append(out, timeline.NewStopped(id))
 	case r.run.UserError != nil:
 		out = append(out, timeline.NewFailed(id, *r.run.UserError))
 	}
 	return out, nil
-}
-
-// messageOnly 用于没有 run 处理的消息：条目只有它自己。
-func (r *record) messageOnly(status timeline.UserStatus) ([]timeline.Item, error) {
-	item, err := timeline.NewUser(r.run, status, nil)
-	return []timeline.Item{item}, err
 }

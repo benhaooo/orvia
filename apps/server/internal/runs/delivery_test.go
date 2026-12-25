@@ -163,7 +163,7 @@ func addFile(t *testing.T, w *Worker, r *run, name string) DeliveryFile {
 }
 
 func TestFeishuReplyRetryDoesNotResend(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	f := newFakeFeishu()
 	worker := &FeishuReplyWorker{Feishu: f, Queries: query.New(w.Pool)}
 	a := FeishuReplyArgs{
@@ -225,7 +225,7 @@ func TestFeishuReplyPermanentFailures(t *testing.T) {
 		{name: "feishu disconnected", fail: func(string, string) error { return fmt.Errorf("app: %w", feishu.ErrNotConfigured) }, cancel: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, r := queuedRun(t)
+			w, r := started(t)
 			f := newFakeFeishu()
 			f.fail = tc.fail
 			file := addFile(t, w, r, "a.txt")
@@ -249,7 +249,7 @@ func TestFeishuReplyPermanentFailures(t *testing.T) {
 }
 
 func TestDeliveryRetryLimits(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	a := FeishuReplyArgs{RunID: r.ID, AppID: "cli_test", ReplyTo: "om_ask", Text: "完成"}
 	worker := func(f *fakeFeishu) *FeishuReplyWorker {
 		return &FeishuReplyWorker{Feishu: f, Queries: query.New(w.Pool)}
@@ -282,7 +282,7 @@ func TestDeliveryRetryLimits(t *testing.T) {
 
 // 应用换掉后，参数里的消息、卡片和 open_id 都用不了了：不请求飞书，也不重试。
 func TestDeliveryStopsWhenTheAppIsReplaced(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	f := newFakeFeishu()
 	f.app = "cli_new"
 	reply := FeishuReplyArgs{RunID: r.ID, AppID: "cli_test", ReplyTo: "om_ask", CardID: "om_card", Text: "完成"}
@@ -350,7 +350,7 @@ func TestTaskResultDelivery(t *testing.T) {
 		{name: "aborted", target: chat, end: End{Aborted: true, Text: "写到一半"}, status: "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, r := queuedRun(t)
+			w, r := started(t)
 			execSQL(t, w.Pool, `update runs set status = 'succeeded' where id = $1`, r.ID)
 			taskID, openID, target := scheduledTask(t, w, r, tc.target)
 			sink := &ScheduledSink{Jobs: w.Jobs, RunID: r.ID, TaskID: taskID, Name: "周报", Target: target, OwnerOpenID: openID, OwnerName: "甲"}
@@ -400,13 +400,10 @@ func TestTaskResultDelivery(t *testing.T) {
 
 // 回归：定时任务的 run 被判定中断时，以前不通知创建者，也不记任务状态。
 func TestInterruptedScheduledRunReportsToOwner(t *testing.T) {
-	w, r := queuedRun(t)
+	w, r := started(t)
 	taskID, openID, _ := scheduledTask(t, w, r, tasks.Target{Type: "feishu_chat", AppID: "cli_test", ID: "oc_chat", Label: "周报群"})
-	r.Source = Source{Type: SourceScheduled, TaskID: taskID}
-	if ok, err := w.start(t.Context(), r); err != nil || !ok {
-		t.Fatalf("start: %v %v", ok, err)
-	}
-	if err := w.interrupted(t.Context(), r); err != nil {
+	execSQL(t, w.Pool, `update conversations set kind='scheduled' where id=$1`, r.ConversationID)
+	if err := w.endLeftover(t.Context(), r.ConversationID); err != nil {
 		t.Fatal(err)
 	}
 	args := jobArgs[TaskResultArgs](t, w.Pool, "task_result")
