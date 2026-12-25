@@ -1,6 +1,3 @@
--- name: FeishuChannelByApp :one
-select id, secret, settings from channels where type = 'feishu' and app_id = $1;
-
 -- name: EnabledFeishuChannel :one
 select id, agent_id from channels where type = 'feishu' and app_id = $1 and enabled;
 

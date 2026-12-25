@@ -2,9 +2,8 @@
 // worker（执行队列任务与定时调度）或 all（同时运行两者，默认值）。
 //
 //	orvia                           启动服务端
-//	orvia ask "现在几点了？"          在终端中直接向默认模型提问
 //	orvia dev-session [name] [role] 仅限开发环境：为本地测试用户生成并打印会话 Cookie
-//	orvia setup-code                打印首次初始化表单所需的安装码（仅在尚无管理员时有效）
+//	orvia setup-code                打印创建初始管理员所需的安装口令（仅在尚无管理员时有效）
 //	orvia version                   打印版本号
 package main
 
@@ -16,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 	// 定时调度与时间戳固定使用 Asia/Shanghai，即使宿主系统缺少时区文件也能正常运行。
@@ -49,6 +47,7 @@ import (
 	"orvia/internal/sandbox"
 	"orvia/internal/setup"
 	"orvia/internal/signin"
+	"orvia/internal/skills"
 	"orvia/internal/tasks"
 	"orvia/web"
 )
@@ -86,8 +85,6 @@ func run() int {
 	switch cmd {
 	case "":
 		err = serve(ctx, cfg)
-	case "ask":
-		err = ask(ctx, cfg, strings.TrimSpace(strings.Join(os.Args[2:], " ")))
 	case "dev-session":
 		err = devSession(ctx, cfg, os.Args[2:])
 	case "setup-code":
@@ -115,7 +112,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	defer pool.Close()
 	box := crypto.New(cfg.SecretKey)
 	if cfg.Gateway {
-		err = setup.Prepare(ctx, pool, cfg, box)
+		err = setup.Prepare(ctx, pool, box)
 	} else {
 		err = setup.Wait(ctx, pool, box)
 	}
@@ -130,16 +127,16 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	hub := notify.New(pool)
 	go hub.Run(live)
 
-	fs := feishu.NewService(pool, box, cfg)
+	fs := feishu.NewService(pool, box)
 	userAuth := feishu.NewUserAuth(pool, box, fs, cfg.PublicURL)
 	acts := actions.New(pool, hub)
 	ts := tasks.New(pool)
 	cs := connectors.New(pool, box, fs, cfg.PublicURL)
 	sbx := sandbox.New(pool, box)
 	ms := models.New(pool, box)
-	sbx.Describe = ms.Complete
+	sk := skills.New(pool, ms.Complete)
 	fl := files.New(pool, sbx)
-	sbx.Files = fl
+	sbx.Files, sbx.Skills = fl, sk
 
 	opts := queue.Options{Concurrency: cfg.WorkerConcurrency, DeliveryConcurrency: cfg.DeliveryConcurrency}
 	var worker *runs.Worker
@@ -153,8 +150,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		river.AddWorker(workers, &tasks.TickWorker{Tasks: ts})
 		river.AddWorker(workers, &connectors.CheckWorker{Connectors: cs})
 		river.AddWorker(workers, &sandbox.CleanupWorker{Sandbox: sbx})
-		river.AddWorker(workers, &sandbox.ProfileWorker{Sandbox: sbx})
-		river.AddWorker(workers, &sandbox.ProfileBackfillWorker{Sandbox: sbx})
+		river.AddWorker(workers, &skills.ProfileWorker{Skills: sk})
+		river.AddWorker(workers, &skills.ProfileBackfillWorker{Skills: sk})
 		river.AddWorker(workers, &files.PreviewWorker{Files: fl})
 		river.AddWorker(workers, &conversations.TitleWorker{Pool: pool, Complete: ms.Complete})
 		opts.Workers = workers
@@ -168,7 +165,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	if worker != nil {
 		worker.Jobs = q.Client
 	}
-	sbx.Jobs = q.Client
+	sk.Jobs = q.Client
 	fl.Jobs = q.Client
 
 	fs.Start(ctx, hub)
@@ -176,7 +173,6 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		return nil
 	}
 	if cfg.Gateway {
-		setup.Finish(ctx, ts)
 		cs.SyncPacks(ctx)
 		// 接入或修改飞书配置时会同步创建对应的工具包；OnChange 会在每个进程触发，但工具包仅由 gateway 同步。
 		fs.OnChange(func() { cs.SyncPacks(context.WithoutCancel(ctx)) })
@@ -191,8 +187,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		if err := q.Client.Start(context.WithoutCancel(ctx)); err != nil {
 			return err
 		}
-		// 为尚无画像的技能补齐画像任务（例如在任务化之前已安装，或此前生成任务已放弃重试的技能）。
-		if _, err := q.Client.Insert(ctx, sandbox.ProfileBackfillArgs{}, nil); err != nil {
+		// 给还没有名片的技能重新投递任务：安装时可能还没有默认模型，或者任务已放弃重试。
+		if _, err := q.Client.Insert(ctx, skills.ProfileBackfillArgs{}, nil); err != nil {
 			slog.Warn("queue skill profiles", "err", err)
 		}
 		slog.Info("worker started", "concurrency", cfg.WorkerConcurrency)
@@ -232,9 +228,10 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	(&models.Handlers{Models: ms, Sessions: sessions}).Register(mux)
 	(&atlas.Handlers{Atlas: atlas.New(pool, cs), Sessions: sessions, Hub: hub}).Register(mux)
 	(&connectors.Handlers{Connectors: cs, Sessions: sessions, Feishu: fs}).Register(mux)
-	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions, Access: acc}).Register(mux)
+	(&sandbox.Handlers{Sandbox: sbx, Sessions: sessions}).Register(mux)
+	(&skills.Handlers{Skills: sk, Sessions: sessions}).Register(mux)
 	(&files.Handlers{Files: fl, Sessions: sessions, Access: acc, Feishu: fs, Auth: userAuth}).Register(mux)
-	(&integrations.Handlers{Integrations: integrations.New(pool, fs, box, hub, cfg), Sessions: sessions}).Register(mux)
+	(&integrations.Handlers{Integrations: integrations.New(pool, fs, box, hub, cfg.PublicURL), Sessions: sessions}).Register(mux)
 	(&persona.Handlers{Sessions: sessions}).Register(mux)
 	mux.Handle("/api/", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		return &httpx.Error{Status: http.StatusNotFound, Message: "Cannot " + r.Method + " " + r.URL.Path}

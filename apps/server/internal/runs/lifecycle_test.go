@@ -15,7 +15,6 @@ import (
 	"orvia/internal/feishu"
 	"orvia/internal/files"
 	"orvia/internal/models"
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
@@ -32,7 +31,7 @@ func queuedRun(t *testing.T) (*Worker, *run) {
 	ag := scalar(t, pool, `insert into agents(name,system_prompt,persona,tools) values ('a','p','{}','["current_time"]') returning id`)
 	conv := scalar(t, pool, `insert into conversations(agent_id,kind) values ($1,'web') returning id`, ag)
 	box := crypto.New("test")
-	fs := feishu.NewService(pool, box, &config.Config{})
+	fs := feishu.NewService(pool, box)
 	jobs, err := queue.New(pool, queue.Options{})
 	if err != nil {
 		t.Fatal(err)

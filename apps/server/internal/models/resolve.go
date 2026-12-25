@@ -4,15 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"orvia/internal/agent"
 	"orvia/internal/platform/apperr"
-	"orvia/internal/platform/config"
-	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
-	"orvia/internal/platform/db/query"
 )
 
 // UnavailableError 表示配置导致模型不能用（没有默认模型、模型或服务已停用）。Msg 可以直接给员工看。
@@ -129,77 +125,6 @@ func (s *Service) Test(ctx context.Context, in TestInput) (*TestResult, error) {
 		res.Message = msg.ErrorMessage
 	}
 	return res, nil
-}
-
-// ImportEnv 在首次启动时把 LLM_* 导入为第一个模型服务和默认模型。之后以后台为准，环境变量不再读取。
-func ImportEnv(ctx context.Context, q *query.Queries, box *crypto.Box, llm config.LLM) error {
-	if llm.APIKey == "" || llm.Model == "" {
-		return nil
-	}
-	has, err := q.HasModelServices(ctx)
-	if err != nil || has {
-		return err
-	}
-	api := envProtocol(llm.API, llm.Provider)
-	preset := presetOf(llm.Provider)
-	if preset == nil {
-		preset = presetOf(ProviderCustom)
-	}
-	base := llm.BaseURL
-	if base == "" {
-		base = preset.BaseURL
-	}
-	if base, err = cleanURL(base); err != nil {
-		slog.Warn("LLM_* not imported: set LLM_BASE_URL", "provider", llm.Provider, "err", err)
-		return nil
-	}
-	sealed := box.Encrypt(llm.APIKey)
-	sid, err := q.CreateModelService(ctx, query.CreateModelServiceParams{
-		Name: preset.Name, Provider: preset.Provider,
-		Api: string(api), BaseUrl: base, Credential: &sealed,
-	})
-	if err != nil {
-		return err
-	}
-	p := query.CreateModelParams{
-		ServiceID: sid, Name: llm.Model, Model: llm.Model, Vision: llm.Vision,
-		ContextWindow: int32Of(llm.ContextWindow), CompactLimit: int32Of(llm.CompactLimit), MaxOutput: int32Of(llm.MaxTokens),
-	}
-	if known := preset.model(llm.Model); known != nil {
-		p.Name = known.Name
-		if p.ContextWindow == nil {
-			p.ContextWindow = int32Of(known.ContextWindow)
-		}
-		if known.Price != nil {
-			p.Price = priceJSON(known.Price)
-		}
-	}
-	id, err := q.CreateModel(ctx, p)
-	if err != nil {
-		return err
-	}
-	_, err = q.SetDefaultModel(ctx, id)
-	if err == nil {
-		slog.Info("imported LLM_* as the default model", "model", llm.Model)
-	}
-	return err
-}
-
-// envProtocol 沿用环境变量的写法：LLM_API 为空时按服务商推断。
-func envProtocol(api, provider string) Protocol {
-	switch api {
-	case "anthropic", "google", "openai":
-		return Protocol(api)
-	case "gemini":
-		return ProtocolGoogle
-	}
-	if p := presetOf(provider); p != nil && p.API != "" {
-		return p.API
-	}
-	if provider == "gemini" {
-		return ProtocolGoogle
-	}
-	return ProtocolOpenAI
 }
 
 func (s *Service) open(sealed *string) (string, error) {

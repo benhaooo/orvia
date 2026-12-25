@@ -15,7 +15,7 @@ import {
 import { ChevronDown, Doc, FileAny, Folder } from "@/ui/icons";
 
 import { useSkillFile } from "../api";
-import type { SkillDetail } from "../sandbox/types";
+import type { SkillDetail } from "./types";
 
 const size = (n: number) =>
   n < 1024

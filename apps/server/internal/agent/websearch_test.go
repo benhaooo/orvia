@@ -29,7 +29,7 @@ func TestAnthropicWebSearch(t *testing.T) {
 	}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "deepseek", Model: "deepseek-flash", BaseURL: srv.URL, APIKey: "key"})
+	m, _ := NewModel(ModelConfig{API: APIAnthropic, Provider: "deepseek", Model: "deepseek-flash", BaseURL: srv.URL, APIKey: "key"})
 	var calls []string
 	rec := &recorder{}
 	opts := rec.opts(m, echoTool(&calls))
@@ -102,12 +102,12 @@ func TestWebSearchFields(t *testing.T) {
 		check func(req map[string]any) bool
 	}{
 		{
-			ModelConfig{API: "openai", Provider: "openai", Model: "gpt-x"},
+			ModelConfig{API: APIOpenAI, Provider: "openai", Model: "gpt-x"},
 			sse(`{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`, `[DONE]`),
 			func(req map[string]any) bool { _, ok := req["web_search_options"].(map[string]any); return ok },
 		},
 		{
-			ModelConfig{Provider: "google", Model: "gemini-x"},
+			ModelConfig{API: APIGoogle, Provider: "google", Model: "gemini-x"},
 			sse(`{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`),
 			func(req map[string]any) bool {
 				tools, _ := req["tools"].([]any)

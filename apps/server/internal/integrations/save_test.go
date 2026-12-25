@@ -3,7 +3,6 @@ package integrations
 import (
 	"testing"
 
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/db/query"
@@ -16,7 +15,7 @@ func TestSaveNeedsAnAgent(t *testing.T) {
 	if _, err := pool.Exec(ctx, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}')`); err != nil {
 		t.Fatal(err)
 	}
-	s := New(pool, nil, crypto.New("test"), nil, &config.Config{})
+	s := New(pool, nil, crypto.New("test"), nil, "")
 	for _, id := range []string{"", "not-a-uuid", "00000000-0000-0000-0000-000000000001"} {
 		if _, err := s.Save(ctx, ConfigInput{AppID: "cli_test", AppSecret: "secret", AgentID: id}); err == nil {
 			t.Errorf("saved Feishu with agent %q", id)

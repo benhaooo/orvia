@@ -6,11 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"orvia/internal/platform/config"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/dbtest"
-	"orvia/internal/platform/db/query"
 )
 
 func TestCleanURL(t *testing.T) {
@@ -39,23 +37,6 @@ func TestModelInputLimits(t *testing.T) {
 	in := ModelInput{Model: " deepseek-v4-pro "}
 	if _, err := in.clean(); err != nil || in.Name != "deepseek-v4-pro" {
 		t.Errorf("name defaults to the model: %+v %v", in, err)
-	}
-}
-
-func TestEnvProtocol(t *testing.T) {
-	cases := map[[2]string]Protocol{
-		{"", "deepseek"}:       ProtocolAnthropic,
-		{"openai", "deepseek"}: ProtocolOpenAI,
-		{"", "qwen"}:           ProtocolOpenAI,
-		{"", "anthropic"}:      ProtocolAnthropic,
-		{"", "gemini"}:         ProtocolGoogle,
-		{"gemini", ""}:         ProtocolGoogle,
-		{"openai", "x"}:        ProtocolOpenAI,
-	}
-	for in, want := range cases {
-		if got := envProtocol(in[0], in[1]); got != want {
-			t.Errorf("%v: %s, want %s", in, got, want)
-		}
 	}
 }
 
@@ -189,27 +170,5 @@ func TestNoModelsNoDefault(t *testing.T) {
 		t.Fatal("a deployment without models has a default")
 	} else if _, ok := IsUnavailable(err); !ok {
 		t.Errorf("want Unavailable, got %v", err)
-	}
-}
-
-func TestImportEnvOnce(t *testing.T) {
-	s, pool := testService(t)
-	ctx := context.Background()
-	q := query.New(pool)
-	llm := config.LLM{Provider: "deepseek", Model: "deepseek-v4-pro", APIKey: "env-key"}
-
-	if err := ImportEnv(ctx, q, s.box, llm); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := s.Resolve(ctx, nil)
-	if err != nil || cfg.APIKey != "env-key" || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.API != "anthropic" || cfg.ContextWindow != 1_048_576 || cfg.Price.Output == 0 {
-		t.Fatalf("imported: %+v %v", cfg, err)
-	}
-	llm.APIKey = "changed"
-	if err := ImportEnv(ctx, q, s.box, llm); err != nil {
-		t.Fatal(err)
-	}
-	if cfg, _ := s.Resolve(ctx, nil); cfg.APIKey != "env-key" {
-		t.Fatal("env imported twice")
 	}
 }

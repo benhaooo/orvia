@@ -47,7 +47,7 @@ type Enqueuer interface {
 	EnqueueTitle(ctx context.Context, tx pgx.Tx, conversationID, draft string) error
 }
 
-// Background 队列承载无需实时等待的后台慢任务（如生成技能画像），单并发执行，避免挤占对话回复资源。
+// Background 队列承载无需实时等待的后台慢任务（如写技能名片），单并发执行，避免挤占对话回复资源。
 const Background = "background"
 
 // Preview 队列用于生成文件预览（Office 转 PDF、表格解析），每个 worker 单并发串行处理，优先响应用户打开的文件。

@@ -167,7 +167,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Task, error) {
 		}
 		row, err := q.CreateTask(ctx, query.CreateTaskParams{
 			UserID: in.UserID, AgentID: in.AgentID, Name: in.Name,
-			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone, Target: target, ConversationID: &conv.ID, NextRunAt: &nextRun,
+			Prompt: in.Prompt, Cron: in.Cron, Timezone: DefaultTimezone, Target: target, ConversationID: &conv.ID, NextRunAt: nextRun,
 		})
 		t = taskOf(row)
 		return err
@@ -222,7 +222,7 @@ func (s *Service) ByID(ctx context.Context, id string) (*Task, error) {
 // 暂停或恢复定时任务；恢复时从当前时间重新计算下次执行时间，不补跑停用期间错过的次数。
 func (s *Service) SetEnabled(ctx context.Context, t *Task, enabled bool) error {
 	n := next(t.Cron, t.Timezone, time.Now())
-	return s.q.SetTaskEnabled(ctx, query.SetTaskEnabledParams{ID: t.ID, Enabled: enabled, NextRunAt: &n})
+	return s.q.SetTaskEnabled(ctx, query.SetTaskEnabledParams{ID: t.ID, Enabled: enabled, NextRunAt: n})
 }
 
 // 软删除任务以隐藏展示，保留历史记录用于审计。
@@ -285,7 +285,7 @@ func (s *Service) Tick(ctx context.Context) error {
 			started = true
 			t := taskOf(row)
 			n := next(t.Cron, t.Timezone, time.Now())
-			if err := q.SetTaskNextRun(ctx, query.SetTaskNextRunParams{ID: t.ID, NextRunAt: &n}); err != nil {
+			if err := q.SetTaskNextRun(ctx, query.SetTaskNextRunParams{ID: t.ID, NextRunAt: n}); err != nil {
 				return err
 			}
 			runID, err := s.startRun(ctx, tx, t)
@@ -298,22 +298,6 @@ func (s *Service) Tick(ctx context.Context) error {
 			return err
 		}
 	}
-}
-
-// 为 next_run_at 字段引入前创建的存量任务补全下次执行时间。
-func (s *Service) Backfill(ctx context.Context) error {
-	rows, err := s.q.TasksWithoutNextRun(ctx)
-	if err != nil {
-		return err
-	}
-	for _, r := range rows {
-		if n := next(r.Cron, r.Timezone, time.Now()); !n.IsZero() {
-			if err := s.q.SetTaskNextRun(ctx, query.SetTaskNextRunParams{ID: r.ID, NextRunAt: &n}); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 type View struct {

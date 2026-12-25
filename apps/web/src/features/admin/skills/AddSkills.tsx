@@ -16,8 +16,8 @@ import {
 import { Upload } from "@/ui/icons";
 
 import { useInstallSkills, usePreviewSkills, useRecommendedSkills, useUploadSkills } from "../api";
-import type { FoundSkill, RecommendedSkill, Skill } from "../sandbox/types";
 import { SkillIcon } from "./look";
+import type { FoundSkill, RecommendedSkill, Skill } from "./types";
 
 /** 允许自由使用与分发的开源许可证白名单；不在此列的许可证会标记警告，提醒管理员自行核查。 */
 const OPEN = /^(mit|apache|bsd|isc|mpl|cc0|cc-by|unlicense)/i;

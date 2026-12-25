@@ -126,7 +126,7 @@ func TestOpenAILoop(t *testing.T) {
 	}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	m, err := NewModel(ModelConfig{API: "openai", Provider: "deepseek", Model: "deepseek-flash", BaseURL: srv.URL, APIKey: "key", Price: Price{Input: 0.14, Output: 0.28, CacheRead: 0.0028}})
+	m, err := NewModel(ModelConfig{API: APIOpenAI, Provider: "deepseek", Model: "deepseek-flash", BaseURL: srv.URL, APIKey: "key", Price: Price{Input: 0.14, Output: 0.28, CacheRead: 0.0028}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestAnthropicLoop(t *testing.T) {
 	}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "anthropic", Model: "claude-x", BaseURL: srv.URL, APIKey: "key"})
+	m, _ := NewModel(ModelConfig{API: APIAnthropic, Provider: "anthropic", Model: "claude-x", BaseURL: srv.URL, APIKey: "key"})
 	var calls []string
 	rec := &recorder{}
 	res := Run(context.Background(), rec.opts(m, echoTool(&calls)))
@@ -234,7 +234,7 @@ func TestGoogleLoop(t *testing.T) {
 	}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "google", Model: "gemini-x", BaseURL: srv.URL, APIKey: "key"})
+	m, _ := NewModel(ModelConfig{API: APIGoogle, Provider: "google", Model: "gemini-x", BaseURL: srv.URL, APIKey: "key"})
 	var calls []string
 	rec := &recorder{}
 	res := Run(context.Background(), rec.opts(m, echoTool(&calls)))
@@ -260,7 +260,7 @@ func TestProviderError(t *testing.T) {
 		_, _ = io.WriteString(w, `{"error":{"message":"bad key"}}`)
 	}))
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "openai", Model: "x", BaseURL: srv.URL, APIKey: "key"})
+	m, _ := NewModel(ModelConfig{API: APIOpenAI, Provider: "openai", Model: "x", BaseURL: srv.URL, APIKey: "key"})
 	rec := &recorder{}
 	res := Run(context.Background(), rec.opts(m))
 	if !strings.Contains(res.Error, "bad key") || len(rec.messages) != 2 || rec.messages[1].StopReason != StopError {
@@ -276,7 +276,7 @@ func TestAbort(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer srv.Close()
-	m, _ := NewModel(ModelConfig{Provider: "openai", Model: "x", BaseURL: srv.URL, APIKey: "key"})
+	m, _ := NewModel(ModelConfig{API: APIOpenAI, Provider: "openai", Model: "x", BaseURL: srv.URL, APIKey: "key"})
 	ctx, cancel := context.WithCancel(context.Background())
 	rec := &recorder{}
 	opts := rec.opts(m)
@@ -325,7 +325,7 @@ func TestPrepareHistory(t *testing.T) {
 func TestReadsStoredMessages(t *testing.T) {
 	raw := []string{
 		`{"role":"user","content":[{"type":"text","text":"你好"}],"timestamp":1}`,
-		`{"role":"assistant","content":[{"type":"thinking","thinking":"t"},{"type":"text","text":"hi"},{"type":"toolCall","id":"c1","name":"read_doc","arguments":{"url":"x"}}],"api":"openai-completions","provider":"deepseek","model":"deepseek-v4-flash","usage":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"totalTokens":3,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse","timestamp":2}`,
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"t"},{"type":"text","text":"hi"},{"type":"toolCall","id":"c1","name":"read_doc","arguments":{"url":"x"}}],"api":"openai","provider":"deepseek","model":"deepseek-v4-flash","usage":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"totalTokens":3,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse","timestamp":2}`,
 		`{"role":"toolResult","toolCallId":"c1","toolName":"read_doc","content":[{"type":"text","text":"doc"}],"details":{"chars":3},"isError":false,"timestamp":3}`,
 	}
 	var msgs []Message
@@ -342,5 +342,24 @@ func TestReadsStoredMessages(t *testing.T) {
 	conv := (&openaiModel{deepseek: true}).convert(Request{Messages: msgs})
 	if len(conv) != 3 || conv[1]["reasoning_content"] != "t" {
 		t.Fatalf("converted = %v", conv)
+	}
+}
+
+func TestNewModelNeedsProtocolAndAddress(t *testing.T) {
+	ok := ModelConfig{API: APIOpenAI, Provider: "custom", Model: "m", BaseURL: "https://api.example.com/v1"}
+	if _, err := NewModel(ok); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*ModelConfig){
+		"no protocol":      func(c *ModelConfig) { c.API = "" },
+		"unknown protocol": func(c *ModelConfig) { c.API = "gemini" },
+		"no address":       func(c *ModelConfig) { c.BaseURL = "" },
+		"no model":         func(c *ModelConfig) { c.Model = "" },
+	} {
+		cfg := ok
+		change(&cfg)
+		if _, err := NewModel(cfg); err == nil {
+			t.Errorf("%s: accepted %+v", name, cfg)
+		}
 	}
 }

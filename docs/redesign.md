@@ -1,0 +1,193 @@
+# 发版前的设计改造
+
+正式版之前的一次集中改造。每一步一个 PR，按顺序做，前一步合并后才开始下一步。全部完成后删除本文件，内容已经写进各自负责的文档。
+
+目标：代码变少、变直白，以后加功能不用绕。不为「看起来高级」加抽象。
+
+## 每一步都遵守
+
+- 遵守 [AGENTS.md](../AGENTS.md) 和 [writing.md](writing.md)。本文与 AGENTS.md 冲突时，以 AGENTS.md 为准，并在「进度」里记下来。
+- **改表直接改 `00001_init.sql`**，不加新迁移，不写回填。第 1 步把 `00002` 并进 `00001`。
+- 改表时另写一份升级脚本给测试服务器用，放在仓库外，不提交。脚本保留成员、智能体、模型、连接器和授权令牌，可以清空会话历史。
+- 删掉不再使用的代码、查询、字段、测试和文档，不留兼容分支。
+- 同一个 PR 里更新 `docs/database.html`、`docs/development.md`、`docs/project-map.html`、术语表，以及读 Orvia 数据库的 `testenv/seed/orvia_client.py` 和 `testenv/eval/`。
+- 每一步补回归测试。涉及登录、停用、合并成员的，补负例测试。
+- 员工看到的行为，除了本文写明要变的，都保持不变。
+- 做完后在「进度」里写：完成了什么、和本文有什么出入、后面的步骤要注意什么。
+
+## 第 1 步：清理
+
+- **技能独立成包** `internal/skills`：安装、更新、名片、推荐清单、详情、后台接口和后台任务从 `sandbox` 移过去。`sandbox` 只保留「把技能写进沙箱」，向 `skills` 要「这个智能体能用的技能」。前端的技能类型从 `admin/sandbox/types.ts` 移到 `admin/skills/`。
+- **删掉从环境变量导入配置**：`LLM_*`、`SANDBOX_*`、`FEISHU_*`，以及 `models.ImportEnv`、`sandbox.ImportEnv`、`importFeishuApp`、`envProtocol`、飞书密钥的环境变量兜底、`config.Edition()`、命令 `orvia ask`。`agent.NewModel` 要求协议和地址都已填好，不再推断。`sandbox_settings` 的那一行由初始化写入，默认模板名仍是 `orvia-sandbox`。README 的快速开始改为：启动后用安装口令建管理员，在后台添加模型。
+- **删掉 `tasks.Backfill`** 和对应查询，`next_run_at` 改为 `not null`。
+- `00002` 并进 `00001`。
+
+## 第 2 步：只有一个的东西按一个写
+
+表：
+
+| 现在 | 改为 |
+| --- | --- |
+| `channels` | `feishu_app`：单行表。`app_id`、`secret`（必填）、`edition`、`agent_id`、`enabled` |
+| `integration_status` | `feishu_connection`：单行表。保留 `app_id`，换应用时清掉旧的 `last_event_at` |
+| `external_identities`（飞书） | `feishu_accounts`：`user_id` 主键、`app_id`、`open_id`、`union_id`，`(app_id, open_id)` 唯一 |
+| `external_identities`（OIDC） | `oidc_accounts`：`user_id` 主键、`issuer`、`subject`，`(issuer, subject)` 唯一 |
+| `user_tokens` | `feishu_tokens`：`user_id` 主键，不再有 `provider`、`app_id` |
+| `identity_providers` | `oidc_provider`：单行表 |
+| `conversations.channel_id` | 删除。`external_id` 唯一 |
+
+规则：
+
+- 换飞书应用时，同一事务清空 `feishu_tokens`。
+- 收到新应用下的陌生 `open_id` 时，先按 `union_id` 找原来的成员，找到就更新那一行；找不到再按现在的规则处理。
+- 改了身份源的 `issuer` 后，旧的 `oidc_accounts` 自然失效，因为匹配时带上 `issuer`。
+- 按已验证邮箱匹配到成员、但他已有同一 `issuer` 下的另一个 `subject` 时，更新为新的 `subject`。
+
+代码：
+
+- `feishu.Service` 的方法不再接收应用 ID，直接用当前应用。应用 ID 只在四个入口核对：收到事件、卡片回调、OAuth 的 `state`、交付任务的参数。核对不上时按「应用已更换」处理。
+- 长连接只有一个，缓存不再按应用分组，换应用时清空。
+- OIDC 的路由去掉身份源 ID。`GET /api/auth/methods` 的结构不变。
+
+## 第 3 步：时间线只算一遍
+
+现在历史由服务端投影，实时事件由浏览器再推导一遍。改为：**服务端决定每一项长什么样、排在哪，浏览器只负责放进去。**
+
+新包 `internal/timeline`（由 `events` 改名并接收 `conversations` 里的条目类型）是唯一定义处：条目类型、构造函数、键、推送。
+
+条目：`user`、`assistant`、`tool`、`confirm`、`files`、`notice`。历史和实时用同一套构造函数，键也相同：
+
+| 条目 | 键 |
+| --- | --- |
+| `user` | `user-<消息 ID>`（第 4 步之前用 run ID） |
+| `assistant` | `text-<run>-<seq>-<n>`，`n` 是同一条模型消息里它前面有几次服务端工具调用 |
+| `tool` | `tool-<run>-<调用 ID>` |
+| `confirm` | `confirm-<ID>` |
+| `files`、`notice` | `files-<run>`、`notice-<run>` |
+
+实时推送只有五种：
+
+| 类型 | 含义 |
+| --- | --- |
+| `put` | 放入一项。已有同键的项就原地替换；带 `move` 时移到末尾 |
+| `text` | 给某个键的文字追加一段；没有这一项就新建 |
+| `run` | run 的状态：发起人、开始时间、结束时间 |
+| `outputs` | 正在制作的成品 |
+| `title` | 会话标题 |
+
+规则：
+
+- **数据库里已有的项以数据库为准。** 生成快照时，实时缓冲只用来补数据库里还没有的键。
+- `assistant` 和 `tool` 带 `done`。已完成的项忽略后到的追加和未完成的替换。
+- 「工具中断」由浏览器判断：工具没有完成，而它的 run 已经结束。服务端不再另外改写。
+- 消息在等待时，`user` 条目带 `waiting`，浏览器把它排在最后。被处理时，服务端推送一次带 `move` 的 `put`。
+- 停止改为 `POST /api/conversations/{id}/stop`：取消当前成员在这个会话里等待的消息，并停止正在处理他消息的 run。浏览器不再自己算要停哪些 run。
+
+## 第 4 步：员工消息单独一张表
+
+新表 `user_messages`，术语「员工消息」。`messages` 仍是发给模型的对话记录。
+
+| 字段 | 含义 |
+| --- | --- |
+| `conversation_id`、`user_id` | 都必填。定时任务触发时由系统替创建人写一条 |
+| `text` | 员工写的原文。只发了附件时为空字符串 |
+| `via` | `web`、`feishu`、`schedule` |
+| `feishu_message_id` | 唯一，用来去重，也是机器人回复的对象 |
+| `attachments` | 一份列表：`{fileId, name, size, feishu: {kind, key, messageId}}`。飞书附件下载后补上 `fileId` 和 `size` |
+| `ui` | 员工在图形控件上改过的值 |
+| `status` | `pending`、`accepted`、`cancelled`、`unsupported` |
+| `run_id` | 处理它的 run，等待时为 null |
+| `after_seq` | 被接收时对话记录已写到的 `seq`，时间线按它排位置 |
+
+`runs` 只记录真正的执行：
+
+- 状态只有 `running`、`succeeded`、`failed`、`aborted`。
+- 删除 `prompt`、`source`、`external_message_id`、`merged_into`、`merged_after_seq`。`user_id` 必填。
+
+执行：
+
+- 队列任务的参数是会话 ID，含义是「处理这个会话里等待的消息」。每条消息投递一个，多出来的任务发现没有消息就结束。
+- worker 拿到会话锁后，先结束异常遗留的 `running`，再取最早的等待消息，连同同一成员的其他等待消息一起接收。建 run 和接收消息在同一事务。
+- 回复途中，每步工具之后接收同一成员新发来的消息，`run_id` 直接指向当前 run。定时任务的 run 不接收。
+- run 的 ID 由 worker 先生成并登记取消函数，再提交事务，否则停止通知可能早于登记。
+- 给模型看的「（发来了文件：…）」这类说明，在拼提示时生成，不存进 `text`。
+- 看不懂的飞书消息存为 `unsupported`，只用来去重。不建 run，不进统计，网页不显示。
+
+时间线按 run 分页。没有 run 的消息（等待、已取消）按发送时间插入。已取消的消息后面显示「已停止」。
+
+## 第 5 步：定时任务不绑飞书
+
+- `conversations.kind` 保留四种取值，它就是「入口」。用带类型的常量定义一次，全景、概览和审计直接读它。删除 `runs.EntryOf` 和 SQL 里的重复判断。
+- `scheduled_tasks.target` 改为三个字段：`deliver_to`（`web`、`feishu_dm`、`feishu_group`）、`chat_id`、`chat_name`。后两个只在 `feishu_group` 时有值，用约束保证。
+- `web` 表示结果只留在任务自己的会话里，不需要关联飞书，不投递交付任务。
+- `feishu_dm` 在交付时现查创建人的 `open_id`。
+- 删除 `last_run_at`、`last_status`，从任务会话的最近一次 run 得出。`conversation_id` 改为必填且唯一。
+- `runs` 加 `delivery_error`：结果没能送到飞书的原因。定时任务列表据此显示「没送达」。
+- 工具 `create_scheduled_task` 的 `deliver_to` 增加 `web`。员工没有关联飞书时，模型用 `web`。
+- `Sink` 拆成两个：执行中的实时输出、结束时的交付。去掉只为凑接口的空方法。
+
+## 第 6 步：每个工具一份定义
+
+- `internal/tools` 里每个工具一份定义：名称、中文名、给管理员看的说明、所属分组、类别、摘要、是否只读、是否需要确认、能否用于定时任务、飞书权限、构建函数。其他地方不再有按工具名写的清单。
+- `agent.Tool` 自带中文名、类别和摘要函数。run 里显示工具用它自己的信息，不再另外查表。
+- 类别在 `tooldesc` 里增加 `run`（执行命令）、`schedule`（定时任务）、`deliver`（交付文件）。只增加，不改已有的。
+- 摘要由服务端生成。时间线的 `tool` 条目去掉 `args`，前端删掉按工具名写的图标、摘要和头像动作。
+- `agents` 增加 `computer_enabled`、`web_search`、`visuals` 三个布尔字段，它们不再出现在工具列表里。
+- `agents.tools` 改为关联表 `agent_tools(agent_id, tool, connector_id)`。删除连接器时级联删除。接口仍然收发工具名数组。
+- 临时关闭的连接器工具在保存智能体时保留，重新打开后照常可用。
+- `audit_logs` 增加 `label`、`summary`、`connector_id`。连接器统计和审计筛选用 `connector_id`，不再按名字前缀匹配。
+- 全景的资源由工具定义得出，只有「还没有的能力」是手写清单。
+- 删除时间线里 `ToolMeta` 缺失时的兜底。
+
+## 第 7 步：飞书工具不再伪装成连接器
+
+- `connectors` 只放 MCP 服务。删除 `kind`、`auth = 'platform'`、`SyncPacks`、`IsPack` 和所有相关特判。
+- 新表 `tool_settings(tool, enabled, note)`：管理员对飞书工具的设置，没有行就用默认值。`feishu_app` 加 `instructions`，null 表示用默认说明。
+- 飞书工具的开关、补充说明、权限、各智能体的启用情况，合并到「接入 → 飞书」的一个页面。「连接器」列表里仍显示飞书，点进去就是这个页面。
+- `save_to_feishu` 变成普通的飞书工具：沙箱只提供「读取一个成品」，不再认识飞书。
+- 首次接入飞书时，仍为负责回复的智能体打开只读的飞书工具。
+
+## 第 8 步：统一处理确认和授权
+
+确认：
+
+- 工具只声明「要确认什么」和「同意后做什么」，由执行循环统一询问。
+- 同一批里需要确认的调用合成一张卡片，一次同意或拒绝，共用一个 10 分钟上限。
+- `pending_actions` 改为 `confirmations`，一行是一张卡片，`items` 里是每个调用的标题、内容、执行结果。
+
+授权：
+
+- 工具返回「缺少本人授权」时，执行循环结束这次回复，不再交给模型继续。最后一段文字由系统写：需要先授权哪个系统，网页和飞书私聊附上链接，群聊说明已私聊发送卡片。
+- 定时任务遇到时，run 记为失败，创建人收到授权卡片。
+- `runs` 加 `blocked_on`。授权成功后，如果会话的最后一次 run 正是因此停下，且在 30 分钟内，系统自动补一条 `via = 'authorization'` 的员工消息，让智能体接着回答。
+- 两张令牌表保留。加锁、刷新、失败后删除、发卡片的冷却时间，合成一份代码。
+
+## 第 9 步：谁能加入只有一条规则
+
+- 「自动加入」「允许的邮箱域名」从身份源移到 `deployment`，默认允许自动加入。OIDC、飞书登录、飞书消息用同一个判断函数。
+- 设了域名限制时，飞书不能自动建成员，因为飞书不提供验证过的邮箱。
+- 不能自动建成员时，机器人回复一张卡片：已有账号的去个人页面关联飞书，没有的联系管理员。
+- OIDC 邮箱没有验证时，单独提示「邮箱还没验证」。
+- 合并成员的代码保留。加一个测试：从数据库读出所有引用 `users` 的字段，有遗漏就失败。
+
+## 第 10 步：收尾
+
+- 部署到测试服务器，跑评测并和改造前对比。
+- 核对文档，删除本文件。
+
+## 进度
+
+### 第 1 步：清理（已完成）
+
+本节列出的都已完成。和本文的出入：
+
+- **接口协议只定义一次。** `agent` 里原来另有一组协议名（例如 `anthropic-messages`），现在和 `model_services.api` 用同一组值：`openai`、`anthropic`、`google`。`messages.data` 的 `api` 也随之改变，升级脚本会改写已有的消息。
+- **`sandbox_settings` 的那一行写在 `00001_init.sql` 里**，不由启动时的初始化写入。表建好时这一行就在，测试也不用另外准备。
+- **技能包的名片生成函数改为必填**，删掉「没有配置模型」的分支。没有默认模型时，统一由 `models` 返回错误。
+
+后面的步骤要注意：
+
+- 第 2 步：`channels.secret` 在表里仍可为空，但代码只会写入有密钥的应用。`feishu_app.secret` 可以直接设为必填，并删掉接口里的 `hasSecret`。飞书版本只来自数据库，常量是 `feishu.EditionFeishu` 和 `feishu.EditionLark`。
+- 第 2 步：`feishu.NewService` 不再接收配置，`integrations.New` 只接收公网地址。
+- 第 5 步：`scheduled_tasks.next_run_at` 已是必填，测试里插入任务时要写它。
+- 第 6 步：沙箱用 `skills.Service.ForAgent` 取智能体能用的技能，参数是 `agents.skills` 的原值，`runs` 不再解析它。

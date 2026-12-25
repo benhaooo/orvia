@@ -232,19 +232,14 @@ func (q *Queries) SetSkillProfileIfEmpty(ctx context.Context, arg SetSkillProfil
 }
 
 const skillArchive = `-- name: SkillArchive :one
-select id, archive from skills where name = $1
+select archive from skills where name = $1
 `
 
-type SkillArchiveRow struct {
-	ID      string `json:"id"`
-	Archive []byte `json:"archive"`
-}
-
-func (q *Queries) SkillArchive(ctx context.Context, name string) (SkillArchiveRow, error) {
+func (q *Queries) SkillArchive(ctx context.Context, name string) ([]byte, error) {
 	row := q.db.QueryRow(ctx, skillArchive, name)
-	var i SkillArchiveRow
-	err := row.Scan(&i.ID, &i.Archive)
-	return i, err
+	var archive []byte
+	err := row.Scan(&archive)
+	return archive, err
 }
 
 const skillByName = `-- name: SkillByName :one
@@ -412,27 +407,22 @@ func (q *Queries) Skills(ctx context.Context) ([]SkillsRow, error) {
 }
 
 const skillsWithoutProfile = `-- name: SkillsWithoutProfile :many
-select name, source_url from skills where profile is null order by created_at
+select name from skills where profile is null order by created_at
 `
 
-type SkillsWithoutProfileRow struct {
-	Name      string `json:"name"`
-	SourceUrl string `json:"sourceUrl"`
-}
-
-func (q *Queries) SkillsWithoutProfile(ctx context.Context) ([]SkillsWithoutProfileRow, error) {
+func (q *Queries) SkillsWithoutProfile(ctx context.Context) ([]string, error) {
 	rows, err := q.db.Query(ctx, skillsWithoutProfile)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SkillsWithoutProfileRow{}
+	items := []string{}
 	for rows.Next() {
-		var i SkillsWithoutProfileRow
-		if err := rows.Scan(&i.Name, &i.SourceUrl); err != nil {
+		var name string
+		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

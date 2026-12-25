@@ -90,34 +90,6 @@ func (q *Queries) DeleteExpiredEphemeral(ctx context.Context) error {
 	return err
 }
 
-const initSandboxSettings = `-- name: InitSandboxSettings :exec
-insert into sandbox_settings (enabled, api_url, api_key, proxy_url, domain, template)
-values ($1, $2, $3, $4, $5, $6)
-on conflict (id) do nothing
-`
-
-type InitSandboxSettingsParams struct {
-	Enabled  bool    `json:"enabled"`
-	ApiUrl   string  `json:"apiUrl"`
-	ApiKey   *string `json:"apiKey"`
-	ProxyUrl string  `json:"proxyUrl"`
-	Domain   string  `json:"domain"`
-	Template string  `json:"template"`
-}
-
-// 首次启动时用部署环境变量建出唯一的配置行；已有配置行时不动，之后由管理后台维护。
-func (q *Queries) InitSandboxSettings(ctx context.Context, arg InitSandboxSettingsParams) error {
-	_, err := q.db.Exec(ctx, initSandboxSettings,
-		arg.Enabled,
-		arg.ApiUrl,
-		arg.ApiKey,
-		arg.ProxyUrl,
-		arg.Domain,
-		arg.Template,
-	)
-	return err
-}
-
 const killSandboxRow = `-- name: KillSandboxRow :exec
 update sandboxes set killed_at = now() where conversation_id = $1
 `

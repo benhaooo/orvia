@@ -11,9 +11,6 @@ from models m order by m.created_at;
 -- name: ModelService :one
 select * from model_services where id = $1;
 
--- name: HasModelServices :one
-select exists (select 1 from model_services)::bool;
-
 -- name: CreateModelService :one
 insert into model_services (name, provider, api, base_url, credential)
 values ($1, $2, $3, $4, sqlc.narg('credential')) returning id;
