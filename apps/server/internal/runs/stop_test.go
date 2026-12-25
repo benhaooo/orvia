@@ -105,8 +105,12 @@ func TestStopWhileStartingAndAccepting(t *testing.T) {
 	if err := w.Notify.Ready(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// 一直调用工具的模型：每一步之后都会接收新消息，不停止就一直执行到步数用完。
+	// 一直调用工具的模型：每一步之后都会接收新消息。步数要多、每步要慢一点，保证停止之前 run 不会自己执行完。
+	if _, err := w.Pool.Exec(ctx, "update agents set max_turns = 200"); err != nil {
+		t.Fatal(err)
+	}
 	model := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		time.Sleep(20 * time.Millisecond)
 		rw.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(rw, "data: "+`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"current_time","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
 	}))
