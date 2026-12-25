@@ -16,22 +16,22 @@ import (
 )
 
 type ProviderView struct {
-	Name           string   `json:"name"`
-	Issuer         string   `json:"issuer"`
-	ClientID       string   `json:"clientId"`
-	HasSecret      bool     `json:"hasSecret"`
-	Scopes         string   `json:"scopes"`
-	Enabled        bool     `json:"enabled"`
-	AutoCreate     bool     `json:"autoCreate"`
-	AllowedDomains []string `json:"allowedDomains"`
+	Name      string `json:"name"`
+	Issuer    string `json:"issuer"`
+	ClientID  string `json:"clientId"`
+	HasSecret bool   `json:"hasSecret"`
+	Scopes    string `json:"scopes"`
+	Enabled   bool   `json:"enabled"`
 }
 
 type Settings struct {
-	Company        string `json:"company"`
-	MemberPassword bool   `json:"memberPassword"`
-	AutoRedirect   bool   `json:"autoRedirect"`
-	RedirectURL    string `json:"redirectUrl"`
-	Feishu         bool   `json:"feishu"`
+	Company        string   `json:"company"`
+	MemberPassword bool     `json:"memberPassword"`
+	AutoRedirect   bool     `json:"autoRedirect"`
+	AutoJoin       bool     `json:"autoJoin"`
+	AllowedDomains []string `json:"allowedDomains"`
+	RedirectURL    string   `json:"redirectUrl"`
+	Feishu         bool     `json:"feishu"`
 	// 没有配置身份源时为 null。
 	OIDC *ProviderView `json:"oidc"`
 }
@@ -41,9 +41,13 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 	if err != nil {
 		return nil, err
 	}
+	domains := t.AllowedDomains
+	if domains == nil {
+		domains = []string{}
+	}
 	out := &Settings{
-		Company: t.Name, MemberPassword: t.MemberPasswordLogin, AutoRedirect: t.SsoAutoRedirect, RedirectURL: s.RedirectURL(),
-		Feishu: s.Feishu(),
+		Company: t.Name, MemberPassword: t.MemberPasswordLogin, AutoRedirect: t.SsoAutoRedirect,
+		AutoJoin: t.AutoJoin, AllowedDomains: domains, RedirectURL: s.RedirectURL(), Feishu: s.Feishu(),
 	}
 	p, err := s.q.OIDCProvider(ctx)
 	if db.NoRows(err) {
@@ -59,14 +63,16 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 func view(p query.OidcProvider) *ProviderView {
 	return &ProviderView{
 		Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, HasSecret: p.ClientSecret != nil,
-		Scopes: p.Scopes, Enabled: p.Enabled, AutoCreate: p.AutoCreate, AllowedDomains: p.AllowedDomains,
+		Scopes: p.Scopes, Enabled: p.Enabled,
 	}
 }
 
 type SettingsInput struct {
-	Company        string `json:"company"`
-	MemberPassword bool   `json:"memberPassword"`
-	AutoRedirect   bool   `json:"autoRedirect"`
+	Company        string   `json:"company"`
+	MemberPassword bool     `json:"memberPassword"`
+	AutoRedirect   bool     `json:"autoRedirect"`
+	AutoJoin       bool     `json:"autoJoin"`
+	AllowedDomains []string `json:"allowedDomains"`
 }
 
 func (s *Service) SaveSettings(ctx context.Context, in SettingsInput) error {
@@ -74,13 +80,35 @@ func (s *Service) SaveSettings(ctx context.Context, in SettingsInput) error {
 	if company == "" || utf8.RuneCountInString(company) > 50 {
 		return apperr.Invalidf("请填写企业名称（50 字以内）")
 	}
+	domains, err := normalizeDomains(in.AllowedDomains)
+	if err != nil {
+		return err
+	}
 	return db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := query.New(tx)
 		if err := q.SetDeploymentName(ctx, company); err != nil {
 			return err
 		}
-		return q.SetSignInSettings(ctx, query.SetSignInSettingsParams{MemberPasswordLogin: in.MemberPassword, SsoAutoRedirect: in.AutoRedirect})
+		return q.SetSignInSettings(ctx, query.SetSignInSettingsParams{
+			MemberPasswordLogin: in.MemberPassword, SsoAutoRedirect: in.AutoRedirect,
+			AutoJoin: in.AutoJoin, AllowedDomains: domains,
+		})
 	})
+}
+
+func normalizeDomains(in []string) ([]string, error) {
+	domains := []string{}
+	for _, d := range in {
+		d = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@"))
+		if d == "" || slices.Contains(domains, d) {
+			continue
+		}
+		if strings.ContainsAny(d, "@/ ") || !strings.Contains(d, ".") {
+			return nil, apperr.Invalidf("邮箱域名「%s」格式不对", d)
+		}
+		domains = append(domains, d)
+	}
+	return domains, nil
 }
 
 type ProviderInput struct {
@@ -88,16 +116,13 @@ type ProviderInput struct {
 	Issuer   string `json:"issuer"`
 	ClientID string `json:"clientId"`
 	// 传入 nil 或空字符串时保留已存储的密钥；管理后台永远不会回显密钥原文。
-	ClientSecret   *string  `json:"clientSecret"`
-	Scopes         string   `json:"scopes"`
-	Enabled        bool     `json:"enabled"`
-	AutoCreate     bool     `json:"autoCreate"`
-	AllowedDomains []string `json:"allowedDomains"`
+	ClientSecret *string `json:"clientSecret"`
+	Scopes       string  `json:"scopes"`
+	Enabled      bool    `json:"enabled"`
 }
 
 type provider struct {
 	name, issuer, clientID, scopes string
-	domains                        []string
 }
 
 func validateProvider(in ProviderInput) (*provider, error) {
@@ -120,17 +145,6 @@ func validateProvider(in ProviderInput) (*provider, error) {
 		scopes = append([]string{"openid"}, scopes...)
 	}
 	p.scopes = strings.Join(scopes, " ")
-	p.domains = []string{}
-	for _, d := range in.AllowedDomains {
-		d = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@"))
-		if d == "" || slices.Contains(p.domains, d) {
-			continue
-		}
-		if strings.ContainsAny(d, "@/ ") || !strings.Contains(d, ".") {
-			return nil, apperr.Invalidf("邮箱域名「%s」格式不对", d)
-		}
-		p.domains = append(p.domains, d)
-	}
 	return p, nil
 }
 
@@ -176,7 +190,7 @@ func (s *Service) SaveProvider(ctx context.Context, in ProviderInput) (*Provider
 	}
 	row, err := s.q.SaveOIDCProvider(ctx, query.SaveOIDCProviderParams{
 		Name: p.name, Issuer: p.issuer, ClientID: p.clientID,
-		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled, AutoCreate: in.AutoCreate, AllowedDomains: p.domains,
+		ClientSecret: s.secret(in.ClientSecret), Scopes: p.scopes, Enabled: in.Enabled,
 	})
 	if db.NoRows(err) {
 		return nil, apperr.Invalidf("改了 Issuer，需要重新填写 Client Secret")

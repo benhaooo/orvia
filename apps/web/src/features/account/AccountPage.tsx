@@ -28,7 +28,7 @@ export function AccountPage({ me }: { me: Me }) {
   async function unlinkFeishu() {
     const ok = await confirmDialog({
       title: "解除飞书关联？",
-      body: "解除后不能再用飞书技能（查飞书文档、读群聊、发消息）。之后在飞书里找机器人，会被当成另一个新成员，需要再到这里关联回来。",
+      body: "解除后不能再用飞书技能（查飞书文档、读群聊、发消息）。之后要继续在飞书里找机器人，需要再到这里关联回来。",
       confirmLabel: "解除关联",
       danger: true,
     });

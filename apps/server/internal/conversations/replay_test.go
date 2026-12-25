@@ -84,7 +84,7 @@ func newCompany(t *testing.T, model *fakeModel, onOrder func()) *company {
 	w.Listen()
 	return &company{
 		timelineFixture: f, worker: w, me: &auth.User{ID: f.user, Name: "小王"},
-		enqueue: runs.NewEnqueuer(f.pool, jobs, hub, fs, access.New(f.pool, fs)),
+		enqueue: runs.NewEnqueuer(f.pool, jobs, hub, fs, access.New(f.pool, fs), ""),
 	}
 }
 

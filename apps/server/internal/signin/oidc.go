@@ -242,48 +242,51 @@ func Exchange(ctx context.Context, op *oidcProvider, cfg *oauth2.Config, code, v
 	return &c, nil
 }
 
-// memberFor 按以下优先级定位登录成员：先按 issuer 和 subject 匹配已关联的账号，其次按已验证邮箱匹配并自动关联，最后在允许自动建号时创建新成员。
+// memberFor 按以下优先级定位登录成员：先按 issuer 和 subject 匹配已关联的账号，其次按已验证邮箱匹配并自动关联，最后按企业加入规则决定能否新建成员。
 // 绝不基于未验证邮箱关联已有账号，防止用户在身份源侧任意修改邮箱后接管他人账号。
 func (s *Service) memberFor(ctx context.Context, p query.OidcProvider, c *Claims) (*Account, error) {
 	disabled := apperr.Invalidf("你的账号已被停用，请联系管理员。")
+	email, unverified := "", false
+	if c.EmailVerified {
+		email, _ = NormalizeEmail(c.Email)
+	} else if strings.TrimSpace(c.Email) != "" {
+		unverified = true
+	}
 	for attempt := 0; ; attempt++ {
-		found, err := s.q.OIDCMember(ctx, query.OIDCMemberParams{Issuer: p.Issuer, Subject: c.Subject})
-		if err == nil {
-			if found.Status != "active" {
-				return nil, disabled
-			}
-			s.refreshProfile(ctx, found.UserID, c)
-			return &Account{UserID: found.UserID}, nil
-		}
-		if !db.NoRows(err) {
-			return nil, err
-		}
-
-		email := ""
-		if c.EmailVerified {
-			email, _ = NormalizeEmail(c.Email)
-		}
-		userID := ""
-		if email != "" {
-			u, err := s.q.UserByEmail(ctx, email)
-			switch {
-			case err == nil && u.Status != "active":
-				return nil, disabled
-			case err == nil:
-				userID = u.ID
-			case !db.NoRows(err):
-				return nil, err
-			}
-		}
-		if userID == "" {
-			if err := mayCreate(p, email); err != nil {
-				return nil, err
-			}
-		}
-		err = db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
+		var userID string
+		err := db.Tx(ctx, s.pool, func(tx pgx.Tx) error {
 			q := query.New(tx)
+			found, err := q.OIDCMember(ctx, query.OIDCMemberParams{Issuer: p.Issuer, Subject: c.Subject})
+			if err == nil {
+				if found.Status != "active" {
+					return disabled
+				}
+				userID = found.UserID
+				return nil
+			}
+			if !db.NoRows(err) {
+				return err
+			}
+
+			if email != "" {
+				u, err := q.UserByEmail(ctx, email)
+				switch {
+				case err == nil && u.Status != "active":
+					return disabled
+				case err == nil:
+					userID = u.ID
+				case !db.NoRows(err):
+					return err
+				}
+			}
 			if userID == "" {
-				var err error
+				d, err := q.Deployment(ctx)
+				if err != nil {
+					return err
+				}
+				if ok, reason := CanJoin(d, email, unverified); !ok {
+					return apperr.Invalidf("%s", reason)
+				}
 				if userID, err = q.CreateAccount(ctx, query.CreateAccountParams{Name: displayName(c), Role: "member", Email: db.NilIfEmpty(email)}); err != nil {
 					return err
 				}
@@ -300,22 +303,6 @@ func (s *Service) memberFor(ctx context.Context, p query.OidcProvider, c *Claims
 		s.refreshProfile(ctx, userID, c)
 		return &Account{UserID: userID}, nil
 	}
-}
-
-func mayCreate(p query.OidcProvider, email string) error {
-	if !p.AutoCreate {
-		return apperr.Invalidf("你还不是这个企业的成员，请联系管理员开通。")
-	}
-	if len(p.AllowedDomains) == 0 {
-		return nil
-	}
-	_, domain, _ := strings.Cut(email, "@")
-	for _, d := range p.AllowedDomains {
-		if domain != "" && domain == d {
-			return nil
-		}
-	}
-	return apperr.Invalidf("只有指定邮箱域名的账号可以加入，请联系管理员。")
 }
 
 func displayName(c *Claims) string {

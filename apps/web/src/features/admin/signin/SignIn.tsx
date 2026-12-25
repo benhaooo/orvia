@@ -2,13 +2,13 @@ import { useState, type ReactNode } from "react";
 
 import { linkClick } from "@/app/router";
 import { FEISHU_BLUE, FeishuGlyph } from "@/features/auth";
-import { Button, Card, Input, Loading, Switch, cx, toast } from "@/ui";
+import { Button, Card, Field, Input, Loading, Switch, cx, toast } from "@/ui";
 import { Building, Chevron, Lock } from "@/ui/icons";
 
 import { useSaveProvider, useSaveSignInSettings, useSignInSettings } from "../api";
 import { Page } from "../Page";
 import { OIDCSheet } from "./OIDCSheet";
-import type { Provider, SignInSettings } from "./types";
+import type { Provider, SignInSettings, SignInSettingsInput } from "./types";
 
 /** 按实际登录页的展示顺序排列，每行对应一种登录方式。 */
 export function SignIn() {
@@ -33,15 +33,14 @@ function Body({ data }: { data: SignInSettings }) {
   const { oidc } = data;
   const sso = (oidc?.enabled ? 1 : 0) + (data.feishu ? 1 : 0);
 
-  function update(
-    patch: Partial<Pick<SignInSettings, "company" | "memberPassword" | "autoRedirect">>,
-    done?: string,
-  ) {
+  function update(patch: Partial<SignInSettingsInput>, done?: string) {
     settings.mutate(
       {
         company: data.company,
         memberPassword: data.memberPassword,
         autoRedirect: data.autoRedirect,
+        autoJoin: data.autoJoin,
+        allowedDomains: data.allowedDomains,
         ...patch,
       },
       { onSuccess: () => done && toast(done), onError: (e) => toast(e.message, "error") },
@@ -49,9 +48,9 @@ function Body({ data }: { data: SignInSettings }) {
   }
 
   function setOIDCEnabled(p: Provider, enabled: boolean) {
-    const { name, issuer, clientId, scopes, autoCreate, allowedDomains } = p;
+    const { name, issuer, clientId, scopes } = p;
     saveProvider.mutate(
-      { name, issuer, clientId, scopes, autoCreate, allowedDomains, enabled },
+      { name, issuer, clientId, scopes, enabled },
       { onError: (e) => toast(e.message, "error") },
     );
   }
@@ -152,6 +151,14 @@ function Body({ data }: { data: SignInSettings }) {
         </Row>
       </Card>
 
+      <Joining
+        autoJoin={data.autoJoin}
+        allowedDomains={data.allowedDomains}
+        saving={settings.isPending}
+        onToggle={(autoJoin) => update({ autoJoin })}
+        onSaveDomains={(allowedDomains) => update({ allowedDomains }, "已保存")}
+      />
+
       <Card>
         <Row
           title="直接跳转到单点登录"
@@ -192,6 +199,87 @@ function Body({ data }: { data: SignInSettings }) {
         open={sheet}
         onOpenChange={setSheet}
       />
+    </div>
+  );
+}
+
+function Joining({
+  autoJoin,
+  allowedDomains,
+  saving,
+  onToggle,
+  onSaveDomains,
+}: {
+  autoJoin: boolean;
+  allowedDomains: string[];
+  saving: boolean;
+  onToggle: (v: boolean) => void;
+  onSaveDomains: (domains: string[]) => void;
+}) {
+  return (
+    <section>
+      <h2 className="text-[14.5px] font-semibold">谁可以加入</h2>
+      <p className="mt-1 text-[13px] text-muted">
+        单点登录、飞书网页登录、给飞书机器人发消息都按这条规则；已有成员不受影响。
+      </p>
+      <Card className="mt-2.5 divide-y divide-line">
+        <Row
+          title="自动加入"
+          status="关闭后，只有成员列表里已有的人能登录或找机器人。单点登录按邮箱认出已有成员时，只认身份源验证过的邮箱。"
+        >
+          <Switch label="自动加入" checked={autoJoin} disabled={saving} onChange={onToggle} />
+        </Row>
+        {autoJoin && (
+          <AllowedDomains
+            key={allowedDomains.join(",")}
+            value={allowedDomains}
+            saving={saving}
+            onSave={onSaveDomains}
+          />
+        )}
+      </Card>
+    </section>
+  );
+}
+
+function AllowedDomains({
+  value,
+  saving,
+  onSave,
+}: {
+  value: string[];
+  saving: boolean;
+  onSave: (domains: string[]) => void;
+}) {
+  const [draft, setDraft] = useState(value.join(", "));
+  const parsed = draft.split(/[\s,，;；]+/).filter(Boolean);
+  const changed = parsed.join(",") !== value.join(",");
+  return (
+    <div className="px-5 py-4">
+      <Field label="允许的邮箱域名" hint="多个用逗号分隔，留空表示不限制">
+        <div className="flex items-center gap-2">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="example.com"
+            className="font-mono"
+            spellCheck={false}
+          />
+          <Button
+            size="sm"
+            disabled={!changed}
+            loading={saving && changed}
+            onClick={() => onSave(parsed)}
+          >
+            保存
+          </Button>
+        </div>
+      </Field>
+      {parsed.length > 0 && (
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-muted">
+          飞书不提供验证过的邮箱，设了域名后飞书不能自动建成员。已有账号的员工需先登录网页，在个人页面关联飞书后才能用飞书登录或找机器人。
+        </p>
+      )}
     </div>
   );
 }

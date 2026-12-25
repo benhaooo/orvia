@@ -27,7 +27,7 @@ func TestSourcesSurviveEmptyLiveBuffer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := runs.NewEnqueuer(f.pool, jobs, notify.New(f.pool), nil, access.New(f.pool, nil))
+	e := runs.NewEnqueuer(f.pool, jobs, notify.New(f.pool), nil, access.New(f.pool, nil), "")
 	f.exec("update conversations set kind='web' where id=$1", f.conv)
 	file, err := files.New(f.pool, nil).Upload(ctx, files.Scope{ConversationID: f.conv, UserID: f.user}, "说明.txt", []byte("abc"))
 	if err != nil {

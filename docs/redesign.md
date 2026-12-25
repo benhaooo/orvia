@@ -273,3 +273,15 @@
 - 第 5 步：任务由会话反查（`tasks.Service.OfConversation`）。`runs.taskInfo` 里的创建人就是 run 的发起人，拆 `Sink` 时可以合并。`last_run_at`、`last_status` 可以从 `runs` 按 `conversation_id` 取最近一行，索引 `runs_conversation` 已经够用。
 - 第 8 步：`via = 'authorization'` 加到 `chat.Via`。补消息和发消息一样，要在同一事务里写入 `user_messages`、推送、投递任务（见 `runs.Enqueuer.wait` 和 `tasks.Service.trigger`）。
 - 第 8 步：机器人回复的对象由 `Worker.platformSink` 从 run 的第一条消息取。没有飞书消息 ID 的补充消息，要改为取被中断的那次提问。
+
+### 第 9 步：谁能加入只有一条规则（已完成）
+
+本节列出的都已完成。和本文的出入：
+
+- **飞书网页登录失败改为跳回 `/login?error=…`**（含被加入规则拒绝、停用成员和取消登录），与 OIDC 登录保持一致，复用登录页的错误提示样式，员工可直接改用其他登录方式再去 `/me` 关联飞书。
+- **机器人回复「先关联你的账号」卡片时用消息 ID 作 `uuid` 去重**（超 50 字符时取 SHA-256 前 50 位十六进制），避免飞书重复投递同一条消息时刷屏。
+
+后面的步骤要注意：
+
+- 测试构造 `feishu.MemberFor`、`feishu.UserAuth.Complete` 或 `runs.Enqueuer.EnqueueFeishu` 时，库里需要有 `deployment` 行（已更新 `feishu` 测试夹具）。
+- 第 4 步改造 `EnqueueFeishu` 时保留 `feishu.JoinDeniedError` 分支和 `LinkAccountCard` 去重回复。

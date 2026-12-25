@@ -3,6 +3,7 @@ package feishu
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"orvia/internal/auth"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 )
@@ -186,7 +188,7 @@ func TestStateFromAReplacedAppIsRefused(t *testing.T) {
 		t.Errorf("asked Feishu: %s", r.URL)
 		return http.StatusInternalServerError, nil
 	})
-	auth := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
 	me := f.user("我")
 	ctx := t.Context()
 	stateOf := func(link string) string {
@@ -197,21 +199,21 @@ func TestStateFromAReplacedAppIsRefused(t *testing.T) {
 		return u.Query().Get("state") + u.Query().Get("s")
 	}
 	states := map[string]string{
-		"login":       stateOf(auth.LoginURL(ctx, "/")),
-		"link":        stateOf(auth.LinkURL(ctx, me)),
-		"tool access": stateOf(auth.Link(me)),
+		"login":       stateOf(ua.LoginURL(ctx, "/")),
+		"link":        stateOf(ua.LinkURL(ctx, me)),
+		"tool access": stateOf(ua.Link(me)),
 	}
 	for name, state := range states {
-		if auth.AuthorizeURL(ctx, state) == "" {
+		if ua.AuthorizeURL(ctx, state) == "" {
 			t.Fatalf("%s: refused before the app changed", name)
 		}
 	}
 	f.use("cli_new")
 	for name, state := range states {
-		if u := auth.AuthorizeURL(ctx, state); u != "" {
+		if u := ua.AuthorizeURL(ctx, state); u != "" {
 			t.Errorf("%s: still leads to %s", name, u)
 		}
-		if _, err := auth.Complete(ctx, "code", state, me); !errors.Is(err, errAppChanged) {
+		if _, err := ua.Complete(ctx, "code", state, me); !errors.Is(err, errAppChanged) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -222,7 +224,7 @@ func TestStateFromAReplacedAppIsRefused(t *testing.T) {
 
 func TestLoginThroughFeishu(t *testing.T) {
 	f := newFixture(t)
-	auth := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
 	appID := "cli_old"
 	fakeFeishu(t, func(r *http.Request) (int, any) {
 		if r.URL.Path == "/oauth/v3/token" {
@@ -235,11 +237,11 @@ func TestLoginThroughFeishu(t *testing.T) {
 		return http.StatusOK, map[string]any{"data": map[string]string{"open_id": "ou_" + appID, "union_id": "on_1", "name": "小王"}}
 	})
 	login := func() (*AuthResult, error) {
-		u, err := url.Parse(auth.LoginURL(t.Context(), "/"))
+		u, err := url.Parse(ua.LoginURL(t.Context(), "/"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return auth.Complete(t.Context(), "code", u.Query().Get("state"), "")
+		return ua.Complete(t.Context(), "code", u.Query().Get("state"), "")
 	}
 	first, err := login()
 	if err != nil {
@@ -252,7 +254,7 @@ func TestLoginThroughFeishu(t *testing.T) {
 	if err != nil || second.UserID != first.UserID {
 		t.Fatalf("the same person under the new app: %+v %v", second, err)
 	}
-	if token, err := auth.AccessToken(t.Context(), first.UserID); err != nil || token != "token-of-cli_new" {
+	if token, err := ua.AccessToken(t.Context(), first.UserID); err != nil || token != "token-of-cli_new" {
 		t.Fatalf("token=%s %v", token, err)
 	}
 	f.exec(`update users set status = 'disabled'`)
@@ -281,7 +283,7 @@ func TestAppReplacedDuringTheCallback(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			auth := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+			ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
 			me := f.user("我")
 			tc.setup(f, me)
 			fakeFeishu(t, func(r *http.Request) (int, any) {
@@ -292,13 +294,13 @@ func TestAppReplacedDuringTheCallback(t *testing.T) {
 				f.exec(`update feishu_app set app_id = 'cli_new'`)
 				return http.StatusOK, map[string]any{"data": map[string]string{"open_id": "ou_1", "union_id": "on_1", "name": "新名字"}}
 			})
-			u, err := url.Parse(tc.link(auth, me))
+			u, err := url.Parse(tc.link(ua, me))
 			if err != nil {
 				t.Fatal(err)
 			}
 			const snapshot = `select (select json_agg(u order by id)::text from users u) || coalesce((select json_agg(a order by user_id)::text from feishu_accounts a), '') || (select count(*) from feishu_tokens)`
 			before := f.scalar(snapshot)
-			if _, err := auth.Complete(t.Context(), "code", u.Query().Get("state")+u.Query().Get("s"), me); !errors.Is(err, errAppChanged) {
+			if _, err := ua.Complete(t.Context(), "code", u.Query().Get("state")+u.Query().Get("s"), me); !errors.Is(err, errAppChanged) {
 				t.Fatalf("err=%v", err)
 			}
 			if after := f.scalar(snapshot); after != before {
@@ -375,5 +377,108 @@ func TestOnlyTheCurrentAppCountsAsLinked(t *testing.T) {
 	f.use("cli_new")
 	if id, ok := linked(); id != "" || ok {
 		t.Fatalf("under a replaced app: %q %v", id, ok)
+	}
+}
+
+func TestFeishuJoiningRules(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	ua := NewUserAuth(f.pool, f.box, f.s, "http://orvia.test")
+	sessions := auth.New(f.pool, "http://orvia.test")
+	mux := http.NewServeMux()
+	(&OAuthHandlers{Auth: ua, Sessions: sessions, Feishu: f.s}).Register(mux)
+
+	currentOpenID, currentUnionID := "ou_stranger", "on_stranger"
+	fakeFeishu(t, func(r *http.Request) (int, any) {
+		if r.URL.Path == "/oauth/v3/token" {
+			return http.StatusOK, map[string]any{"access_token": "at", "expires_in": 7200}
+		}
+		return http.StatusOK, map[string]any{"data": map[string]string{"open_id": currentOpenID, "union_id": currentUnionID, "name": "访客"}}
+	})
+
+	webLogin := func() (int, string) {
+		t.Helper()
+		u, err := url.Parse(ua.LoginURL(ctx, "/chat"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/feishu/oauth/callback?code=c&state="+url.QueryEscape(u.Query().Get("state")), http.NoBody)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		res := w.Result()
+		_ = res.Body.Close()
+		return res.StatusCode, res.Header.Get("Location")
+	}
+
+	// 1. auto_join 关闭：飞书消息和飞书网页登录都不自动建成员。
+	f.exec(`update deployment set auto_join = false, allowed_domains = '{}'`)
+	lookupCalled := false
+	if _, err := MemberFor(ctx, f.pool, Account{"cli_old", "ou_stranger", "on_stranger"}, func() string {
+		lookupCalled = true
+		return "访客"
+	}); err == nil {
+		t.Fatal("MemberFor created member with auto_join off")
+	} else if _, ok := errors.AsType[*JoinDeniedError](err); !ok {
+		t.Fatalf("MemberFor err=%v, want *JoinDeniedError", err)
+	}
+	if lookupCalled {
+		t.Fatal("lookup should not run when joining is denied")
+	}
+	status, rawLoc := webLogin()
+	if status != http.StatusFound {
+		t.Fatalf("web login status=%d", status)
+	}
+	loc, _ := url.Parse(rawLoc)
+	if loc.Path != "/login" || !strings.Contains(loc.Query().Get("error"), "用账号登录后，在个人页面关联飞书") {
+		t.Fatalf("web login redirect=%s", rawLoc)
+	}
+	if n := f.scalar(`select (select count(*) from users) || '/' || (select count(*) from feishu_accounts) || '/' || (select count(*) from feishu_tokens)`); n != "0/0/0" {
+		t.Fatalf("denied login wrote data: %s", n)
+	}
+
+	// 2. 设了 allowed_domains：飞书不提供验证过的邮箱，不能自动建成员。
+	f.exec(`update deployment set auto_join = true, allowed_domains = '{example.com}'`)
+	if _, err := MemberFor(ctx, f.pool, Account{"cli_old", "ou_stranger", "on_stranger"}, func() string { return "访客" }); err == nil {
+		t.Fatal("MemberFor created member with allowed_domains set")
+	} else if _, ok := errors.AsType[*JoinDeniedError](err); !ok {
+		t.Fatalf("MemberFor err=%v, want *JoinDeniedError", err)
+	}
+	status, rawLoc = webLogin()
+	loc, _ = url.Parse(rawLoc)
+	if status != http.StatusFound || loc.Path != "/login" || !strings.Contains(loc.Query().Get("error"), "指定邮箱域名") || !strings.Contains(loc.Query().Get("error"), "用账号登录后，在个人页面关联飞书") {
+		t.Fatalf("web login redirect with domains=%s", rawLoc)
+	}
+	if n := f.scalar(`select (select count(*) from users) || '/' || (select count(*) from feishu_accounts) || '/' || (select count(*) from feishu_tokens)`); n != "0/0/0" {
+		t.Fatalf("denied login with domains wrote data: %s", n)
+	}
+
+	// 3. 已有成员不受 auto_join 关闭和 allowed_domains 限制影响（同应用和换应用都正常）。
+	f.exec(`update deployment set auto_join = false, allowed_domains = '{example.com}'`)
+	existing := f.user("老成员")
+	f.exec(`insert into feishu_accounts values ($1, 'cli_old', 'ou_old', 'on_existing')`, existing)
+	if id, err := f.member(Account{"cli_old", "ou_old", "on_existing"}, "老成员"); err != nil || id != existing {
+		t.Fatalf("existing member via bot: %s %v", id, err)
+	}
+	currentOpenID, currentUnionID = "ou_old", "on_existing"
+	status, rawLoc = webLogin()
+	if status != http.StatusFound || rawLoc != "/chat" {
+		t.Fatalf("existing member web login: %d %s", status, rawLoc)
+	}
+	f.use("cli_new")
+	currentOpenID = "ou_new"
+	if id, err := f.member(Account{"cli_new", "ou_new", "on_existing"}, "老成员"); err != nil || id != existing {
+		t.Fatalf("existing member after app change: %s %v", id, err)
+	}
+	status, rawLoc = webLogin()
+	if status != http.StatusFound || rawLoc != "/chat" {
+		t.Fatalf("existing member web login after app change: %d %s", status, rawLoc)
+	}
+
+	// 4. 停用成员在飞书网页登录时跳回登录页并提示已停用。
+	f.exec(`update users set status = 'disabled' where id = $1`, existing)
+	status, rawLoc = webLogin()
+	loc, _ = url.Parse(rawLoc)
+	if status != http.StatusFound || loc.Path != "/login" || !strings.Contains(loc.Query().Get("error"), "已被停用") {
+		t.Fatalf("disabled member web login: %d %s", status, rawLoc)
 	}
 }

@@ -113,6 +113,8 @@ type Deployment struct {
 	MemberPasswordLogin bool      `json:"memberPasswordLogin"`
 	SsoAutoRedirect     bool      `json:"ssoAutoRedirect"`
 	SecretKeyCheck      *string   `json:"secretKeyCheck"`
+	AutoJoin            bool      `json:"autoJoin"`
+	AllowedDomains      []string  `json:"allowedDomains"`
 }
 
 type FeishuAccount struct {
@@ -232,16 +234,14 @@ type OidcAccount struct {
 }
 
 type OidcProvider struct {
-	ID             bool      `json:"id"`
-	Name           string    `json:"name"`
-	Issuer         string    `json:"issuer"`
-	ClientID       string    `json:"clientId"`
-	ClientSecret   *string   `json:"clientSecret"`
-	Scopes         string    `json:"scopes"`
-	Enabled        bool      `json:"enabled"`
-	AutoCreate     bool      `json:"autoCreate"`
-	AllowedDomains []string  `json:"allowedDomains"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ID           bool      `json:"id"`
+	Name         string    `json:"name"`
+	Issuer       string    `json:"issuer"`
+	ClientID     string    `json:"clientId"`
+	ClientSecret *string   `json:"clientSecret"`
+	Scopes       string    `json:"scopes"`
+	Enabled      bool      `json:"enabled"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 type PendingAction struct {

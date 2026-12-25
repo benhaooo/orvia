@@ -60,8 +60,12 @@ func (h *OAuthHandlers) start(w http.ResponseWriter, r *http.Request) {
 func (h *OAuthHandlers) callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("error") != "" {
-		if h.Auth.Kind(q.Get("state")) == "link" {
+		switch h.Auth.Kind(q.Get("state")) {
+		case "link":
 			http.Redirect(w, r, "/me", http.StatusFound)
+			return
+		case "login":
+			http.Redirect(w, r, "/login?error="+url.QueryEscape("已取消登录。"), http.StatusFound)
 			return
 		}
 		h.page(w, http.StatusOK, "info", "已取消授权", "没关系，需要时可以再来。")
@@ -86,8 +90,12 @@ func (h *OAuthHandlers) callback(w http.ResponseWriter, r *http.Request) {
 				msg = err.Error()
 			}
 		}
-		if h.Auth.Kind(state) == "link" {
+		switch h.Auth.Kind(state) {
+		case "link":
 			http.Redirect(w, r, "/me?error="+url.QueryEscape(msg), http.StatusFound)
+			return
+		case "login":
+			http.Redirect(w, r, "/login?error="+url.QueryEscape(msg), http.StatusFound)
 			return
 		}
 		h.page(w, http.StatusBadRequest, "error", "授权失败", msg)
@@ -100,7 +108,7 @@ func (h *OAuthHandlers) callback(w http.ResponseWriter, r *http.Request) {
 	if res.Login {
 		if err := h.Sessions.Create(r.Context(), w, res.UserID); err != nil {
 			slog.Error("create session", "err", err)
-			h.page(w, http.StatusInternalServerError, "error", "登录失败", "请稍后重试。")
+			http.Redirect(w, r, "/login?error="+url.QueryEscape("登录失败，请稍后重试。"), http.StatusFound)
 			return
 		}
 		http.Redirect(w, r, res.Next, http.StatusFound)

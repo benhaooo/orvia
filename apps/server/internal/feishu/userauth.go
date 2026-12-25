@@ -165,6 +165,9 @@ func (a *UserAuth) Complete(ctx context.Context, code, state, signedIn string) (
 	case errors.Is(err, ErrDisabled):
 		return nil, &UserError{"你的账号已被停用，请联系管理员。"}
 	case err != nil:
+		if jd, ok := errors.AsType[*JoinDeniedError](err); ok {
+			return nil, &UserError{jd.Reason + "已有账号的，用账号登录后，在个人页面关联飞书。"}
+		}
 		return nil, err
 	}
 	slog.Info("feishu user authorized", "user", userID, "login", s.K == "login", "scope", tok.Scope)
