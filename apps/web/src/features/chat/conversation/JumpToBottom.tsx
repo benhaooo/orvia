@@ -4,19 +4,20 @@ import { cx } from "@/ui";
 import { ArrowDown } from "@/ui/icons";
 
 import { useChat } from "../store";
+import { anyRunning } from "../timeline";
 
 /**
  * 离开底部时浮在输入框上方的圆形按钮，不用文字，靠按钮本身表示状态：
- * 回复进行中时边框上有一段弧线在转；离开后收到过新事件时右上角亮一个提示点。
+ * 回复进行中时边框上有一段弧线在转；离开后收到过新推送时右上角亮一个提示点。
  */
 export function JumpToBottom({ away, onJump }: { away: boolean; onJump: () => void }) {
   const timeline = useChat((s) => s.timeline);
-  // 离开底部那一刻的事件游标；之后游标前进说明下方有新内容
+  // 离开底部那一刻的推送游标；之后游标前进说明下方有新内容
   const [leftAt, setLeftAt] = useState<number | null>(null);
   if (away && leftAt === null) setLeftAt(timeline.lastId);
   if (!away && leftAt !== null) setLeftAt(null);
 
-  const live = timeline.open.some((r) => timeline.runs[r]?.start && !timeline.runs[r]?.end);
+  const live = anyRunning(timeline);
   const fresh = !live && leftAt !== null && timeline.lastId > leftAt;
 
   return (

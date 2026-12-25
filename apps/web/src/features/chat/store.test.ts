@@ -119,10 +119,9 @@ describe("从首页发第一条消息", () => {
 describe("服务重启时", () => {
   const snapshot = {
     items: [],
-    open: [],
     runs: {},
-    liveOutputsByRun: {},
-    liveCursor: 7,
+    outputs: [],
+    cursor: 7,
     hasMore: false,
     nextBefore: null,
   };

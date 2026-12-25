@@ -1,287 +1,119 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  apply,
-  emptyTimeline,
-  fromSnapshot,
-  prependSnapshot,
-  myOpenRuns,
-  type Timeline,
-} from "./timeline";
-import type { UiEvent, EventPayload, TimelineSnapshot } from "./types";
+import cases from "../../../../server/internal/timeline/testdata/apply.json";
+import { apply, canStop, emptyTimeline, fromSnapshot, prependSnapshot } from "./timeline";
+import type { Item, Push, Run, Snapshot } from "./types";
 
-function ev(id: number, payload: EventPayload, runId: string | null = "r1"): UiEvent {
-  return { id, ...payload, runId, at: `2026-12-13T00:00:0${id}Z` };
-}
+const feed = (pushes: unknown[]) =>
+  pushes.map((p, i) => ({ id: i + 1, ...(p as object) }) as Push).reduce(apply, emptyTimeline());
 
-function feed(events: UiEvent[]): Timeline {
-  return events.reduce(apply, emptyTimeline());
-}
+const user = (key: string, userId: string, rest: Partial<Item> = {}) =>
+  ({
+    kind: "user",
+    key,
+    runId: null,
+    userId,
+    text: "q",
+    name: "",
+    via: "web",
+    at: "",
+    ...rest,
+  }) as Item;
+const run = (id: string, userId: string, end?: string): Run => ({ id, userId, start: "s", end });
 
-describe("timeline.apply", () => {
-  it("ignores duplicate or out-of-order events by id", () => {
-    const t = feed([
-      ev(2, { type: "text", data: { delta: "hello" } }),
-      ev(2, { type: "text", data: { delta: " dup" } }),
-      ev(1, { type: "text", data: { delta: " old" } }),
-    ]);
+const text = (id: number, delta: string): Push => ({
+  id,
+  type: "text",
+  data: { key: "k", runId: "r", delta },
+});
+const put = (item: Item, move?: boolean) => ({ type: "put", data: { item, move } });
+const timeline = (items: Item[], runs: Run[]) => ({
+  ...emptyTimeline(),
+  items,
+  runs: Object.fromEntries(runs.map((r) => [r.id, r])),
+});
 
+// 服务端用同一份用例测试（internal/timeline/timeline_test.go）。
+describe("apply 的规则和服务端一致", () => {
+  it.each(cases)("$name", ({ pushes, items }) => {
+    expect(feed(pushes).items).toEqual(items);
+  });
+});
+
+describe("apply", () => {
+  it("忽略重复和过期的推送", () => {
+    const t = [text(2, "你好"), text(2, "重复"), text(1, "过期")].reduce(apply, emptyTimeline());
     expect(t.lastId).toBe(2);
-    expect(t.items).toHaveLength(1);
-    expect(t.items[0]).toMatchObject({ kind: "assistant", text: "hello" });
+    expect(t.items).toMatchObject([{ text: "你好" }]);
   });
 
-  it("merges consecutive text deltas within the same run and splits across runs", () => {
-    const t = feed([
-      ev(1, { type: "text", data: { delta: "foo" } }, "r1"),
-      ev(2, { type: "text", data: { delta: "bar" } }, "r1"),
-      ev(3, { type: "text", data: { delta: "baz" } }, "r2"),
-    ]);
-
-    expect(t.items).toEqual([
-      { kind: "assistant", key: "e1", runId: "r1", text: "foobar" },
-      { kind: "assistant", key: "e3", runId: "r2", text: "baz" },
-    ]);
+  it("不改动原来的列表", () => {
+    const before = feed([put(user("a", "u")), put(user("b", "u"))]);
+    const after = apply(before, { id: 3, ...put(user("a", "u"), true) } as Push);
+    expect(before.items.map((x) => x.key)).toEqual(["a", "b"]);
+    expect(after.items.map((x) => x.key)).toEqual(["b", "a"]);
   });
 
-  it("updates tool call and confirmation cards in place", () => {
-    const t = feed([
-      ev(1, {
-        type: "tool_start",
-        data: { id: "t1", name: "bash", label: "执行命令", args: { cmd: "ls" } },
-      }),
-      ev(2, { type: "tool_end", data: { name: "bash", id: "t1", ok: true, output: "ok", ms: 42 } }),
-      ev(3, {
-        type: "confirm",
-        data: { actionId: "a1", title: "发消息", body: "hi", status: "pending" },
-      }),
-      ev(4, {
-        type: "confirm",
-        data: {
-          actionId: "a1",
-          title: "发消息",
-          body: "hi",
-          status: "done",
-          detail: "已发送",
-        },
-      }),
-    ]);
-
-    expect(t.items).toHaveLength(2);
-    expect(t.items[0]).toMatchObject({
-      kind: "tool",
-      id: "t1",
-      done: true,
-      ok: true,
-      output: "ok",
-      ms: 42,
-    });
-    expect(t.items[1]).toEqual({
-      kind: "confirm",
-      key: "e3",
-      actionId: "a1",
-      title: "发消息",
-      body: "hi",
-      status: "done",
-      detail: "已发送",
-    });
-  });
-
-  it("reorders queued user message when its run starts", () => {
-    const t = feed([
-      ev(1, { type: "user", data: { via: "web", text: "q1", name: "Alice", userId: "u1" } }, "r1"),
-      ev(2, { type: "run_start", data: {} }, "r1"),
-      ev(3, { type: "user", data: { via: "web", text: "q2", name: "Alice", userId: "u1" } }, "r2"),
-      ev(4, { type: "text", data: { delta: "ans1" } }, "r1"),
-      ev(5, { type: "run_end", data: { aborted: false } }, "r1"),
-      ev(6, { type: "run_start", data: {} }, "r2"),
-    ]);
-
-    expect(t.items.map((x) => `${x.kind}:${"runId" in x ? x.runId : ""}`)).toEqual([
-      "user:r1",
-      "assistant:r1",
-      "user:r2",
-    ]);
-    expect(t.open).toEqual(["r2"]);
-  });
-
-  it("moves merged user message to adoption point and closes its open entry", () => {
-    const t = feed([
-      ev(1, { type: "user", data: { via: "web", text: "q1", name: "Alice", userId: "u1" } }, "r1"),
-      ev(2, { type: "run_start", data: {} }, "r1"),
-      ev(
-        3,
-        { type: "user", data: { via: "web", text: "补充一句", name: "Alice", userId: "u1" } },
-        "r2",
-      ),
-      ev(4, { type: "text", data: { delta: "第一段" } }, "r1"),
-      ev(5, { type: "run_merged", data: { into: "r1" } }, "r2"),
-    ]);
-
-    expect(t.open).toEqual(["r1"]);
-    expect(t.items.map((x) => `${x.kind}:${"runId" in x ? x.runId : ""}`)).toEqual([
-      "user:r1",
-      "assistant:r1",
-      "user:r2",
-    ]);
-  });
-
-  it("keeps another member's active tool and outputs when a queued run is cancelled", () => {
+  it("run 结束时清空正在制作的成品", () => {
     const file = { path: "a.txt", name: "a.txt", size: 1, modified: "now" };
     const t = feed([
-      ev(
-        1,
-        { type: "user", data: { text: "制作文件", name: "甲", userId: "a", via: "feishu" } },
-        "r1",
-      ),
-      ev(2, { type: "run_start", data: {} }, "r1"),
-      ev(
-        3,
-        { type: "tool_start", data: { id: "t1", name: "bash", label: "命令", args: {} } },
-        "r1",
-      ),
-      ev(4, { type: "outputs", data: { files: [file] } }, "r1"),
-      ev(5, { type: "user", data: { text: "排队", name: "乙", userId: "b", via: "feishu" } }, "r2"),
-      ev(6, { type: "run_end", data: { aborted: true } }, "r2"),
+      { type: "run", data: run("r", "u") },
+      { type: "outputs", data: { files: [file] } },
     ]);
-    expect(t.open).toEqual(["r1"]);
-    expect(t.items.find((x) => x.kind === "tool")).toMatchObject({ runId: "r1", done: false });
-    expect(t.liveOutputsByRun).toEqual({ r1: [file] });
-    expect(t.liveOutputs).toEqual([file]);
-  });
-
-  it("aborts unfinished tools, clears live outputs, and appends notice on run_end", () => {
-    const t = feed([
-      ev(1, { type: "user", data: { via: "web", text: "run", name: "Alice", userId: "u1" } }, "r1"),
-      ev(
-        2,
-        { type: "tool_start", data: { id: "t1", name: "bash", label: "命令", args: {} } },
-        "r1",
-      ),
-      ev(
-        3,
-        {
-          type: "outputs",
-          data: { files: [{ path: "a.txt", name: "a.txt", size: 1, modified: "now" }] },
-        },
-        "r1",
-      ),
-      ev(4, { type: "run_end", data: { aborted: true } }, "r1"),
-    ]);
-
-    expect(t.open).toEqual([]);
-    expect(t.liveOutputs).toEqual([]);
-    expect(t.items[1]).toMatchObject({ kind: "tool", done: true, ok: false, output: "已中断" });
-    expect(t.items[2]).toMatchObject({ kind: "notice", level: "info", text: "已停止" });
+    expect(t.outputs).toEqual([file]);
+    const ended = apply(t, { id: 3, type: "run", data: run("r", "u", "e") });
+    expect(ended).toMatchObject({ outputs: [], runs: { r: { end: "e" } } });
   });
 });
 
-describe("myOpenRuns", () => {
-  it("returns only open runs initiated by the specified member", () => {
-    const t = feed([
-      ev(
-        1,
-        { type: "user", data: { via: "web", text: "mine", name: "Alice", userId: "u1" } },
-        "r1",
-      ),
-      ev(
-        2,
-        { type: "user", data: { via: "web", text: "theirs", name: "Bob", userId: "u2" } },
-        "r2",
-      ),
-      ev(
-        3,
-        { type: "user", data: { via: "web", text: "mine-done", name: "Alice", userId: "u1" } },
-        "r3",
-      ),
-      ev(4, { type: "run_end", data: { aborted: false } }, "r3"),
-    ]);
+describe("canStop", () => {
+  it("正在处理他的消息，或他有消息在等待", () => {
+    expect(canStop(timeline([], [run("r", "me")]), "me")).toBe(true);
+    expect(canStop(timeline([user("a", "me", { status: "waiting" })], []), "me")).toBe(true);
+  });
 
-    expect(myOpenRuns(t, "u1")).toEqual(["r1"]);
-    expect(myOpenRuns(t, "u2")).toEqual(["r2"]);
-    expect(myOpenRuns(t, undefined)).toEqual([]);
+  it("已经结束、已经取消，或只有别人的，都不算", () => {
+    const items = [
+      user("a", "me", { status: "cancelled" }),
+      user("b", "me", { runId: "r" }),
+      user("c", "other", { status: "waiting" }),
+    ];
+    const runs = [run("r", "me", "e"), run("r2", "other")];
+    expect(canStop(timeline(items, runs), "me")).toBe(false);
+    expect(canStop(timeline(items, runs), undefined)).toBe(false);
   });
 });
 
-describe("snapshot and stream", () => {
-  const snap: TimelineSnapshot = {
-    items: [
-      { kind: "assistant", key: "m", runId: "r1", text: "已保存", persistedSeq: 2 },
-      {
-        kind: "tool",
-        key: "tool-r1-c",
-        runId: "r1",
-        id: "c",
-        name: "echo",
-        label: "回显",
-        args: null,
-        done: false,
-      },
-      {
-        kind: "confirm",
-        key: "card",
-        actionId: "a",
-        status: "pending",
-        title: "发送",
-        body: "内容",
-      },
-      {
-        kind: "tool",
-        key: "another",
-        runId: "r2",
-        id: "c",
-        name: "echo",
-        label: "回显",
-        args: null,
-        done: false,
-      },
-    ],
-    liveCursor: 10,
-    open: ["r1", "r2"],
-    runs: { r1: { start: "now" } },
-    liveOutputsByRun: { r1: [{ name: "f", path: "f", size: 1, modified: "now" }] },
+describe("快照", () => {
+  const snap: Snapshot = {
+    items: [{ kind: "assistant", key: "m", runId: "r1", text: "已保存", done: true }],
+    runs: { r1: run("r1", "u") },
+    outputs: [{ name: "f", path: "f", size: 1, modified: "now" }],
+    cursor: 10,
     nextBefore: "r1",
     hasMore: true,
   };
-  it("resumes at the cursor and reconciles late writes by message and call", () => {
+
+  it("从游标之后接着应用推送", () => {
     const t = fromSnapshot(snap);
-    expect(t.liveOutputs).toEqual(snap.liveOutputsByRun.r1);
-    expect(apply(t, ev(10, { type: "text", data: { delta: "旧" } }))).toBe(t);
-    const events = [
-      ev(11, { type: "text", data: { delta: "已保存", seq: 2 } }),
-      ev(12, { type: "tool_start", data: { id: "c", name: "echo", args: null, label: "回显" } }),
-      ev(13, {
-        type: "confirm",
-        data: { actionId: "a", title: "发送", body: "内容", status: "done", detail: "已发送" },
-      }),
-      ev(14, {
-        type: "tool_end",
-        data: { id: "c", name: "echo", ok: true, output: "结果", ms: 18 },
-      }),
-      ev(15, { type: "run_end", data: { aborted: false } }),
-    ];
-    const next = events.reduce(apply, t);
-    expect(next.items).toHaveLength(4);
-    expect(next.items[1]).toMatchObject({ key: "tool-r1-c", done: true, ok: true, ms: 18 });
-    expect(next.items[2]).toMatchObject({ key: "card", status: "done", detail: "已发送" });
-    expect(next.items[3]).toMatchObject({ runId: "r2", done: false });
-    expect(next.open).toEqual(["r2"]);
+    expect(apply(t, text(10, "旧"))).toBe(t);
+    expect(apply(t, text(11, "新")).items.map((x) => x.key)).toEqual(["m", "k"]);
   });
-  it("prepends history without rewinding the cursor or replacing live state", () => {
-    const current = fromSnapshot(snap);
-    const older: TimelineSnapshot = {
+
+  it("加载更早的消息时，不改变游标和当前状态", () => {
+    const older: Snapshot = {
       ...snap,
-      items: [{ kind: "assistant", key: "old", text: "早", runId: "r0" }],
-      runs: { r0: { end: "then" }, r1: {} },
-      liveCursor: 20,
-      open: [],
-      liveOutputsByRun: {},
+      items: [
+        { kind: "assistant", key: "old", runId: "r0", text: "早", done: true },
+        ...snap.items,
+      ],
+      runs: { r0: run("r0", "u", "e"), r1: run("r1", "u", "旧的") },
+      outputs: [],
+      cursor: 20,
     };
-    const t = prependSnapshot(current, older);
-    expect(t.items.map((x) => x.key)).toEqual(["old", "m", "tool-r1-c", "card", "another"]);
-    expect(t.runs).toEqual({ r0: { end: "then" }, r1: { start: "now" } });
-    expect(t.lastId).toBe(10);
-    expect(t.open).toEqual(current.open);
-    expect(t.liveOutputsByRun).toBe(current.liveOutputsByRun);
+    const t = prependSnapshot(fromSnapshot(snap), older);
+    expect(t.items.map((x) => x.key)).toEqual(["old", "m"]);
+    expect(t).toMatchObject({ lastId: 10, outputs: snap.outputs });
+    expect(t.runs).toEqual({ r0: run("r0", "u", "e"), r1: run("r1", "u") });
   });
 });

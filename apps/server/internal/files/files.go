@@ -42,7 +42,7 @@ func New(pool *db.Pool, conv Converter) *Service {
 	}}
 }
 
-// File 是一个文件版本。Data 只在交付时带着（发到飞书），不出现在网页事件里。
+// File 是一个文件版本。Data 只在交付时带着（发到飞书），不推送给网页。
 type File struct {
 	ID       string      `json:"id"`
 	Name     string      `json:"name"`

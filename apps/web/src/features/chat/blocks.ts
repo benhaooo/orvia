@@ -1,6 +1,7 @@
 import { countVisuals, splitReply } from "@/features/visuals";
 
-import type { Item, Timeline } from "./timeline";
+import { anyRunning, isRunning, type Timeline } from "./timeline";
+import type { Item, Run } from "./types";
 
 export type UserItem = Extract<Item, { kind: "user" }>;
 export type ToolItem = Extract<Item, { kind: "tool" }>;
@@ -10,107 +11,121 @@ export type StepItem = Extract<Item, { kind: "tool" | "assistant" }>;
 type AssistantItem = Extract<Item, { kind: "assistant" }>;
 type ReplyPart = Extract<Item, { kind: "assistant" | "confirm" | "notice" | "files" }>;
 
-export type Block =
-  | { kind: "user"; key: string; item: UserItem; waiting?: boolean }
-  | {
-      kind: "reply";
-      key: string;
-      runId: string | null;
-      steps: StepItem[];
-      /** 最后一次工具调用之后的文字是正式回答；确认卡片、文件和提示无论出现在何时都放在这里。 */
-      parts: ReplyPart[];
-      /** 同一个 run 里，这一段之前已经有几个可视化内容。 */
-      visualStart: number;
-      live: boolean;
-      writing?: boolean;
-      startedAt?: string;
-      endedAt?: string;
-    };
-
-function isWaiting(t: Timeline, it: Item) {
-  if (it.kind !== "user" || !it.runId || !t.open.includes(it.runId) || t.runs[it.runId]?.start)
-    return false;
-  return t.open.some((r) => r !== it.runId && t.runs[r]?.start && !t.runs[r]?.end);
+export interface ReplyBlock {
+  kind: "reply";
+  key: string;
+  /** 还没有 run 时为 null，例如刚发出的消息在等待开始。 */
+  runId: string | null;
+  steps: StepItem[];
+  /** 最后一次工具调用之后的文字是正式回答；确认卡片、文件和提示无论出现在何时都放在这里。 */
+  parts: ReplyPart[];
+  /** 同一个 run 里，这一段之前已经有几个可视化内容。 */
+  visualStart: number;
+  live: boolean;
+  writing: boolean;
+  startedAt?: string;
+  endedAt?: string;
 }
+
+export type Block = { kind: "user"; key: string; item: UserItem; waiting?: boolean } | ReplyBlock;
 
 export function toBlocks(t: Timeline): Block[] {
   const blocks: Block[] = [];
-  const waiting = t.items.filter((it): it is UserItem => isWaiting(t, it));
+  // 没有交给 run 的消息不能把一次回复隔开：已取消的排在当时那次回复后面，等待的排在最后。
+  const waiting: UserItem[] = [];
+  let cancelled: UserItem[] = [];
+  const placeCancelled = () => {
+    for (const item of cancelled) blocks.push(userBlock(item), stoppedReply(item));
+    cancelled = [];
+  };
+  let runId: string | null = null;
   for (const it of t.items) {
-    if (waiting.includes(it as UserItem)) continue;
-    if (it.kind === "user") {
-      blocks.push({ kind: "user", key: it.key, item: it });
+    if (it.kind === "user" && it.status) {
+      (it.status === "waiting" ? waiting : cancelled).push(it);
       continue;
     }
-    let reply = blocks.at(-1);
-    if (reply?.kind !== "reply") {
-      reply = {
-        kind: "reply",
-        key: `r-${it.key}`,
-        runId: null,
-        steps: [],
-        parts: [],
-        visualStart: 0,
-        live: false,
-      };
-      blocks.push(reply);
-    }
-    if (it.kind === "tool") {
-      // 工具调用之前说的话都是过程，移入步骤；带图形的留在外面，那是给员工看的内容
-      const notes = reply.parts.filter((p) => p.kind === "assistant" && countVisuals(p.text) === 0);
-      reply.steps.push(...(notes as AssistantItem[]), it);
-      reply.parts = reply.parts.filter((p) => !notes.includes(p));
-    } else reply.parts.push(it);
-    reply.writing = it.kind === "assistant";
-    reply.runId ??= "runId" in it ? it.runId : null;
+    if (it.runId !== runId) placeCancelled();
+    runId = it.runId;
+    if (it.kind === "user") blocks.push(userBlock(it));
+    else addToReply(blocks, it, runId ? t.runs[runId] : undefined);
   }
-  // 若回复块自身没有 runId（例如仅包含 notice），则归属于其前一条消息的 run
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i];
-    if (b.kind !== "reply") continue;
-    const prev = blocks[i - 1];
-    if (!b.runId && prev?.kind === "user") b.runId = prev.item.runId;
-    if (b.runId) {
-      b.live = t.open.includes(b.runId);
-      b.startedAt = t.runs[b.runId]?.start;
-      b.endedAt = t.runs[b.runId]?.end;
-    }
-  }
-  for (const b of blocks) if (b.kind === "reply") b.writing = b.live && b.writing;
-  // 一轮回复可能因插入了被合并的消息而被拆成多段
-  const lastOfRun = new Map<string, Block>();
-  for (const b of blocks) if (b.kind === "reply" && b.runId) lastOfRun.set(b.runId, b);
-  const uis = new Map<string, number>();
-  for (const b of blocks) {
-    if (b.kind !== "reply" || !b.runId) continue;
-    b.visualStart = uis.get(b.runId) ?? 0;
-    uis.set(b.runId, b.visualStart + b.parts.reduce((n, p) => n + visualCount(p), 0));
-  }
-  // 仅最后一段代表仍在进行中的部分，并承载整轮回复的起止时间
-  for (const b of blocks)
-    if (b.kind === "reply" && b.runId && lastOfRun.get(b.runId) !== b)
-      Object.assign(b, { live: false, writing: false, startedAt: undefined, endedAt: undefined });
-  // run 已开启但尚未产生任何内容时，仍需补一个空的实时回复块以展示「思考中」
+  // 消息已经交给 run，但还没有任何内容时，补一段空的回复，显示「思考中」。
   const last = blocks.at(-1);
-  if (last?.kind === "user" && last.item.runId && t.open.includes(last.item.runId)) {
-    blocks.push({
-      kind: "reply",
-      key: `r-${last.key}`,
-      runId: last.item.runId,
-      steps: [],
-      parts: [],
-      visualStart: 0,
-      live: true,
-      startedAt: t.runs[last.item.runId]?.start,
-    });
+  if (last?.kind === "user" && runId && !lastReplyOf(blocks, runId)) {
+    // 消息交给 run 和 run 开始是先后两次推送，中间一刻还没有这个 run。
+    const run = t.runs[runId];
+    if (!run?.end) blocks.push({ ...newReply(last.key, runId, run), live: true });
   }
-  for (const it of waiting) blocks.push({ kind: "user", key: it.key, item: it, waiting: true });
+  placeCancelled();
+
+  const busy = anyRunning(t);
+  for (const item of waiting) blocks.push({ ...userBlock(item), waiting: busy });
+  const next = waiting.at(-1);
+  if (next && !busy) blocks.push({ ...newReply(next.key, null), live: true });
   return blocks;
 }
 
-export const visualCount = (p: ReplyPart) => (p.kind === "assistant" ? countVisuals(p.text) : 0);
+const userBlock = (item: UserItem) => ({ kind: "user" as const, key: item.key, item });
 
-export type ReplyBlock = Extract<Block, { kind: "reply" }>;
+const newReply = (key: string, runId: string | null, run?: Run): ReplyBlock => ({
+  kind: "reply",
+  key: `r-${key}`,
+  runId,
+  steps: [],
+  parts: [],
+  visualStart: 0,
+  live: isRunning(run),
+  writing: false,
+  startedAt: run?.start,
+  endedAt: run?.end,
+});
+
+const stoppedReply = ({ key }: UserItem): ReplyBlock => ({
+  ...newReply(key, null),
+  parts: [{ kind: "notice", key: `notice-${key}`, runId: null, level: "info", text: "已停止" }],
+});
+
+const lastReplyOf = (blocks: Block[], runId: string | null) =>
+  blocks.findLast((b): b is ReplyBlock => b.kind === "reply" && b.runId === runId);
+
+/** 把一项放进它那个 run 的回复里。中途并入了消息时，消息后面另起一段。 */
+function addToReply(blocks: Block[], it: StepItem | ReplyPart, run: Run | undefined) {
+  const before = lastReplyOf(blocks, it.runId);
+  let reply = before;
+  if (!reply || reply !== blocks.at(-1)) {
+    reply = newReply(it.key, it.runId, run);
+    if (before) {
+      reply.visualStart = before.parts.reduce((n, p) => n + visualCount(p), before.visualStart);
+      // 只有最后一段代表仍在进行的部分，并显示整次回复的用时。
+      Object.assign(before, {
+        live: false,
+        writing: false,
+        startedAt: undefined,
+        endedAt: undefined,
+      });
+    }
+    blocks.push(reply);
+  }
+  reply.writing = reply.live && it.kind === "assistant";
+  if (it.kind !== "tool") {
+    reply.parts.push(it);
+    return;
+  }
+  // 工具调用之前说的话都是过程，移入步骤；带图形的留在外面，那是给员工看的内容。
+  const isNote = (p: ReplyPart): p is AssistantItem => p.kind === "assistant" && !visualCount(p);
+  reply.steps.push(...reply.parts.filter(isNote), it.done || reply.live ? it : interrupted(it));
+  reply.parts = reply.parts.filter((p) => !isNote(p));
+}
+
+/** run 已经结束而工具还没完成，就是被中断了。 */
+const interrupted = (it: ToolItem): ToolItem => ({
+  ...it,
+  done: true,
+  ok: false,
+  output: "已中断",
+});
+
+export const visualCount = (p: ReplyPart) => (p.kind === "assistant" ? countVisuals(p.text) : 0);
 
 /** 一段回复里第 n 个可视化内容的 id，刷新前后不变。 */
 export const visualId = (b: ReplyBlock, n: number) => `${b.runId}:${b.visualStart + n}`;

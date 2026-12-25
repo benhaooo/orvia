@@ -243,7 +243,9 @@ create table web_sessions (
 create unlogged table live_events (
     id bigserial primary key,
     conversation_id uuid not null references conversations(id),
+    -- 生成快照时按它读取。不属于任何 run 时为 null，例如消息还在等待。
     run_id uuid,
+    -- put | text | run | outputs | title，data 的结构见 internal/timeline/push.go。
     type text not null,
     data jsonb not null,
     created_at timestamptz not null default now()

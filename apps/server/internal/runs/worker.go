@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"orvia/internal/actions"
+	"orvia/internal/agent"
 	"orvia/internal/connectors"
 	"orvia/internal/feishu"
 	"orvia/internal/models"
@@ -82,7 +83,7 @@ func (w *Worker) Stopping() { w.stopping.Store(true) }
 func (w *Worker) Timeout(*river.Job[queue.RunArgs]) time.Duration { return queue.RunTimeout }
 
 type run struct {
-	query.RunRow
+	query.Run
 	Source Source
 }
 
@@ -91,9 +92,13 @@ func (w *Worker) load(ctx context.Context, id string) (*run, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &run{RunRow: row}
+	return newRun(row), nil
+}
+
+func newRun(row query.Run) *run {
+	r := &run{Run: row}
 	_ = json.Unmarshal(row.Source, &r.Source)
-	return r, nil
+	return r
 }
 
 // 对话正忙时，排队任务让出 worker 后重新检查的等待间隔。
@@ -186,7 +191,8 @@ func (w *Worker) execute(jobCtx context.Context, r *run) (handled bool, err erro
 	if r.Source.Type == SourceScheduled {
 		task = w.taskInfo(ctx, r.Source.TaskID)
 	}
-	started, err := w.start(ctx, r)
+	// 不随停止取消：停止通知可能在 run 刚变成执行中、这里还没收到结果时就到了。
+	started, err := w.start(bg, r)
 	if err != nil {
 		return true, w.failEarly(bg, r, nil, err)
 	}
@@ -197,6 +203,10 @@ func (w *Worker) execute(jobCtx context.Context, r *run) (handled bool, err erro
 	sink = w.sinkFor(r, task, web)
 	sink.Start(ctx)
 	res, files, err := w.runAgent(ctx, r, conv, ag, task, sink, web)
+	if err != nil && errors.Is(context.Cause(ctx), errStopped) {
+		// 还在准备时员工就点了停止，不算失败。
+		res, err = agent.RunResult{Aborted: true}, nil
+	}
 	if err != nil {
 		return true, w.failEarly(bg, r, sink, err)
 	}

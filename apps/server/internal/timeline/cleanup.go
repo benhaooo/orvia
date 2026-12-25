@@ -1,4 +1,4 @@
-package events
+package timeline
 
 import (
 	"context"

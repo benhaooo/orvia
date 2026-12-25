@@ -10,7 +10,7 @@ import { toBlocks } from "../blocks";
 import { Composer, type ComposerHandle } from "../composer/Composer";
 import { convTitle, KIND_LABEL } from "../labels";
 import { useChat } from "../store";
-import { myOpenRuns } from "../timeline";
+import { canStop } from "../timeline";
 import { FilesSheet } from "./Files";
 import { FloatingAvatar } from "./FloatingAvatar";
 import { useFollowBottom } from "./followBottom";
@@ -28,7 +28,10 @@ export function ConversationView({ id }: { id: string }) {
   // 侧栏只列当前智能体的会话；飞书和定时任务的分组可能折叠着，所以不算。
   const inSidebar = !conv || !agent || (conv.kind === "web" && conv.agentId === agent.id);
   const blocks = useMemo(() => toBlocks(timeline), [timeline]);
-  const running = myOpenRuns(timeline, me?.id).length > 0;
+  // 群聊里别人取消的消息排在正在进行的回复后面，所以先找正在进行的。
+  const replies = blocks.filter((b) => b.kind === "reply");
+  const latest = replies.findLast((b) => b.live) ?? replies.at(-1);
+  const running = canStop(timeline, me?.id);
   const { tabs, toggle, clear } = usePanel();
   const panelOpen = usePanel(panelVisible);
   const { data: files = [] } = useConversationFiles(id);
@@ -63,17 +66,15 @@ export function ConversationView({ id }: { id: string }) {
       }
       actions={
         <>
-          {(files.length > 0 || timeline.liveOutputs.length > 0) && (
+          {(files.length > 0 || timeline.outputs.length > 0) && (
             <IconButton
-              label={
-                timeline.liveOutputs.length > 0 ? "文件（正在制作）" : `文件（${files.length}）`
-              }
+              label={timeline.outputs.length > 0 ? "文件（正在制作）" : `文件（${files.length}）`}
               active={filesOpen}
               onClick={() => setFilesOpen(true)}
               className="relative"
             >
               <Folder className="h-[18px] w-[18px]" />
-              {timeline.liveOutputs.length > 0 && (
+              {timeline.outputs.length > 0 && (
                 <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-accent" />
               )}
             </IconButton>
@@ -92,7 +93,7 @@ export function ConversationView({ id }: { id: string }) {
     >
       <FilesSheet
         conversationId={id}
-        live={timeline.liveOutputs}
+        live={timeline.outputs}
         open={filesOpen}
         onOpenChange={setFilesOpen}
       />
@@ -106,7 +107,7 @@ export function ConversationView({ id }: { id: string }) {
           <FloatingAvatar
             name={conv?.agentName ?? owner?.name}
             persona={owner?.persona}
-            reply={blocks.findLast((b) => b.kind === "reply")}
+            reply={latest}
             loaded={listed && loaded}
           />
           {ready ? (

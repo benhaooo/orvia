@@ -7,11 +7,7 @@ and (sqlc.narg('before')::uuid is null or (r.created_at, r.id) < (
 
 -- name: TimelineMerged :many
 select * from runs where conversation_id = @conversation_id and merged_into = any(@ids::uuid[])
-order by merged_after_seq nulls first, created_at, id;
-
--- name: TimelineOpen :many
-select id, status, started_at from runs where conversation_id = @conversation_id
-and status in ('queued','running') order by created_at, id;
+order by merged_after_seq, created_at, id;
 
 -- name: TimelineMessages :many
 select m.run_id, m.seq, m.role,
@@ -29,3 +25,6 @@ where run_id = any(@ids::uuid[]) order by created_at, id;
 select run_id, id, name, mime_type, size, version from files
 where conversation_id = @conversation_id and run_id = any(@ids::uuid[]) and delivered
 order by created_at, id;
+
+-- name: PushesOfRun :many
+select type, data from live_events where conversation_id = @conversation_id and run_id = @run_id order by id;

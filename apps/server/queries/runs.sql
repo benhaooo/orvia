@@ -1,32 +1,39 @@
 -- name: InsertRun :one
 insert into runs (conversation_id, agent_id, user_id, prompt, source, external_message_id)
-values ($1, $2, $3, $4, $5, $6) returning id;
+values ($1, $2, $3, $4, $5, $6) returning *;
 
 -- name: InsertFeishuRun :one
 -- 飞书事件重投会携带相同的 message_id，此时忽略冲突不重复插入。
 insert into runs (conversation_id, agent_id, user_id, prompt, source, external_message_id, status, error)
 values ($1, $2, $3, $4, $5, $6, $7, $8)
 on conflict (external_message_id) do nothing
-returning id;
+returning *;
 
 -- name: Run :one
-select id, conversation_id, agent_id, user_id, status, prompt, source from runs where id = $1;
+select * from runs where id = $1;
 
--- name: UserRun :one
-select conversation_id, status, merged_into from runs where id = $1 and user_id = $2;
+-- name: LockConversationRow :exec
+-- 开始执行、并入新消息和停止都先锁住会话这一行，三者一个接一个进行。
+-- 用 no key update：for update 会挡住引用这一行的插入（消息、推送），和推送的咨询锁互相等待。
+select 1 from conversations where id = $1 for no key update;
 
--- name: AbortQueuedRun :execrows
-update runs set status = 'aborted', finished_at = now() where id = $1 and status = 'queued';
+-- name: RunningRun :one
+select * from runs where conversation_id = $1 and status = 'running';
 
--- name: StartRun :execrows
+-- name: CancelQueuedRuns :many
+update runs set status = 'aborted', finished_at = now()
+where conversation_id = $1 and user_id = $2 and status = 'queued'
+returning *;
+
+-- name: StartRun :one
 -- 只启动仍在排队的 run：取到它之后、启动之前，用户可能已经停止了它。
-update runs set status = 'running', started_at = now() where id = $1 and status = 'queued';
+update runs set status = 'running', started_at = now() where id = $1 and status = 'queued' returning *;
 
--- name: FailRun :execrows
-update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status in ('queued', 'running');
+-- name: FailRun :one
+update runs set status = 'failed', error = $2, user_error = $3, finished_at = now() where id = $1 and status in ('queued', 'running') returning *;
 
--- name: FinishRun :execrows
-update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running';
+-- name: FinishRun :one
+update runs set status = $2, error = $3, usage = $4, user_error = $5, finished_at = now() where id = $1 and status = 'running' returning *;
 
 -- name: TryLockConversation :one
 -- 会话级咨询锁：确保同一对话的 run 串行执行。若已被其他 worker 持有则返回 false，需在同一数据库连接上调用 UnlockConversation 释放。
@@ -49,7 +56,7 @@ select id from runs where status = 'running';
 update runs set status = 'merged', merged_into = @lead_id, merged_after_seq = @after_seq::int, started_at = now(), finished_at = now()
 where conversation_id = @conversation_id and status = 'queued' and user_id = @user_id and id <> @lead_id
   and source ->> 'type' <> 'scheduled'
-returning id, prompt, source, created_at;
+returning *;
 
 -- name: LatestCompaction :one
 select seq, data from messages where conversation_id = $1 and role = 'compaction' order by seq desc limit 1;

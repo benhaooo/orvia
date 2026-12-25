@@ -12,12 +12,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/robfig/cron/v3"
 
-	"orvia/internal/events"
 	"orvia/internal/platform/db"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/httpx"
 	"orvia/internal/platform/queue"
 	"orvia/internal/runs/source"
+	"orvia/internal/timeline"
 )
 
 const (
@@ -248,17 +248,17 @@ func (s *Service) startRun(ctx context.Context, tx pgx.Tx, t *Task) (string, err
 	}
 	src := source.Source{Type: source.SourceScheduled, TaskID: t.ID, UserName: name}
 	raw, _ := json.Marshal(src)
-	runID, err := q.InsertRun(ctx, query.InsertRunParams{
+	run, err := q.InsertRun(ctx, query.InsertRunParams{
 		ConversationID: *t.ConversationID, AgentID: t.AgentID,
 		UserID: &t.UserID, Prompt: t.Prompt, Source: raw,
 	})
 	if err != nil {
 		return "", err
 	}
-	if _, err := events.Emit(ctx, tx, *t.ConversationID, &runID, src.User(t.Prompt, &t.UserID)); err != nil {
+	if err := timeline.EmitUser(ctx, tx, run, timeline.UserWaiting, nil); err != nil {
 		return "", err
 	}
-	return runID, s.Queue.EnqueueRun(ctx, tx, runID)
+	return run.ID, s.Queue.EnqueueRun(ctx, tx, run.ID)
 }
 
 func (s *Service) RecordResult(ctx context.Context, taskID string, ok bool) error {

@@ -17,6 +17,7 @@ import (
 	"orvia/internal/platform/db/dbtest"
 	"orvia/internal/platform/notify"
 	"orvia/internal/runs"
+	"orvia/internal/timeline"
 )
 
 type timelineFixture struct {
@@ -60,7 +61,7 @@ func (f *timelineFixture) message(id string, seq int, role, data string) {
 	f.exec(`insert into messages(conversation_id,run_id,seq,role,data) values($1,$2,$3,$4,$5)`, f.conv, id, seq, role, data)
 }
 
-func (f *timelineFixture) page(limit int, before *string) TimelineSnapshot {
+func (f *timelineFixture) page(limit int, before *string) Snapshot {
 	f.t.Helper()
 	s, err := New(f.pool, nil).Timeline(f.t.Context(), f.conv, limit, before)
 	if err != nil {
@@ -89,51 +90,48 @@ func TestTimelineProjectsFactsAndPages(t *testing.T) {
 	f.message(lead, 8, "assistant", `{"content":[{"type":"text","text":"完成"}]}`)
 	f.exec(`insert into pending_actions(run_id,user_id,kind,payload,status,tool_call_id,detail) values($1,$2,'send','{"shown":{"title":"发送","body":"内容"}}','done','call','已发送')`, lead, f.user)
 	f.exec(`insert into files(conversation_id,run_id,source,path,version,name,mime_type,size,sha256,delivered,content) values($1,$2,'output','outputs/m.pdf',1,'m.pdf','application/pdf',1,'x',true,'x')`, f.conv, lead)
-	f.run("停止", runs.StatusAborted, feishu)
+	stopped := f.run("停止", runs.StatusAborted, feishu)
+	f.exec("update runs set started_at=now(), finished_at=now() where id=$1", stopped)
+	f.run("没开始就停了", runs.StatusAborted, feishu)
 	failed := f.run("失败", runs.StatusFailed, feishu)
-	f.exec("update runs set error='internal secret', user_error='模型忙，请再试一次。' where id=$1", failed)
+	f.exec("update runs set error='internal secret', user_error='模型忙，请再试一次。', finished_at=now() where id=$1", failed)
 	unsupported := f.run("表情", runs.StatusFailed, feishu)
 	f.exec("update runs set error='unsupported message' where id=$1", unsupported)
+	f.run("排队", runs.StatusQueued, feishu)
 	all := f.page(100, nil)
-	if all.LiveCursor != 0 || all.HasMore {
+	if all.Cursor != 0 || all.HasMore || len(all.Runs) != 1 || all.Runs[stopped].End == nil {
 		t.Fatal(all)
 	}
-	var got []string
-	for _, it := range all.Items {
-		switch x := it.(type) {
-		case userItem:
-			got = append(got, x.Via+":"+x.Text)
-			if x.RunID == lead && (x.Name != "小李" || len(x.Files) != 1 || x.Files[0].Size != 9) {
-				t.Fatal(x)
-			}
-		case *assistantItem:
-			got = append(got, x.Text)
-		case *toolItem:
-			got = append(got, x.Label)
-			if !x.Done || !x.OK {
-				t.Fatal(x)
-			}
-			if x.ID == "call" && (x.MS != 42 || len([]rune(x.Output)) != 4000 || x.Summary != "文档" || x.ToolKind != "search") {
-				t.Fatal(x)
-			}
-		case confirmItem:
-			got = append(got, x.Title+x.Detail)
-		case filesItem:
-			got = append(got, string(x.Files[0].Preview))
-		case noticeItem:
-			got = append(got, x.Text)
-		}
+	want := []string{
+		"员工：你好", "回复：你好！",
+		"员工：", "员工：一开始", "回复：检查", "工具：旧名字文档", "确认：done", "员工：中途补充", "工具：整理上下文", "回复：完成", "成品：m.pdf",
+		"员工：停止", "提示：已停止", "员工：没开始就停了cancelled", "员工：失败", "提示：模型忙，请再试一次。", "员工：表情", "员工：排队waiting",
 	}
-	want := []string{"feishu:你好", "你好！", "web:", "feishu:一开始", "检查", "旧名字", "发送已发送", "feishu:中途补充", "整理上下文", "完成", "pdf", "feishu:停止", "已停止", "feishu:失败", "模型忙，请再试一次。", "feishu:表情"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("items = %v", got)
+	if got := outline(all.Items); !slices.Equal(got, want) {
+		t.Fatalf("items = %q", got)
 	}
-	var items []TimelineItem
+	user := all.Items[2].(*timeline.User)
+	if user.Name != "小李" || user.Via != "web" || *user.RunID != lead || len(user.Files) != 1 || user.Files[0].Size != 9 {
+		t.Fatal(user)
+	}
+	if merged := all.Items[3].(*timeline.User); *merged.RunID != lead {
+		t.Fatal(merged)
+	}
+	if waiting := all.Items[len(all.Items)-1].(*timeline.User); waiting.RunID != nil {
+		t.Fatal(waiting)
+	}
+	if x := all.Items[5].(*timeline.Tool); x.MS != 42 || len([]rune(x.Output)) != 4000 || x.ToolKind != "search" {
+		t.Fatal(x)
+	}
+	if x := all.Items[6].(*timeline.Confirm); x.Title != "发送" || x.Detail != "已发送" {
+		t.Fatal(x)
+	}
+	var items []timeline.Item
 	var before *string
-	for i := range 5 {
+	for i := range 7 {
 		page := f.page(1, before)
 		items = slices.Concat(page.Items, items)
-		if page.HasMore != (i < 4) || (page.NextBefore != nil) != page.HasMore {
+		if page.HasMore != (i < 6) || (page.NextBefore != nil) != page.HasMore {
 			t.Fatalf("page %d: %+v", i, page)
 		}
 		before = page.NextBefore
@@ -150,54 +148,22 @@ func TestTimelineShowsServerSearch(t *testing.T) {
 	f.message(r, 1, "user", `{"content":[{"type":"text","text":"查天气"}]}`)
 	f.message(r, 2, "assistant", `{"content":[`+
 		`{"type":"serverToolCall","id":"srv","name":"web_search","arguments":{"query":"北京天气"},"meta":{"label":"联网搜索","kind":"read","summary":"北京天气"}},`+
-		`{"type":"serverToolResult","id":"srv","name":"web_search","text":"1. 北京天气 https://w.example","raw":{"type":"web_search_tool_result","content":[{"encrypted_content":"big"}]}},`+
+		`{"type":"serverToolResult","id":"srv","name":"web_search","durationMs":1200,"text":"1. 北京天气 https://w.example","raw":{"type":"web_search_tool_result","content":[{"encrypted_content":"big"}]}},`+
 		`{"type":"text","text":"晴"}]}`)
-	var search *toolItem
-	for _, it := range f.page(100, nil).Items {
-		if x, ok := it.(*toolItem); ok && x.ID == "srv" {
-			search = x
-		}
+	items := f.page(100, nil).Items
+	if got := outline(items); !slices.Equal(got, []string{"员工：查天气", "工具：联网搜索北京天气", "回复：晴"}) {
+		t.Fatalf("items = %q", got)
 	}
-	if search == nil || search.Label != "联网搜索" || search.Summary != "北京天气" || !search.Done || !search.OK || search.Output != "1. 北京天气 https://w.example" {
-		t.Fatalf("search step = %+v", search)
+	if x := items[1].(*timeline.Tool); x.Output != "1. 北京天气 https://w.example" || x.MS != 1200 {
+		t.Fatalf("search step = %+v", x)
 	}
 }
 
-func TestTimelineLiveTail(t *testing.T) {
-	f := fixture(t)
-	id := f.run("查看", runs.StatusRunning, `{"type":"web"}`)
-	f.message(id, 1, "assistant", `{"content":[{"type":"text","text":"已保存"},{"type":"toolCall","id":"t","name":"test"}]}`)
-	emit := func(typ, data string) {
-		f.exec("insert into live_events(conversation_id,run_id,type,data) values($1,$2,$3,$4)", f.conv, id, typ, data)
-	}
-	emit("text", `{"seq":1,"delta":"已保存"}`)
-	emit("tool_start", `{"id":"t","name":"test"}`)
-	emit("tool_start", `{"seq":2,"id":"tail","name":"compact","label":"整理上下文"}`)
-	emit("outputs", `{"files":[{"name":"a"}]}`)
-	emit("outputs", `{"files":[{"name":"b"}]}`)
-	emit("text", `{"seq":2,"delta":"新"}`)
-	emit("text", `{"seq":2,"delta":"内容"}`)
-	snap := f.page(20, nil)
-	if len(snap.Items) != 5 || snap.Items[4].(*assistantItem).Text != "新内容" || snap.LiveOutputsByRun[id][0].Name != "b" || !slices.Equal(snap.Open, []string{id}) || snap.LiveCursor != 7 {
-		t.Fatalf("%+v", snap)
-	}
-	f.message(id, 2, "assistant", `{"content":[{"type":"text","text":"新内容"}]}`)
-	snap = f.page(20, nil)
-	texts := []string{}
-	for _, item := range snap.Items {
-		if x, ok := item.(*assistantItem); ok {
-			texts = append(texts, x.Text)
-		}
-	}
-	if !slices.Equal(texts, []string{"已保存", "新内容"}) {
-		t.Fatal(texts)
-	}
-}
-
-func TestTimelineAccessAndStreamResync(t *testing.T) {
+func TestConversationAccessAndStreamResync(t *testing.T) {
 	f := fixture(t)
 	a := access.New(f.pool, nil)
-	h := Handlers{Access: a, Sessions: auth.New(f.pool, ""), Conversations: New(f.pool, a), Hub: notify.New(f.pool)}
+	hub := notify.New(f.pool)
+	h := Handlers{Access: a, Sessions: auth.New(f.pool, ""), Conversations: New(f.pool, a), Hub: hub, Runs: runs.NewEnqueuer(f.pool, nil, hub, nil, a)}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	hubCtx, stopHub := context.WithCancel(ctx)
@@ -205,33 +171,43 @@ func TestTimelineAccessAndStreamResync(t *testing.T) {
 	go h.Hub.Run(hubCtx)
 	mux := http.NewServeMux()
 	h.Register(mux)
-	request := func(user, path string) *httptest.ResponseRecorder {
+	request := func(user, method, path string) *httptest.ResponseRecorder {
 		res := httptest.NewRecorder()
 		if err := h.Sessions.Create(ctx, res, user); err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequestWithContext(ctx, "GET", "/api/conversations/"+f.conv+path, nil)
+		req := httptest.NewRequestWithContext(ctx, method, "/api/conversations/"+f.conv+path, nil)
 		req.AddCookie(res.Result().Cookies()[0])
 		res = httptest.NewRecorder()
 		mux.ServeHTTP(res, req)
 		return res
 	}
 	other := f.id("insert into users(name) values('另一成员') returning id")
-	if res := request(other, "/timeline"); res.Code != 404 {
+	if res := request(other, "GET", "/timeline"); res.Code != 404 {
 		t.Fatal(res.Code)
 	}
-	if res := request(f.user, "/timeline?limit=101"); res.Code != 400 {
+	if res := request(f.user, "GET", "/timeline?limit=101"); res.Code != 400 {
 		t.Fatal(res.Code)
 	}
-	if res := request(f.user, "/stream?after=99"); res.Code != 200 || !strings.Contains(res.Body.String(), "event: resync") {
+	if res := request(f.user, "GET", "/stream?after=99"); res.Code != 200 || !strings.Contains(res.Body.String(), "event: resync") {
 		t.Fatal(res.Body.String())
 	}
-	if res := request(f.user, "/timeline"); res.Code != 200 || !strings.Contains(res.Body.String(), `"items":[]`) {
+	if res := request(f.user, "GET", "/timeline"); res.Code != 200 || !strings.Contains(res.Body.String(), `"items":[]`) {
 		t.Fatal(res.Body.String())
+	}
+	waiting := f.run("排队", runs.StatusQueued, "{}")
+	for _, c := range []struct {
+		user string
+		code int
+		want runs.Status
+	}{{other, 404, runs.StatusQueued}, {f.user, 200, runs.StatusAborted}} {
+		if res := request(c.user, "POST", "/stop"); res.Code != c.code || f.id("select status from runs where id=$1", waiting) != string(c.want) {
+			t.Fatal(res.Code, res.Body.String())
+		}
 	}
 	// 服务停止时推送连接要立刻结束，否则 http.Server.Shutdown 会一直等它。
 	stopHub()
-	if res := request(f.user, "/stream"); res.Code != 200 || !strings.Contains(res.Body.String(), "event: ready") || ctx.Err() != nil {
+	if res := request(f.user, "GET", "/stream"); res.Code != 200 || !strings.Contains(res.Body.String(), "event: ready") || ctx.Err() != nil {
 		t.Fatal(res.Code, res.Body.String(), ctx.Err())
 	}
 }
