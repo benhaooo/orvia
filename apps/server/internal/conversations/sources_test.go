@@ -94,7 +94,7 @@ func (acceptCard) Update(context.Context, actions.ConfirmState) error { return n
 
 func TestActionAnchorAndDetail(t *testing.T) {
 	f := fixture(t)
-	id := f.run("检查", runs.StatusSucceeded)
+	id := f.run("检查", chat.RunSucceeded)
 	f.message(id, 1, agent.RoleAssistant, `{"content":[{"type":"toolCall","id":"a","name":"one"},{"type":"toolCall","id":"b","name":"two"}]}`)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

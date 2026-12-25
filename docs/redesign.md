@@ -272,7 +272,24 @@
 - 会话入口、消息的来源和状态、附件和控件值的结构都在 `internal/chat`。附件里飞书的下载位置由 `runs` 包自己的 `attachment` 读写，不进 `chat`，也不发给网页。
 - 第 5 步：任务由会话反查（`tasks.Service.OfConversation`）。`runs.taskInfo` 里的创建人就是 run 的发起人，拆 `Sink` 时可以合并。`last_run_at`、`last_status` 可以从 `runs` 按 `conversation_id` 取最近一行，索引 `runs_conversation` 已经够用。
 - 第 8 步：`via = 'authorization'` 加到 `chat.Via`。补消息和发消息一样，要在同一事务里写入 `user_messages`、推送、投递任务（见 `runs.Enqueuer.wait` 和 `tasks.Service.trigger`）。
-- 第 8 步：机器人回复的对象由 `Worker.platformSink` 从 run 的第一条消息取。没有飞书消息 ID 的补充消息，要改为取被中断的那次提问。
+- 第 8 步：机器人回复的对象由 `Worker.prepare` 从 run 的第一条消息取。没有飞书消息 ID 的补充消息，要改为取被中断的那次提问。
+
+### 第 5 步：定时任务不绑飞书（已完成）
+
+和本文的出入：
+
+- **`Sink` 只剩执行中的实时输出**（`Event`、`Show`、`Update`、`Drain`），结束时的交付是一个函数 `Worker.deliver`，没有另设接口。因为交付只有飞书回复和定时任务两种，各自只是往队列里放一个任务。`Start` 只有飞书卡片需要，不在接口里。
+- **定时任务的 run 没有写出结果时，run 记为失败**（「没有得到结果」）。以前 run 记为成功，只有任务的 `last_status` 是失败。去掉 `last_status` 后，不这样改就看不到失败。
+- **停止的定时任务在列表里显示「已停止」**，以前显示「失败」。正在执行的显示「正在执行」。任务列表每 5 秒刷新一次。
+- **`runs.delivery_error` 是写给员工看的原因**，原始错误只在日志里。
+- **选了 `web` 的任务失败时不发飞书通知**，即使创建人关联了飞书，因为它没有交付任务。他在任务列表里看到失败状态。
+- `task_result` 的参数只有 run、会话、文字、成品和失败原因，其余都在交付时现查。交付时不再核对应用 ID，所以换应用后，群聊的任务只要新机器人在群里就继续能用，不用重建。
+- run 的状态 `runs.Status` 移到 `internal/chat`，改名为 `chat.RunStatus`，因为 `tasks` 和 `tools` 也要用它，而 `runs` 引用了这两个包。
+
+后面的步骤要注意：
+
+- 第 7 步：可视化表达仍只用在网页对话，`web` 的定时任务也没有打开。
+- 第 8 步：定时任务的 run 因为缺授权而失败时，经 `Worker.deliver` 走现有的失败通知；`web` 的任务没有交付任务，授权卡片要另外发。
 
 ### 第 9 步：谁能加入只有一条规则（已完成）
 

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"orvia/internal/actions"
 	"orvia/internal/agent"
 	"orvia/internal/chat"
+	"orvia/internal/feishu"
 	"orvia/internal/tasks"
 )
 
@@ -28,18 +30,73 @@ func actionsRequest(c *Context, kind string, payload map[string]any, title, body
 	}
 }
 
+// taskTarget 把模型填的 deliver_to 变成结果的去处。结果要发到飞书时，员工要先关联飞书，因为任务以他的身份运行，失败也要通知他。
+func taskTarget(ctx context.Context, c *Context, d *Deps, deliverTo, groupName string) (tasks.Target, error) {
+	if deliverTo == "web" {
+		return tasks.Target{DeliverTo: tasks.DeliverWeb}, nil
+	}
+	if c.FeishuOpenID == "" {
+		const useWeb = "可以把 deliver_to 改为 web，结果留在网页的「定时任务」里"
+		if !feishuReady(d) {
+			return tasks.Target{}, errors.New("企业没有接入飞书，结果发不到飞书。" + useWeb + "。")
+		}
+		return tasks.Target{}, fmt.Errorf("用户还没有关联飞书账号，结果发不到飞书。%s；用户想发到飞书时，请他先到个人页面 %s 关联飞书。", useWeb, d.Auth.ProfileURL())
+	}
+	group := func(id, name string) tasks.Target {
+		return tasks.Target{DeliverTo: tasks.DeliverGroup, ChatID: &id, ChatName: &name}
+	}
+	switch deliverTo {
+	case "me":
+		return tasks.Target{DeliverTo: tasks.DeliverDM}, nil
+	case "current_group":
+		if c.Kind != chat.KindFeishuGroup || c.FeishuChatID == "" {
+			return tasks.Target{}, errors.New("当前不在飞书群里，请说明发到哪个群")
+		}
+		return group(c.FeishuChatID, cmp.Or(d.Feishu.ChatName(ctx, c.FeishuChatID), "当前群")), nil
+	}
+	if groupName == "" {
+		return tasks.Target{}, errors.New("请说明发到哪个群")
+	}
+	var exact, partial []feishu.Chat
+	for _, ch := range d.Feishu.BotChats(ctx) {
+		if ch.Name == groupName {
+			exact = append(exact, ch)
+		} else if strings.Contains(ch.Name, groupName) {
+			partial = append(partial, ch)
+		}
+	}
+	hits := exact
+	if len(hits) == 0 {
+		hits = partial
+	}
+	if len(hits) == 0 {
+		return tasks.Target{}, fmt.Errorf("机器人不在名字包含「%s」的群里，需要先把机器人拉进群", groupName)
+	}
+	if len(hits) > 1 {
+		names := make([]string, len(hits))
+		for i, h := range hits {
+			names[i] = "「" + h.Name + "」"
+		}
+		return tasks.Target{}, fmt.Errorf("有多个群匹配：%s，请说明是哪一个", strings.Join(names, "、"))
+	}
+	return group(hits[0].ChatID, hits[0].Name), nil
+}
+
 func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 	return &agent.Tool{
 		Name: "create_scheduled_task",
-		Description: "Create a task that runs on a schedule as the current user (with their permissions) and sends the result to Feishu, e.g. a daily summary of a group chat. " +
-			"The user confirms before it is created.",
+		Description: "Create a task that runs on a schedule as the current user (with their permissions), e.g. a daily summary of a group chat. " +
+			"Results are kept on the web and can also be sent to Feishu. The user confirms before it is created.",
 		Parameters: agent.ObjectSchema(agent.Schema{
 			"name": agent.StringProp("Short name, e.g. 每日 test 群总结"),
 			"instruction": agent.StringProp("What to do each time, written in full as if the user asked it then (it runs with no one to ask), " +
 				"e.g. 读取「test」群过去 24 小时的聊天记录，总结讨论要点、待办和负责人"),
 			"cron": agent.StringProp("5-field cron in Beijing time, e.g. '0 9 * * *' daily 9:00, '0 9 * * 1-5' weekdays, '0 18 * * 5' Fridays 18:00"),
-			"deliver_to": agent.EnumProp("Where results go: the user's Feishu DM (me), a group the bot is in (group, give group_name), or this group chat (current_group)",
-				"me", "group", "current_group"),
+			"deliver_to": agent.EnumProp("Where each result goes. It is always kept on the web page 定时任务: only there (web), "+
+				"or also sent to the user's Feishu DM (me), a Feishu group the bot is in (group, give group_name), or this Feishu group (current_group). "+
+				"If the user did not say where: web in a web conversation, me in a Feishu DM, current_group in a Feishu group. "+
+				"A user who has not linked a Feishu account can only use web",
+				"web", "me", "group", "current_group"),
 			"group_name": agent.Schema{"type": "string"},
 		}, "name", "instruction", "cron", "deliver_to"),
 		Sequential: true,
@@ -51,52 +108,10 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			GroupName   string `json:"group_name"`
 		},
 		) (agent.Result, error) {
-			if c.FeishuOpenID == "" || c.UserID == "" {
-				// 定时任务结果需投递到飞书，因此创建前要求用户已关联飞书账号。
-				return agent.Result{}, noFeishu(c, d)
+			target, err := taskTarget(ctx, c, d, p.DeliverTo, p.GroupName)
+			if err != nil {
+				return agent.Result{}, err
 			}
-			var target tasks.Target
-			switch p.DeliverTo {
-			case "me":
-				target = tasks.Target{Type: "feishu_user", AppID: d.Feishu.AppID(), ID: c.FeishuOpenID, Label: c.UserName}
-			case "current_group":
-				if c.Kind != chat.KindFeishuGroup || c.FeishuChatID == "" {
-					return agent.Result{}, errors.New("当前不在飞书群里，请说明发到哪个群")
-				}
-				label := d.Feishu.ChatName(ctx, c.FeishuChatID)
-				if label == "" {
-					label = "当前群"
-				}
-				target = tasks.Target{Type: "feishu_chat", AppID: d.Feishu.AppID(), ID: c.FeishuChatID, Label: label}
-			default:
-				if p.GroupName == "" {
-					return agent.Result{}, errors.New("请说明发到哪个群")
-				}
-				var exact, partial []struct{ id, name string }
-				for _, ch := range d.Feishu.BotChats(ctx) {
-					if ch.Name == p.GroupName {
-						exact = append(exact, struct{ id, name string }{ch.ChatID, ch.Name})
-					} else if strings.Contains(ch.Name, p.GroupName) {
-						partial = append(partial, struct{ id, name string }{ch.ChatID, ch.Name})
-					}
-				}
-				hits := exact
-				if len(hits) == 0 {
-					hits = partial
-				}
-				if len(hits) == 0 {
-					return agent.Result{}, fmt.Errorf("机器人不在名字包含「%s」的群里，需要先把机器人拉进群", p.GroupName)
-				}
-				if len(hits) > 1 {
-					names := make([]string, len(hits))
-					for i, h := range hits {
-						names[i] = "「" + h.name + "」"
-					}
-					return agent.Result{}, fmt.Errorf("有多个群匹配：%s，请说明是哪一个", strings.Join(names, "、"))
-				}
-				target = tasks.Target{Type: "feishu_chat", AppID: d.Feishu.AppID(), ID: hits[0].id, Label: hits[0].name}
-			}
-
 			next, err := tasks.Validate(p.Cron)
 			if err != nil {
 				return agent.Result{}, err
@@ -105,10 +120,10 @@ func createScheduledTask(c *Context, d *Deps) *agent.Tool {
 			for i := range next {
 				times[i] = when(&next[i])
 			}
-			body := fmt.Sprintf("**名称**：%s\n**时间**：%s（接下来：%s）\n**结果发到**：%s\n**每次做什么**：\n%s\n\n以你的飞书权限运行，可以随时在网页的「定时任务」里暂停或删除。",
+			body := fmt.Sprintf("**名称**：%s\n**时间**：%s（接下来：%s）\n**结果**：%s\n**每次做什么**：\n%s\n\n以你的权限运行，可以随时在网页的「定时任务」里暂停或删除。",
 				p.Name, tasks.DescribeCron(p.Cron), strings.Join(times, "，"), target.Describe(), quote(p.Instruction))
 			act, decision, err := d.Actions.Request(ctx, actionsRequest(c, "create_scheduled_task",
-				map[string]any{"name": p.Name, "cron": p.Cron, "target": target}, "创建定时任务", body))
+				map[string]any{"name": p.Name, "cron": p.Cron, "deliverTo": target.DeliverTo}, "创建定时任务", body))
 			if err != nil {
 				return agent.Result{}, err
 			}
@@ -154,18 +169,29 @@ func listScheduledTasks(c *Context, d *Deps) *agent.Tool {
 				if t.Enabled {
 					state = "下次 " + when(tasks.NextRun(t))
 				}
-				line := fmt.Sprintf("- %s：%s，发到%s，%s", t.Name, tasks.DescribeCron(t.Cron), t.Target.Describe(), state)
-				if t.LastRunAt != nil {
-					line += "，上次 " + when(t.LastRunAt)
-					if t.LastStatus != nil && *t.LastStatus == "failed" {
-						line += "（失败）"
-					}
-				}
-				lines[i] = line
+				lines[i] = fmt.Sprintf("- %s：%s，结果%s，%s%s", t.Name, tasks.DescribeCron(t.Cron), t.Target.Describe(), state, lastRun(t.LastRun))
 			}
 			return agent.Text(strings.Join(lines, "\n"), map[string]any{"count": len(list)})
 		}),
 	}
+}
+
+func lastRun(r *tasks.LastRun) string {
+	if r == nil {
+		return ""
+	}
+	s := "，上次 " + when(&r.At.Time)
+	switch {
+	case r.Status == chat.RunRunning:
+		return s + "（正在执行）"
+	case r.Status == chat.RunFailed:
+		return s + "（失败）"
+	case r.Status == chat.RunAborted:
+		return s + "（已停止）"
+	case r.DeliveryError != nil:
+		return s + "（没送达：" + *r.DeliveryError + "）"
+	}
+	return s
 }
 
 func manageScheduledTask(c *Context, d *Deps) *agent.Tool {
@@ -220,7 +246,7 @@ func manageScheduledTask(c *Context, d *Deps) *agent.Tool {
 			case "delete":
 				err, done = d.Tasks.Remove(ctx, t), "已删除"
 			case "run_now":
-				err, done = d.Tasks.RunNow(ctx, t), "已开始运行，结果稍后发到飞书"
+				err, done = d.Tasks.RunNow(ctx, t), "已开始运行，结果"+t.Target.Describe()
 			default:
 				return agent.Result{}, fmt.Errorf("不支持的操作：%s", p.Action)
 			}

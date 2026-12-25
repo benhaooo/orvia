@@ -1,4 +1,4 @@
-// Package chat 定义会话和员工消息的取值与结构。引用它的包互相依赖，所以单独放，不引用其他业务包。
+// Package chat 定义会话、员工消息和 run 的取值与结构。引用它的包互相依赖，所以单独放，不引用其他业务包。
 package chat
 
 import (
@@ -37,6 +37,16 @@ const (
 	MessageCancelled MessageStatus = "cancelled"
 	// MessageUnsupported 是看不懂的飞书消息，只用来去重，不处理也不显示。
 	MessageUnsupported MessageStatus = "unsupported"
+)
+
+// RunStatus 对应 runs.status。
+type RunStatus string
+
+const (
+	RunRunning   RunStatus = "running"
+	RunSucceeded RunStatus = "succeeded"
+	RunFailed    RunStatus = "failed"
+	RunAborted   RunStatus = "aborted"
 )
 
 // Attachment 是员工消息的一个附件，对应 user_messages.attachments 里的一项。

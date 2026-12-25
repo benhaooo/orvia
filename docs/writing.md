@@ -92,6 +92,7 @@
 | 条目 | 时间线上的一项，例如一条员工消息、一次工具调用 | `timeline.Item` | — |
 | 推送 | 网页实时收到的一次时间线变化 | `timeline.Push`、`live_events` | 事件 |
 | 交付 | run 结束后把最终回复、成品和定时任务结果发到飞书，由交付任务完成 | `feishu_reply`、`task_result` | — |
+| 没送达 | run 有结果，但没能发到飞书；run 的状态不变 | `runs.delivery_error` | — |
 
 ### 工具和能力
 

@@ -11,6 +11,7 @@ import (
 
 	"orvia/internal/access"
 	"orvia/internal/auth"
+	"orvia/internal/chat"
 	"orvia/internal/models"
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/notify"
@@ -73,8 +74,8 @@ func TestTitleWorkerReplacesOnlyTheDraft(t *testing.T) {
 	ctx := t.Context()
 	q := query.New(f.pool)
 	f.exec("update conversations set kind='web', title=$2 where id=$1", f.conv, draft)
-	f.run("帮我在你的电脑里查一下环境：系统版本、磁盘空间、Python 版本", runs.StatusSucceeded)
-	f.run("第二句", runs.StatusSucceeded)
+	f.run("帮我在你的电脑里查一下环境：系统版本、磁盘空间、Python 版本", chat.RunSucceeded)
+	f.run("第二句", chat.RunSucceeded)
 	title := func() string {
 		var s string
 		if err := f.pool.QueryRow(ctx, "select title from conversations where id=$1", f.conv).Scan(&s); err != nil {

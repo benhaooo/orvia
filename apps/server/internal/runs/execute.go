@@ -17,7 +17,6 @@ import (
 	"orvia/internal/platform/db/query"
 	"orvia/internal/platform/tooldesc"
 	"orvia/internal/sandbox"
-	"orvia/internal/tasks"
 	"orvia/internal/tools"
 )
 
@@ -38,13 +37,6 @@ func (w *Worker) acknowledge(ctx context.Context, list []query.UserMessage) {
 		}
 		cancel()
 	}
-}
-
-type taskInfo struct {
-	task        *tasks.Task
-	ownerName   string
-	ownerOpenID string
-	target      string
 }
 
 func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) (agent.RunResult, []files.File, error) {
@@ -131,10 +123,6 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 		return info
 	}
 
-	var taskCtx *TaskContext
-	if task != nil {
-		taskCtx = &TaskContext{Name: task.task.Name, Target: task.target}
-	}
 	say := func(m query.UserMessage) string {
 		speaker := ""
 		if kind == chat.KindFeishuGroup {
@@ -155,14 +143,14 @@ func (w *Worker) runAgent(ctx context.Context, r *run, sink Sink, web *WebSink) 
 	if webSearch {
 		system += tools.WebSearchPrompt
 	}
-	// 只有网页能画出来；定时任务的结果发到飞书，也不用。
+	// 只有网页能画出来；定时任务的结果可能发到飞书，也不用。
 	if kind == chat.KindWeb && slices.Contains(toolNames, tools.Visuals) {
 		system += tools.VisualsPrompt
 	}
 	res := agent.Run(ctx, agent.RunOptions{
 		MaxTurns:  int(ag.MaxTurns),
 		Model:     llm,
-		System:    system + RunContext(kind, userName, taskCtx),
+		System:    system + RunContext(kind, userName, task),
 		Tools:     toolset,
 		WebSearch: webSearch,
 		History:   modelHistory(history, cfg.Vision),
@@ -217,38 +205,15 @@ func (w *Worker) openID(ctx context.Context, userID string) string {
 	return id
 }
 
-// platformSink 返回除网页以外的输出端：飞书的回复卡片，或定时任务的交付。都没有时为 nil。
-func (w *Worker) platformSink(r *run) Sink {
+// prepare 查出 run 回复的是飞书消息，还是属于一个定时任务。
+func (w *Worker) prepare(ctx context.Context, r *run) (err error) {
 	if id := r.messages[0].FeishuMessageID; id != nil {
-		return NewFeishuSink(w.Feishu, w.Jobs, r.ID, *id)
+		r.card = NewFeishuSink(w.Feishu, r.ID, *id)
 	}
-	if t := r.task; t != nil {
-		return &ScheduledSink{
-			Jobs: w.Jobs, RunID: r.ID, TaskID: t.task.ID, Name: t.task.Name, Target: t.task.Target,
-			OwnerOpenID: t.ownerOpenID, OwnerName: t.ownerName,
-		}
+	if chat.Kind(r.conv.Kind) == chat.KindScheduled {
+		r.task, err = w.Tasks.OfConversation(ctx, r.ConversationID)
 	}
-	return nil
-}
-
-// taskInfo 返回会话所属的定时任务，其他会话返回 nil。
-func (w *Worker) taskInfo(ctx context.Context, conv query.Conversation) (*taskInfo, error) {
-	if chat.Kind(conv.Kind) != chat.KindScheduled {
-		return nil, nil
-	}
-	t, err := w.Tasks.OfConversation(ctx, conv.ID)
-	if err != nil {
-		return nil, err
-	}
-	info := &taskInfo{task: t}
-	info.ownerName, _ = w.q.UserName(ctx, t.UserID)
-	info.ownerOpenID, _ = w.q.FeishuOpenID(ctx, t.UserID)
-	if t.Target.Type == "feishu_chat" {
-		info.target = "飞书群「" + t.Target.Label + "」"
-	} else {
-		info.target = t.Target.Label + "的飞书私聊"
-	}
-	return info, nil
+	return err
 }
 
 func modelHistory(history []agent.Message, vision bool) []agent.Message {

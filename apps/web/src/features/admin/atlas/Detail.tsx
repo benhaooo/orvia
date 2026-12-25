@@ -21,7 +21,7 @@ const ENTRY_TEXT: Record<string, string> = {
   feishu_p2p: "员工在飞书里私聊机器人提问。",
   feishu_group: "在飞书群里 @机器人，回答所有群成员都能看到。",
   web: "在网页端对话，也可以从网页给飞书群和同事发消息。",
-  scheduled: "员工设置的定时任务，到点自动运行，结果推送到飞书。",
+  scheduled: "员工设置的定时任务，到点自动运行，结果留在网页，也可以发到飞书。",
 };
 
 export function Detail({

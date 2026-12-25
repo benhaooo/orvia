@@ -183,7 +183,7 @@ const DOMAINS = {
   org:   { name: "企业与成员", color: "--d-org",   desc: "谁在用：企业、成员、他们的飞书 / 单点登录账号，以及网页登录、登录方式和飞书授权。" },
   agent: { name: "智能体与飞书接入", color: "--d-agent", desc: "谁来回答、从哪里进来：智能体配置、模型服务和模型、飞书应用和长连接状态。" },
   conv:  { name: "对话与 run", color: "--d-conv",  desc: "每次提问发生了什么：会话、员工消息、run、对话记录、推送、确认和审计。" },
-  task:  { name: "定时任务", color: "--d-task",  desc: "按计划自动运行，以创建人的身份执行，结果发到飞书。" },
+  task:  { name: "定时任务", color: "--d-task",  desc: "按计划自动运行，以创建人的身份执行，结果留在网页，也可以发到飞书。" },
   conn:  { name: "连接器", color: "--d-conn",  desc: "接入的 MCP 服务、它们的工具快照，以及员工本人的授权。" },
   box:   { name: "沙箱与文件", color: "--d-box",   desc: "智能体的电脑：每个会话一台沙箱、装在电脑上的技能，以及长期保存的附件、交付文件和它们的预览。" },
 };
@@ -259,7 +259,7 @@ const TABLES = [
   { id: "runs", d: "conv", cn: "run", desc: "智能体处理消息的一次过程：接到一名成员的一条或几条消息，到给出回复为止。部分唯一索引 runs_one_running_per_conversation 限制同一会话最多有一条 running 记录。概览、全景、审计的次数都数这张表，入口看会话的 kind。", cols: [
     ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["agent_id", "uuid", "fk", "", "agents"],
     ["user_id", "uuid", "fk", "提问的人", "users"], ["status", "text", "", "running / succeeded / failed / aborted"],
-    ["error", "text", "null", "内部错误"], ["user_error", "text", "null", "员工看到的失败提示"], ["usage", "jsonb", "null", "token 用量和费用"], ["started_at", "timestamptz", "", ""], ["finished_at", "timestamptz", "null", ""]] },
+    ["error", "text", "null", "内部错误"], ["user_error", "text", "null", "员工看到的失败提示"], ["delivery_error", "text", "null", "回复或结果没能送到飞书的原因，写给员工看；定时任务列表据此显示「没送达」"], ["usage", "jsonb", "null", "token 用量和费用"], ["started_at", "timestamptz", "", ""], ["finished_at", "timestamptz", "null", ""]] },
   { id: "messages", d: "conv", cn: "对话记录", desc: "发给模型的对话记录，按 seq 排序；员工的原话在 user_messages。含交给模型的提问、模型回复、工具结果及整理上下文摘要（role = compaction）。只追加不改写；清理旧图片只前移会话的 image_pruned_before_seq，原图保留在 data 中。", cols: [
     ["id", "uuid", "pk", ""], ["conversation_id", "uuid", "fk", "", "conversations"], ["run_id", "uuid", "fk null", "哪次 run 产生的", "runs"],
     ["seq", "integer", "", "会话内序号；和 conversation_id 一起唯一"], ["role", "text", "", "user / assistant / toolResult / compaction"], ["user_id", "uuid", "fk null", "成员消息的发言人", "users"],
@@ -277,10 +277,11 @@ const TABLES = [
     ["tool", "text", "", "工具名；连接器工具是「标识__工具名」", "~connector_tools.key"], ["args", "jsonb", "null", "参数"], ["output", "text", "null", "结果（最多 2 万字）"],
     ["is_error", "boolean", "", ""], ["duration_ms", "integer", "null", "耗时"], ["created_at", "timestamptz", "", ""]] },
 
-  { id: "scheduled_tasks", d: "task", cn: "定时任务", desc: "员工在对话里创建的定时任务。调度器按 next_run_at 触发，替创建人在任务的会话里写一条员工消息，由 worker 处理，结果发到飞书私聊或群。", cols: [
+  { id: "scheduled_tasks", d: "task", cn: "定时任务", desc: "员工在对话里创建的定时任务。调度器按 next_run_at 触发，替创建人在任务的会话里写一条员工消息，由 worker 处理。结果总会留在任务的会话里，也可以发到飞书私聊或群聊。最近一次运行的时间和状态不单独存，取任务会话里最近的 run。", cols: [
     ["id", "uuid", "pk", ""], ["user_id", "uuid", "fk", "创建人（以他的权限运行）", "users"], ["agent_id", "uuid", "fk", "", "agents"],
-    ["name", "text", "", ""], ["prompt", "text", "", "每次要做的事，触发时作为一条员工消息发出"], ["cron", "text", "", "5 段 cron"], ["timezone", "text", "", "默认 Asia/Shanghai"], ["target", "jsonb", "", "结果发到哪：私聊或群"],
-    ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk uq", "任务自己的会话，触发记录都在里面", "conversations"], ["last_run_at", "timestamptz", "null", ""], ["last_status", "text", "null", ""],
+    ["name", "text", "", ""], ["prompt", "text", "", "每次要做的事，触发时作为一条员工消息发出"], ["cron", "text", "", "5 段 cron"], ["timezone", "text", "", "默认 Asia/Shanghai"], ["deliver_to", "text", "", "结果另外发到哪：web（不发）/ feishu_dm（创建人的飞书私聊）/ feishu_group（飞书群聊）"],
+    ["chat_id", "text", "null", "发到哪个群；chat_id 和 chat_name 只在 feishu_group 时有值，由约束保证"], ["chat_name", "text", "null", "创建任务时的群名"],
+    ["enabled", "boolean", "", "暂停时为 false"], ["conversation_id", "uuid", "fk uq", "任务自己的会话，触发记录都在里面", "conversations"],
     ["next_run_at", "timestamptz", "", "下次运行时间，调度器每分钟查一次"], ["created_at", "timestamptz", "", ""], ["updated_at", "timestamptz", "", ""], ["deleted_at", "timestamptz", "null", "软删除"]] },
 
   { id: "connectors", d: "conn", cn: "连接器", desc: "管理员接入的一个 MCP 服务，或 Orvia 自带的一个工具包（飞书）：地址、身份方式、凭据和健康状况。slug 是 MCP 连接器的工具名前缀，创建后不能改。", cols: [

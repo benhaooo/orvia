@@ -53,7 +53,7 @@ func TestGroupMembersTakeTurns(t *testing.T) {
 	if got := outcome(t, w, conv); got != "你好:accepted running, 乙一:pending, 甲二:accepted running, 甲三:accepted running" {
 		t.Fatal(got)
 	}
-	if _, err := w.q.FinishRun(t.Context(), query.FinishRunParams{ID: r.ID, Status: string(StatusSucceeded)}); err != nil {
+	if _, err := w.q.FinishRun(t.Context(), query.FinishRunParams{ID: r.ID, Status: string(chat.RunSucceeded)}); err != nil {
 		t.Fatal(err)
 	}
 	if next := begin(t, w, conv); next.UserID != second || len(next.messages) != 1 {
@@ -69,7 +69,7 @@ func TestScheduledTriggersRunSeparately(t *testing.T) {
 	if err := w.Pool.QueryRow(t.Context(), `update conversations set kind='scheduled' returning agent_id`).Scan(&ag); err != nil {
 		t.Fatal(err)
 	}
-	execSQL(t, w.Pool, `insert into scheduled_tasks(user_id,agent_id,name,prompt,cron,target,conversation_id,next_run_at) values($1,$2,'日报','写日报','0 9 * * *','{"type":"feishu_user"}',$3,now())`, m.UserID, ag, conv)
+	execSQL(t, w.Pool, `insert into scheduled_tasks(user_id,agent_id,name,prompt,cron,deliver_to,conversation_id,next_run_at) values($1,$2,'日报','写日报','0 9 * * *','web',$3,now())`, m.UserID, ag, conv)
 	ask(t, w, conv, m.UserID, "第二次")
 	execSQL(t, w.Pool, `update user_messages set via=$1`, string(chat.ViaSchedule))
 	var models requestLog
@@ -78,7 +78,7 @@ func TestScheduledTriggersRunSeparately(t *testing.T) {
 	if got := outcome(t, w, conv); got != "你好:accepted succeeded, 第二次:pending" {
 		t.Fatal(got)
 	}
-	if body := models.last(); !strings.Contains(body, "这是定时任务「日报」的自动运行") {
+	if body := models.last(); !strings.Contains(body, "这是定时任务「日报」的自动运行") || !strings.Contains(body, "结果只留在网页。") {
 		t.Fatalf("not told it is a scheduled task: %s", body)
 	}
 	work(t, w, conv)
@@ -90,7 +90,7 @@ func TestScheduledTriggersRunSeparately(t *testing.T) {
 	ask(t, w, conv, m.UserID, "第三次")
 	execSQL(t, w.Pool, `update user_messages set via=$1`, string(chat.ViaSchedule))
 	r := begin(t, w, conv)
-	r.task = &taskInfo{task: &tasks.Task{}}
+	r.task = &tasks.Task{}
 	ask(t, w, conv, m.UserID, "第四次")
 	execSQL(t, w.Pool, `update user_messages set via=$1`, string(chat.ViaSchedule))
 	if got := w.acceptMore(t.Context(), r); len(got) != 0 {

@@ -10,8 +10,15 @@ export const taskKeys = {
   admin: ["admin", "tasks"] as const,
 };
 
+/** 任务随时可能到点运行或运行完，两个列表都按这个间隔刷新。 */
+export const TASKS_REFRESH = 5_000;
+
 export const useMyTasks = () =>
-  useQuery({ queryKey: taskKeys.mine, queryFn: () => api<ScheduledTask[]>("/api/tasks") });
+  useQuery({
+    queryKey: taskKeys.mine,
+    queryFn: () => api<ScheduledTask[]>("/api/tasks"),
+    refetchInterval: TASKS_REFRESH,
+  });
 
 export type TaskAction = "toggle" | "run" | "delete";
 

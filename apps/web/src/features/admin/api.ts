@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { meKey } from "@/features/auth";
 import { chatKeys } from "@/features/chat";
 import type { Persona } from "@/features/persona";
-import { taskKeys, type ScheduledTask } from "@/features/tasks";
+import { TASKS_REFRESH, taskKeys, type ScheduledTask } from "@/features/tasks";
 import { api } from "@/lib/api";
 
 import type { AtlasData } from "./atlas/types";
@@ -221,7 +221,11 @@ export function useDeleteProvider() {
 }
 
 export const useAdminTasks = () =>
-  useQuery({ queryKey: adminKeys.tasks, queryFn: () => api<ScheduledTask[]>("/api/admin/tasks") });
+  useQuery({
+    queryKey: adminKeys.tasks,
+    queryFn: () => api<ScheduledTask[]>("/api/admin/tasks"),
+    refetchInterval: TASKS_REFRESH,
+  });
 
 export function useAdminTaskChange() {
   const qc = useQueryClient();
