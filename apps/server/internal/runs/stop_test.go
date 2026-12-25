@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -138,8 +137,10 @@ func TestStopWhileStartingAndAccepting(t *testing.T) {
 				t.Fatal(err)
 			}
 			// 停止之前没被接收的消息已取消，被接收的，run 已停止。
-			if got := scalar(t, w.Pool, `select string_agg(coalesce(r.status, m.status), ',') from user_messages m left join runs r on r.id = m.run_id where m.conversation_id = $1`, conv); strings.Trim(strings.NewReplacer("aborted", "", "cancelled", "").Replace(got), ",") != "" {
-				t.Fatal(got)
+			left := scalar(t, w.Pool, `select count(*) filter (where coalesce(r.status, m.status) not in ('aborted', 'cancelled')) || ' of ' || count(*)
+ from user_messages m left join runs r on r.id = m.run_id where m.conversation_id = $1`, conv)
+			if left != "0 of 2" {
+				t.Fatalf("%s messages were not stopped", left)
 			}
 		})
 	}

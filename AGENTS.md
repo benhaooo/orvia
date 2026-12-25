@@ -71,7 +71,7 @@
 
 ### 外部平台
 
-- 跨包接口签名（如 `runs.Sink`、`actions.Presenter`、`tools.Context`、`runs.Source`）只用中立类型，不出现平台类型；平台代码放在各自包中。
+- 跨包接口签名（如 `runs.Sink`、`actions.Presenter`、`tools.Context`）只用中立类型，不出现平台类型；平台代码放在各自包中。
 - 单平台阶段不为假设的平台提前建抽象层，保持接口签名中立即可。
 
 ### 执行与并发

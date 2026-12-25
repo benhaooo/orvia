@@ -150,6 +150,7 @@ create index runs_conversation on runs (conversation_id, started_at, id);
 create unique index runs_one_running_per_conversation on runs (conversation_id) where status = 'running';
 
 -- 员工消息：员工说的每一句话。先等待，再由 worker 交给一个 run 处理。发给模型的内容在 messages 里。
+-- 和 runs、messages 一样，是会话历史的一部分，长期保留，不清理。
 create table user_messages (
     id uuid primary key default gen_random_uuid(),
     conversation_id uuid not null references conversations(id),
