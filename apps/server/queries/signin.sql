@@ -1,7 +1,7 @@
 -- 登录与认证：首次初始化设置、邮箱密码登录、OIDC 提供方及企业登录配置。
 
 -- name: Deployment :one
-select name, member_password_login, sso_auto_redirect from deployment;
+select name, member_password_login, sso_auto_redirect, auto_join, allowed_domains from deployment;
 
 -- name: AdminLock :exec
 -- 在创建首个管理员或移除管理员登录方式时加锁，防止并发请求同时绕过校验。
@@ -18,7 +18,7 @@ select count(*)::int from users where role = 'admin' and status = 'active' and p
 update deployment set name = $1;
 
 -- name: SetSignInSettings :exec
-update deployment set member_password_login = $1, sso_auto_redirect = $2;
+update deployment set member_password_login = $1, sso_auto_redirect = $2, auto_join = $3, allowed_domains = @allowed_domains::text[];
 
 -- name: UserByEmail :one
 select id, role, status, password_hash from users where lower(email) = lower(@email::text);
@@ -54,11 +54,11 @@ select * from oidc_provider;
 -- name: SaveOIDCProvider :one
 -- client_secret 为 null 时保留库中原有密钥：管理后台前端不会回显或回传该密钥。
 -- 密钥只能发给它所属的身份源：已有密钥、改了 issuer 又没有带新密钥时不修改，也不返回行。
-insert into oidc_provider (name, issuer, client_id, client_secret, scopes, enabled, auto_create, allowed_domains)
-values (@name, @issuer, @client_id, sqlc.narg('client_secret'), @scopes, @enabled, @auto_create, @allowed_domains::text[])
+insert into oidc_provider (name, issuer, client_id, client_secret, scopes, enabled)
+values (@name, @issuer, @client_id, sqlc.narg('client_secret'), @scopes, @enabled)
 on conflict (id) do update set name = excluded.name, issuer = excluded.issuer, client_id = excluded.client_id,
   client_secret = coalesce(excluded.client_secret, oidc_provider.client_secret), scopes = excluded.scopes, enabled = excluded.enabled,
-  auto_create = excluded.auto_create, allowed_domains = excluded.allowed_domains, updated_at = now()
+  updated_at = now()
 where excluded.client_secret is not null or oidc_provider.client_secret is null or oidc_provider.issuer = excluded.issuer
 returning *;
 

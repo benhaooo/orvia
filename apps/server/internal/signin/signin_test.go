@@ -131,30 +131,64 @@ func TestEmailVerifiedForms(t *testing.T) {
 	}
 }
 
-func TestMayCreate(t *testing.T) {
-	p := query.OidcProvider{AutoCreate: true, AllowedDomains: []string{"example.com"}}
-	if mayCreate(p, "a@example.com") != nil || mayCreate(p, "a@evil.com") == nil || mayCreate(p, "") == nil {
-		t.Fatal("domains")
+func TestCanJoin(t *testing.T) {
+	const (
+		closed     = "你还不是这个企业的成员，请联系管理员开通。"
+		domains    = "只有指定邮箱域名的账号可以加入，请联系管理员。"
+		unverified = "你的邮箱在统一登录里还没验证，请先验证或联系管理员。"
+	)
+	for _, tc := range []struct {
+		name       string
+		d          query.DeploymentRow
+		email      string
+		unverified bool
+		wantOK     bool
+		wantReason string
+	}{
+		{name: "open with verified email", d: query.DeploymentRow{AutoJoin: true}, email: "a@example.com", wantOK: true},
+		{name: "open without email (feishu)", d: query.DeploymentRow{AutoJoin: true}, wantOK: true},
+		{name: "open ignores unverified email", d: query.DeploymentRow{AutoJoin: true}, unverified: true, wantOK: true},
+		{name: "domain matches first", d: query.DeploymentRow{AutoJoin: true, AllowedDomains: []string{"example.com", "corp.org"}}, email: "a@example.com", wantOK: true},
+		{name: "domain matches second", d: query.DeploymentRow{AutoJoin: true, AllowedDomains: []string{"example.com", "corp.org"}}, email: "b@corp.org", wantOK: true},
+		{name: "domain matches case-insensitively", d: query.DeploymentRow{AutoJoin: true, AllowedDomains: []string{"example.com"}}, email: "A@Example.COM", wantOK: true},
+		{name: "subdomain does not match", d: query.DeploymentRow{AutoJoin: true, AllowedDomains: []string{"example.com"}}, email: "a@sub.example.com", wantReason: domains},
+		{name: "domain mismatch", d: query.DeploymentRow{AutoJoin: true, AllowedDomains: []string{"example.com"}}, email: "a@evil.com", wantReason: domains},
+		{name: "domain set blocks feishu or missing email", d: query.DeploymentRow{AutoJoin: true, AllowedDomains: []string{"example.com"}}, wantReason: domains},
+		{name: "domain set with unverified email", d: query.DeploymentRow{AutoJoin: true, AllowedDomains: []string{"example.com"}}, unverified: true, wantReason: unverified},
+		{name: "auto join off blocks verified email", d: query.DeploymentRow{AutoJoin: false}, email: "a@example.com", wantReason: closed},
+		{name: "auto join off blocks feishu", d: query.DeploymentRow{AutoJoin: false}, wantReason: closed},
+		{name: "auto join off blocks unverified email", d: query.DeploymentRow{AutoJoin: false, AllowedDomains: []string{"example.com"}}, unverified: true, wantReason: closed},
+		{name: "auto join off blocks matching domain", d: query.DeploymentRow{AutoJoin: false, AllowedDomains: []string{"example.com"}}, email: "a@example.com", wantReason: closed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, reason := CanJoin(tc.d, tc.email, tc.unverified)
+			if ok != tc.wantOK || reason != tc.wantReason {
+				t.Fatalf("CanJoin() = (%v, %q), want (%v, %q)", ok, reason, tc.wantOK, tc.wantReason)
+			}
+		})
 	}
-	p.AllowedDomains = nil
-	if mayCreate(p, "") != nil {
-		t.Fatal("no domains means anyone")
+}
+
+func TestNormalizeDomains(t *testing.T) {
+	got, err := normalizeDomains([]string{" @Example.COM", "example.com", "", "corp.org"})
+	if err != nil || fmt.Sprint(got) != "[example.com corp.org]" {
+		t.Fatalf("got=%v err=%v", got, err)
 	}
-	p.AutoCreate = false
-	if mayCreate(p, "a@example.com") == nil {
-		t.Fatal("auto-create off")
+	for _, bad := range []string{"a@b.com", "localhost", "a b.com", "a/b.com"} {
+		if _, err := normalizeDomains([]string{bad}); err == nil {
+			t.Errorf("accepted bad domain %q", bad)
+		}
 	}
 }
 
 func TestValidateProvider(t *testing.T) {
 	p, err := validateProvider(ProviderInput{
 		Name: "使用公司账号登录", Issuer: "https://id.example.com/", ClientID: "c", Scopes: "profile email",
-		AllowedDomains: []string{" @Example.COM", "example.com", ""},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.issuer != "https://id.example.com" || p.scopes != "openid profile email" || fmt.Sprint(p.domains) != "[example.com]" {
+	if p.issuer != "https://id.example.com" || p.scopes != "openid profile email" {
 		t.Fatalf("%+v", p)
 	}
 	for _, in := range []ProviderInput{
@@ -162,7 +196,6 @@ func TestValidateProvider(t *testing.T) {
 		{Name: "x", Issuer: "not a url", ClientID: "c"},
 		{Name: "", Issuer: "https://id.example.com", ClientID: "c"},
 		{Name: "x", Issuer: "https://id.example.com", ClientID: ""},
-		{Name: "x", Issuer: "https://id.example.com", ClientID: "c", AllowedDomains: []string{"a@b.com"}},
 	} {
 		if _, err := validateProvider(in); err == nil {
 			t.Errorf("accepted %+v", in)

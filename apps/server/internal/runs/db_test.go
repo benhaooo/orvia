@@ -2,7 +2,12 @@ package runs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
 	"testing"
 	"uuid"
 
@@ -121,12 +126,13 @@ func feishuEnqueuer(t *testing.T, pool *db.Pool) *Enqueuer {
 		t.Fatal(err)
 	}
 	// 没有加载应用配置，所以机器人回复说明时返回 ErrNotConfigured，测试不连飞书。
-	return NewEnqueuer(pool, jobs, notify.New(pool), feishu.NewService(pool, crypto.New("test")), nil)
+	return NewEnqueuer(pool, jobs, notify.New(pool), feishu.NewService(pool, crypto.New("test")), nil, "https://orvia.test")
 }
 
 func TestBotIgnoresMessagesItMustNotAnswer(t *testing.T) {
 	pool := dbtest.Pool(t)
 	ctx := t.Context()
+	execSQL(t, pool, `insert into deployment (name) values ('默认企业')`)
 	agent := scalar(t, pool, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
 	execSQL(t, pool, `insert into feishu_app (app_id, secret, edition, agent_id) values ('cli_test', 's', 'feishu', $1)`, agent)
 	user := scalar(t, pool, `insert into users (name, status) values ('甲', 'disabled') returning id`)
@@ -166,6 +172,7 @@ func TestBotIgnoresMessagesItMustNotAnswer(t *testing.T) {
 func TestUnsupportedFeishuMessages(t *testing.T) {
 	pool := dbtest.Pool(t)
 	ctx := t.Context()
+	execSQL(t, pool, `insert into deployment (name) values ('默认企业')`)
 	agent := scalar(t, pool, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
 	execSQL(t, pool, `insert into feishu_app (app_id, secret, edition, agent_id) values ('cli_test', 's', 'feishu', $1)`, agent)
 	e := feishuEnqueuer(t, pool)
@@ -200,6 +207,7 @@ func TestUnsupportedFeishuMessages(t *testing.T) {
 
 func TestFeishuAttachmentsKeepWhereToDownload(t *testing.T) {
 	pool := dbtest.Pool(t)
+	execSQL(t, pool, `insert into deployment (name) values ('默认企业')`)
 	agent := scalar(t, pool, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
 	execSQL(t, pool, `insert into feishu_app (app_id, secret, edition, agent_id) values ('cli_test', 's', 'feishu', $1)`, agent)
 	file := feishu.Attachment{Name: "报告.pdf", Kind: "file", Key: "k", MessageID: "om_quoted"}
@@ -210,5 +218,156 @@ func TestFeishuAttachmentsKeepWhereToDownload(t *testing.T) {
 	want := `[{"name": "报告.pdf", "feishu": {"key": "k", "kind": "file", "messageId": "om_quoted"}}]`
 	if got := scalar(t, pool, `select attachments::text from user_messages where text = '' and status = 'pending'`); got != want {
 		t.Fatal(got)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestEnqueueFeishuJoining(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := t.Context()
+	box := crypto.New("test")
+	execSQL(t, pool, `insert into deployment (name) values ('默认企业')`)
+	agent := scalar(t, pool, `insert into agents (name, system_prompt, persona) values ('a', 'p', '{}') returning id`)
+	execSQL(t, pool, `insert into feishu_app (app_id, secret, edition, agent_id) values ('cli_test', $1, 'feishu', $2)`, box.Encrypt("secret"), agent)
+
+	type replyCall struct {
+		path    string
+		content string
+		uuid    string
+	}
+	var mu sync.Mutex
+	var replies []replyCall
+	original := http.DefaultTransport
+	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var resp any
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/tenant_access_token/internal"):
+			resp = map[string]any{"code": 0, "tenant_access_token": "tok", "expire": 7200}
+		case strings.HasSuffix(r.URL.Path, "/reply"):
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			replies = append(replies, replyCall{path: r.URL.Path, content: body["content"], uuid: body["uuid"]})
+			mu.Unlock()
+			resp = map[string]any{"code": 0, "data": map[string]string{"message_id": "om_reply"}}
+		default:
+			resp = map[string]any{"code": 0, "data": map[string]any{"user": map[string]string{"name": "新同事"}}}
+		}
+		raw, _ := json.Marshal(resp)
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(string(raw))), Request: r}, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	fs := feishu.NewService(pool, box)
+	if err := fs.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := queue.New(pool, queue.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEnqueuer(pool, jobs, notify.New(pool), fs, nil, "https://orvia.test")
+	counts := func() string {
+		return scalar(t, pool, `select (select count(*) from users) || ' ' || (select count(*) from conversations) || ' ' || (select count(*) from user_messages)`)
+	}
+	popReply := func() replyCall {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(replies) == 0 {
+			t.Fatal("expected a reply card")
+		}
+		c := replies[len(replies)-1]
+		replies = nil
+		return c
+	}
+
+	// 1. auto_join 关闭：不建成员、不存消息，回复「先关联你的账号」卡片并用消息 ID 去重。
+	execSQL(t, pool, `update deployment set auto_join = false, allowed_domains = '{}'`)
+	stranger := feishu.Inbound{AppID: "cli_test", ChatID: "oc_1", ChatType: "p2p", MessageID: "om_deny_1", OpenID: "ou_s1", UnionID: "on_s1", Text: "你好"}
+	if err := e.EnqueueFeishu(ctx, stranger); err != nil {
+		t.Fatal(err)
+	}
+	if counts() != "0 0 0" {
+		t.Fatalf("auto_join off created records: %s", counts())
+	}
+	r := popReply()
+	if r.uuid != "om_deny_1" {
+		t.Fatalf("uuid=%q", r.uuid)
+	}
+	for _, want := range []string{"先关联你的账号", "去关联", "https://orvia.test/me"} {
+		if !strings.Contains(r.content, want) {
+			t.Fatalf("reply card missing %q: %s", want, r.content)
+		}
+	}
+
+	// 超长消息 ID 重复投递：去重键不超过 50 字符且两次一致。
+	longMsg := stranger
+	longMsg.MessageID = "om_" + strings.Repeat("9", 60)
+	if err := e.EnqueueFeishu(ctx, longMsg); err != nil {
+		t.Fatal(err)
+	}
+	firstUUID := popReply().uuid
+	if err := e.EnqueueFeishu(ctx, longMsg); err != nil {
+		t.Fatal(err)
+	}
+	secondUUID := popReply().uuid
+	if firstUUID == "" || len(firstUUID) > 50 || firstUUID != secondUUID {
+		t.Fatalf("long message uuids: %q vs %q", firstUUID, secondUUID)
+	}
+
+	// 2. 设了域名限制：飞书不能自动建成员，同样回复「先关联你的账号」卡片。
+	execSQL(t, pool, `update deployment set auto_join = true, allowed_domains = '{example.com}'`)
+	stranger.MessageID = "om_deny_2"
+	if err := e.EnqueueFeishu(ctx, stranger); err != nil {
+		t.Fatal(err)
+	}
+	if counts() != "0 0 0" {
+		t.Fatalf("allowed_domains created records: %s", counts())
+	}
+	if r := popReply(); r.uuid != "om_deny_2" || !strings.Contains(r.content, "先关联你的账号") {
+		t.Fatalf("allowed_domains reply: %+v", r)
+	}
+
+	// 3. 已有成员不受 auto_join 关闭和 allowed_domains 限制影响。
+	execSQL(t, pool, `update deployment set auto_join = false, allowed_domains = '{example.com}'`)
+	existing := scalar(t, pool, `insert into users (name) values ('老成员') returning id`)
+	execSQL(t, pool, `insert into feishu_accounts values ($1, 'cli_test', 'ou_old', 'on_old')`, existing)
+	if err := e.EnqueueFeishu(ctx, feishu.Inbound{AppID: "cli_test", ChatID: "oc_old", ChatType: "p2p", MessageID: "om_old", OpenID: "ou_old", UnionID: "on_old", Text: "在吗"}); err != nil {
+		t.Fatal(err)
+	}
+	if counts() != "1 1 1" {
+		t.Fatalf("existing member counts: %s", counts())
+	}
+	mu.Lock()
+	gotReplies := len(replies)
+	mu.Unlock()
+	if gotReplies != 0 {
+		t.Fatalf("existing member got %d unexpected replies", gotReplies)
+	}
+
+	// 4. 停用成员回复停用说明，不存消息。
+	execSQL(t, pool, `update users set status = 'disabled' where id = $1`, existing)
+	if err := e.EnqueueFeishu(ctx, feishu.Inbound{AppID: "cli_test", ChatID: "oc_old", ChatType: "p2p", MessageID: "om_dis", OpenID: "ou_old", UnionID: "on_old", Text: "还能用吗"}); err != nil {
+		t.Fatal(err)
+	}
+	if counts() != "1 1 1" {
+		t.Fatalf("disabled member counts: %s", counts())
+	}
+	if r := popReply(); r.uuid != "om_dis" || !strings.Contains(r.content, "已停用") || strings.Contains(r.content, "先关联你的账号") {
+		t.Fatalf("disabled member reply: %+v", r)
+	}
+
+	// 5. 允许自动加入且无域名限制时，陌生人正常建成员并入队。
+	execSQL(t, pool, `update deployment set auto_join = true, allowed_domains = '{}'`)
+	stranger.MessageID = "om_ok"
+	if err := e.EnqueueFeishu(ctx, stranger); err != nil {
+		t.Fatal(err)
+	}
+	if counts() != "2 2 2" {
+		t.Fatalf("open auto_join counts: %s", counts())
 	}
 }

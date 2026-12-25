@@ -50,7 +50,7 @@ func TestFirstWebMessageQueuesTitleJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := runs.NewEnqueuer(f.pool, jobs, notify.New(f.pool), nil, access.New(f.pool, nil))
+	e := runs.NewEnqueuer(f.pool, jobs, notify.New(f.pool), nil, access.New(f.pool, nil), "")
 	f.exec("update conversations set kind='web' where id=$1", f.conv)
 	me := auth.User{ID: f.user, Name: "小王"}
 	for _, text := range []string{"帮我查一下\n环境", "再问一句"} {

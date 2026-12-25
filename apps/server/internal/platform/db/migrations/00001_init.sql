@@ -9,7 +9,11 @@ create table deployment (
     -- 仅当恰好配置了唯一一种单点登录或 IM 登录方式时生效。
     sso_auto_redirect boolean not null default false,
     -- 由 SECRET_KEY 算出的校验值，不能反推出密钥；首次启动时写入，之后启动时用它发现换错的密钥。
-    secret_key_check text
+    secret_key_check text,
+    -- 没有对应成员的人首次登录或给机器人发消息时，是否自动建成员。
+    auto_join boolean not null default true,
+    -- 允许自动加入的邮箱域名（小写，空数组表示不限制）；飞书不提供验证过的邮箱，设了域名时飞书不能自动建成员。
+    allowed_domains text[] not null default '{}'
 );
 
 create table users (
@@ -491,10 +495,6 @@ create table oidc_provider (
     client_secret text,
     scopes text not null default 'openid profile email',
     enabled boolean not null default false,
-    -- 首次登录且无匹配成员时是否自动创建；关闭时只允许已有成员登录。
-    auto_create boolean not null default true,
-    -- 允许的邮箱域名（小写，空数组表示不限制），仅在自动创建成员时校验。
-    allowed_domains text[] not null default '{}',
     updated_at timestamptz not null default now()
 );
 

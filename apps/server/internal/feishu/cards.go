@@ -92,6 +92,13 @@ func AuthCard(link string) string {
 	}, "需要你的授权", "blue"))
 }
 
+func LinkAccountCard(link string) string {
+	return encode(card([]any{
+		md("已有账号的，点下面的按钮登录网页，在个人页面关联飞书后就能在这里提问；还没有账号的，请联系管理员开通。"),
+		obj{"tag": "action", "actions": []any{obj{"tag": "button", "text": obj{"tag": "plain_text", "content": "去关联"}, "type": "primary", "url": link}}},
+	}, "先关联你的账号", "blue"))
+}
+
 type ConfirmState actions.ConfirmState
 
 var confirmStatus = map[actions.Status][2]string{

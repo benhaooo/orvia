@@ -3,6 +3,8 @@ package runs
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"regexp"
@@ -22,16 +24,26 @@ import (
 )
 
 type Enqueuer struct {
-	pool   *db.Pool
-	q      *query.Queries
-	queue  queue.Enqueuer
-	notify notify.Notifier
-	feishu *feishu.Service
-	access *access.Access
+	pool      *db.Pool
+	q         *query.Queries
+	queue     queue.Enqueuer
+	notify    notify.Notifier
+	feishu    *feishu.Service
+	access    *access.Access
+	publicURL string
 }
 
-func NewEnqueuer(pool *db.Pool, q queue.Enqueuer, n notify.Notifier, f *feishu.Service, a *access.Access) *Enqueuer {
-	return &Enqueuer{pool: pool, q: query.New(pool), queue: q, notify: n, feishu: f, access: a}
+func NewEnqueuer(pool *db.Pool, q queue.Enqueuer, n notify.Notifier, f *feishu.Service, a *access.Access, publicURL string) *Enqueuer {
+	return &Enqueuer{pool: pool, q: query.New(pool), queue: q, notify: n, feishu: f, access: a, publicURL: publicURL}
+}
+
+// replyUUID 把飞书消息 ID 转成不超过 50 字符的去重键（飞书 uuid 上限 50 字符）。
+func replyUUID(messageID string) string {
+	if len(messageID) <= 50 {
+		return messageID
+	}
+	sum := sha256.Sum256([]byte(messageID))
+	return hex.EncodeToString(sum[:25])
 }
 
 func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
@@ -47,7 +59,12 @@ func (e *Enqueuer) EnqueueFeishu(ctx context.Context, m feishu.Inbound) error {
 		func() string { return e.feishu.UserName(ctx, m.OpenID) })
 	if errors.Is(err, feishu.ErrDisabled) {
 		// 不存消息，只回复一句说明。
-		_, err := e.feishu.ReplyCard(ctx, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}), "")
+		_, err := e.feishu.ReplyCard(ctx, m.MessageID, feishu.ReplyCard(feishu.ReplyCardState{Text: disabledText}), replyUUID(m.MessageID))
+		return err
+	}
+	if _, ok := errors.AsType[*feishu.JoinDeniedError](err); ok {
+		// 不建成员，也不存消息。用消息 ID 去重，飞书重复投递时不会刷屏。
+		_, err := e.feishu.ReplyCard(ctx, m.MessageID, feishu.LinkAccountCard(e.publicURL+"/me"), replyUUID(m.MessageID))
 		return err
 	}
 	if err != nil {

@@ -56,8 +56,11 @@ def main():
     if not cfg["oidc"]:
         call("PUT", "/api/admin/sign-in/oidc", json={
             "name": "青岫统一登录", "issuer": f"https://{H}:7443/realms/qingxiu", "clientId": "orvia", "clientSecret": E["ORVIA_OIDC_SECRET"],
-            "scopes": "openid profile email", "enabled": True, "autoCreate": True, "allowedDomains": ["qingxiu.example"]})
+            "scopes": "openid profile email", "enabled": True})
         print("oidc provider added")
+    call("PUT", "/api/admin/sign-in", json={
+        "company": cfg["company"], "memberPassword": cfg["memberPassword"], "autoRedirect": cfg["autoRedirect"],
+        "autoJoin": True, "allowedDomains": ["qingxiu.example"]})
     existing = {c["slug"]: c for c in call("GET", "/api/admin/connectors") if c.get("slug")}
     for c in CONNECTORS:
         if c["slug"] in existing:

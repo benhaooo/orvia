@@ -23,7 +23,7 @@ import type {
   SandboxSettings,
   Spec,
 } from "./sandbox/types";
-import type { Provider, ProviderInput, SignInSettings } from "./signin/types";
+import type { Provider, ProviderInput, SignInSettings, SignInSettingsInput } from "./signin/types";
 import type {
   FoundSkill,
   RecommendedSkill,
@@ -192,8 +192,7 @@ export const useSignInSettings = () =>
 export function useSaveSignInSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { company: string; memberPassword: boolean; autoRedirect: boolean }) =>
-      api("/api/admin/sign-in", { method: "PUT", body }),
+    mutationFn: (body: SignInSettingsInput) => api("/api/admin/sign-in", { method: "PUT", body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.signIn }),
   });
 }

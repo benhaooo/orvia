@@ -206,7 +206,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	signIn.Feishu = func() bool { _, err := fs.Current(); return err == nil }
 	signIn.Announce(ctx)
 	acc := access.New(pool, fs)
-	enq := runs.NewEnqueuer(pool, q, hub, fs, acc)
+	enq := runs.NewEnqueuer(pool, q, hub, fs, acc, cfg.PublicURL)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
