@@ -179,8 +179,10 @@ func (h *Handlers) start(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if q.Get("error") != "" {
-		h.page(w, http.StatusOK, "info", "已取消授权", "没关系，需要时可以再来。")
+	if e := q.Get("error"); e != "" {
+		connectorID, _, _ := h.Connectors.VerifyStart(q.Get("state"))
+		slog.Warn("connector authorization refused", "connector", connectorID, "error", cutRunes(e, 100), "description", cutRunes(q.Get("error_description"), 300))
+		h.refused(w, e)
 		return
 	}
 	code, state := q.Get("code"), q.Get("state")
@@ -200,6 +202,19 @@ func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.page(w, http.StatusOK, "success", "授权成功", feishu.AuthorizedText(c.Name, h.Authorized(r.Context(), me.ID, c.ID)))
+}
+
+// refused 说明授权服务器为什么没有通过授权，code 是它返回的 OAuth 错误码（RFC 6749 4.1.2.1）。
+// 员工自己点取消，和他在对方系统里没有账号或权限，返回的都是 access_denied，分不开，所以两种情况都写。
+func (h *Handlers) refused(w http.ResponseWriter, code string) {
+	switch code {
+	case "access_denied":
+		h.page(w, http.StatusOK, "info", "没有完成授权", "如果是你自己取消的，需要时可以再来。如果你没有取消，可能是你在这个系统里没有账号或权限，请联系管理员。")
+	case "server_error", "temporarily_unavailable":
+		h.page(w, http.StatusBadGateway, "error", "暂时无法授权", "对方系统暂时出错了，请稍后重试。")
+	default:
+		h.page(w, http.StatusBadGateway, "error", "授权失败", "对方系统没有通过这次授权，请联系管理员检查连接器的配置。")
+	}
 }
 
 func (h *Handlers) page(w http.ResponseWriter, status int, kind, title, text string) {
