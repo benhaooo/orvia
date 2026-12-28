@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"orvia/internal/auth"
+	"orvia/internal/feishu"
 	"orvia/internal/platform/crypto"
 	"orvia/internal/platform/db/dbtest"
 )
@@ -65,5 +68,32 @@ func TestCallbackOnlyForInitiator(t *testing.T) {
 	must(pool.QueryRow(ctx, `select user_id from connector_tokens where connector_id = $1`, connector).Scan(&holder))
 	if holder != owner {
 		t.Fatalf("token saved for %s, want the initiator %s", holder, owner)
+	}
+}
+
+// 回归：授权服务器返回任何错误，以前都显示「已取消授权，没关系」。没有账号、对方故障、配置不对的员工看不出原因，只会反复点授权。
+func TestCallbackExplainsRefusal(t *testing.T) {
+	box := crypto.New("test")
+	h := &Handlers{Connectors: New(nil, box, "http://orvia.test"), Feishu: feishu.NewService(nil, box)}
+	for _, tc := range []struct {
+		code   string
+		status int
+		want   string
+	}{
+		{"access_denied", http.StatusOK, "没有账号或权限"},
+		{"server_error", http.StatusBadGateway, "请稍后重试"},
+		{"temporarily_unavailable", http.StatusBadGateway, "请稍后重试"},
+		{"invalid_scope", http.StatusBadGateway, "检查连接器的配置"},
+	} {
+		q := url.Values{"error": {tc.code}, "error_description": {"internal detail"}}
+		w := httptest.NewRecorder()
+		h.callback(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/connectors/oauth/callback?"+q.Encode(), http.NoBody))
+		body := w.Body.String()
+		if w.Code != tc.status || !strings.Contains(body, tc.want) {
+			t.Errorf("%s: %d, page does not say %q", tc.code, w.Code, tc.want)
+		}
+		if strings.Contains(body, "internal detail") {
+			t.Errorf("%s: page shows the raw description", tc.code)
+		}
 	}
 }
