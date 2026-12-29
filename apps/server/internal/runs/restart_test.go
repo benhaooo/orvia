@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,8 +14,34 @@ import (
 	"orvia/internal/platform/queue"
 )
 
-// replying 返回停在模型调用上的 run，和停止服务的函数、任务的结束信号。任务最多执行 limit。
-func replying(t *testing.T, limit time.Duration) (w *Worker, runID string, stopService context.CancelFunc, done chan error) {
+// expiring 是由测试决定何时超时的 context。真的限时会把准备数据库的时间也算进去，数据库慢时还没调用模型就超时了。
+type expiring struct {
+	context.Context
+	done chan struct{}
+}
+
+func newExpiring(t *testing.T) (ctx context.Context, expire func()) {
+	t.Helper()
+	c := expiring{t.Context(), make(chan struct{})}
+	expire = sync.OnceFunc(func() { close(c.done) })
+	// 测试中途失败时也要结束任务，否则关闭模型服务时会一直等它断开。
+	context.AfterFunc(t.Context(), expire)
+	return c, expire
+}
+
+func (c expiring) Done() <-chan struct{} { return c.done }
+
+func (c expiring) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// replying 用 ctx 执行任务，返回停在模型调用上的 run 和任务的结束信号。
+func replying(t *testing.T, ctx context.Context) (w *Worker, runID string, done chan error) {
 	t.Helper()
 	w, m := queued(t)
 	calling := make(chan struct{})
@@ -26,8 +53,6 @@ func replying(t *testing.T, limit time.Duration) (w *Worker, runID string, stopS
 	}))
 	t.Cleanup(server.Close)
 	addDefaultModel(t, w, server.URL)
-	ctx, stopService := context.WithTimeout(t.Context(), limit)
-	t.Cleanup(stopService)
 	done = make(chan error, 1)
 	go func() { done <- w.Work(ctx, job(m.ConversationID)) }()
 	select {
@@ -35,11 +60,13 @@ func replying(t *testing.T, limit time.Duration) (w *Worker, runID string, stopS
 	case <-time.After(10 * time.Second):
 		t.Fatal("the model was not called")
 	}
-	return w, lastRun(t, w, m.ConversationID), stopService, done
+	return w, lastRun(t, w, m.ConversationID), done
 }
 
 func TestServiceStopAsksToResend(t *testing.T) {
-	w, id, stopService, done := replying(t, time.Minute)
+	ctx, stopService := context.WithCancel(t.Context())
+	defer stopService()
+	w, id, done := replying(t, ctx)
 	stopService()
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -51,7 +78,7 @@ func TestServiceStopAsksToResend(t *testing.T) {
 }
 
 func TestMemberStopIsNotAFailure(t *testing.T) {
-	w, id, _, done := replying(t, time.Minute)
+	w, id, done := replying(t, t.Context())
 	w.mu.Lock()
 	w.running[id](errStopped)
 	w.mu.Unlock()
@@ -64,7 +91,9 @@ func TestMemberStopIsNotAFailure(t *testing.T) {
 // 超过时限的 run 按停止收尾，已经写出的内容保留。
 func TestTimeoutEndsTheRun(t *testing.T) {
 	t.Parallel()
-	w, id, _, done := replying(t, 3*time.Second)
+	ctx, expire := newExpiring(t)
+	w, id, done := replying(t, ctx)
+	expire()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
